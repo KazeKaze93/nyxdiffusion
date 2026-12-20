@@ -8,12 +8,15 @@ import { current, open, settled, sheets } from './helpers'
 // handed out as files and taken in again. Each test leaves the page as it always is.
 test.describe.configure({ mode: 'serial' })
 
-const bar = (page: Page) => page.locator('header nav[aria-label="Stations"]')
-const sides = (page: Page) => page.locator('header > span button[title]:not([aria-label])')
+// The rail: the path and the stations beside it, then the places of what is kept.
+const bar = (page: Page) => page.locator('nav[aria-label="Stations"] :is([data-group="path"], [data-group="beside"])')
+const sides = (page: Page) => page.locator('nav[aria-label="Stations"] [data-group="side"] button')
 const usualLayout = (page: Page) => page.request.post('/nyxdiffusion/setup', { data: { setup: null } })
 const openSettings = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible()
+  // Settings opens on Look (language and theme); the stations are a section of their own.
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Stations', exact: true }).click()
 }
 const row = (page: Page, id: string) => page.locator(`li[data-part="${id}"]`)
 
@@ -30,7 +33,7 @@ test('the usual layout is as it always was, a station hidden and moved, kept aft
   expect(before[before.length - 1]).toBe('Add-ons')
 
   await openSettings(page)
-  await expect(current(page)).toHaveAttribute('aria-label', 'Settings')
+  await expect(current(page)).toHaveText('Settings')
   // Pick and Fix are always shown; the path keeps its order.
   await expect(row(page, 'pick').getByRole('switch')).toHaveCount(0)
   await expect(row(page, 'compose').getByRole('button', { name: /^Move/ })).toHaveCount(0)
@@ -60,10 +63,11 @@ test('a tool of Fix hidden and moved: Fix opens on the first one shown', async (
   await openSettings(page)
   await page.getByRole('button', { name: 'Fix tools', exact: true }).click()
   await row(page, 'anatomy').getByRole('switch', { name: 'Show Anatomy' }).click()
-  for (let step = 0; step < 6; step++) await row(page, 'adjust').getByRole('button', { name: 'Move Adjust up' }).click()
-  await page.locator('header nav').getByRole('button', { name: 'Fix', exact: true }).click()
+  // A tool moves inside its group: Pixel art goes to the head of the tools done by hand, no further.
+  for (let step = 0; step < 4; step++) await row(page, 'pixel').getByRole('button', { name: 'Move Pixel art up' }).click()
+  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Fix', exact: true }).click()
   const tools = page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button')
-  await expect(tools).toHaveText(['Adjust', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Frame', 'Motion', 'Warp', 'Pixel art', 'Colour'])
+  await expect(tools).toHaveText(['Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Pixel art', 'Adjust', 'Frame', 'Motion', 'Warp'])
   await expect(tools.nth(0)).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -79,9 +83,9 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   await expect(card).toBeVisible()
 
   await page.getByRole('button', { name: 'Back to the usual layout' }).click()
-  await expect(page.locator('header').getByRole('button', { name: 'Statistics', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Statistics', exact: true })).toBeVisible()
   await card.getByRole('button', { name: 'Use', exact: true }).click()
-  await expect(page.locator('header').getByRole('button', { name: 'Statistics', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Statistics', exact: true })).toHaveCount(0)
 
   const [download] = await Promise.all([page.waitForEvent('download'), card.getByRole('link', { name: 'Save as a file' }).click()])
   expect(download.suggestedFilename()).toBe('Quiet-desk.nyxd-setup.json')
@@ -101,7 +105,7 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
 test('the request form: the usual fields in order, one hidden keeps its value and is said in use', async ({ page }) => {
   await usualLayout(page)
   await open(page)
-  await page.locator('header nav').getByRole('button', { name: 'Pick', exact: true }).click()
+  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Pick', exact: true }).click()
   const strip = page.getByRole('button', { name: /^The request: / })
   await strip.click()
   const form = page.getByRole('dialog', { name: 'The request' })
@@ -120,7 +124,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await page.getByLabel('Numbers and lists').click()
   await page.getByRole('option', { name: 'One column' }).click()
 
-  await page.locator('header nav').getByRole('button', { name: 'Pick', exact: true }).click()
+  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Pick', exact: true }).click()
   const mark = page.getByRole('button', { name: '1 hidden setting in use' })
   await expect(mark).toBeVisible()
   await strip.click()
@@ -144,7 +148,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
 test('the panels of Compose and Fix: a block hidden keeps what it holds and is said in use', async ({ page, request }) => {
   await usualLayout(page)
   await open(page)
-  await page.locator('header nav').getByRole('button', { name: 'Compose', exact: true }).click()
+  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Compose', exact: true }).click()
   const column = page.locator('aside').last()
   await column.getByLabel('Negative', { exact: true }).fill('lowres')
 
@@ -153,7 +157,7 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await expect(row(page, 'cards').getByRole('switch')).toHaveCount(0)
   await row(page, 'negative').getByRole('switch', { name: 'Show Negative' }).click()
   await row(page, 'held').getByRole('switch', { name: 'Show Held back' }).click()
-  await page.locator('header nav').getByRole('button', { name: 'Compose', exact: true }).click()
+  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Compose', exact: true }).click()
   await expect(column.getByLabel('Negative', { exact: true })).toHaveCount(0)
   const said = column.getByRole('button', { name: '1 hidden block in use: show them' })
   await expect(said).toBeVisible()
@@ -176,7 +180,7 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await page.getByRole('button', { name: 'Fix panel', exact: true }).click()
   await expect(row(page, 'tool').getByRole('switch')).toHaveCount(0)
   await row(page, 'strength').getByRole('switch', { name: 'Show Strength' }).click()
-  await page.locator('header nav').getByRole('button', { name: 'Fix', exact: true }).click()
+  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Fix', exact: true }).click()
   const panel = page.locator('aside').last()
   await expect(panel.getByRole('button', { name: 'Draft', exact: true })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Strength', exact: true })).toHaveCount(0)

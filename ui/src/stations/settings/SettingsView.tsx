@@ -5,18 +5,21 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { FIELD, Labeled } from '@/components/Sheet'
+import { FIX_TOOLS, TOOL_GROUPS } from '@/components/FixPalette'
+import { STATIONS } from '@/components/Rail'
 import { DISABLED } from '@/components/Shell'
-import { FIXED, STATION_GROUP, arranged, columnsOf, moved, pinned, usual, withColumns, type Arranged, type Group, type PlaceName, type StationId } from '@/lib/layout'
+import { FIXED, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, moved, pinned, usual, withColumns, type Arranged, type Group, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
 import { FontsSection } from './FontsSection'
+import { LookSection } from './LookSection'
 import { SoundsSection } from './SoundsSection'
 import { TagsSection } from './TagsSection'
 import { UpdatesSection, desktopInvoke } from './UpdatesSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'updates'
+type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'updates'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -24,28 +27,11 @@ const ARROW =
   'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-30'
 
 /** The names of the parts, as the top bar says them. */
+/** The name and the line of every part: the stations and the tools of Fix as the rail and the palette
+ * name them, then the fields and blocks. */
 const names = (): Record<string, [string, string]> => ({
-  compose: [t('Compose'), t('What to make: the request put together from cards')],
-  pick: [t('Pick'), t('Make a sheet and keep the best')],
-  fix: [t('Fix'), t('Anatomy, the text in the picture, any spot')],
-  compare: [t('Compare'), t('A sheet with named axes: one seed, one thing changed at a time')],
-  letter: [t('Letter'), t('Bubbles, captions, sound effects')],
-  library: [t('Library'), t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks')],
-  recipes: [t('Recipes'), t('The way of working kept as files: use again, hand to others')],
-  stats: [t('Statistics'), t('Which cards and settings get picked, and which never do')],
-  civitai: [t('Civitai'), t('Find models on Civitai, download them, post drafts')],
-  video: [t('Video'), t('Short films from words or from a picture, with their sound')],
-  audio: [t('Audio'), t('Sounds, ambience and songs from words')],
-  mesh: [t('3D'), t('3D models of objects from a picture')],
-  merge: [t('Merge'), t('Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints')],
-  addons: [t('Add-ons'), t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others')],
-  anatomy: [t('Anatomy'), t('Fingers, limbs, eyes, teeth: mark the spot and pick the tool')],
-  text: [t('Text'), t('Replace the gibberish text on clothes, signs and equipment')],
-  repaint: [t('Repaint'), t('Any spot: paint over it and say what should be there')],
-  extend: [t('Extend'), t('Grow the picture on any side: the model draws the new margins')],
-  redraw: [t('Redraw'), t('The whole picture again, with new words: new light and colours, or a new scene')],
-  adjust: [t('Adjust'), t('Tone, colour and sharpness, the way a photo editor does it: no model')],
-  warp: [t('Warp'), t('Pins on a part you cut out: drag them to change a pose by hand, or make a looping film from poses. No model')],
+  ...Object.fromEntries(Object.entries(STATIONS).map(([id, entry]) => [id, [entry.label, entry.hint]])),
+  ...Object.fromEntries(Object.entries(FIX_TOOLS).map(([id, entry]) => [id, [entry.label, entry.hint]])),
   words: [t('Words'), t('What the pictures should show')],
   loras: [t('LoRAs'), t('The LoRAs of the request, with their weights')],
   negative: [t('Negative'), t('What the pictures should not show')],
@@ -182,8 +168,13 @@ function ToolsSection() {
   const setup = useStore((state) => state.options?.setup)
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">{t('The tools of Fix, as they stand after it in the top bar. A hidden tool is not offered; Fix opens on the first one shown.')}</p>
-      <PartList place="fixTools" parts={arranged('fixTools', setup)} />
+      <p className="text-xs text-muted-foreground">{t('The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.')}</p>
+      {TOOL_GROUPS.map(([group, caption]) => (
+        <section key={group} className="mt-3 flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{caption}</h3>
+          <PartList place="fixTools" parts={arranged('fixTools', setup)} only={(id) => TOOL_GROUP[id as ToolId] === group} />
+        </section>
+      ))}
     </div>
   )
 }
@@ -334,8 +325,9 @@ function SetupsSection() {
 
 /** The page's settings: how it is laid out, and setups to keep and hand to others. */
 export function SettingsView() {
-  const [section, setSection] = useState<Section>('stations')
+  const [section, setSection] = useState<Section>('look')
   const sections: [Section, string][] = [
+    ['look', t('Look')],
     ['stations', t('Stations')],
     ['fixTools', t('Fix tools')],
     ['request', t('Request form')],
@@ -369,7 +361,7 @@ export function SettingsView() {
       </nav>
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
         <div className="max-w-2xl">
-          {section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? (
+          {section === 'look' ? <LookSection /> : section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? (
             <RequestSection />
           ) : section === 'compose' ? (
             <PanelSection

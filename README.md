@@ -115,12 +115,12 @@ On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`), not y
 ## Quick start
 
 1. Start NyxDiffusion from the Start menu. It opens its window once its engine is up.
-2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
+2. On **Pick**, press the request at the left of the line under the station's bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
 3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
-5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
+5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the station's bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare**, **Letter** (for the pictures that get lettering) and **Video** beside them, **Audio** and **3D** too when such a model is on disk, and `Library`, `Recipes`, `Statistics`, `Civitai`, `Merge` (where the engine can merge) and `Add-ons` at the right, then the gear of `Settings`. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already.
+The stations are in the rail at the left of the window, each a sign with its name under it. At the top is the usual order of work, **Compose › Pick › Fix**, then **Compare**, **Letter** (for the pictures that get lettering) and **Video** beside it, **Audio** and **3D** too when such a model is on disk. Lower down are the places of what is kept: `Library`, `Recipes`, `Statistics`, `Civitai`, `Merge` (where the engine can merge) and `Add-ons`. `Settings` is last, at the foot of the rail. When the window is lower than 860 px, the places of what is kept fold into one item, `Kept`, which opens a list of them; the place you are on shows in its stead. A place pressed again leads back to Pick. Above the work area is the station's bar: the station's name and a line of what it does at the left, the loaded checkpoint at the right (outside Fix and Letter). NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already.
 
 Most settings say what they do: point at one, and the line at the bottom of its panel explains it.
 
@@ -355,7 +355,7 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 
 ## Fix: anatomy, text, any spot, a larger canvas, a new pass, change, relight, adjust, frame, motion, warp, pixel art, colour
 
-A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has thirteen tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
+A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the rail). The station has thirteen tools, in a palette at the left of the picture, in three groups: `Mend with a model` (Anatomy, Text, Repaint, Extend), `Change with a model` (Redraw, Change, Relight, Colour) and `By hand, no model` (Adjust, Frame, Motion, Warp, Pixel art). When the window is narrower than 1240 px, the palette shows the signs alone, with the names in tips. The station's bar names the tool too (`Fix › Repaint`). The seed and size, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
 
 | Tool | What it does |
 |---|---|
@@ -432,10 +432,10 @@ Every section can be hidden for a moment with its eye, and reset. Every `Keep` i
 
 ![Letter: a speech bubble, a caption and a sound effect placed on a finished picture](docs/images/letter.jpg)
 
-A picked picture is sent to Letter from the tray (`Letter` in the panel above a picture there, or `Letter` in the top bar). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
+A picked picture is sent to Letter from the tray (`Letter` in the panel above a picture there, or `Letter` in the rail). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
 
 - Text is lettered when you leave the field or press `Ctrl+Enter`.
-- `Keep`, in the top bar, puts the lettered picture into the tray in place of the one it was made from. It is active once something is lettered.
+- `Keep`, in the station's bar, puts the lettered picture into the tray in place of the one it was made from. It is active once something is lettered.
 - Lettering always starts from the newest version of the picture that has no lettering on it, so keeping again replaces the letters instead of writing over them. A picture adjusted after it was lettered gets its text back the same way.
 - What was written and placed is kept for each picture, in the browser, for the last 40 pictures: it is there again when you come back to the picture, also after the page is loaded anew. A picture that has changed its size since (finished after it was lettered) gets the texts back, not the places.
 - `Esc` goes back to Pick; the other keys are the editor's own (`V` `B` `P` `E` for the tools, `F` frames, hold `C` to compare).
@@ -456,7 +456,7 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 ## Video
 
-The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is always in the top bar: the films Motion and Warp make with no model come there too; without a video model on disk it makes none itself.
+The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is always in the rail: the films Motion and Warp make with no model come there too; without a video model on disk it makes none itself.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
@@ -485,7 +485,7 @@ The Video station makes short films from words, or from a picture to start on, w
 
 ## Audio
 
-The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. It is in the top bar when an audio model is on disk.
+The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. It is in the rail when an audio model is on disk.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
@@ -501,7 +501,7 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 
 ## 3D
 
-The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. It is in the top bar when a 3D model is on disk.
+The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. It is in the rail when a 3D model is on disk.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
@@ -564,7 +564,7 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 
 ## Civitai
 
-`Civitai` at the right of the top bar is a station for finding models and for posting.
+`Civitai`, in the rail, is a station for finding models and for posting.
 
 - **Search**: words, or a pasted Civitai link; `Kind` (checkpoint, LoRA, embedding and the rest), `Made for` (the base), `Sort` and `Period`. Adult models, and example pictures Civitai marks as adult, are hidden unless `Adult models` is turned on.
 - **A model's page**: its versions, files, trigger words and example pictures. An example that says how it was made has `Use these settings`, which opens Compose with the request filled.
@@ -576,7 +576,7 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 
 ## Merge
 
-`Merge`, at the right of the top bar, makes checkpoints into one.
+`Merge`, in the rail, makes checkpoints into one.
 
 - **Mix checkpoints**: `Weighted sum` (some of the first, some of the second) or `Add difference` (what the second learned beyond the third, added to the first), with a share. `By blocks` gives each part of the model a share of its own: `Base`, `In`, `Middle`, `Out`, or `Each block…` (IN00 to OUT11 on SD 1.5, IN00 to OUT08 on SDXL), with presets such as `The second's look, the first's composition`. `Share of the second's text encoder` mixes how the words are read; 0 keeps the first one's. `LoRAs baked in` puts LoRAs into the result for good; with no second checkpoint, only the LoRAs are baked into the first.
 - **Try on a sheet** makes a sheet of the request on Compose on the merge, nothing written; its pictures remember the merge, so finishing them uses it too.
@@ -587,7 +587,7 @@ Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before any
 
 ## Settings
 
-The gear at the right end of the top bar opens `Settings` (inside Fix and Letter it is in `More`). `Stations` chooses which stations the top bar shows and in what order: Compose can be hidden, Pick and Fix always stay, and the path Compose › Pick › Fix keeps its order; the stations beside it and those at the right move each inside their own group. `Open on` chooses the station the page opens with, or the one it was left on. `Fix tools` does the same for the tools of Fix: a hidden tool is not offered, and Fix opens on the first one shown. `Request form` does it for the fields of the request form on Pick and Compose (the words always come first, the checkpoint always stays), and puts the numbers and lists in two columns or one. A hidden field keeps its value and the sheet is made with it: when one changes the pictures and Pick says it nowhere else (a negative, several pictures at once, the sheet half-way, Turbo, how different More like this is), the line of settings says `1 hidden setting in use`, which opens the form with them, and the form itself can show them again. `Compose panel` and `Fix panel` do the same for the blocks of the column at the right of Compose (the chosen cards always first) and the sections of the panel of Anatomy in Fix: a hidden one keeps what it holds, Compose says when a hidden block is in use, and each can show its hidden ones again. Every change is used at once.
+`Settings`, at the foot of the rail, opens on `Look`: the language and the theme of the page ([Themes](#themes), [Languages](#languages)). `Stations` chooses which stations the rail shows and in what order: Compose can be hidden, Pick and Fix always stay, and the path Compose › Pick › Fix keeps its order; the stations beside it and the places of what is kept move each inside their own group. `Open on` chooses the station the page opens with, or the one it was left on. `Fix tools` does the same for the tools of Fix: a tool moves only inside its group, a hidden tool is not offered, and Fix opens on the first one shown. A setup made before keeps each tool in its group. `Request form` does it for the fields of the request form on Pick and Compose (the words always come first, the checkpoint always stays), and puts the numbers and lists in two columns or one. A hidden field keeps its value and the sheet is made with it: when one changes the pictures and Pick says it nowhere else (a negative, several pictures at once, the sheet half-way, Turbo, how different More like this is), the line of settings says `1 hidden setting in use`, which opens the form with them, and the form itself can show them again. `Compose panel` and `Fix panel` do the same for the blocks of the column at the right of Compose (the chosen cards always first) and the sections of the panel of Anatomy in Fix: a hidden one keeps what it holds, Compose says when a hidden block is in use, and each can show its hidden ones again. Every change is used at once.
 
 `Setups` keeps the layout under a name, to use again, and hands it out as a `.nyxd-setup.json` file; `Open a setup file`, or a setup file dropped anywhere on the page, takes one in, and an add-on can bring them in its `setups/` folder. `Back to the usual layout` puts everything where it always is. The layout in use is `setup.json` of the data folder; with no such file the page is as it always was. A setup made by an older NyxDiffusion still works: what came after it is shown in its usual place, and what has been taken away since is left out.
 
@@ -595,9 +595,9 @@ The gear at the right end of the top bar opens `Settings` (inside Fix and Letter
 
 ## Themes
 
-The palette button at the right end of the top bar chooses the theme of the page: `Like the system` (dark or light as Windows, macOS or the browser says, followed while it changes), `Dark` (the one it opens with) or `Light`, and any theme made by others. The choice is kept in the browser, and the stations, Letter and Fix too, follow it.
+`Theme`, in Settings › `Look`, chooses the theme of the page: `Like the system` (dark or light as Windows, macOS or the browser says, followed while it changes), `Dark` (the one it opens with) or `Light`, and any theme made by others. The choice is kept in the browser, and the stations, Letter and Fix too, follow it.
 
-A theme of your own is a `.json` file in `themes/` of the data folder (the menu says where it is), or in the `themes/` folder of an add-on that is on: `{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`. `base` is the built-in theme it starts from; `tokens` change some of the page's colours, each as a hex colour or as the page writes it (`142 69% 58%`, hue, saturation and lightness). The names are those of `ui/src/index.css` without their `--`: `background`, `foreground`, `card`, `popover`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, `warning`, `chosen`, `found`, `mask`, `region-1` to `region-4`, `cat-0` to `cat-29`, the surfaces `rail`, `sunken`, `raised`, `selected`, the states `success`, `disabled`, `progress` and the rest. Anything else in the file is left out: a theme sets colours, and may bring sounds. A file changed on disk is taken as it is the next time the menu opens.
+A theme of your own is a `.json` file in `themes/` of the data folder (Settings › `Look` says where it is), or in the `themes/` folder of an add-on that is on: `{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`. `base` is the built-in theme it starts from; `tokens` change some of the page's colours, each as a hex colour or as the page writes it (`142 69% 58%`, hue, saturation and lightness). The names are those of `ui/src/index.css` without their `--`: `background`, `foreground`, `card`, `popover`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, `warning`, `chosen`, `found`, `mask`, `region-1` to `region-4`, `cat-0` to `cat-29`, the surfaces `rail`, `sunken`, `raised`, `selected`, the states `success`, `disabled`, `progress` and the rest. Anything else in the file is left out: a theme sets colours, and may bring sounds. A file changed on disk is taken as it is the next time the list opens.
 
 A theme may bring its own sounds for the page's sounds: `"sounds": {"done": "chime.ogg", "failed": "low.wav", "pick": "tick.mp3", "keep": "pop.flac"}`, each a file beside the theme's file (`.wav`, `.ogg`, `.mp3` or `.flac`, at most 2 MB); a sound it does not bring is the app's own.
 
@@ -607,13 +607,13 @@ Settings, `Sounds`: short, quiet sounds when a job is done or fails, a picture i
 
 ## Languages
 
-The button with the language sign, beside the palette, chooses the language of the page: English, Русский, 简体中文, and any translation made by others. The page is drawn anew in it, and the choice is kept in the browser. What the server says (errors, the notes of a job or a tool, what a setting does) is in that language too, and so are the desktop app's tray menu, its quit question and its setup page. A text a translation does not have stays in English, and so does a sentence the server puts together from pieces.
+`Language`, beside it in Settings › `Look`, chooses the language of the page: English, Русский, 简体中文, and any translation made by others. The page is drawn anew in it, and the choice is kept in the browser. What the server says (errors, the notes of a job or a tool, what a setting does) is in that language too, and so are the desktop app's tray menu, its quit question and its setup page. A text a translation does not have stays in English, and so does a sentence the server puts together from pieces.
 
-A translation of your own is a `.json` file in `locales/` of the data folder (the menu says where it is), or in the `locales/` folder of an add-on that is on: `{"code": "de", "name": "Deutsch", "strings": {"Save": "Speichern", "{0} {0|picture|pictures}": "{0} {0|Bild|Bilder}"}}`. Each key is a text exactly as the page writes it in English, each value the same text in that language; `{0}`, `{1}` are values put in later and may be moved, and `{0|one form|other forms}` is a word that goes by the number `{0}`, with as many forms as the language has, in the order one, few, many (Russian `{0|картинка|картинки|картинок}`). A file with the code of a built-in language changes or adds to its texts, so a translation can be put right on your own machine. The template with every text of the page is `nyxdiffusion/locales/template.json`.
+A translation of your own is a `.json` file in `locales/` of the data folder (Settings › `Look` says where it is), or in the `locales/` folder of an add-on that is on: `{"code": "de", "name": "Deutsch", "strings": {"Save": "Speichern", "{0} {0|picture|pictures}": "{0} {0|Bild|Bilder}"}}`. Each key is a text exactly as the page writes it in English, each value the same text in that language; `{0}`, `{1}` are values put in later and may be moved, and `{0|one form|other forms}` is a word that goes by the number `{0}`, with as many forms as the language has, in the order one, few, many (Russian `{0|картинка|картинки|картинок}`). A file with the code of a built-in language changes or adds to its texts, so a translation can be put right on your own machine. The template with every text of the page is `nyxdiffusion/locales/template.json`.
 
 ## Add-ons
 
-`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, setups of the page ([Settings](#settings)), themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows. A place that bends: `curve` (0 to 180) the degrees of a cylinder seen, for a mug or a can, and `bow` (0 to 0.3) how far its top and bottom edges sag at the middle, a share of its height; `displace` a grey picture beside it whose brightness moves the picture, for the folds of a shirt (mid grey stays, white and black move it by up to `depth` pixels, 1 to 64, 12 when not given).
+`Add-ons`, in the rail, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, setups of the page ([Settings](#settings)), themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows. A place that bends: `curve` (0 to 180) the degrees of a cylinder seen, for a mug or a can, and `bow` (0 to 0.3) how far its top and bottom edges sag at the middle, a share of its height; `displace` a grey picture beside it whose brightness moves the picture, for the folds of a shirt (mid grey stays, white and black move it by up to `depth` pixels, 1 to 64, 12 when not given).
 
 ## Where things are kept
 
@@ -655,7 +655,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 | What you see | What to do |
 |---|---|
 | The page looks old after an update | Hard-refresh the page (Ctrl+F5) |
-| `Fix` and `Letter` at the top are grey | They work on a picked picture: pick one on a sheet first |
+| `Fix` and `Letter` in the rail are grey | They work on a picked picture: pick one on a sheet first |
 | No `Details` beside `Finish` | The `ultralytics` folders of the models have no file with `face`, `hand` or `ntd11` in its name |
 | The model list is empty | No checkpoint was found in the folder of models. Check the folder, or the links in it, in the settings from the tray icon, and restart the engine |
 | A LoRA is missing on the shelf | It is made for another base than the checkpoint: look under `For other bases`, or set the checkpoint's line |

@@ -63,7 +63,7 @@ test('criterion 1: Civitai in the top bar; LoRAs on; the filters go to the searc
   const asked: URLSearchParams[] = []
   await civitai(page, asked)
   await open(page)
-  const sides = await page.locator('header').getByRole('button', { name: /^(Recipes|Statistics|Civitai)/ }).allInnerTexts()
+  const sides = await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: /^(Recipes|Statistics|Civitai)/ }).allInnerTexts()
   expect(sides.map((text) => text.trim())).toEqual(['Recipes', 'Statistics', 'Civitai'])
   await goTo(page, 'Civitai')
   await expect(page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'LoRAs' })).toHaveAttribute('aria-pressed', 'true')
@@ -100,7 +100,7 @@ test('criterion 11: Use these settings fills Compose, takes cards out, and Undo 
   await goTo(page, 'Civitai')
   await page.getByRole('option', { name: 'Watercolor Look' }).click()
   await page.getByRole('button', { name: 'Use these settings' }).click()
-  await expect(page.locator('header [aria-current]')).toHaveText('Compose')
+  await expect(page.locator('nav[aria-label="Stations"] [aria-current]')).toHaveText('Compose')
   await expect(notice(page)).toContainText('Taken from the example: words, negative, 832 × 1216, 28 steps, CFG 5, Euler a, Karras, seed 1180244.')
   await expect(words).toHaveValue('a lighthouse at dusk')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
