@@ -73,6 +73,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   portrait: t('Moving face'),
   audio: t('Sound'),
   mesh: t('3D model'),
+  addon_tool: t('Tool of an add-on'),
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
@@ -123,7 +124,9 @@ export function TopBar() {
   const fixTool = useStore((state) => state.fixTool)
   const bar = useStore((state) => state.toolBar)
   const inTool = station === 'fix' || station === 'letter'
-  const tool = station === 'fix' ? FIX_TOOLS[fixTool as ToolId] : undefined
+  const added = options?.fixAddons?.find((entry) => entry.tool === fixTool)
+  // A tool of an add-on is named as the add-on names it, its line its description.
+  const tool = station !== 'fix' ? undefined : added ? { label: added.label, hint: added.description || t('From the add-on “{0}”.', added.addon) } : FIX_TOOLS[fixTool as ToolId]
   const hint = tool?.hint ?? STATIONS[station].hint
   return (
     <header className="relative flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b bg-card px-4">

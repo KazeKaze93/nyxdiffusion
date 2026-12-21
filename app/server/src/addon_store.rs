@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::addons::{linked, text, API, ID, MANIFEST, MAX_MANIFEST, STATE};
 use crate::py;
 
-const KINDS: [(&str, &[&str]); 12] = [
+const KINDS: [(&str, &[&str]); 13] = [
     ("cards", &[".csv"]),
     ("luts", &[".cube"]),
     ("fonts", &[".ttf", ".otf", ".ttc"]),
@@ -25,6 +25,7 @@ const KINDS: [(&str, &[&str]); 12] = [
     ("setups", &[".json"]),
     ("sampling", &[".json", ".py"]),
     ("adjust", &[".json", ".py"]),
+    ("fix", &[".json", ".py"]),
     ("wildcards", &[".txt"]),
     ("mockups", &[".json", ".png", ".jpg", ".jpeg", ".webp"]),
     ("themes", &[".json", ".wav", ".ogg", ".mp3", ".flac"]), // a theme and the sounds it brings
@@ -325,7 +326,27 @@ fn read_settings(given: Option<&Value>, place: &str) -> Result<Vec<(String, Stri
 /// `read_step`: a step of Adjust from an add-on's adjust/<name>.json, as the server holds it
 /// (`op` is `addon:<id>:<name>`), or why it is refused.
 pub fn read_step(path: &Path, folder: &Path, id: &str) -> Result<crate::adjust::AddedStep, Said> {
-    let place = format!("adjust/{}", base(path));
+    let (name, label, settings, _) = read_code_entry(path, folder, "adjust")?;
+    Ok(crate::adjust::AddedStep { op: format!("{}{id}:{name}", crate::adjust::ADDED_PREFIX), label, settings })
+}
+
+/// `read_tool`: a tool of Fix from an add-on's fix/<name>.json, checked as the engine reads it:
+/// its name, or why it is refused. The engine runs it; the server only checks the add-on.
+pub fn read_tool(path: &Path, folder: &Path) -> Result<String, Said> {
+    let (name, _, _, given) = read_code_entry(path, folder, "fix")?;
+    let place = format!("fix/{}", base(path));
+    for flag in ["mask", "words", "model"] {
+        if given.get(flag).is_some_and(|value| !value.is_boolean()) {
+            return refused(format!("{place}: \"{flag}\" is true or false."));
+        }
+    }
+    Ok(name)
+}
+
+type CodeEntry = (String, String, Vec<(String, String, crate::adjust::Setting)>, serde_json::Map<String, Value>);
+
+fn read_code_entry(path: &Path, folder: &Path, kind: &str) -> Result<CodeEntry, Said> {
+    let place = format!("{kind}/{}", base(path));
     let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
     let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
     let name = match given.get("name") {
@@ -336,7 +357,7 @@ pub fn read_step(path: &Path, folder: &Path, id: &str) -> Result<crate::adjust::
     if given.get("code").and_then(Value::as_str).is_none() || not_a_bare_name(code) || !code.ends_with(CODE) {
         return refused(format!("{place}: \"code\" is the name of a .py beside it."));
     }
-    if !folder.join("adjust").join(code).is_file() {
+    if !folder.join(kind).join(code).is_file() {
         return refused(format!("{place}: its code {code} is not there."));
     }
     let settings = read_settings(given.get("settings"), &place)?;
@@ -344,14 +365,14 @@ pub fn read_step(path: &Path, folder: &Path, id: &str) -> Result<crate::adjust::
         label if !label.is_empty() => label,
         _ => name.clone(),
     };
-    Ok(crate::adjust::AddedStep { op: format!("{}{id}:{name}", crate::adjust::ADDED_PREFIX), label, settings })
+    Ok((name, label, settings, given))
 }
 
 /// `code_hash`: a hash of an add-on's code files, names and contents. The sampling code by its
-/// name alone, as before steps of Adjust came; Adjust's code by adjust/ and its name.
+/// name alone, as before steps of Adjust came; Adjust's and Fix's code by their folder and name.
 pub fn code_hash(folder: &Path) -> String {
     let mut digest = Sha256::new();
-    for (kind, prefix) in [("sampling", ""), ("adjust", "adjust/")] {
+    for (kind, prefix) in [("sampling", ""), ("adjust", "adjust/"), ("fix", "fix/")] {
         let place = folder.join(kind);
         let mut names: Vec<String> = std::fs::read_dir(&place)
             .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect())
@@ -539,7 +560,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
             return refused(format!("recipes/{} is not a recipe.", base(path)));
         }
     }
-    for kind in ["sampling", "adjust"] {
+    for kind in ["sampling", "adjust", "fix"] {
         let code_files: Vec<&PathBuf> = found[kind].iter().filter(|path| base(path).to_lowercase().ends_with(CODE)).collect();
         if let Some(first) = code_files.first() {
             if manifest.get("code") != Some(&json!(true)) {
@@ -566,6 +587,13 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     if steps.iter().collect::<std::collections::HashSet<_>>().len() != steps.len() {
         return refused("Two of its steps of Adjust have one name.");
     }
+    let mut tools = Vec::new();
+    for path in found["fix"].iter().filter(|path| !base(path).to_lowercase().ends_with(CODE)) {
+        tools.push(read_tool(path, folder)?);
+    }
+    if tools.iter().collect::<std::collections::HashSet<_>>().len() != tools.len() {
+        return refused("Two of its tools of Fix have one name.");
+    }
     let mut templates = 0;
     for path in found["mockups"].iter().filter(|path| base(path).to_lowercase().ends_with(".json")) {
         check_template(path).or_else(|why| refused(format!("mockups/{why}")))?;
@@ -591,7 +619,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     manifest.insert(
         "contents".into(),
         json!({"locales": count("locales"), "themes": theme_files.len(), "packs": count("cards"), "cards": cards, "luts": count("luts"),
-               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "adjust": steps.len(), "mockups": templates,
+               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "adjust": steps.len(), "fix": tools.len(), "mockups": templates,
                "setups": count("setups")}),
     );
     Ok(manifest)
