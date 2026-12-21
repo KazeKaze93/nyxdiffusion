@@ -39,3 +39,11 @@ Things to know, from trying it with `anima-base-v1.0`:
 ## Z-Image and FLUX.2
 
 No reference pictures.
+
+## Qwen-Image 2.1
+
+No reference cards while drawing. In Change (`POST /fix/instruct`) the picture and up to two other pictures of the library go to its text encoder (Qwen3-VL 8B), which sees them, and their latents are its references (TextEncodeQwenImage21): tried live with the int8 model on 16 GB, a person kept while the season changed (9 s), and put into the room of a second picture (12 s).
+
+## Ming-Image
+
+No reference pictures. Its own edit, which takes a layout of boxes written as JSON, is not offered.
