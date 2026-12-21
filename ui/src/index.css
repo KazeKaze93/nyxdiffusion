@@ -329,8 +329,19 @@
   }
 }
 
-/* Settings › Look › Motion, chosen over the system's. Less: shorter moves and nothing that loops
-   on its own; none: nothing moves at all. */
+/* Like the system, and the system reduces motion: nothing moves, as with None. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='less']) *,
+  :root:not([data-motion='less']) *::before,
+  :root:not([data-motion='less']) *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Settings › Look › Motion, chosen over the system's (decided 2026-12-21). Less: short fades
+   only, nothing that loops on its own; none: nothing moves at all. */
 :root[data-motion='less'] {
   --duration-instant: 0ms;
   --duration-quick: 80ms;
@@ -338,8 +349,66 @@
   --duration-slow: 160ms;
 }
 :root[data-motion='less'] .tf-march,
-:root[data-motion='less'] .nx-moving {
+:root[data-motion='less'] .nx-moving,
+:root[data-motion='less'] .animate-spin,
+:root[data-motion='less'] .animate-pulse {
   animation: none;
+}
+
+/* A measured share done: the fill scales on a clipped track, never its width. */
+.nx-fill {
+  transform-origin: left;
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+/* What opens on the page arrives by a fade and at most 4 px from its trigger: popovers, menus,
+   lists and tips (Radix's popper), dialogs and their scrim. Closing is at once. */
+@keyframes nx-pop {
+  from {
+    opacity: 0;
+    translate: var(--nx-from-x, 0) var(--nx-from-y, 0);
+  }
+}
+@keyframes nx-fade {
+  from {
+    opacity: 0;
+  }
+}
+[data-radix-popper-content-wrapper] > [data-state='open'],
+[data-radix-popper-content-wrapper] > [data-state='delayed-open'],
+[data-radix-popper-content-wrapper] > [data-state='instant-open'] {
+  animation: nx-pop var(--duration-quick) var(--ease-out);
+}
+[data-radix-popper-content-wrapper] > [data-side='bottom'] {
+  --nx-from-y: -4px;
+}
+[data-radix-popper-content-wrapper] > [data-side='top'] {
+  --nx-from-y: 4px;
+}
+[data-radix-popper-content-wrapper] > [data-side='right'] {
+  --nx-from-x: -4px;
+}
+[data-radix-popper-content-wrapper] > [data-side='left'] {
+  --nx-from-x: 4px;
+}
+[role='dialog'][data-state='open'],
+[role='alertdialog'][data-state='open'] {
+  --nx-from-y: 4px;
+  animation: nx-pop var(--duration-base) var(--ease-out);
+}
+/* The large view opens where it is shown, by a fade; a panel of it rises 4 px. */
+.nx-enter {
+  animation: nx-fade var(--duration-base) var(--ease-out);
+}
+.nx-show {
+  animation: nx-fade var(--duration-quick) var(--ease-out);
+}
+.nx-rise {
+  --nx-from-y: 4px;
+  animation: nx-pop var(--duration-quick) var(--ease-out);
+}
+.fixed.inset-0[data-state='open']:not([role]) {
+  animation: nx-fade var(--duration-base) var(--ease-out);
 }
 :root[data-motion='none'] {
   --duration-instant: 0ms;

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
 import { useClosing } from '@/lib/closing'
+import { arrive, seenEarly } from '@/lib/motion'
 import { ModelPart } from '@/components/ModelPart'
 import { secondModelWords } from '@/lib/loras'
 import { ChipList } from '@/stations/compose/LoraChips'
@@ -832,7 +833,9 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
           src={api.imageUrl(picture.id, 'thumb', picture.early)}
           alt=""
           loading="lazy"
-          className={cn('block w-full', picture.rejected && 'opacity-35 saturate-[.3]')}
+          // Arrives once in its kept place; the whole picture after the half-way one, softly.
+          onLoad={(event) => arrive(event.currentTarget, `${picture.id}${picture.early ? ':early' : ''}`, 'quick', picture.early ? 0 : seenEarly(picture.id) ? 0.85 : 0)}
+          className={cn('block w-full transition-opacity duration-instant', picture.rejected && 'opacity-35 saturate-[.3]')}
           style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
         />
       </button>
@@ -1052,11 +1055,11 @@ export function Sheets() {
     look(box)
   })
 
-  /** To the newest of the sheets above, smoothly; the note goes once its top is in the window. */
+  /** To the newest of the sheets above, in one jump; the note goes once its top is in the window. */
   const toNewest = () => {
     const box = list.current
     const top = box && above.length ? topOf(box, above[0]) : null
-    if (box && top !== null) box.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' })
+    if (box && top !== null) box.scrollTo({ top: Math.max(0, top - 8), behavior: 'instant' })
   }
 
   if (!sheets.length && !asked.length) {

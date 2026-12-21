@@ -543,6 +543,7 @@
   "Aligns the negative with the positive: cleaner results from the negative words.": "",
   "All": "",
   "ALL\nNOSTYLE\nSTYLE": "",
+  "All {0} pictures of {1}": "",
   "All cards": "",
   "All cards, then without {0}.": "",
   "ALL is all of it, NOSTYLE without its style, STYLE its style only, NONE the picture without it; or block weights as sd-webui-lora-block-weight writes them.": "",

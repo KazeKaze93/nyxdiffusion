@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
@@ -38,6 +38,7 @@ import { FaceStation } from './stations/face/FaceStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
+import { stationArrives } from './lib/motion'
 import { followSounds } from './lib/soundEvents'
 import { useStore } from './store'
 import { t } from '@/lib/i18n'
@@ -49,6 +50,16 @@ export default function App() {
   const error = useStore((state) => state.error)
   const ready = useStore((state) => state.options !== null)
   const station = useStore((state) => state.station)
+  // Another station opens: its content fades in short where it stands; the rail and bar stay.
+  const area = useRef<HTMLDivElement>(null)
+  const firstStation = useRef(true)
+  useEffect(() => {
+    if (firstStation.current) {
+      firstStation.current = false
+      return
+    }
+    stationArrives(area.current)
+  }, [station])
   const fixTool = useStore((state) => state.fixTool)
   useOwnThemeAtStart()
   const over = useStore((state) => state.dragging)
@@ -107,7 +118,7 @@ export default function App() {
       <div className="relative flex min-w-0 flex-1 flex-col">
       <TopBar />
       {/* The work area. Messages and the line of a job's progress lie over it and move nothing. */}
-      <div className="relative flex min-h-0 flex-1">
+      <div ref={area} className="relative flex min-h-0 flex-1">
         {ready && station === 'fix' && <FixPalette />}
         {ready ? (
           station === 'fix' ? (

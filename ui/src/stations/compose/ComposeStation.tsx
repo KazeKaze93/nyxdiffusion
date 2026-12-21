@@ -10,6 +10,7 @@ import { counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
+import { arrive } from '@/lib/motion'
 import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
@@ -468,6 +469,7 @@ const PictureTile = memo(function PictureTile({
               src={api.cardPictureUrl(card, card.pv)}
               alt=""
               loading="lazy"
+              onLoad={(event) => arrive(event.currentTarget, `card:${card.source}/${card.name}:${card.pv}`)}
               decoding="async"
               draggable={false}
               className="absolute inset-0 h-full w-full bg-card object-cover"

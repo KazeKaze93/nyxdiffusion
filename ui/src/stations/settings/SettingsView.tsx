@@ -360,7 +360,7 @@ export function SettingsView() {
         ))}
       </nav>
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
-        <div className="max-w-2xl">
+        <div key={section} className="nx-show max-w-2xl">
           {section === 'look' ? <LookSection /> : section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? (
             <RequestSection />
           ) : section === 'compose' ? (
