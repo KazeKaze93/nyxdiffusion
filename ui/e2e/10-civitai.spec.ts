@@ -106,7 +106,11 @@ test('remark 37: tiles and examples load a small copy from Civitai, a video a st
   // One white pixel for every picture asked of Civitai; nothing leaves the machine.
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64')
   await page.route('https://image.civitai.com/**', (route: Route) => {
-    loaded.push(route.request().url())
+    const url = route.request().url()
+    loaded.push(url)
+    // A playing copy: the tile's keeps loading (it stays), the example's fails.
+    if (url.includes('transcode=true,width=320')) return new Promise<void>(() => undefined)
+    if (url.includes('transcode=true,width=256')) return route.abort()
     return route.fulfill({ contentType: 'image/png', body: pixel })
   })
   await open(page)
@@ -119,6 +123,31 @@ test('remark 37: tiles and examples load a small copy from Civitai, a video a st
   await expect(side.getByRole('button', { name: 'Example 2' }).locator('img')).toHaveAttribute('src', `${base}/anim=false,transcode=true,width=256/4.webm`)
   await expect.poll(() => loaded.length).toBeGreaterThanOrEqual(4)
   expect(loaded.filter((url) => url.includes('original=true'))).toEqual([])
+
+  // A video plays under the mouse, a small copy, and is gone when the mouse leaves; a picture never plays.
+  const moving = page.getByRole('option', { name: 'Moving Look' })
+  await expect(moving.locator('video')).toHaveCount(0)
+  await moving.locator('img').hover()
+  await expect(moving.locator('video')).toHaveAttribute('src', `${base}/transcode=true,width=320/2.mp4`)
+  await page.getByRole('searchbox', { name: 'Search Civitai' }).hover()
+  await expect(moving.locator('video')).toHaveCount(0)
+  await page.getByRole('option', { name: 'Watercolor Look' }).locator('img').hover()
+  await page.waitForTimeout(400)
+  await expect(page.locator('video')).toHaveCount(0)
+  // A copy that fails to load leaves the still frame, and is not asked again at once.
+  const example = side.getByRole('button', { name: 'Example 2' })
+  await example.hover()
+  const tries = () => loaded.filter((url) => url.endsWith('transcode=true,width=256/4.webm')).length
+  await expect.poll(tries).toBeGreaterThan(0)
+  await expect(example.locator('video')).toHaveCount(0)
+  // The video element may ask once more by itself before it gives up.
+  await page.waitForTimeout(500)
+  const before = tries()
+  await page.getByRole('searchbox', { name: 'Search Civitai' }).hover()
+  await example.hover()
+  await page.waitForTimeout(500)
+  await expect(example.locator('video')).toHaveCount(0)
+  expect(tries()).toBe(before)
 })
 
 test('criterion 11: Use these settings fills Compose, takes cards out, and Undo puts it all back', async ({ page }) => {
