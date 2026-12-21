@@ -195,3 +195,7 @@ export function samplingAxisName(form: { which?: 'one' | 'several'; option?: str
   if (!option) return t('Sampling option')
   return `${option.label}${setting ? ` ${setting.key.replace(/_/g, ' ')}` : ''}`
 }
+
+/** A request's prediction in a line of its settings. */
+export const predictionWords = (prediction: string) =>
+  prediction === 'vz' ? t('v-pred, zero terminal SNR') : prediction === 'v' ? 'v-pred' : prediction === 'eps' ? 'eps' : ''
