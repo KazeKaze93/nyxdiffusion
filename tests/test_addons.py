@@ -375,7 +375,7 @@ class SamplingAddonsTest(unittest.TestCase):
         self.assertIn("one of them", refused({"name": "x", "label": "X"}))
         self.assertIn("min <= default <= max", refused(dict(ZERO, settings={"a": {"default": 5, "min": 0, "max": 1}})))
         self.assertIn("its choices must hold its default", refused(dict(ZERO, settings={"a": {"default": "c", "choices": ["a"]}})))
-        self.assertIn("\"place\" is model or guidance", refused(dict(ZERO, place="first")))
+        self.assertIn("\"place\" is model, guidance, prompt, conditioning, start, end, picture.", refused(dict(ZERO, place="first")))
 
     def test_code_needs_its_permission_and_trust(self):
         refused = self.works.answer_addon_stage(self.addon([CODE], DOUBLE))
