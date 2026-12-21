@@ -10,7 +10,7 @@
 
 它是一个 Windows 桌面应用，带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
 
-它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image 和 FLUX.2 klein。
+它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.2 klein 和 Qwen-Image 2.1。
 
 ![一页八张草稿，选中了三张，其中一张已精修并修正，另一张加了文字](docs/images/hero.jpg)
 
@@ -87,11 +87,11 @@
 |---|---|
 | 系统 | Windows 10 或 11，64 位。Linux 上可以构建应用，尚未试过；没有 macOS 应用 |
 | 显卡 | NVIDIA，GTX 16xx / RTX 20xx 或更新（CUDA 13 已不支持 GTX 10xx 及更早的显卡）。暂不支持 AMD、Intel 和仅用处理器 |
-| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image 和 FLUX.2 klein 最好有 12 GB 或更多，用它们的 `.gguf` 文件可以更少 |
+| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.2 klein 和 Qwen-Image 2.1 最好有 12 GB 或更多，用它们的 `.gguf` 文件可以更少 |
 | 驱动 | NVIDIA 580 分支或更新的驱动 |
 | 内存 | 16 GB；较大的模型最好 32 GB |
 | 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
-| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image 和 FLUX.2 klein 4B 与 9B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
+| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.2 klein 4B 与 9B 和 Qwen-Image 2.1，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于精修后细修局部。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
@@ -173,6 +173,7 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
   | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 步，CFG 4.5，`euler`，`simple` |
   | Z-Image | `qwen_3_4b...` | `ae` | 25 步，CFG 4，`res_multistep`，`simple`；文件名含 `turbo` 时：8 步，CFG 1 |
   | FLUX.2 klein 4B 与 9B | 4B 用 `qwen_3_4b...`，9B 用 `qwen_3_8b...`（按文件头区分） | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
+  | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 步，CFG 1，`euler`，`simple`；文件名含 `turbo` 时：8 步 |
 
   全部为 1024 × 1024。FLUX.2 有自己的调度，由图片尺寸决定，所以不使用表单里的调度器。
 - **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。GGUF 模型在磁盘和内存中更小，但不更快。
@@ -369,7 +370,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Repaint** | NyxDiffusion 自带：用画笔涂抹任意位置，写下那里应该是什么，模型只重绘这一处，生成多个变体。这一处之外什么都不变。 |
 | **Extend** | NyxDiffusion 自带：在任意一侧扩大图片，模型会按已有内容画出新的边缘。 |
 | **Redraw** | NyxDiffusion 自带：用新的词把整张图重画一遍，生成多个变体。 |
-| **Change** | 由能读懂图片的编辑模型按文字修改图片（`make it night`、`a denim jacket instead of the sweater`）：FLUX.2 klein、Qwen-Image-Edit 或 FLUX.1 Kontext，生成多个变体。在 16 GB 显卡上，一个变体用时：klein 4B 7–9 秒，klein 9B 11–13 秒，Kontext（fp8）约 35 秒，Qwen-Image-Edit 2511（int8）60–85 秒，后者最能保持图片其余部分不变。 `Other pictures` 可从托盘再加最多两张图片，模型会在旁读取，即文字中的图片 2 和 3（`put her in the room of picture 2`）：klein 和 Kontext 把它们作为更多参考，Qwen-Image-Edit 作为它的第二、第三张图片。每多一张图片都会增加时间：两张时 klein 4B 用了 11 秒，Kontext 65 秒，Qwen-Image-Edit 128 秒。 `Character sheet` 从正面、四分之三侧、侧面和背面画出角色，再用 `Lay the views out as one sheet` 把四个视图并排排成一张新图片：klein 9B 约 35 秒，Qwen-Image-Edit 约 190 秒。 |
+| **Change** | 由能读懂图片的编辑模型按文字修改图片（`make it night`、`a denim jacket instead of the sweater`）：FLUX.2 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext，生成多个变体。在 16 GB 显卡上，一个变体用时：klein 4B 7–9 秒，klein 9B 11–13 秒，Kontext（fp8）约 35 秒，Qwen-Image-Edit 2511（int8）60–85 秒，后者最能保持图片其余部分不变。 `Other pictures` 可从托盘再加最多两张图片，模型会在旁读取，即文字中的图片 2 和 3（`put her in the room of picture 2`）：klein 和 Kontext 把它们作为更多参考，Qwen-Image-Edit 作为它的第二、第三张图片。每多一张图片都会增加时间：两张时 klein 4B 用了 11 秒，Kontext 65 秒，Qwen-Image-Edit 128 秒。 `Character sheet` 从正面、四分之三侧、侧面和背面画出角色，再用 `Lay the views out as one sheet` 把四个视图并排排成一张新图片：klein 9B 约 35 秒，Qwen-Image-Edit 约 190 秒。 |
 | **Relight** | NyxDiffusion 自带：在转盘上设光源（方向、高度、颜色、强度、环境光），不经过模型立即显示在图上，并保存为一个版本。随后 `Finish` 把这道光做得真实可信，给出多个变体：用编辑模型，保留图片只加上光；或用 IC-Light，在这道光下重新画出图片（有自己的阴影和光斑，SD 1.5 的画风）。在 16 GB 显卡上 IC-Light 一个变体约 7 秒。 `Add a light` 可再加最多两个光源，各有自己的方向、颜色和强度（暖色主光加冷色轮廓光）：编辑模型会收到全部光源的描述，klein 9B 用 9–21 秒把人物左侧照成橙色、右侧照成蓝色；IC-Light 只跟随第一个光源，其余几乎看不出。 `Paint light` 可用当前所设光源的颜色在图上手绘光：预览在那里发光，编辑模型会收到手绘光晕的描述（klein 9B，15 秒），IC-Light 以它为起点（可能围绕光重画整个场景）。 使用 IC-Light 的 `fbc` 文件时，则在 `Background` 中从托盘选一张图片：人物被抠出放到那张图上，并按它的光照被照亮（6–9 秒）。 |
 | **Adjust** | NyxDiffusion 自带：不经过模型的色彩和色调调整。见 [Adjust](#adjust)。 |
 | **Frame** | 裁切、拉直、旋转和翻转，不用模型；`Fit the subject` 把网站需要的比例的裁切框放到人物或脸上。 |
@@ -655,11 +656,11 @@ Settings › `Look` 中它旁边的 `Language` 用来选择页面语言：Englis
 
 - Compose 不能编辑卡包。
 - 参考图：没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
-- 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（只有 Qwen-Image-Edit，用于编辑）。它们不会被列出。
+- 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（Qwen-Image 2.1，以及用于编辑的 Qwen-Image-Edit）。它们不会被列出。
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video 0.9.x；不支持 Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、Wan VACE 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过（[ROADMAP](docs/ROADMAP.md)，第 6 波）；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题

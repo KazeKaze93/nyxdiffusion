@@ -4463,6 +4463,7 @@
   "Shift (empty: the model’s)": "Shift（留空：模型自带）",
   "shift {0}": "shift {0}",
   "v-pred, zero terminal SNR": "v-pred，zero terminal SNR",
-  "What the checkpoint was trained to predict, when its file does not say.": "大模型训练时预测的内容，用于文件未注明时。"
+  "What the checkpoint was trained to predict, when its file does not say.": "大模型训练时预测的内容，用于文件未注明时。",
+  "Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on Qwen-Image 2.1.": "画面分区目前适用于 SDXL、Anima、Z-Image 和 FLUX.2 Klein，暂不支持 Qwen-Image 2.1。"
  }
 }
