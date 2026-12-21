@@ -5,6 +5,7 @@ import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
 import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
 import { chooseMotion, storedMotion, type Motion } from '@/lib/motion'
+import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, type Splash } from '@/lib/splash'
 import { cn } from '@/lib/utils'
 
 const BUILT_IN: [string, string][] = [
@@ -148,13 +149,68 @@ function MotionChoice() {
   )
 }
 
-/** How the page looks: its language, its theme and how much it moves. */
+const SPLASHES: [Splash, string][] = [
+  ['list', t('Steps in a list')],
+  ['ring', t('A ring round the sign')],
+  ['path', t('A path of parts')],
+]
+
+const FIGURES: [Figure, string][] = [
+  ['spark', t('A spark')],
+  ['moon', t('The moon of the sign')],
+  ['none', t('Nothing')],
+]
+
+/** The app's own start page: how it shows the steps of a start, and what runs along its line. */
+function StartChoice() {
+  const [splash, setSplash] = useState<Splash>(storedSplash)
+  const [figure, setFigure] = useState<Figure>(storedFigure)
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-md font-semibold">{t('The start')}</h3>
+      <div role="radiogroup" aria-label={t('The start')} className="flex max-w-md flex-col gap-0.5">
+        {SPLASHES.map(([id, label]) => (
+          <Choice
+            key={id}
+            checked={splash === id}
+            onPick={() => {
+              setSplash(id)
+              chooseSplash(id)
+            }}
+          >
+            {label}
+          </Choice>
+        ))}
+      </div>
+      <h4 className="mt-2 text-sm font-semibold">{t('Along the line')}</h4>
+      <div role="radiogroup" aria-label={t('Along the line')} className="flex max-w-md flex-col gap-0.5">
+        {FIGURES.map(([id, label]) => (
+          <Choice
+            key={id}
+            checked={figure === id}
+            onPick={() => {
+              setFigure(id)
+              chooseFigure(id)
+            }}
+          >
+            {label}
+          </Choice>
+        ))}
+      </div>
+      <p className="max-w-md text-xs text-muted-foreground">
+        {t('How the app shows the engine starting, from its next start. Under less motion the light stands still.')}</p>
+    </section>
+  )
+}
+
+/** How the page looks: its language, its theme, how much it moves and how the app's start looks. */
 export function LookSection() {
   return (
     <div className="flex flex-col gap-6">
       <LanguageChoice />
       <ThemeChoice />
       <MotionChoice />
+      <StartChoice />
     </div>
   )
 }

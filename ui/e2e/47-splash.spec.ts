@@ -12,12 +12,12 @@ const SPLASH = new URL('../../app/splash/index.html', import.meta.url).href
 const styleOf = (locator: import('@playwright/test').Locator, name: string) =>
   locator.evaluate((element, name) => (globalThis as unknown as { getComputedStyle: (of: unknown) => Record<string, string> }).getComputedStyle(element)[name], name)
 
-type Fake = { look?: [string, string]; failed?: string; configured?: boolean }
+type Fake = { look?: string[]; failed?: string; configured?: boolean; lines?: string[] }
 
 async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
     const calls: [string, unknown][] = []
-    const lines = ['Loading the core', 'RuntimeError: CUDA out of memory.']
+    const lines = fake.lines ?? ['Loading the core', 'RuntimeError: CUDA out of memory.']
     const global = globalThis as unknown as Record<string, unknown>
     global.__calls = calls
     global.__TAURI__ = {
@@ -55,10 +55,130 @@ test('the start page takes the look of the engine page: light, and still with le
   // Dark text on the orange: the page's primary-foreground, not white.
   const card = await styleOf(page.locator('#start'), 'backgroundColor')
   expect(card).toBe('rgb(255, 255, 255)')
-  // With less motion a step's card only fades in, shorter, and the running segment stands.
+  // With less motion a step's card only fades in, shorter, and the figure stands still.
   expect(await styleOf(page.locator('#start'), 'animationName')).toBe('fade')
   expect(await styleOf(page.locator('#start'), 'animationDuration')).toBe('0.12s')
-  expect(await styleOf(page.locator('#start .line span'), 'animationName')).toBe('none')
+  await expect(page.locator('#figure')).toHaveClass(/roam/)
+  expect(await styleOf(page.locator('#figure'), 'animationName')).toBe('none')
+  expect(await styleOf(page.locator('#figure .spark-figure'), 'animationName')).toBe('none')
+  expect(await styleOf(page.locator('#stages li.now .sign'), 'animationName')).toBe('none')
+})
+
+// Lines as the engine and uv write them (app/splash/splash.js reads its steps from them).
+const ENGINE = ['[INFO] Detail log: D:/Nyx/Engine/comfyui_detail.log', '[INFO] Total VRAM 16275 MB', '[INFO] Adding extra search path checkpoints D:/Models/StableDiffusion']
+const INSTALL = ['uv python install 3.12', 'uv venv', 'uv pip sync', 'Resolved 37 packages']
+for (let i = 0; i < 37; i++) INSTALL.push(`   Downloading package-${i}`)
+for (let i = 0; i < 14; i++) INSTALL.push(`   Downloaded package-${i}`)
+
+const steps = (page: Page) => page.locator('#stages li:not([hidden])')
+
+test('a start without an install shows the steps of the engine itself, read from its lines', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system', 'list', 'moon'], configured: true, lines: ENGINE })
+  await page.goto(SPLASH + '#start')
+  await expect(steps(page)).toHaveText(['Waking the graphics card', 'Finding your models', 'Loading the tools', 'Opening the page'])
+  await expect(page.locator('#stages li.done:not([hidden])')).toHaveText(['Waking the graphics card'])
+  await expect(page.locator('#stages li.now')).toHaveText('Finding your models')
+  // The step at work has its line, and its share is not known: the moon runs to and fro on it.
+  const line = page.locator('#stages li.now .step-line')
+  await expect(line).toBeVisible()
+  await expect(line).toHaveClass(/roam/)
+  await expect(line.locator('#figure')).toHaveClass(/roam/)
+  await expect(page.locator('#figure .moon-figure')).toBeVisible()
+  await expect(page.locator('#figure .spark-figure')).toBeHidden()
+  // With a figure the running segment is hidden: the figure is what runs.
+  await expect(line.locator('i')).toBeHidden()
+  // Step 2 of 4, half done: 37.5% of the whole start.
+  await expect(page.locator('#progress')).toHaveAttribute('aria-valuenow', '38')
+  await expect(page.locator('#progress')).toHaveAttribute('aria-valuetext', 'Finding your models')
+  // The list has no ring and no big name; those are the other looks'.
+  await expect(page.locator('.ring-box')).toBeHidden()
+  await expect(page.locator('#now-name')).toBeHidden()
+})
+
+test('an install shows its steps first, with the packages counted and the figure at their share', async ({ page }) => {
+  await withShell(page, { look: ['light', 'system', 'list', 'spark'], configured: true, lines: INSTALL })
+  await page.goto(SPLASH + '#start')
+  await expect(steps(page)).toHaveCount(9)
+  await expect(page.locator('#stages li.done:not([hidden])')).toHaveCount(3)
+  await expect(page.locator('#stages li.now .name')).toHaveText('Downloading the packages')
+  await expect(page.locator('#download-count')).toHaveText('14 of 37')
+  const line = page.locator('#stages li.now .step-line')
+  await expect(line).not.toHaveClass(/roam/)
+  await expect(line.locator('i')).toHaveAttribute('style', /width: 37\.8%/)
+  await expect(page.locator('#figure')).not.toHaveClass(/roam/)
+  await expect(page.locator('#figure')).toHaveAttribute('style', /left: 37\.8%/)
+  await expect(page.locator('#figure .spark-figure')).toBeVisible()
+  // Only the step at work has a line; the waiting ones are plain rows.
+  await expect(page.locator('#stages .step-line:visible')).toHaveCount(1)
+})
+
+test('the path shows the steps as parts, the done ones full, and the figure where the whole start is', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system', 'path', 'spark'], configured: true, lines: ENGINE })
+  await page.goto(SPLASH + '#start')
+  await expect(page.locator('#step-of')).toHaveText('Step 2 of 4')
+  await expect(page.locator('#now-name')).toHaveText('Finding your models')
+  await expect(page.locator('#stages')).toHaveAttribute('style', /--parts: 4/)
+  await expect(page.locator('#stages .step-line:visible')).toHaveCount(4)
+  await expect(page.locator('#stages li.done:not([hidden]) .step-line i')).toHaveAttribute('style', /width: 100%/)
+  await expect(page.locator('#stages > #figure')).toHaveAttribute('style', /left: 37\.5%/)
+  await expect(page.locator('#figure')).not.toHaveClass(/roam/)
+  await expect(page.locator('#figure .spark-figure')).toBeVisible()
+  // Four parts have room for their names.
+  await expect(page.locator('#stages li.now .name')).toBeVisible()
+})
+
+test('the path of an install hides the names of its nine parts and counts the packages in the big name', async ({ page }) => {
+  await withShell(page, { look: ['light', 'system', 'path', 'moon'], configured: true, lines: INSTALL })
+  await page.goto(SPLASH + '#start')
+  await expect(page.locator('#step-of')).toHaveText('Step 4 of 9')
+  await expect(page.locator('#now-name')).toHaveText(/^Downloading the packages\s+14 of 37$/)
+  await expect(page.locator('#stages')).toHaveClass(/many/)
+  await expect(page.locator('#stages li.now .name')).toBeHidden()
+  // No part but the one at work runs: a step that was at work before the lines came is reset.
+  await expect(page.locator('#stages .step-line.roam')).toHaveCount(0)
+})
+
+test('the ring fills with the whole start and carries the figure on its rim', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system', 'ring', 'moon'], configured: true, lines: ENGINE })
+  await page.goto(SPLASH + '#start')
+  await expect(page.locator('.ring-box')).toBeVisible()
+  await expect(page.locator('#stages')).toBeHidden()
+  await expect(page.locator('#now-name')).toHaveText('Finding your models')
+  await expect(page.locator('#ring-fill')).toHaveAttribute('style', /stroke-dashoffset: 62\.5/)
+  await expect(page.locator('#orbit > #figure')).toBeVisible()
+  await expect(page.locator('#orbit')).toHaveAttribute('style', /rotate\(135deg\)/)
+})
+
+test('no figure leaves the running segment on the step at work', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system', 'list', 'none'], configured: true, lines: ENGINE })
+  await page.goto(SPLASH + '#start')
+  await expect(page.locator('#stages li.now')).toHaveText('Finding your models')
+  await expect(page.locator('#figure')).toBeHidden()
+  await expect(page.locator('#stages li.now .step-line i')).toBeVisible()
+  expect(await styleOf(page.locator('#stages li.now .step-line i'), 'animationName')).toBe('run')
+})
+
+test('an older shell that says only the theme and motion gets the list with the spark', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system'], configured: true, lines: ENGINE })
+  await page.goto(SPLASH + '#start')
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-splash', 'list')
+  await expect(root).toHaveAttribute('data-figure', 'spark')
+  await expect(page.locator('#figure .spark-figure')).toBeVisible()
+})
+
+test('an install about to begin shows its steps before its first line', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system'], configured: true, lines: [] })
+  await page.addInitScript(() => {
+    const shell = (globalThis as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__
+    const own = shell.core.invoke
+    shell.core.invoke = async (command: string, args?: unknown) =>
+      command === 'engine_status' ? { phase: 'starting', message: "Installing NyxDiffusion's own Python: once, 3 GB", lines: [] } : own(command, args)
+  })
+  await page.goto(SPLASH + '#start')
+  await expect(steps(page)).toHaveCount(4)
+  await expect(steps(page)).toHaveCount(9, { timeout: 4000 })
+  await expect(page.locator('#stages li.now .name')).toHaveText("NyxDiffusion's own Python")
 })
 
 test('a shell that cannot say the look leaves the start page dark', async ({ page }) => {
@@ -94,21 +214,36 @@ test('a failure is one card: its title, the cause in words, start again, and the
   await expect(card).toBeHidden()
 })
 
-test('the engine page tells the shell its theme and motion, once and on each change', async ({ page }) => {
+test('the engine page tells the shell its theme, motion and the look of the start, once and on each change', async ({ page }) => {
   await withShell(page, {})
   await open(page)
-  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual({ theme: 'dark', motion: 'system' })
+  const look = (theme: string, motion: string, splash = 'list', figure = 'spark') => ({ theme, motion, splash, figure })
+  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('dark', 'system'))
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('radio', { name: 'Light' }).click()
-  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual({ theme: 'light', motion: 'system' })
+  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'system'))
   await page.getByRole('radio', { name: 'None' }).click()
-  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual({ theme: 'light', motion: 'none' })
+  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none'))
+  // The start: the list with a spark by default, then a ring with the moon of the sign.
+  const start = page.getByRole('radiogroup', { name: 'The start' })
+  await expect(start.getByRole('radio', { name: 'Steps in a list' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('radiogroup', { name: 'Along the line' }).getByRole('radio', { name: 'A spark' })).toHaveAttribute('aria-checked', 'true')
+  await start.getByRole('radio', { name: 'A ring round the sign' }).click()
+  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none', 'ring'))
+  await page.getByRole('radiogroup', { name: 'Along the line' }).getByRole('radio', { name: 'The moon of the sign' }).click()
+  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none', 'ring', 'moon'))
+  await expect(page.locator('html')).toHaveAttribute('data-splash', 'ring')
+  await expect(page.locator('html')).toHaveAttribute('data-figure', 'moon')
+  // Kept for the next load of the page, which puts them on <html> again (lib/splash.ts).
+  expect(await page.evaluate("[localStorage.getItem('nyxdiffusion.splash'), localStorage.getItem('nyxdiffusion.figure')]")).toEqual(['ring', 'moon'])
   const told = (await calls(page, 'set_look')).length
   // The same look again tells nothing.
   await page.getByRole('radio', { name: 'None' }).click()
   await page.waitForTimeout(200)
   expect((await calls(page, 'set_look')).length).toBe(told)
-  // Back to dark for the tests after this one, which share the browser's storage.
+  // Back to dark and the defaults for the tests after this one, which share the browser's storage.
+  await page.getByRole('radio', { name: 'Steps in a list' }).click()
+  await page.getByRole('radio', { name: 'A spark' }).click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.getByRole('radio', { name: 'Like the system' }).last().click()
 })
