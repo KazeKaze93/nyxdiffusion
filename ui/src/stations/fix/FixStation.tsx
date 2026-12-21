@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
 import { currentBase } from '@/lib/theme'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
@@ -60,7 +60,7 @@ export function FixStation() {
   const opened = useStore((s) => !!s.session)
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
-    size: sizeOf(picture),
+    size: useVersionSize(picture, picture?.final),
     undo: undoMarks,
     redo: redoMarks,
     canUndo: marked > 0,

@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore as useWorks } from '@/store'
@@ -93,7 +93,7 @@ export function TextStation() {
   const steps = useStore((state) => state.session?.history ?? 0)
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
-    size: sizeOf(picture),
+    size: useVersionSize(picture, picture?.final),
     undo: () => void useStore.getState().undo(),
     canUndo: steps > 0,
     undoHint: t('Go back to the image before the last “Use as the image”'),

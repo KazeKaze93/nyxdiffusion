@@ -1,7 +1,7 @@
 import { useEffect, type DragEvent } from 'react'
 
 import { api as works } from '@/api'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
@@ -398,9 +398,11 @@ export function LetterStation() {
     if (files.length) void useWorks.getState().readFiles(files)
   }
 
+  // The size of what is lettered: the newest version with no lettering on it.
+  const size = useVersionSize(picture, picture?.clean)
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-cl-bg text-cl-text" onDropCapture={takeIn}>
-      <TopBar seed={String(picture?.params.seed ?? '')} size={sizeOf(picture)} />
+      <TopBar seed={String(picture?.params.seed ?? '')} size={size} />
       <div className="flex min-h-0 flex-1">
         <ToolRail />
         <div className="flex min-w-0 flex-1 flex-col">

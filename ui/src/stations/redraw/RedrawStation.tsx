@@ -7,7 +7,7 @@ import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/controls'
 import { cardTitle, tokensOf } from '@/lib/tokens'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -155,7 +155,7 @@ export function RedrawStation() {
   useUnkept(t('Redraw has variants you have not kept'), variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
-    size: sizeOf(picture),
+    size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
