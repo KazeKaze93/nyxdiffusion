@@ -538,7 +538,8 @@ const PictureTile = memo(function PictureTile({
             {t('Making…')}</span>
         )}
         {!making && waiting && (
-          <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
+          // At the foot, right: the card's name and words at the top stay readable.
+          <span data-waiting className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
         )}
       </button>
       {/* A card without a picture offers to make it, over the foot of the tile; beside the tile's

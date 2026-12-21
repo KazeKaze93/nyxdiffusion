@@ -8,7 +8,7 @@ import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Slider, Switch, ToggleGroup } from '@/components/ui/controls'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -328,7 +328,7 @@ export function RepaintStation() {
   useUnkept(t('Repaint has strokes you have not kept'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
-    size: sizeOf(picture),
+    size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),

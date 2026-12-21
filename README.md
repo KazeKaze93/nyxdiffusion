@@ -280,7 +280,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 
 ## The tray and the large view
 
-![A picture large: what is known of it at the left, what can be done at the right](docs/images/viewer.jpg)
+![A picture large: one bar under it with what can be done, and how it was made opened above the bar](docs/images/viewer.jpg)
 
 The tray at the bottom holds the pictures in work, in groups by how far along the path they have come, each with its count: `draft`, `finished`, `fixed`. Statistics, Settings, Civitai, Merge and Add-ons have no tray: they give its height back. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
 
@@ -432,7 +432,7 @@ Every section can be hidden for a moment with its eye, and reset. Every `Keep` i
 
 ## Letter
 
-![Letter: a speech bubble, a caption and a sound effect placed on a finished picture](docs/images/letter.jpg)
+![Letter: a caption and a sound effect placed on a finished picture](docs/images/letter.jpg)
 
 A picked picture is sent to Letter from the tray (`Letter` in the panel above a picture there, or `Letter` in the rail). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
 
@@ -521,7 +521,7 @@ Each model has a licence of its own, and NyxDiffusion downloads none of them: Hu
 
 ## Compare: sheets with axes
 
-![A sheet with axes: three outfit cards across, three kinds of light down, one seed](docs/images/compare.jpg)
+![A sheet with axes: three hats and nothing added across, three emotions down, one seed](docs/images/compare.jpg)
 
 Every picture of such a sheet has the same seed and the same settings, and differs from the others only by its place on one or two named axes.
 
