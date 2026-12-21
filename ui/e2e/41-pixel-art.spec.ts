@@ -28,6 +28,13 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   await expect(sized(page)).toHaveText('512 × 768 px')
   const shown = page.getByRole('img', { name: 'The picture as pixel art' })
   await expect(shown).toBeVisible()
+  // `\` held: the picture as it was, at the same scale; let go, the pixel art again.
+  await page.keyboard.down('\\')
+  await expect(page.getByRole('img', { name: 'The picture as it was' })).toBeVisible()
+  await expect(shown).toHaveCount(0)
+  await page.keyboard.up('\\')
+  await expect(shown).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Hold to see the picture' })).toHaveAttribute('title', 'Or hold the \\ key')
   expect(await shown.evaluate((image) => [(image as unknown as Natural).naturalWidth, (image as unknown as Natural).naturalHeight])).toEqual([64, 96])
 
   // One pixel each: the small picture's size.

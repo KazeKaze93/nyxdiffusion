@@ -1249,7 +1249,7 @@ export function ComposeStation() {
                     <span className="tabular-nums text-foreground">{cards.length}</span>
                     {cards.length > 0 && (
                       <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
-                        {t('Take all out')}</button>
+                        {t('Remove all cards')}</button>
                     )}
                   </div>
                   {cards.length === 0 ? (

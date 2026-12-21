@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Finds, ReferenceCard, Stroke } from '@/types'
 import { t } from '@/lib/i18n'
+import { useHoldKey } from '@/lib/holdKey'
 
 /** The buttons of Find, and what each makes a mask of. */
 const FIND_NAMES: Record<Finds, string> = { face: t('Faces'), hand: t('Hands'), body: t('Bodies'), figure: t('Figure'), background: t('Background') }
@@ -398,6 +399,8 @@ export function RepaintStation() {
     drawing.current = false
   }
 
+  // `\` held shows the picture, as the button under it does.
+  useHoldKey(setOriginal, !!shown)
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
@@ -541,6 +544,7 @@ export function RepaintStation() {
             <button
               type="button"
               disabled={!shown}
+              title={t('Or hold the \\ key')}
               onPointerDown={() => setOriginal(true)}
               onPointerUp={() => setOriginal(false)}
               onPointerLeave={() => setOriginal(false)}
@@ -660,7 +664,7 @@ export function RepaintStation() {
           )}
           {finds.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('Find')}</span>
+              <span className="text-xs text-muted-foreground">{t('Find by itself')}</span>
               {finds.map((what) => (
                 <button
                   key={what}
@@ -840,7 +844,7 @@ export function RepaintStation() {
                 ? !donor
                   ? t('Choose a picture to take the face from, or add one.')
                   : strokes.length === 0 && !mask
-                    ? t('Mark the face to change: Find › Faces, a click on it, or the brush.')
+                    ? t('Mark the face to change: Find by itself › Faces, a click on it, or the brush.')
                     : t('The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.')
               : strokes.length === 0 && !mask
                 ? t('Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.')
