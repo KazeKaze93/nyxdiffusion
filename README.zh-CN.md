@@ -603,7 +603,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 Settings › `Look` 中的 `Theme` 用来选择页面主题：`Like the system`（跟随 Windows、macOS 或浏览器的深色/浅色，并随之变化）、`Dark`（默认）或 `Light`，以及其他人制作的主题。选择保存在浏览器中，各个站点（包括 Letter 和 Fix）都会跟随。
 
-Settings › `Look` 中的 `Motion` 决定页面有多少动效：`Like the system`（跟随系统的减少动态效果设置）、`Less`（短暂动效，不会有自行运动的部分）或 `None`。选择保存在浏览器里。
+Settings › `Look` 中的 `Motion` 决定页面有多少动效：`Like the system`（跟随系统的减少动态效果设置）、`Less`（短暂动效，不会有自行运动的部分）或 `None`。选择保存在浏览器里。应用自己的页面（设置、启动引擎、出错）会沿用页面上次的主题和动效。
 
 自己的主题是数据文件夹 `themes/` 中的一个 `.json` 文件（Settings › `Look` 会显示位置），或者放在已启用附加组件的 `themes/` 文件夹中：`{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`。`base` 是它所基于的内置主题；`tokens` 修改页面的部分颜色，每个值可以是十六进制颜色，或页面自己的写法（`142 69% 58%`：色相、饱和度、亮度）。名称取自 `ui/src/index.css`，去掉 `--`：`background`、`foreground`、`card`、`popover`、`primary`、`primary-foreground`、`secondary`、`muted`、`muted-foreground`、`accent`、`border`、`input`、`ring`、`destructive`、`warning`、`chosen`、`found`、`mask`、`region-1` 到 `region-4`、`cat-0` 到 `cat-29`、表面 `rail`、`sunken`、`raised`、`selected`、状态 `success`、`disabled`、`progress` 等。文件中的其他内容都会被忽略：主题设置颜色，也可以带来声音。磁盘上修改过的文件会在下次打开列表时重新读取。
 

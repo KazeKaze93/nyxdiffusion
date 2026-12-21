@@ -337,6 +337,29 @@ fn set_language(app: AppHandle, state: tauri::State<AppState>, code: String) {
     renew_tray(&app);
 }
 
+/// The page's look as the app's own page takes it: `dark` or `light` (the system already asked)
+/// and the motion setting, `system`, `less` or `none`. Anything else is the default.
+fn look_of(text: &str) -> (String, String) {
+    let mut words = text.split_whitespace();
+    let theme = if words.next() == Some("light") { "light" } else { "dark" };
+    let motion = words.next().filter(|motion| matches!(*motion, "less" | "none")).unwrap_or("system");
+    (theme.to_string(), motion.to_string())
+}
+
+/// From the engine's page: its theme and motion, kept so the app's own page (the setup, the
+/// start and a failure) looks the same at the next start.
+#[tauri::command]
+fn set_look(state: tauri::State<AppState>, theme: String, motion: String) {
+    let (theme, motion) = look_of(&format!("{theme} {motion}"));
+    let _ = std::fs::write(state.places.root.join("look.txt"), format!("{theme} {motion}"));
+}
+
+/// For the app's own page: the look the engine's page had last.
+#[tauri::command]
+fn look(state: tauri::State<AppState>) -> (String, String) {
+    look_of(&std::fs::read_to_string(state.places.root.join("look.txt")).unwrap_or_default())
+}
+
 #[derive(Serialize)]
 struct WordsAnswer {
     code: String,
@@ -586,6 +609,8 @@ fn main() {
             copy_text,
             page_state,
             set_language,
+            set_look,
+            look,
             words,
             update_state,
             update_check,
@@ -594,4 +619,20 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("NyxDiffusion could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::look_of;
+
+    #[test]
+    fn the_look_is_read_with_defaults_for_anything_else() {
+        let pair = |theme: &str, motion: &str| (theme.to_string(), motion.to_string());
+        assert_eq!(look_of("light less"), pair("light", "less"));
+        assert_eq!(look_of("dark none\n"), pair("dark", "none"));
+        assert_eq!(look_of("light"), pair("light", "system"));
+        assert_eq!(look_of(""), pair("dark", "system"));
+        assert_eq!(look_of("purple fast"), pair("dark", "system"));
+        assert_eq!(look_of("LIGHT less"), pair("dark", "less"));
+    }
 }

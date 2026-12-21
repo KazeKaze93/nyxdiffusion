@@ -413,7 +413,6 @@
   "-\nFreeU\nPAG": "-\nFreeU\nPAG",
   "-1: a random one; the variants take the seeds after it.": "-1: случайный; варианты берут сиды следом за ним.",
   ", and open this station again. The text on the right works without them.": ", и снова откройте эту станцию. Текст справа работает и без них.",
-  ", or in an add-on’s themes folder.": ", или в папке тем дополнения.",
   ", the made ones made again": ", готовые — заново",
   ": above 1.5x the panel looks soft. Zoom out or use a larger image.": ": выше 1.5x панель выглядит мягкой. Уменьшите масштаб или возьмите картинку крупнее.",
   ": its pictures are made whole at once.": ": картинки здесь делаются сразу целиком.",
@@ -716,7 +715,6 @@
   "A step list found from the shape of the sampling path (GITS): good pictures in 10 to 20 steps.": "Список шагов, найденный по форме пути сэмплинга (GITS): хорошие картинки за 10–20 шагов.",
   "A symbol drawn in the area: a heart, a star, a drop and the like.": "Значок в области: сердечко, звёздочка, капля и тому подобное.",
   "A text shorter than the old one is spread towards the old width: spacing first, then wider letters": "Текст короче старого растягивается к старой ширине: сначала интервалами, потом более широкими буквами",
-  "A theme of your own is a .json file of colours": "Своя тема — это файл .json с цветами",
   "A tiled finish cannot go with a LoRA in a region.": "Доводка по плиткам не сочетается с LoRA в области.",
   "A tiled finish cannot go with a pose kept in finishing: turn one of them off.": "Доводка по плиткам не сочетается с сохранением позы в доводке: выключите что-то одно.",
   "A tiled finish cannot go with HyperTile, which tiles the attention itself.": "Доводка по плиткам не сочетается с HyperTile, который сам делит внимание на плитки.",
@@ -1810,7 +1808,7 @@
   "left shoulder": "левое плечо",
   "left wrist": "левое запястье",
   "left)": ")",
-  "Less": "Свернуть",
+  "Less": "Меньше",
   "Letter": "Надписи",
   "Letter edges are torn": "Края букв рваные",
   "Letter every new image while it is generated": "Подписывать каждую новую картинку при генерации",
@@ -4331,12 +4329,14 @@
   "{0} × {1}": "{0} × {1}",
   "Back to the whole picture": "Снова вся картинка",
   "Larger": "Крупнее",
-  "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "«Как в системе» следует её настройке уменьшения движения. «Less» оставляет короткие движения и останавливает то, что движется само; «None» останавливает всё.",
+  "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "«Как в системе» следует её настройке уменьшения движения. «Меньше» оставляет короткие движения и останавливает то, что движется само; «Нет» останавливает всё.",
   "The picture fits the canvas": "Картинка вписана в холст",
   "The picture is {0} × {1} pixels, shown at {2}%": "Картинка {0} × {1} пикселей, показана в {2}%",
   "Find by itself": "Найти само",
   "Remove all cards": "Убрать все карточки",
   "Or hold the \\ key": "Или удерживайте клавишу \\",
-  "Mark the face to change: Find by itself › Faces, a click on it, or the brush.": "Отметьте лицо для замены: Найти само › Лица, щелчок по нему или кисть."
+  "Mark the face to change: Find by itself › Faces, a click on it, or the brush.": "Отметьте лицо для замены: Найти само › Лица, щелчок по нему или кисть.",
+  "No theme of your own yet.": "Своих тем пока нет.",
+  "A theme of your own is a .json file of colours in {0}, or in an add-on’s themes folder. It shows here under the others.": "Своя тема — это файл .json с цветами в {0} или в папке themes дополнения. Она появится здесь, под остальными."
  }
 }
