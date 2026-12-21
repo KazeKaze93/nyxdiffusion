@@ -210,6 +210,9 @@ export const api = {
   },
   /** The whole picture drawn again with new words, as variants. */
   redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
+  /** A tool of Fix an add-on brings, on the picked picture `id`: its variants come as Repaint's. */
+  fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: number }) =>
+    post<{ job: Job }>('/fix/addon', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
   instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[]; each?: string[] }) =>
     post<{ job: Job }>('/fix/instruct', body),
