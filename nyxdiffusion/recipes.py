@@ -28,8 +28,8 @@ OLD_MARK = "nyxxworks-recipe"
 MAX_FILE = 512 * 1024
 MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
 MAX_CARDS = 40
-NUMBERS = ("width", "height", "steps", "cfg", "seed", "count")
-NAMES = ("sampler", "scheduler", "model")
+NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift")
+NAMES = ("sampler", "scheduler", "model", "prediction")
 # The rest of a request, kept as the request had it: regions of the frame, the sampling options,
 # a checkpoint mixed in, a second checkpoint for the last steps, guides and reference pictures.
 # What they mean to this host is judged when the recipe is used (Works.clean). Guides and
