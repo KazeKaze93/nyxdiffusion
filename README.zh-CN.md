@@ -103,7 +103,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容：
 
 1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……），也可以按 ComfyUI 的 `models` 文件夹排列（`checkpoints`、`loras`、`diffusion_models`……）：排列方式由文件夹本身判断。
-2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的卡包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。之后 NyxDiffusion 不再需要那个 ComfyUI。
+2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的卡包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的卡包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，起初全部勾选；`Add a folder…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
 3. 是否复制 NyxxWorks（NyxDiffusion 以前的名字）的图片、配方和笔记。
 
 被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3–4 GB；目前只支持 NVIDIA 显卡。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
@@ -148,7 +148,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 - 磁盘上有 TIPO 模型时，词下方的 `Write it out` 会把简短的词扩写：标签后补更多标签，句子后续写句子。你的词保持原样，Undo 可撤销，每按一次重新扩写。支持 TIPO 第一代（KBlueLeaf 的 TIPO-100M、TIPO-200M、TIPO-500M 及其微调版，来自 Hugging Face：`config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`），放在模型文件夹旁边的 `TIPO` 或 `PromptExpansion` 文件夹里；在 CPU 上几秒即可完成。请留意各模型的许可：TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
 - 图片在 PNG 文本里带着完整的提示词，所以在哪里都能打开。另一段 NyxDiffusion 自己的文本 `nyxdiffusion` 单独保存你的词和所用的卡片，这样另一个 NyxDiffusion 也能认出它们。
 
-卡包从哪里查找：`Library/style_grid`，即首次启动时复制的 ComfyUI 版 Style Grid 的卡包和缩略图；然后是 `Library/styles`，即手动放入的卡包。
+卡包从哪里查找：`Library/style_grid`，即首次启动时复制的 Style Grid 卡包和缩略图（来自 ComfyUI、A1111、Forge 或 reForge）；然后是 `Library/styles`，即手动放入的卡包。
 
 卡包只读不写。截图中的卡包是一个小型演示卡包，不随 NyxDiffusion 提供。
 
@@ -636,7 +636,7 @@ Settings › `Look` 中它旁边的 `Language` 用来选择页面语言：Englis
 | 图片及其索引、上次的设置、配方、参考卡片、预设、页面布局和已保存的布局 | 程序旁边的 `Library`，即数据文件夹（Linux 上在 `~/.local/share/NyxDiffusion` 中） |
 | 卡片的图片（选定的或生成的） | 数据文件夹的 `card_pictures/` |
 | 你自己的卡包 | `Library/styles` |
-| ComfyUI 版 Style Grid 的卡包和缩略图的副本 | `Library/style_grid` |
+| Style Grid 卡包和缩略图的副本，来自 ComfyUI 或 WebUI | `Library/style_grid` |
 | 引擎：它的 Python、核心的文件、预处理器的模型、文字工具的模型 | `Engine`，其中有 `Engine/preprocessors` 和 `Engine/textfix` |
 | 其他模型文件夹，来自复制过来的 ComfyUI 的 `extra_model_paths.yaml` | `Engine/extra_model_paths.yaml` |
 | 窗口和引擎的日志 | `Logs` |

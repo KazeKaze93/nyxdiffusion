@@ -89,6 +89,55 @@
     })
   }
 
+  // The installs to copy from, each with a box ticked at first.
+  var KINDS = { comfyui: 'ComfyUI', webui: 'A1111, Forge or reForge' }
+
+  function addSource(folder, kind) {
+    var list = $('sources')
+    var known = Array.prototype.some.call(list.querySelectorAll('input'), function (box) {
+      return box.value.toLowerCase() === folder.toLowerCase()
+    })
+    if (known) return
+    var item = document.createElement('li')
+    var label = document.createElement('label')
+    label.className = 'choice'
+    var box = document.createElement('input')
+    box.type = 'checkbox'
+    box.checked = true
+    box.value = folder
+    var what = document.createElement('span')
+    what.className = 'what'
+    var name = document.createElement('span')
+    name.className = 'kind'
+    name.textContent = T(KINDS[kind])
+    var path = document.createElement('span')
+    path.className = 'path'
+    path.textContent = folder
+    what.appendChild(name)
+    what.appendChild(path)
+    label.appendChild(box)
+    label.appendChild(what)
+    item.appendChild(label)
+    list.appendChild(item)
+    $('no-sources').hidden = true
+  }
+
+  function pickSource() {
+    var error = $('source-error')
+    var opening = tauri.dialog
+      ? tauri.dialog.open({ directory: true })
+      : invoke('plugin:dialog|open', { options: { directory: true } })
+    opening
+      .then(function (folder) {
+        if (!folder) return
+        return invoke('source_kind', { folder: folder }).then(function (kind) {
+          error.hidden = !!kind
+          if (kind) addSource(folder, kind)
+          else error.textContent = T('That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.')
+        })
+      })
+  }
+
   function setup(info) {
     show('setup')
     $('root').textContent = info.root
@@ -104,10 +153,15 @@
     }
     $('python-hint').textContent = hint
     fill($('models-root'), info.models, saved.models.root)
-    if (info.comfyui.length) {
-      $('comfyui-field').hidden = false
-      fill($('comfyui'), info.comfyui)
-    }
+    $('sources').innerHTML = ''
+    $('no-sources').hidden = false
+    $('source-error').hidden = true
+    info.comfyui.forEach(function (folder) {
+      addSource(folder, 'comfyui')
+    })
+    info.webui.forEach(function (folder) {
+      addSource(folder, 'webui')
+    })
     if (info.old_data.length && !info.library_has_data) {
       $('old-field').hidden = false
       fill($('old-data'), info.old_data)
@@ -120,11 +174,17 @@
     error.hidden = true
     button.disabled = true
     var copy = !$('old-field').hidden && $('copy-old').checked
-    var tools = !$('comfyui-field').hidden && $('copy-comfyui').checked
+    var tools = Array.prototype.filter
+      .call($('sources').querySelectorAll('input'), function (box) {
+        return box.checked
+      })
+      .map(function (box) {
+        return box.value
+      })
     invoke('save_setup', {
       setup: {
         models_root: $('models-root').value || '',
-        copy_tools_from: tools ? $('comfyui').value || '' : '',
+        copy_tools_from: tools,
         copy_from: copy ? $('old-data').value : '',
       },
     })
@@ -396,6 +456,7 @@
   })
 
   $('save').addEventListener('click', save)
+  $('pick-source').addEventListener('click', pickSource)
   $('pick-models').addEventListener('click', function () {
     pickInto($('models-root'))
   })

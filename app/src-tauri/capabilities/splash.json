@@ -8,6 +8,7 @@
     "dialog:allow-open",
     "allow-setup-info",
     "allow-save-setup",
+    "allow-source-kind",
     "allow-start-engine",
     "allow-engine-status",
     "allow-engine-lines",

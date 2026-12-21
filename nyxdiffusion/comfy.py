@@ -1638,14 +1638,16 @@ class ComfyHost(Host):
     def stylegrid(self):
         """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them, in the copy of
         its folder (STYLE_GRID): thumbnails/, a card's key naming its pack by the folder it is in
-        (data, imports or samples)."""
+        (data, imports or samples). Packs copied from a WebUI's Style Grid lie in the same folder,
+        their thumbnails named as there: webui/ for the WebUI's own folder, styles/ for the
+        extension's."""
         if not STYLE_GRID or not os.path.isdir(STYLE_GRID):
             return {}
         data = STYLE_GRID
         imports = os.path.join(data, "imports")
         samples = os.path.join(data, "samples")
         return {"folders": [os.path.join(data, "thumbnails")],
-                "roots": [["data", data], ["imports", imports], ["samples", samples]],
+                "roots": [["data", data], ["webui", data], ["styles", data], ["imports", imports], ["samples", samples]],
                 "bases": [data, imports, samples]}
 
     def _pose_model(self):

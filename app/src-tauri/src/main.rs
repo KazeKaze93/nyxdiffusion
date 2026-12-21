@@ -143,6 +143,8 @@ struct SetupInfo {
     configured: bool,
     settings: Settings,
     comfyui: Vec<String>,
+    /// WebUIs of the A1111 family with Style Grid, to copy its packs and thumbnails from.
+    webui: Vec<String>,
     models: Vec<String>,
     old_data: Vec<String>,
     library_has_data: bool,
@@ -173,6 +175,7 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
         settings: saved.map(|saved| saved.migrated().0).unwrap_or_default(),
         models: detect::model_folders(&comfyui),
         comfyui,
+        webui: detect::webui_folders(&places.code),
         old_data: detect::old_data(),
         library_has_data: detect::has_library(&places.library),
         python_size: python::DOWNLOAD_SIZE.to_string(),
@@ -185,9 +188,15 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
 #[derive(Deserialize)]
 struct Setup {
     models_root: String,
-    /// A ComfyUI install to copy the Style Grid's packs and the tools' models from, once; "": none.
-    copy_tools_from: String,
+    /// ComfyUI installs and WebUIs to copy the Style Grid's packs and the tools' models from, once.
+    copy_tools_from: Vec<String>,
     copy_from: String,
+}
+
+/// What a folder chosen on the set-up page to copy from is: "comfyui", "webui" or None.
+#[tauri::command]
+fn source_kind(folder: String) -> Option<&'static str> {
+    detect::source_kind(&PathBuf::from(folder.trim()))
 }
 
 #[tauri::command]
@@ -199,9 +208,9 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
     let Some(layout) = detect::model_layout(&PathBuf::from(&models_root)) else {
         return Err("Choose a model folder structured like Stability Matrix's shared models or ComfyUI's models folder.".into());
     };
-    let tools_from = setup.copy_tools_from.trim().to_string();
-    if !tools_from.is_empty() && !detect::is_comfyui(&PathBuf::from(&tools_from)) {
-        return Err("That folder is not ComfyUI: it has no main.py and no comfy folder.".into());
+    let tools_from: Vec<String> = setup.copy_tools_from.iter().map(|folder| folder.trim().to_string()).filter(|folder| !folder.is_empty()).collect();
+    if tools_from.iter().any(|folder| detect::source_kind(&PathBuf::from(folder)).is_none()) {
+        return Err(detect::NOT_A_SOURCE.into());
     }
     let state = app.state::<AppState>();
     let (mut saved, _) = settings::load(&state.places.settings).unwrap_or_default().migrated();
@@ -220,13 +229,13 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
         state.places.note(&format!("copied {copied} files of the library from {from}"));
         said = format!("{copied} files copied from {from}.");
     }
-    if !tools_from.is_empty() {
+    for from in tools_from {
         let folders = state.places.tool_folders();
-        let source = PathBuf::from(&tools_from);
-        let copied = tauri::async_runtime::spawn_blocking(move || detect::copy_from_comfyui(&source, &folders))
+        let source = PathBuf::from(&from);
+        let copied = tauri::async_runtime::spawn_blocking(move || detect::copy_from_source(&source, &folders))
             .await
             .map_err(|error| error.to_string())??;
-        state.places.note(&format!("copied {copied} files of the Style Grid and the tools from {tools_from}"));
+        state.places.note(&format!("copied {copied} files of the Style Grid and the tools from {from}"));
     }
     state.places.note(&format!("settings saved: models {} ({})", saved.models.root, saved.models.layout));
     Ok(said)
@@ -605,6 +614,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             setup_info,
             save_setup,
+            source_kind,
             start_engine,
             engine_status,
             engine_lines,
