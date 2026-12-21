@@ -85,6 +85,13 @@ FAMILIES = {
                    "defaults": {"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
                    "named": [("base", {"steps": 20, "cfg": 5.0})], "sigmas": "flux2",
                    "by_width": ("txt_in.weight", {12288: {"encoder": ("qwen_3_8b",)}})},
+    # Qwen-Image 2.1: its text goes in through a norm of its own (txt_in.text_norm), its latent
+    # has 64 channels; read by the whole Qwen3-VL 8B, which also sees the reference pictures of
+    # an edit (TextEncodeQwenImage21). Turbo by name, as its template.
+    "qwenimage21": {"tell": [("txt_in.text_norm.weight", None), ("img_in.weight", (1, 64))],
+                    "encoder": ("qwen3vl_8b",), "clip_type": "qwen_image", "vae": ("qwen_image_2.1_vae",),
+                    "defaults": {"steps": 25, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+                    "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
 }  # type: Dict[str, Dict[str, Any]]
 # What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
 ANIMA_CONTROL = ("lllite", "any")
@@ -299,8 +306,8 @@ def split_loras(prompt):
 
 
 # The families of models that change a picture as words say, the picture read as their reference
-# (ComfyUI's ReferenceLatent): FLUX.2 Klein.
-EDIT_FAMILIES = ("flux2klein",)
+# (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1, whose text encoder sees them too.
+EDIT_FAMILIES = ("flux2klein", "qwenimage21")
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
 SHIFTS = {"anima": 3.0, "zimage": 3.0}
@@ -1169,6 +1176,8 @@ class ComfyHost(Host):
             import node_helpers
             import torch
 
+            if self.family(name) == "qwenimage21":
+                return self._picture(*self._qwen21_edit(name, words, [image] + others, settings, int(how["seed"])))
             model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
             read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height) if place else (width, height)))
                     for place, one in enumerate([image] + others)]
@@ -1179,6 +1188,19 @@ class ComfyHost(Host):
 
         out = self._run(work)
         return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
+
+    def _qwen21_edit(self, name, words, pictures, settings, seed):
+        """(vae, samples) of a Qwen-Image 2.1 edit, as the core's template does it: each picture
+        (the one edited first) read by the text encoder and as a reference latent, at about a
+        million pixels of its own shape (TextEncodeQwenImage21); the start empty, at the first
+        picture's size, as any other size shifts the edit."""
+        from comfy_extras import nodes_qwen
+
+        model, clip, vae = self._models(name)
+        model, clip = self._with_loras(model, clip, split_loras(words)[1])
+        images = dict(("image_%d" % (place + 1), edit_pixels(one, one.width, one.height)) for place, one in enumerate(pictures))
+        positive, negative, latent = _v3(nodes_qwen.TextEncodeQwenImage21, clip, split_loras(words)[0], "", vae, 1024, images)[:3]
+        return vae, self._sample(model, positive, negative, latent, settings, seed)
 
     def _sd15_checkpoints(self):
         # type: () -> List[str]
@@ -3467,6 +3489,8 @@ class ComfyHost(Host):
         from . import regions
 
         name = self._checkpoint_for(request.get("model"))
+        if self.family(name) == "qwenimage21":
+            raise RuntimeError("Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on Qwen-Image 2.1.")
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -4184,7 +4208,7 @@ class ComfyHost(Host):
             if option in request["sampling"] and self.family(name) not in families:
                 raise RuntimeError("%s works on FLUX.2 Klein here; %s is not one: turn it off." % (sampling._label(option), name))
         dit = sampling.dit_only(request["sampling"])
-        if dit and not self.family(name):
+        if dit and self.family(name) not in sampling.SLG_FIRST:
             raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein); %s is not one: turn it off."
                                % (sampling._label(dit[0]), name))
 

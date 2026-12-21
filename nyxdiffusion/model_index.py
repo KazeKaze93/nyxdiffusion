@@ -75,6 +75,7 @@ def read_header(path):
 # any name holds. Checked against the user's own files: SDXL checkpoints and LoRAs, Anima,
 # FLUX.2 Klein and Z-Image diffusion models.
 BY_TENSORS = [
+    (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
     (r"double_stream_modulation_img", "FLUX.2"),
     (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
     (r"cap_embedder|context_refiner", "Z-Image"),
