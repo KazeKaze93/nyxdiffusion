@@ -30,6 +30,12 @@ MAX_NAME, MAX_NOTE = 80, 600
 MAX_PARTS = 120
 MAX_PLACES = 16
 PART = re.compile(r"^[a-z][a-zA-Z0-9_-]{0,39}$")
+# The stations of add-ons pinned to the rail, in their order: the add-on's id and the station's
+# name (nyxdiffusion.addons), with the words they had, for a pin whose add-on is not here.
+PIN_ADDON = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+PIN_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+MAX_PINS = 40
+MAX_PIN_LABEL, MAX_PIN_FROM = 40, 80
 # Migrations from one version to the next: MIGRATIONS[n] takes a setup of version n to n + 1.
 MIGRATIONS = {}  # type: Dict[int, Callable[[Dict[str, Any]], Dict[str, Any]]]
 
@@ -59,6 +65,25 @@ def _place(value):
     return place
 
 
+def _pins(value):
+    # type: (Any) -> List[Dict[str, str]]
+    """The pinned stations of add-ons, each once, in the order given; what is none is left out."""
+    found = []  # type: List[Dict[str, str]]
+    for pin in value if isinstance(value, list) else []:
+        if not isinstance(pin, dict):
+            continue
+        addon, name = pin.get("addon"), pin.get("name")
+        if not (isinstance(addon, str) and PIN_ADDON.match(addon) and isinstance(name, str) and PIN_NAME.match(name)):
+            continue
+        if any(one["addon"] == addon and one["name"] == name for one in found):
+            continue
+        found.append({"addon": addon, "name": name, "label": _text(pin.get("label"), MAX_PIN_LABEL).strip(),
+                      "from": _text(pin.get("from"), MAX_PIN_FROM).strip()})
+        if len(found) >= MAX_PINS:
+            break
+    return found
+
+
 def clean(given):
     # type: (Any) -> Optional[Dict[str, Any]]
     """A setup as it came from a file or from the page, with nothing in it but what a setup has.
@@ -83,6 +108,9 @@ def clean(given):
     start = given.get("start")
     if isinstance(start, str) and PART.match(start):
         setup["start"] = start
+    pins = _pins(given.get("addonPins"))
+    if pins:
+        setup["addonPins"] = pins
     return setup
 
 

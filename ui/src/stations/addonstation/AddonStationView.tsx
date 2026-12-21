@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { MoreHorizontal, RotateCw, ShieldCheck } from 'lucide-react'
+import { MoreHorizontal, Puzzle, RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
+import { PinButton } from '@/components/AddonFolder'
+import { folderRows, type StationRow, type Unavailable } from '@/lib/addonStations'
+import { Button } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 import type { AddonStation, StationAsk } from '@/types'
@@ -27,6 +30,50 @@ export const ASK_WORDS: Record<StationAsk, string> = {
 /** The station of an add-on on the page, or undefined when it is not there (any more). */
 export const useAddonStation = (): AddonStation | undefined =>
   useStore((state) => state.addonStations.find((entry) => entry.key === state.station))
+
+/** The row of the station of an add-on on the page, as the folder lists it: also when it cannot
+ * be opened (its add-on off, untrusted, broken or not installed), from its pin's words. */
+export function useStationRow(): StationRow | undefined {
+  const station = useStore((state) => state.station)
+  const all = useStore((state) => state.allStations)
+  const pins = useStore((state) => state.options?.setup?.addonPins)
+  if (!station.startsWith('station:')) return undefined
+  const rows = folderRows(all, pins ?? [], station)
+  return [...rows.pinned, ...rows.other, ...rows.unavailable].find((row) => row.key === station)
+}
+
+/** What the work area says of a station that cannot be opened, and what helps. */
+const CARDS: Record<Unavailable, { title: string; help: string }> = {
+  off: { title: t('This station’s add-on is switched off.'), help: t('Switch on {0} in Add-ons to open this station again.') },
+  missing: { title: t('This station’s add-on is not installed.'), help: t('Install {0} in Add-ons to open this station again.') },
+  trust: { title: t('This add-on needs your trust again.'), help: t('{0} has changed. Review it in Add-ons before opening this station.') },
+  problem: { title: t('This station is unavailable.'), help: t('Open Add-ons to see what went wrong.') },
+}
+
+function UnavailableCard() {
+  const row = useStationRow()
+  const { title, help } = CARDS[row?.unavailable ?? 'missing']
+  return (
+    <div className="flex flex-1 items-center justify-center p-8">
+      <div role="status" className="flex max-w-sm flex-col gap-2 rounded-panel border bg-card p-4 text-sm shadow-elevation-1">
+        <p className="flex items-center gap-2 font-medium">
+          <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+          {title}
+        </p>
+        <p className="text-muted-foreground">{row ? help.replace('{0}', row.addonName) : t('Open Add-ons to install its add-on again.')}</p>
+        <div className="mt-1 flex gap-2">
+          <Button size="sm" variant="secondary" onClick={() => useStore.getState().goTo('addons')}>
+            <Puzzle className="size-4" aria-hidden />
+            {t('Manage add-ons')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => useStore.getState().goTo('pick')}>
+            {t('Go to Pick')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 const theme = () => {
   const style = getComputedStyle(document.documentElement)
@@ -104,12 +151,7 @@ export function AddonStationView() {
     }
   }, [station])
 
-  if (!station)
-    return (
-      <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-        {t('This station’s add-on is not on any more.')}
-      </div>
-    )
+  if (!station) return <UnavailableCard />
   return (
     <iframe
       key={`${station.key}:${reloads}`}
@@ -126,13 +168,24 @@ export function AddonStationView() {
  * the page again and to see what it may do. */
 export function AddonStationMenu() {
   const station = useAddonStation()
+  const row = useStationRow()
   const [open, setOpen] = useState(false)
-  if (!station) return null
+  if (!row) return null
+  if (!station)
+    return (
+      <span className="ml-auto flex min-w-0 shrink items-center gap-1.5 pl-3">
+        <span className="truncate text-xs text-muted-foreground" title={t('The add-on this station comes from')}>
+          {row.addonName}
+        </span>
+        <PinButton row={row} size="bar" />
+      </span>
+    )
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
-      <span className="text-xs text-muted-foreground" title={t('The add-on this station comes from')}>
+    <span className="ml-auto flex min-w-0 shrink items-center gap-1.5 pl-3">
+      <span className="truncate text-xs text-muted-foreground" title={t('The add-on this station comes from')}>
         {station.addonName}
       </span>
+      <PinButton row={row} size="bar" />
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
           <button type="button" aria-label={t('More')} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">

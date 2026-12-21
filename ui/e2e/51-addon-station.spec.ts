@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, goTo, notice, open, settled, sheets, zipOf } from './helpers'
 
-// Add-ons, stage 5: a station an add-on brings. Added with its trust, it stands in the rail with
-// a piece of a puzzle on its sign; its page runs in a sandboxed frame, loads its own script,
+// Add-ons, stage 5: a station an add-on brings. Added with its trust, it is in the folder of the
+// stations of add-ons, and pinned it stands in the rail with a piece of a puzzle on its sign; its page runs in a sandboxed frame, loads its own script,
 // cannot reach the server or the app's storage, and asks the app by messages: the picked
 // pictures, one read, a copy added to the library, a note. A call it did not list is refused.
 // With the add-on off it is gone from the rail and its page is no longer served.
@@ -89,6 +89,14 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await page.getByRole('button', { name: 'Trust and add' }).click()
   await expect(notice(page)).toContainText('Added “Board kit”')
 
+  // In the folder of the stations of add-ons; pinned, it stands in the rail after the folder.
+  await expect(rail(page).getByRole('button', { name: 'Board' })).toHaveCount(0)
+  await rail(page).getByRole('button', { name: 'Add-on stations' }).click()
+  const list = page.getByRole('dialog', { name: 'Add-on stations' })
+  await expect(list).toContainText('2 available')
+  await list.getByRole('button', { name: 'Pin Board to the rail' }).click()
+  await expect(list.getByRole('button', { name: 'Unpin Board from the rail' })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
   const board = rail(page).getByRole('button', { name: 'Board' })
   await expect(board).toBeVisible()
   await expect(board).toHaveAttribute('title', 'Copies a picked picture. (from the add-on “Board kit”)')
@@ -130,12 +138,15 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await expect(out).toContainText('noted true', { timeout: 20_000 })
 
   // A station that listed nothing is refused what it asks.
-  await rail(page).getByRole('button', { name: 'Quiet' }).click()
+  await rail(page).getByRole('button', { name: 'Add-on stations' }).click()
+  await page.getByRole('dialog', { name: 'Add-on stations' }).getByRole('button', { name: 'Open Quiet' }).click()
   await expect(frame(page, 'Quiet').locator('#out')).toHaveText('quiet This station did not say it would ask for “notify”.')
 
   // The station on the page is kept across a reload.
+  // Not pinned: the folder is marked as where one is.
   await page.reload()
-  await expect(current(page)).toHaveText('Quiet')
+  await expect(current(page)).toHaveText('Add-on stations')
+  await expect(page.locator('header')).toContainText('Quiet')
 
   // Off: gone from the rail; the page on it says so; its files are not served.
   await goTo(page, 'Add-ons')
@@ -144,5 +155,10 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   expect((await request.get('/nyxdiffusion/addons/board-kit/station/board/index.html')).status()).toBe(404)
   await page.evaluate(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'station:board-kit:board' }))`)
   await page.reload()
-  await expect(page.getByText('This station’s add-on is not on any more.')).toBeVisible()
+  await expect(page.getByText('This station’s add-on is switched off.')).toBeVisible()
+  await expect(page.getByText('Switch on Board kit in Add-ons to open this station again.')).toBeVisible()
+  // The pin is the setup's: taken away again, for the tests after this one.
+  const { setup } = await (await request.get('/nyxdiffusion/setup')).json()
+  expect(setup.addonPins).toEqual([{ addon: 'board-kit', name: 'board', label: 'Board', from: 'Board kit' }])
+  expect((await request.post('/nyxdiffusion/setup', { data: { setup: { ...setup, addonPins: [] } } })).ok()).toBe(true)
 })

@@ -1,12 +1,12 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import {
   Archive, AudioLines, BarChart3, BookOpen, Box, Columns3, Download, Film, Images, Layers, Library, MessageSquare, Merge, Puzzle, Settings, Wand2,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
-import { ADDON_ICONS } from '@/components/FixPalette'
+import { AddonFolder, StationSign } from '@/components/AddonFolder'
+import { folderRows, type StationRow } from '@/lib/addonStations'
 import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
-import type { AddonStation } from '@/types'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
@@ -64,7 +64,8 @@ export function Rail() {
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
-  const addonStations = useStore((state) => state.addonStations)
+  const allStations = useStore((state) => state.allStations)
+  const pins = setup?.addonPins
   const { goTo } = useStore.getState()
   const low = useLow(FOLD_HEIGHT)
   const [kept, setKept] = useState(false)
@@ -93,15 +94,38 @@ export function Rail() {
         className={cn(ITEM, here ? HERE : AWAY, !open && 'cursor-not-allowed opacity-45 hover:bg-transparent')}
       >
         <Icon className="size-[18px] shrink-0" aria-hidden />
-        <span className="w-full break-words leading-[13px]">{label}</span>
+        <span className="w-full break-words hyphens-auto leading-[13px]">{label}</span>
         {id === 'civitai' && downloading && dot}
       </button>
     )
   }
 
-  // A station of an add-on stands among the app's own, after them, a piece of a puzzle on its sign.
-  const fromAddon = (entry: AddonStation) => {
-    const Icon = ADDON_ICONS[entry.icon] ?? Puzzle
+  // The stations of add-ons: one folder of them all, and the pinned ones after it, as many as
+  // there is room for under the app's own stations (lib/addonStations.ts).
+  const rows = folderRows(allStations, pins ?? [], station)
+  const nav = useRef<HTMLElement>(null)
+  const [fit, setFit] = useState(rows.pinned.length)
+  const [height, setHeight] = useState(() => window.innerHeight)
+  useEffect(() => {
+    const resized = () => setHeight(window.innerHeight)
+    window.addEventListener('resize', resized)
+    return () => window.removeEventListener('resize', resized)
+  }, [])
+  const pinnedWords = rows.pinned.map((row) => `${row.key}\u0000${row.label}`).join('\u0001')
+  const everyId = shown('stations', setup).join(',')
+  // Measured again whenever what stands in the rail or the room it has changes: all the pins
+  // first, then one fewer while the rail runs over.
+  useLayoutEffect(() => setFit(rows.pinned.length), [pinnedWords, height, low, everyId, canMerge, hasSounds, hasShapes, rows.pinned.length])
+  useLayoutEffect(() => {
+    const rail = nav.current
+    if (rail && fit > 0 && rail.scrollHeight > rail.clientHeight) setFit(fit - 1)
+  }, [fit, pinnedWords, height])
+  const visible = rows.pinned.slice(0, fit)
+  const inFolder = station.startsWith('station:') && !visible.some((row) => row.key === station)
+  const hasFolder = rows.pinned.length + rows.other.length + rows.unavailable.length > 0 || station.startsWith('station:')
+
+  // A pinned station of an add-on stands after the folder, a piece of a puzzle on its sign.
+  const fromAddon = (entry: StationRow) => {
     const here = entry.key === station
     return (
       <button
@@ -112,11 +136,11 @@ export function Rail() {
         onClick={() => goTo(entry.key)}
         className={cn(ITEM, here ? HERE : AWAY)}
       >
-        <Icon className="size-[18px] shrink-0" aria-hidden />
+        <StationSign icon={entry.icon} className="size-[18px] shrink-0" />
         <span aria-hidden className="absolute right-2 top-0.5 flex size-3.5 items-center justify-center rounded-full bg-rail">
           <Puzzle className="size-2.5 text-muted-foreground" />
         </span>
-        <span className="w-full break-words leading-[13px]">{entry.label}</span>
+        <span className="line-clamp-2 w-full break-words hyphens-auto leading-[13px]">{entry.label}</span>
       </button>
     )
   }
@@ -137,7 +161,7 @@ export function Rail() {
             const Icon = inPlace ? STATIONS[station as StationId].icon : Archive
             return <Icon className="size-[18px] shrink-0" aria-hidden />
           })()}
-          <span className="w-full break-words leading-[13px]">{inPlace ? STATIONS[station as StationId].label : t('Kept')}</span>
+          <span className="w-full break-words hyphens-auto leading-[13px]">{inPlace ? STATIONS[station as StationId].label : t('Kept')}</span>
           {downloading && dot}
         </button>
       </Popover.Trigger>
@@ -183,7 +207,7 @@ export function Rail() {
 
   const line = <span aria-hidden className="my-1.5 h-px w-8 shrink-0 bg-divider" />
   return (
-    <nav aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-1.5 py-2">
+    <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-1.5 py-2">
       <span
         aria-label={t('NyxDiffusion')}
         title={t('NyxDiffusion')}
@@ -192,11 +216,15 @@ export function Rail() {
         N
       </span>
       <div data-group="path" className="flex flex-col items-center gap-0.5">{group('path').map(item)}</div>
-      {group('beside').length + addonStations.length > 0 && line}
-      <div data-group="beside" className="flex flex-col items-center gap-0.5">
-        {group('beside').map(item)}
-        {addonStations.map(fromAddon)}
-      </div>
+      {group('beside').length > 0 && line}
+      <div data-group="beside" className="flex flex-col items-center gap-0.5">{group('beside').map(item)}</div>
+      {hasFolder && line}
+      {hasFolder && (
+        <div data-group="addons" className="flex flex-col items-center gap-0.5">
+          <AddonFolder rows={rows} fit={fit} here={inFolder} className={ITEM} hereClass={HERE} awayClass={AWAY} />
+          {visible.map(fromAddon)}
+        </div>
+      )}
       <span aria-hidden className="min-h-2 flex-1" />
       {places.length > 0 && (low ? folded : <div data-group="side" className="flex flex-col items-center gap-0.5">{places.map(item)}</div>)}
       {line}
