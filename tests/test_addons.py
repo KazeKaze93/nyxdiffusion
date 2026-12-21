@@ -935,9 +935,9 @@ class FixToolAddonsTest(unittest.TestCase):
         plain = dict(INK, mask=False, words=False, model=False)
         self.added(self.addon(tools=(plain,)))
         picture = self.picked()
-        job = self.run_tool({"id": picture["id"], "tool": "addon:ink-kit:ink-wash", "words": "ignored", "count": 9, "seed": 2,
+        job = self.run_tool({"id": picture["id"], "tool": "addon:ink-kit:ink-wash", "words": "ignored", "count": 99, "seed": 2,
                              "strokes": [{"points": [[1, 1]], "width": 4}]})
-        self.assertEqual((job["state"], len(job["pictures"])), ("done", 4))  # at most 4
+        self.assertEqual((job["state"], len(job["pictures"])), ("done", 64))  # at most 64, as every tool
         self.assertEqual(self.seen()[0], (None, "", 0, 2, False))
         made = self.works.library.open(job["pictures"][0]).convert("RGB")
         pixels = np.asarray(made, dtype=np.int16)

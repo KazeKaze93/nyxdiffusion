@@ -11,6 +11,7 @@ import { Slider, Switch, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { Finds, ReferenceCard, Stroke } from '@/types'
 import { t } from '@/lib/i18n'
@@ -155,7 +156,7 @@ export function RepaintStation() {
   const takeLimits = limits?.take
   const [takeStrength, setTakeStrength] = useState(takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
-  const [count, setCount] = useState(limits?.count ?? 4)
+  const [count, setCount] = useVariants('repaint')
   const [jobId, setJobId] = useState<string | null>(null)
   // How many variants were asked for with the last press of Repaint; 0 before the first one.
   // The strip of variants stands from that press on, so the picture is fitted anew only once.
@@ -771,18 +772,6 @@ export function RepaintStation() {
             onChange={setStrength}
           />
         )}
-        {runs > 1 || !take || takeStrength > 0 ? (
-          <Range
-            label={t('Variants')}
-            hint={t('How many tries to choose from')}
-            value={runs}
-            min={limits?.limits.count[0] ?? 1}
-            max={limits?.limits.count[1] ?? 8}
-            step={1}
-            show={String(count)}
-            onChange={setCount}
-          />
-        ) : null}
         <label className="flex cursor-pointer items-start justify-between gap-3">
           <span className="flex min-w-0 flex-col">
             <span className="text-[13px]">{t('Soft edges')}</span>
@@ -826,15 +815,18 @@ export function RepaintStation() {
             </div>
           )}
           {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
-          <Button
-            variant={variants.length ? 'secondary' : 'default'}
-            className={cn('h-9 w-full shrink-0', DISABLED)}
-            onClick={() => void run()}
-            disabled={!ready}
-            title="Ctrl+Enter"
-          >
-            {take ? t('Remove it') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <VariantsField className="justify-between" value={runs} onChange={setCount} disabled={take && takeStrength === 0} />
+            <Button
+              variant={variants.length ? 'secondary' : 'default'}
+              className={cn('h-9 w-full', DISABLED)}
+              onClick={() => void run()}
+              disabled={!ready}
+              title="Ctrl+Enter"
+            >
+              {take ? t('Remove it') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
+            </Button>
+          </div>
           <p className="text-[11px] leading-snug text-muted-foreground">
             {take
               ? spot.length === 0 && !mask

@@ -4,10 +4,11 @@ import { FittedPicture } from '@/components/FittedPicture'
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Field, Select, SliderField, Textarea } from '@/components/ui/controls'
+import { Field, Select, Textarea } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
 import { useHoldKey } from '@/lib/holdKey'
@@ -41,7 +42,7 @@ export function InstructStation() {
 
   const [words, setWords] = useState('')
   const [model, setModel] = useState('')
-  const [count, setCount] = useState(limits?.count ?? 4)
+  const [count, setCount] = useVariants('instruct')
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
@@ -259,15 +260,6 @@ export function InstructStation() {
             {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
           </p>
         )}
-        <SliderField
-          label={t('Variants')}
-          hint={t('How many tries to choose from')}
-          value={count}
-          min={limits?.limits.count[0] ?? 1}
-          max={limits?.limits.count[1] ?? 8}
-          step={1}
-          onChange={setCount}
-        />
         <p className="text-[11px] leading-snug text-muted-foreground">
           {t('The model redraws the whole picture at about a million pixels. Areas you didn\'t ask to change should stay the same, but small details may shift.')}
         </p>
@@ -283,9 +275,12 @@ export function InstructStation() {
                 {t('Cancel')}</button>
             </div>
           )}
-          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-            {t('Change · {0} {0|variant|variants}', count)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <VariantsField className="justify-between" value={count} onChange={setCount} />
+            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+              {t('Change · {0} {0|variant|variants}', count)}
+            </Button>
+          </div>
           {!words.trim() && models.length > 0 && <p className="text-[11px] text-muted-foreground">{t('Write what to change.')}</p>}
           {views.length > 0 && models.length > 0 && (
             <Button variant="outline" className="h-9 w-full shrink-0" onClick={() => void makeSheet()} disabled={!source || !chosen || running}

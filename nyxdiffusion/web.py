@@ -229,11 +229,11 @@ def switch_conflict(request):
     return None
 FINISH_OWN = ("upscaler", "scale", "denoise")  # what of finishing can be set by hand over the host's own
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
-REPAINT = {"strength": 0.75, "count": 4}
+REPAINT = {"strength": 0.75, "count": 1}
 # Soft edges in Repaint: how wide the edge over which the repaint fades into the picture is,
 # in pixels; without soft edges it is the host's usual 8.
 SOFT_EDGE = 24
-REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
+REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 64)}
 # Taking a thing away: the spot filled from around it, then a light pass over it (0: the fill
 # alone, one picture, no model).
 TAKE = {"strength": 0.3}
@@ -256,18 +256,20 @@ def face_words(prompt):
     return ", ".join(kept + [FACE_WORDS])
 TAKE_LIMITS = {"strength": (0.0, 0.8)}
 # Redrawing a whole picture with new words (image to image): how much may change, how many tries.
-REDRAW = {"strength": 0.5, "count": 4}
-REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
+REDRAW = {"strength": 0.5, "count": 1}
+REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 64)}
 # Editing with words (an edit model, FLUX.2 Klein): how many tries.
-INSTRUCT = {"count": 4}
+INSTRUCT = {"count": 1}
 # Other pictures Change may read beside the picture ("put her in the room of picture 2"):
 # Qwen-Image-Edit's encoder reads three pictures in all.
 EDIT_REFERENCES = 2
-INSTRUCT_LIMITS = {"count": (1, 8)}
+INSTRUCT_LIMITS = {"count": (1, 64)}
 # Extending the canvas: how much of the new margins' start (the picture's stretched edge) is
 # drawn over, and how many tries.
-EXTEND = {"strength": 1.0, "count": 4}
-EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 8)}
+EXTEND = {"strength": 1.0, "count": 1}
+EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 64)}
+# The most variants an add-on tool makes at once, as for every tool (remark 23).
+ADDON_TOOL_MOST = 64
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
@@ -4510,7 +4512,7 @@ class Works(object):
             request["mask"] = body["mask"]
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
-        return 200, {"job": self.queue.submit("addon_tool", request, whole("count", 1, 1, 4))}
+        return 200, {"job": self.queue.submit("addon_tool", request, whole("count", 1, 1, ADDON_TOOL_MOST))}
 
     def _run_addon_tool(self, job):
         # type: (Job) -> None

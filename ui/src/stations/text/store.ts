@@ -1,3 +1,4 @@
+import { readVariants } from '@/components/Variants'
 import { create } from 'zustand'
 
 import { api, type ItemBody } from './api'
@@ -265,6 +266,8 @@ export const useStore = create<State>((set, get) => {
           ...options.settings.model,
           // A ControlNet model kept from before that the host no longer has is dropped.
           guide: (options.controlnets ?? []).includes(options.settings.model.guide ?? '') ? options.settings.model.guide : '',
+          // How many variants: 1 the first time, then the last choice (remark 23).
+          variants: readVariants('text'),
         },
         reach: options.settings.reach,
         showFound: options.settings.showFound,
