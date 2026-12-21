@@ -45,16 +45,22 @@ export function reportToApp() {
   }
   tell()
   useStore.subscribe(tell)
-  // The theme and motion too, so the app's own page (setup, start, failure) looks the same next time.
+  // The theme and motion too, so the app's own page (setup, start, failure) looks the same next
+  // time, and how its start shows the steps and what runs along its line (lib/splash.ts).
   let look = ''
   const tellLook = () => {
     const root = document.documentElement
-    const now = { theme: root.classList.contains('dark') ? 'dark' : 'light', motion: root.dataset.motion || 'system' }
-    const key = `${now.theme} ${now.motion}`
+    const now = {
+      theme: root.classList.contains('dark') ? 'dark' : 'light',
+      motion: root.dataset.motion || 'system',
+      splash: root.dataset.splash || 'list',
+      figure: root.dataset.figure || 'spark',
+    }
+    const key = `${now.theme} ${now.motion} ${now.splash} ${now.figure}`
     if (key === look) return
     look = key
     desktop?.('set_look', now).catch(() => undefined)
   }
   tellLook()
-  new MutationObserver(tellLook).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-motion'] })
+  new MutationObserver(tellLook).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-motion', 'data-splash', 'data-figure'] })
 }

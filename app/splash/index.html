@@ -49,16 +49,38 @@
       </section>
 
       <section id="start" hidden>
-        <h2 id="start-title">Starting the engine</h2>
-        <ol class="stages" id="stages" hidden>
-          <li data-stage="python"><span data-t>NyxDiffusion's own Python</span></li>
-          <li data-stage="venv"><span data-t>Its environment</span></li>
-          <li data-stage="resolve"><span data-t>Finding the packages</span></li>
-          <li data-stage="download"><span data-t>Downloading the packages</span> <span class="count" id="download-count"></span></li>
-          <li data-stage="install"><span data-t>Putting them in place</span></li>
-          <li data-stage="engine"><span data-t>Starting the engine</span></li>
+        <!-- One start, three looks (the engine page's settings, kept in look.txt): the steps in a
+             list, a ring round the sign, or a path of parts; and a figure that runs along. -->
+        <div class="ring-box" aria-hidden="true">
+          <svg class="ring" viewBox="0 0 120 120">
+            <circle class="track" cx="60" cy="60" r="54" pathLength="100" />
+            <circle class="fill" id="ring-fill" cx="60" cy="60" r="54" pathLength="100" />
+          </svg>
+          <svg class="mark ring-mark" viewBox="240 160 640 640">
+            <path d="M290 770V254h90l250 370V254h104v516h-90L394 400v370z" />
+            <path class="moon" d="M760.6 180A70 70 0 1 0 824.8 276.4A58 58 0 1 1 760.6 180z" />
+          </svg>
+          <div class="orbit" id="orbit"></div>
+        </div>
+        <div class="head"><span class="step-of" id="step-of"></span><h2 id="start-title">Starting the engine</h2></div>
+        <p class="now-name" id="now-name"></p>
+        <div class="sr" id="progress" role="progressbar" aria-label="Starting" data-t-label aria-valuemin="0" aria-valuemax="100"></div>
+        <ol class="stages" id="stages">
+          <li data-stage="python" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>NyxDiffusion's own Python</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="venv" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Its environment</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="resolve" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Finding the packages</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="download" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Downloading the packages</span><span class="count" id="download-count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="install" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Putting them in place</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="gpu" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Waking the graphics card</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="models" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Finding your models</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="tools" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Loading the tools</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="page" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Opening the page</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
         </ol>
-        <div class="line" id="bar" role="progressbar" aria-label="Starting" data-t-label><span></span></div>
+        <span class="figure" id="figure" aria-hidden="true">
+          <span class="trail"></span>
+          <span class="spark-figure"></span>
+          <svg class="moon-figure" viewBox="0 0 24 24"><path d="M14.5 3.2A9 9 0 1 0 20.8 15.4A7.2 7.2 0 1 1 14.5 3.2z" /></svg>
+        </span>
         <p class="last" id="last-line">&nbsp;</p>
         <div class="actions">
           <button type="button" class="quiet" id="details" aria-expanded="false" data-t>Show the details</button>
