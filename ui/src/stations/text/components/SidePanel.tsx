@@ -276,7 +276,7 @@ function Finding() {
       {downloading && (
         <div className="space-y-1 text-xs text-muted-foreground">
           <div className="h-1.5 overflow-hidden rounded bg-muted">
-            <div className="h-full bg-primary transition-[width]" style={{ width: `${progress}%` }} />
+            <div className="nx-fill h-full bg-primary" style={{ transform: `scaleX(${progress / 100})` }} />
           </div>
           <span>
             {models?.download.current} · {progress}%

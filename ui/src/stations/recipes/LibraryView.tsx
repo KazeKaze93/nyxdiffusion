@@ -8,6 +8,7 @@ import { ExportDialog } from '@/components/ExportDialog'
 import { Input, ToggleGroup } from '@/components/ui/controls'
 import { DateRangeChip, FilterChip } from '@/components/ui/filter'
 import { cn } from '@/lib/utils'
+import { arrive } from '@/lib/motion'
 import { useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
 import { t } from '@/lib/i18n'
@@ -239,7 +240,8 @@ function FoundTile({ picture, ids, index, onPicked }: { picture: Found; ids: str
           src={api.imageUrl(id, 'thumb')}
           alt=""
           loading="lazy"
-          className={cn('block w-full', picture.rejected && 'opacity-40 saturate-[.3]')}
+          onLoad={(event) => arrive(event.currentTarget, id)}
+          className={cn('block w-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
           style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
         />
       </button>

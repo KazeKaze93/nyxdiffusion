@@ -100,8 +100,11 @@ test('the tray: groups with their counts, one menu of what to make with these, g
   const tray = page.locator('footer')
   const drafts = tray.getByRole('group', { name: 'draft' })
   await expect(drafts).toContainText(/draft\s*\d+/)
-  const count = await drafts.getByRole('button').count()
-  await expect(drafts.locator('span.tabular-nums')).toHaveText(String(count))
+  // The pictures shown and those behind +N (when the group is longer than its room) add up to the count.
+  const shown = await drafts.getByRole('button', { name: /^Seed / }).count()
+  const more = drafts.getByRole('button', { name: /^All \d+ pictures of draft$/ })
+  const rest = (await more.count()) ? Number((await more.textContent())!.slice(1)) : 0
+  await expect(drafts.locator('span.tabular-nums')).toHaveText(String(shown + rest))
   // The three things to make are one menu; Finish stays the one main button.
   await expect(tray.getByRole('button', { name: 'Make a collage…' })).toHaveCount(0)
   await tray.getByRole('button', { name: 'With these' }).click()

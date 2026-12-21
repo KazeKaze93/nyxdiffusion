@@ -4367,6 +4367,7 @@
   "The face of the picture moves as the face in a film does: its expressions, eyes, mouth and the turns of the head. Film yourself or anyone looking at the camera; one face, well lit, works best.": "图片中的面部会像影片里的面部一样动：表情、眼睛、嘴和头部转动。拍下你自己或任何人看着镜头的影片；一张脸、光线充足时效果最好。",
   "The film made has the sound of the film that leads: a voice to go with the mouth.": "生成的影片带有引导影片的声音：与嘴型同步的语音。",
   "The film that leads": "引导影片",
-  "The film's sound": "影片的声音"
+  "The film's sound": "影片的声音",
+  "All {0} pictures of {1}": "“{1}”中的全部 {0} 张图片"
  }
 }

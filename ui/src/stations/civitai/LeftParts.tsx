@@ -96,7 +96,7 @@ export function DownloadsPart() {
                     aria-valuenow={job.size ? Math.round((job.done / job.size) * 100) : 0}
                     className="h-0.5 overflow-hidden rounded bg-secondary"
                   >
-                    <div className="h-full bg-foreground transition-[width] duration-300" style={{ width: `${job.size ? Math.min(100, (job.done / job.size) * 100) : 0}%` }} />
+                    <div className="nx-fill h-full bg-foreground" style={{ transform: `scaleX(${job.size ? Math.min(1, job.done / job.size) : 0})` }} />
                   </div>
                   <span className="text-[11px] tabular-nums text-muted-foreground">
                     {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size ?? 0)} {' '}{t('· into')}{' '}{folderOf(job)}
