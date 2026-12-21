@@ -215,6 +215,10 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   // A list no file has comes first, never behind "and n more".
   await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}, __birds__')
   await expect(lines.getByRole('listitem').first()).toContainText('No wildcard list birds. __birds__ stays as written. Put birds.txt into')
+  // So does a token no card matches, whose line starts with the token, not with "No".
+  await words(page).fill('a {sg:light} knight with a __pets__, {2$$sword|shield|bow}, {sg:light:Zzz}')
+  await expect(lines.getByRole('listitem').first()).toHaveText('{sg:light:Zzz} No card in LIGHT matches. Skipped.')
+  await expect(lines.getByRole('listitem')).toHaveCount(4)
   await words(page).fill('')
 
   // Booru tags offered while a tag is typed: the most used first, Enter or Tab takes one.
