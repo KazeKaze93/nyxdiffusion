@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open } from './helpers'
+import { current, goTo, makeSheet, notice, open, settled, sheets } from './helpers'
 
 // Remarks from the walk-through of 2026-12-21: hints in empty fields, the large view, the regions
 // and guide chevrons, favourites, the LoRA block, the left list.
@@ -145,4 +145,50 @@ test('remarks 6, 3, 3a: no second way to LoRAs; one column of counts; Models is 
   )
   expect(edges.length).toBeGreaterThan(4)
   expect(new Set(edges).size).toBe(1)
+})
+
+test('remark 23: variants start at 1, step and type up to 64, and each tool keeps its own', async ({ page, request }) => {
+  await makeSheet(request, 'a lighthouse', 1)
+  await settled(request)
+  const id = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript(`if (!sessionStorage.getItem('opened')) { sessionStorage.setItem('opened', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' })) }`)
+  await open(page)
+  await expect(current(page)).toHaveText('Fix')
+  const tool = (name: string) => page.getByRole('button', { name, exact: true }).first()
+  const side = page.locator('aside').last()
+  const field = side.getByRole('spinbutton', { name: 'Variants' })
+
+  await tool('Redraw').click()
+  const main = side.getByRole('button', { name: /^Redraw · \d+ variants?$/ })
+  await expect(field).toHaveValue('1')
+  await expect(main).toHaveText('Redraw · 1 variant')
+  await expect(side.getByRole('button', { name: 'One variant less' })).toBeDisabled()
+  await side.getByRole('button', { name: 'One variant more' }).click()
+  await expect(main).toHaveText('Redraw · 2 variants')
+  // Typed: a whole number in range counts at once; out of range it is not taken, and the field shows the count again on leaving.
+  await field.fill('64')
+  await expect(main).toHaveText('Redraw · 64 variants')
+  await expect(side.getByRole('button', { name: 'One variant more' })).toBeDisabled()
+  await field.fill('65')
+  await expect(main).toHaveText('Redraw · 64 variants')
+  await field.fill('0')
+  await field.blur()
+  await expect(field).toHaveValue('64')
+  await field.fill('3')
+  await expect(main).toHaveText('Redraw · 3 variants')
+
+  // Another tool keeps its own: Change starts at 1.
+  await tool('Change').click()
+  await expect(side.getByRole('button', { name: /^Change · \d+ variants?$/ })).toHaveText('Change · 1 variant')
+  await expect(field).toHaveValue('1')
+
+  // Read again: Redraw's 3 is kept, and what is sent is that.
+  await page.reload()
+  await tool('Redraw').click()
+  await expect(main).toHaveText('Redraw · 3 variants')
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/redraw'))
+  await main.click()
+  expect((await sent).postDataJSON().count).toBe(3)
+  await settled(request)
 })

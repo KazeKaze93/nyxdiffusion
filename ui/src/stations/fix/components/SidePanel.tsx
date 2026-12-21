@@ -4,6 +4,7 @@ import { Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
+import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { POSES, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
@@ -254,7 +255,6 @@ function RunSection() {
   const model = useStore((s) => s.model)
   const prompts = useStore((s) => s.prompts)
   const draft = useStore((s) => s.draft)
-  const limits = options?.limits ?? {}
   const hasBackground = draft?.plan.some((p) => p.role === 'background')
   const node = useStore((s) => s.node)
 
@@ -288,10 +288,7 @@ function RunSection() {
       <Field label={t('Negative')}>
         <Textarea value={prompts.negative} onChange={(e) => setPrompts({ negative: e.target.value })} rows={2} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={t('Variants')}>
-          <Input type="number" value={model.count} min={limits.count?.[0] ?? 1} max={limits.count?.[1] ?? 12} onChange={(e) => setModel({ count: Number(e.target.value) || 1 })} />
-        </Field>
+      <div className="grid grid-cols-1 gap-3">
         <Field label={t('Seed')} hint={t('-1: a random one; the variants take the seeds after it.')}>
           <Input type="number" value={model.seed} onChange={(e) => setModel({ seed: Number(e.target.value) })} />
         </Field>
@@ -349,9 +346,19 @@ function RunButton() {
           <Square /> {' '}{t('Stop (')}{run?.made ?? 0}/{run?.count ?? 0})
         </Button>
       ) : (
-        <Button className={cn('h-9 w-full', DISABLED)} disabled={!canRun} onClick={() => void runVariants()}>
-          {t('Fix · {0} {0|variant|variants}', model.count)}
-        </Button>
+        <div className="flex flex-col gap-1.5">
+          <VariantsField className="justify-between"
+            value={model.count}
+            most={options?.limits?.count?.[1] ?? 64}
+            onChange={(count) => {
+              setModel({ count })
+              keepVariants('anatomy', count)
+            }}
+          />
+          <Button className={cn('h-9 w-full', DISABLED)} disabled={!canRun} onClick={() => void runVariants()}>
+            {t('Fix · {0} {0|variant|variants}', model.count)}
+          </Button>
+        </div>
       )}
       {reason && !running && <p className="text-[11px] leading-snug text-muted-foreground">{reason}</p>}
     </div>

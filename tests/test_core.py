@@ -1058,7 +1058,7 @@ class FixTest(Temp):
         self.assertEqual(works.answer_repaint({"id": picture["id"], "strokes": [], "prompt": "x"})[0], 400)
         status, body = works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "x", "count": 99,
                                              "strength": 7})
-        self.assertEqual((status, body["job"]["total"]), (200, 8))
+        self.assertEqual((status, body["job"]["total"]), (200, 64))
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         variant = works.answer_jobs()[1]["jobs"][-1]["pictures"][0]
         self.assertEqual(works.library.get(variant)["params"]["repaint"]["strength"], 1.0)
