@@ -9,7 +9,7 @@ test.describe.configure({ mode: 'serial' })
 test('an empty library opens on Compose', async ({ page }) => {
   await open(page)
   await expect(current(page)).toHaveText('Compose')
-  await expect(page.locator('footer')).toContainText('In work0')
+  await expect(page.locator('footer')).toContainText('Tray0')
 })
 
 test('a request is put together from cards, cleared and brought back', async ({ page }) => {
@@ -48,14 +48,14 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   // Pick two: they go to the tray.
   await tiles.nth(0).click()
   await tiles.nth(0).click() // the first one picked is no longer "press to pick": this is the next
-  await expect(page.locator('footer')).toContainText('In work2')
+  await expect(page.locator('footer')).toContainText('Tray2')
   await expect(page.locator('footer').getByRole('group', { name: 'draft' }).getByRole('button')).toHaveCount(2)
 
   // The keys act on the picture that has the focus: the arrow goes on to the next one, X rejects it.
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('x')
   await expect.poll(async () => (await sheets(request))[0].pictures.map((picture) => picture.rejected)).toEqual([false, false, true, false])
-  await expect(page.locator('footer')).toContainText('In work2')
+  await expect(page.locator('footer')).toContainText('Tray2')
 
   // A double click opens it large; Esc closes.
   await page.locator('[data-tile]').last().dblclick()
@@ -73,7 +73,7 @@ test('a picture in work goes to Fix and to Letter from its panel', async ({ page
   await goTo(page, 'Pick')
   const thumb = page.locator('footer').getByRole('button', { name: /^Seed \d+, finished$/ }).first()
   await thumb.hover()
-  for (const name of ['Fix', 'Letter', 'Take out of work']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()
+  for (const name of ['Fix', 'Letter', 'Remove from tray']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()
 
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()
   await expect(current(page)).toHaveText('Fix')
@@ -107,7 +107,7 @@ test('a reload keeps the sheets and the tray, and starts the request empty', asy
   await expect(current(page)).toHaveText('Statistics')
   await goTo(page, 'Pick')
   await expect(page.locator('[data-tile]')).toHaveCount(4)
-  await expect(page.locator('footer')).toContainText('In work2')
+  await expect(page.locator('footer')).toContainText('Tray2')
   await goTo(page, 'Compose')
   await expect(page.locator('aside ul button')).toHaveCount(0)
   await expect(page.locator('aside').getByLabel('Your own words')).toHaveValue('')

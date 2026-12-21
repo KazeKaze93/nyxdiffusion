@@ -14,7 +14,7 @@ const makeButton = (page: Page) => page.getByRole('button', { name: /^Make a she
 test('Seamless tile: off, a tile, a panorama; kept with the picture', async ({ page, request }) => {
   await open(page)
   await goTo(page, 'Compose')
-  const off = panel(page).getByRole('button', { name: 'Take the regions off' })
+  const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
   await panel(page).getByLabel('Your own words').fill('a valley under snowy peaks')
   await settingsButton(page).click()

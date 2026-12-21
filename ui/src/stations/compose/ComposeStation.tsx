@@ -338,7 +338,7 @@ const CardTile = memo(function CardTile({
       <button
         type="button"
         aria-pressed={place > 0}
-        title={[card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Holds back: {0}', card.negative)].filter(Boolean).join('\n\n')}
+        title={[card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Negative: {0}', card.negative)].filter(Boolean).join('\n\n')}
         onClick={() => toggle(card)}
         onPointerEnter={enter}
         onPointerLeave={() => {
@@ -367,7 +367,7 @@ const CardTile = memo(function CardTile({
         {/* A card that adds nothing and only holds back: the one thing about a card that
             changes what a click on it does, so it is said on the tile itself. */}
         {!card.prompt && !!card.negative && (
-          <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+          <span role="img" aria-label={t('only holds back')} title={t('Adds no words to the prompt, only to the negative')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
             −
           </span>
         )}
@@ -392,9 +392,9 @@ const CardTile = memo(function CardTile({
       {/* Beside the tile's button, not in it: a click marks the card and does not choose it. */}
       <button
         type="button"
-        aria-label={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
+        aria-label={liked ? t('Remove from favourites') : t('Mark as favourite')}
         aria-pressed={liked}
-        title={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
+        title={liked ? t('Remove from favourites') : t('Mark as favourite')}
         onClick={() => star(card)}
         className={cn(
           'absolute right-1.5 top-1/2 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[5px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -453,7 +453,7 @@ const PictureTile = memo(function PictureTile({
         type="button"
         aria-pressed={place > 0}
         aria-label={card.title}
-        title={[card.title, card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Holds back: {0}', card.negative)].filter(Boolean).join('\n\n')}
+        title={[card.title, card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Negative: {0}', card.negative)].filter(Boolean).join('\n\n')}
         onClick={() => toggle(card)}
         onPointerEnter={() => point(card)}
         onFocus={() => point(card)}
@@ -480,7 +480,7 @@ const PictureTile = memo(function PictureTile({
             >
               {place === 0 && <span aria-hidden className="mb-[3px] h-[14px] w-[3px] shrink-0 rounded-[2px]" style={{ background: stripe }} />}
               {holds && (
-                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
+                <span role="img" aria-label={t('only holds back')} title={t('Adds no words to the prompt, only to the negative')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
                   −
                 </span>
               )}
@@ -494,7 +494,7 @@ const PictureTile = memo(function PictureTile({
             <span className="flex h-full flex-col gap-1 px-3 pb-2.5 pt-3.5">
               <span className="flex min-w-0 items-start gap-1.5">
                 {holds && (
-                  <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-sm font-semibold text-muted-foreground">
+                  <span role="img" aria-label={t('only holds back')} title={t('Adds no words to the prompt, only to the negative')} className="shrink-0 text-sm font-semibold text-muted-foreground">
                     −
                   </span>
                 )}
@@ -576,9 +576,9 @@ const PictureTile = memo(function PictureTile({
         </button>
         <button
           type="button"
-          aria-label={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
+          aria-label={liked ? t('Remove from favourites') : t('Mark as favourite')}
           aria-pressed={liked}
-          title={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
+          title={liked ? t('Remove from favourites') : t('Mark as favourite')}
           onClick={(event) => {
             event.stopPropagation()
             star(card)
@@ -605,7 +605,7 @@ function InfoLine() {
           <span className="shrink-0 text-[13px] font-semibold">{card.title}</span>
           <span className="shrink-0 text-muted-foreground">
             {categoryName(card.category)} · {packName(card.source)}
-            {!card.prompt && card.negative ? t(' · only holds back') : ''}
+            {!card.prompt && card.negative ? t(' · negative only') : ''}
           </span>
           <span className="min-w-0 flex-1 truncate">{card.description || card.prompt}</span>
           <span className="shrink-0 text-muted-foreground">{pictureFrom(card)}</span>
@@ -644,7 +644,7 @@ const withToken = (words: string, token: string) => {
   return base ? `${base}, ${token}` : token
 }
 
-/** `One of these per picture` on a category heading: puts {sg:category} into the words. */
+/** `One per picture` on a category heading: puts {sg:category} into the words. */
 function TokenChip({ category, words, put }: { category: string; words: string; put: (category: string) => void }) {
   const there = holdsToken(words, category)
   return (
@@ -656,7 +656,7 @@ function TokenChip({ category, words, put }: { category: string; words: string; 
       className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
     >
       <Braces className="size-3" aria-hidden />
-      {there ? t('In the words') : t('One of these per picture')}
+      {there ? t('In the words') : t('One per picture')}
     </button>
   )
 }
@@ -965,7 +965,7 @@ export function ComposeStation() {
   const samplingLabels = onLabels(useStore.getState().options, request)
   const limits = useStore.getState().options?.limits.count
 
-  /** `One of these per picture`: {sg:category} at the end of the words, with Undo. */
+  /** `One per picture`: {sg:category} at the end of the words, with Undo. */
   const putToken = (category: string) => {
     const now = useStore.getState().request
     if (!now) return
@@ -1109,7 +1109,7 @@ export function ComposeStation() {
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
             <p className="text-foreground">{t('No packs of cards found.')}</p>
             <p className="mt-2">
-              {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the host\'s own')}{' '}
+              {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the engine\'s own')}{' '}
               <code>{t('styles.csv')}</code>{t(', and open this station again. The text on the right works without them.')}</p>
           </div>
         ) : (
@@ -1255,7 +1255,7 @@ export function ComposeStation() {
                     )}
                   </div>
                   {cards.length === 0 ? (
-                    <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a card to put it into the request; click it again to take it out.')}</p>
+                    <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a card to add it to the request; click again to remove it.')}</p>
                   ) : (
                     <ul className="flex flex-wrap gap-1">
                       {cards.map((card, index) => {
@@ -1264,8 +1264,8 @@ export function ComposeStation() {
                           <li key={keyOf(card)} className="max-w-full">
                             <button
                               type="button"
-                              aria-label={t('Take out {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
-                              title={t('{0} · {1}. Click to take out.', known?.category ?? '', packName(card.source))}
+                              aria-label={t('Remove {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
+                              title={t('{0} · {1}. Click to remove.', known?.category ?? '', packName(card.source))}
                               onClick={() => toggleCard(card)}
                               className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
                             >
@@ -1293,8 +1293,8 @@ export function ComposeStation() {
                             <button
                               key={keyOf(card)}
                               type="button"
-                              aria-label={t('Take {0} out of part {1}', cardTitle(card.name), index + 1)}
-                              title={t('{0}. Click to take out of part {1}.', packName(card.source), index + 1)}
+                              aria-label={t('Remove {0} from part {1}', cardTitle(card.name), index + 1)}
+                              title={t('{0}. Click to remove from part {1}.', packName(card.source), index + 1)}
                               onClick={() => {
                                 const regions = useStore.getState().request?.regions
                                 if (!regions?.cards) return
@@ -1357,7 +1357,7 @@ export function ComposeStation() {
               ),
               words: (
                 <>
-                <Labeled label={t('Your own words')} hint={t('Go before the cards. Everything can be written here with no cards at all.')}>
+                <Labeled label={t('Your own words')} hint={t('The words come before the cards. You can write everything here without using cards.')}>
                   {(id) => (
                     <TagDrop>
                       <WordsField
@@ -1380,7 +1380,7 @@ export function ComposeStation() {
                     type="button"
                     disabled={!request.prompt.trim()}
                     onClick={() => void useStore.getState().writeOut()}
-                    title={t('TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back.')}
+                    title={t('TIPO adds tags or continues your sentences. Each press generates new text; Undo restores the previous text.')}
                     className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground disabled:hover:no-underline"
                   >
                     {t('Write it out')}</button>
@@ -1413,7 +1413,7 @@ export function ComposeStation() {
                   <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
                     {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
                   </p>
-                  <span className="text-xs text-muted-foreground">{t('Tags said twice are said once.')}</span>
+                  <span className="text-xs text-muted-foreground">{t('Repeated tags are used only once.')}</span>
                 </div>
                 </>
               ),
@@ -1482,7 +1482,7 @@ export function ComposeStation() {
                     onClick={() => setAllBlocks(!allBlocks)}
                   >
                     {allBlocks
-                      ? t('Hide the blocks hidden in Settings')
+                      ? t('Hide optional blocks again')
                       : used
                         ? t('{0} hidden {0|block|blocks} in use: show them', used)
                         : t('Show the {0} {0|block|blocks} hidden in Settings', hidden.length)}

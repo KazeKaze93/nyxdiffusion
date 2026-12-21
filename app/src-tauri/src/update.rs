@@ -167,7 +167,7 @@ pub async fn check(app: &AppHandle) -> View {
 pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
     let updates = app.state::<Updates>();
     let Some(update) = updates.update.lock().unwrap().clone() else {
-        return updates.change(|view| view.error = "There is no new version to install: look for one first.".into());
+        return updates.change(|view| view.error = "There is no new version to install: check for updates first.".into());
     };
     if updates.view().installing {
         return updates.view();

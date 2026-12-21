@@ -158,13 +158,13 @@ class Host(object):
         # type: (Dict[str, Any], str, Any) -> str
         """Put the merge together and write it as NAME.safetensors in the checkpoints folder's
         NyxDiffusion folder, with its note beside it; the path written."""
-        raise RuntimeError("This host cannot merge checkpoints.")
+        raise RuntimeError("This engine cannot merge checkpoints.")
 
     def extract_lora(self, tuned, base, rank, name, stopped):
         # type: (str, str, int, str, Any) -> str
         """Write the difference of two checkpoints as a LoRA of that rank (NAME.safetensors in
         the loras folder's NyxDiffusion folder); the path written."""
-        raise RuntimeError("This host cannot take a LoRA out of two checkpoints.")
+        raise RuntimeError("This engine cannot extract a LoRA from two checkpoints.")
 
     def transparent(self):
         # type: () -> bool
@@ -193,7 +193,7 @@ class Host(object):
     def colourised(self, image, model):
         # type: (Image.Image, str) -> Image.Image
         """A photo coloured by one of colour_models(): its own lightness, the model's colours."""
-        raise RuntimeError("This host cannot colour a photo.")
+        raise RuntimeError("This engine cannot colour a photo.")
 
     def detectors(self):
         # type: () -> List[str]
@@ -307,7 +307,7 @@ class Host(object):
         """One film, written to `path` as an .mp4: {"cover", "lora", "frames", "sound"}; None
         when it was stopped. `motion` is the .mp4 whose motion a Wan Animate film takes; `voice`
         the sound file (.flac, or a film's .mp4) a talking film speaks."""
-        raise RuntimeError("Films are made only on ComfyUI and in NyxDiffusion's own app.")
+        raise RuntimeError("Videos are made only in ComfyUI and NyxDiffusion's own app.")
 
     def video_upscalers(self):
         # type: () -> Dict[str, str]
@@ -320,7 +320,7 @@ class Host(object):
         """The film at `source` enlarged to request's width and height by its model, written to
         `path` as an .mp4 with the film's own sound: {"cover", "frames", "sound"}; None when it
         was stopped."""
-        raise RuntimeError("Films are enlarged only on ComfyUI and in NyxDiffusion's own app.")
+        raise RuntimeError("Videos are enlarged only in ComfyUI and NyxDiffusion's own app.")
 
     def video_smoothers(self):
         # type: () -> List[str]
@@ -334,7 +334,7 @@ class Host(object):
         between each two, written to `path` as an .mp4: as long as it was (its rate as many
         times faster, its sound kept) or, with request["slow"], as many times slower at its own
         rate, with no sound. {"cover", "frames", "fps", "sound"}; None when it was stopped."""
-        raise RuntimeError("Frames are put between frames only on ComfyUI and in NyxDiffusion's own app.")
+        raise RuntimeError("Frame interpolation works only in ComfyUI and NyxDiffusion's own app.")
 
     def portrait_missing(self):
         # type: () -> str
@@ -367,7 +367,7 @@ class Host(object):
         # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
         """One sound, written to `path` as a .flac: {"cover", "seconds", "rate", "channels"};
         None when it was stopped."""
-        raise RuntimeError("Sounds are made only on ComfyUI and in NyxDiffusion's own app.")
+        raise RuntimeError("Sounds can be made only with ComfyUI or NyxDiffusion's engine.")
 
     def mesh_models(self):
         # type: () -> Dict[str, str]
@@ -402,11 +402,11 @@ class Host(object):
         # type: (Dict[str, Any]) -> Dict[str, Any]
         """What turbo does for a sheet of this request: {"state": "ready" | "build" | "building"
         | "failed" | "off", "why": text}."""
-        return {"state": "off", "why": "Turbo is in NyxDiffusion's own engine only."}
+        return {"state": "off", "why": "Turbo works only in NyxDiffusion's engine."}
 
     def install_turbo(self, say, stopped):
         # type: (Callable[[str], None], Callable[[], bool]) -> None
-        raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
+        raise RuntimeError("Turbo works only in NyxDiffusion's engine.")
 
     def gguf_state(self):
         # type: () -> Dict[str, Any]
@@ -420,7 +420,7 @@ class Host(object):
 
     def build_turbo(self, request, stopped):
         # type: (Dict[str, Any], Callable[[], bool]) -> None
-        raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
+        raise RuntimeError("Turbo works only in NyxDiffusion's engine.")
 
     def prepare_finish(self, image, params, how):
         # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> bool
@@ -510,7 +510,7 @@ class Host(object):
         (already fitted to the frame), read at `resolution`: its OpenPose JSON, a list of
         {"people": [...], "canvas_width", "canvas_height"} (nyxdiffusion.pose_regions). Raises
         RuntimeError with the sentence the Pose reference gives when no pose can be read here."""
-        raise RuntimeError("This host cannot read a pose.")
+        raise RuntimeError("This engine cannot read a pose.")
 
     def inpaint_model(self):
         # type: () -> str
@@ -848,7 +848,7 @@ class FakeHost(Host):
     def pose_points(self, image, resolution):
         self.posed = (image.size, resolution)
         if self.poses is None:
-            raise RuntimeError("The fake host reads no pose.")
+            raise RuntimeError("The test engine cannot read poses.")
         return self.poses
 
     def preprocess(self, image, kind, preprocessor, resolution, settings=None):

@@ -1913,7 +1913,7 @@ def _print_plan(laid, spec):
 def main(argv=None):
     # type: (Optional[List[str]]) -> int
     parser = argparse.ArgumentParser(prog="python -m comic_lettering.page",
-                                     description="Compose lettered comic pages from a page spec.")
+                                     description="Make comic pages with text from a page description.")
     parser.add_argument("spec", help="the page spec file")
     parser.add_argument("--list", action="store_true", help="dry run: print panels, crops, upscale and warnings")
     parser.add_argument("--grid", action="store_true", help="debug pictures: numbered panels, keep zones, crops on the sources")

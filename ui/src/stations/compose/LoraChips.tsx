@@ -69,7 +69,7 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   // A name the host takes: one of its LoRAs, or one's alias.
   const known = (name: string) =>
     options!.loras.some((one) => one.toLowerCase() === name) || Object.keys(options!.loraAliases ?? {}).some((alias) => alias.toLowerCase() === name)
-  if (options && !known(chip.name.toLowerCase())) return t('Not in the host’s LoRA folders.')
+  if (options && !known(chip.name.toLowerCase())) return t('Not in the engine\'s LoRA folders.')
   const other = entry ? otherBase(entry, madeFor(options, model, checkpoints ?? [])) : ''
   return other ? t('It is {0}, not for the model of the next sheet.', other) : ''
 }
@@ -178,7 +178,7 @@ function BlocksField({ chip, index }: { chip: LoraChip; index: number }) {
         ]}
       />
       <p className="text-xs leading-snug text-muted-foreground">
-        {t('Without its style keeps what it draws (a character, a thing) and not how it draws it; its style only, the other way round.')}</p>
+        {t('Without its style keeps what it draws (a character or object); style only keeps how it draws it.')}</p>
     </div>
   )
 }
@@ -217,7 +217,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
         </button>
         <button
           type="button"
-          aria-label={t('Take {0} out', chip.name)}
+          aria-label={t('Remove {0}', chip.name)}
           onClick={() => useStore.getState().removeChip(index)}
           className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
         >

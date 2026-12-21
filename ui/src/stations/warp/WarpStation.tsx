@@ -86,7 +86,7 @@ export function WarpStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   if (!fixing || !picture) return <Refusal picture={picture} words={t('Pick a picture and send it here from the tray.')} />
-  if (picture.params.page) return <Refusal picture={picture} words={t('A comic page is not warped whole: warp its pictures one by one.')} />
+  if (picture.params.page) return <Refusal picture={picture} words={t('A whole comic page cannot be warped. Warp its pictures one at a time.')} />
   return <Warping key={`${picture.id}|${picture.final || picture.id}`} picture={picture} />
 }
 
@@ -390,17 +390,17 @@ function Warping({ picture }: { picture: Picture }) {
     }
   }
   const keepFilm = async () => {
-    setBusy(t('Making the film at its size…'))
+    setBusy(t('Making the full-size video…'))
     try {
       await api.warpFilmKeep(picture.id, source, filmBody())
-      useStore.setState({ error: '', notice: t('Kept as a film: it is in the Video station.') })
+      useStore.setState({ error: '', notice: t('Kept as a video in Video.') })
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {
       setBusy('')
     }
   }
-  useUnkept(t('Warp has changes you have not kept'), moved ? asked : '')
+  useUnkept(t('Warp has unsaved changes'), moved ? asked : '')
   const size = width && height ? filmSize(width, height, film.size) : null
   useToolBar({
     seed: String(picture.params.seed ?? ''),
@@ -434,7 +434,7 @@ function Warping({ picture }: { picture: Picture }) {
         {shown && (
           <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
             {movie ? (
-              <video key={movie} src={movie} aria-label={t('The film of the poses')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />
+              <video key={movie} src={movie} aria-label={t('Pose video')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />
             ) : (
               <img src={picked} alt={step === 'pose' && preview ? t('The picture warped') : t('The picture')} className="h-full w-full object-contain" style={{ imageRendering: crisp(scale) }} draggable={false} />
             )}
@@ -523,11 +523,11 @@ function Warping({ picture }: { picture: Picture }) {
                 { value: 'bone', label: t('Bones'), hint: t('Click two pins to join them with a bone, or to take the bone away') }]} />
             <p className="text-[11px] leading-snug text-muted-foreground">
               {pinTool === 'pin'
-                ? t('A pin holds the part where it is put. One pin moves the part whole; two turn it; more bend it between them. Double-click a pin to take it away.')
+                ? t('A pin fixes the part where it is placed. One moves the whole part; two rotate it; more bend it between them. Double-click a pin to remove it.')
                 : t('A bone keeps the part between two pins straight and as long as it is: drag one end and it turns round the other, like a limb round its joint.')}</p>
             <p className="text-xs tabular-nums text-muted-foreground">{t('{0} pins, {1} bones', String(warp.pins.length), String(warp.bones.length))}</p>
             <Button size="sm" variant="outline" disabled={warp.pins.length === 0} onClick={() => change({ ...warp, pins: [], to: [], bones: [], poses: [] })}>
-              {t('Take all the pins away')}</Button>
+              {t('Remove all the pins')}</Button>
           </section>
         )}
         {step === 'pose' && (
@@ -535,18 +535,18 @@ function Warping({ picture }: { picture: Picture }) {
             <section aria-label={t('Pose')} className="flex flex-col gap-2">
               <Button size="sm" variant="outline" disabled={!moved} onClick={() => change({ ...warp, to: warp.pins })}>{t('Back to where the pins were')}</Button>
               <p className="text-[11px] leading-snug text-muted-foreground">
-                {t('The preview is small; Keep warps the picture at its size and keeps it as a new version.')}</p>
+                {t('The preview is small; Keep warps the full-size picture and saves it as a new version.')}</p>
             </section>
-            <section aria-label={t('Poses for a film')} className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold">{t('Poses for a film')}</h3>
+            <section aria-label={t('Poses for video')} className="flex flex-col gap-2">
+              <h3 className="text-xs font-semibold">{t('Poses for video')}</h3>
               <p className="text-[11px] leading-snug text-muted-foreground">
-                {t('Keep two poses or more: the film goes through them and back again, easing at each, and loops.')}</p>
+                {t('Keep two or more poses. The video moves through them and back, slowing smoothly at each, and loops.')}</p>
               <div className="flex flex-wrap gap-1.5">
                 {warp.poses.map((pose, index) => (
                   <span key={index} className={cn('flex items-center overflow-hidden rounded-md border text-xs', same(pose, warp.to) && 'border-primary')}>
                     <button type="button" className="px-2 py-1 hover:bg-accent" title={t('Set the pins to this pose')} onClick={() => change({ ...warp, to: pose })}>
                       {t('Pose {0}', String(index + 1))}</button>
-                    <button type="button" aria-label={t('Take pose {0} away', String(index + 1))} className="border-l px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    <button type="button" aria-label={t('Remove pose {0}', String(index + 1))} className="border-l px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                       onClick={() => change({ ...warp, poses: warp.poses.filter((_, i) => i !== index) })}>×</button>
                   </span>
                 ))}
@@ -561,15 +561,15 @@ function Warping({ picture }: { picture: Picture }) {
                     items={[{ value: '24', label: t('{0} a second', '24') }, { value: '30', label: t('{0} a second', '30') }]} />
                   <ToggleGroup value={String(film.size) as '720' | '1080' | '0'} onValueChange={(value) => setFilm({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
                     items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
-                  {size && <p className="text-xs tabular-nums text-muted-foreground">{t('The film: {0}', `${size.width} × ${size.height}`)}</p>}
+                  {size && <p className="text-xs tabular-nums text-muted-foreground">{t('Video: {0}', `${size.width} × ${size.height}`)}</p>}
                   <div className="flex gap-1.5">
                     {movie ? (
                       <Button size="sm" variant="outline" onClick={() => setMovie((was) => (was && URL.revokeObjectURL(was), ''))}>{t('Back to the pins')}</Button>
                     ) : (
-                      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void playFilm()}>{t('Play the film')}</Button>
+                      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void playFilm()}>{t('Play video')}</Button>
                     )}
                     <Button size="sm" disabled={!!busy} onClick={() => void keepFilm()}
-                      title={t('Keep this film: the Video station shows it; the picture stays as it is')}>{t('Keep the film')}</Button>
+                      title={t('Keep this video. It appears in Video; the picture stays as it is.')}>{t('Keep video')}</Button>
                   </div>
                 </>
               )}

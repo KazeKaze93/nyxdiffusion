@@ -67,7 +67,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await expect(page.getByRole('heading', { name: 'Pick a mask for guide 1' })).toBeVisible()
   await page.getByRole('button', { name: 'mask card: press to choose it' }).click()
   await expect(panel(page)).toContainText('· masked')
-  await page.getByRole('button', { name: 'Take the mask off' }).click()
+  await page.getByRole('button', { name: 'Remove the mask' }).click()
   await expect(panel(page)).not.toContainText('· masked')
 
   // Esc goes back to the cards; the request keeps the guide.

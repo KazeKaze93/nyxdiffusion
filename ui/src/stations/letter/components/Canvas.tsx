@@ -885,7 +885,7 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
                   : region.kind === 'card'
                     ? t('Header, then one LABEL: value per line')
                     : region.kind === 'voice'
-                      ? t('What the speaker out of the panel says')
+                      ? t('What the speaker outside the panel says')
                       : t('Text for this area')
             }
             onChange={(event) => changeRegion(region.id, { text: event.target.value }, false)}
@@ -931,7 +931,7 @@ function TailGrip({ region, scale }: { region: Region; scale: number }) {
     <div
       role="button"
       aria-label={t('Tail end: drag to the speaker\'s mouth; double-click to point it to its side again')}
-      title={t('Drag to the speaker\'s mouth. Double-click: back to the side set in the panel.')}
+      title={t('Drag to the speaker\'s mouth. Double-click to restore the direction set in the panel.')}
       className="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-cl-bg bg-cl-hand shadow"
       style={{ left: end[0] * scale, top: end[1] * scale }}
       onPointerDown={(event) => {

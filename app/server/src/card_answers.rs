@@ -203,7 +203,7 @@ pub fn answer_hide(cards: &Cards, pictures: &CardPictures, places: &Places, body
 pub fn answer_remove(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>) -> (u16, Value) {
     let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
     let Some(removed) = pictures.remove(&source, &name) else {
-        return (400, json!({"error": "This card has no picture of NyxDiffusion's own to remove."}));
+        return (400, json!({"error": "This card has no picture made in NyxDiffusion to remove."}));
     };
     (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
 }

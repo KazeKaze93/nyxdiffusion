@@ -28,7 +28,7 @@ export function Cutout({ id, row, onDone }: { id: string; row: string; onDone?: 
   }
   return (
     <button type="button" disabled={busy} onClick={() => void save()} title={t('A PNG with the background transparent, by {0}', model)} className={row}>
-      {busy ? t('Taking the background away…') : t('Save without background')}
+      {busy ? t('Removing the background…') : t('Save without background')}
     </button>
   )
 }

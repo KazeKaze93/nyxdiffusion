@@ -26,7 +26,7 @@ export const TOOLS: { id: ToolId; label: string; key: string; icon: React.ReactN
   { id: 'eye', label: t('Eye: redraw an eye from its corners and iris'), key: 'KeyE', icon: <ScanEye /> },
   { id: 'teeth', label: t('Teeth: redraw the teeth of an open mouth'), key: 'KeyT', icon: <Smile /> },
   { id: 'model', label: t('3D: a posed hand or foot laid over the picture'), key: 'KeyR', icon: <Box /> },
-  { id: 'move', label: t('Move: drag handles, select, pan'), key: 'KeyV', icon: <Move /> },
+  { id: 'move', label: t('Move: drag handles, select or pan'), key: 'KeyV', icon: <Move /> },
 ]
 
 export function ToolRail() {
@@ -85,7 +85,7 @@ export function TopBar() {
         <Button size="sm" variant="ghost" onClick={() => void undoImage()}>{t('Undo image')}</Button>
       )}
       {!embedded && seed !== null && (
-        <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Go on from this')}</Button>
+        <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Continue here')}</Button>
       )}
     </header>
   )
@@ -154,8 +154,8 @@ export function VariantStrip() {
         ))}
       {run.done && seed !== null && (
         <div className="flex shrink-0 flex-col justify-center gap-2 pl-2">
-          <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Go on from this')}</Button>
-          <p className="max-w-48 text-[11px] text-muted-foreground">{t('Fix more on the chosen variant: it becomes the image.')}</p>
+          <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Continue here')}</Button>
+          <p className="max-w-48 text-[11px] text-muted-foreground">{t('Continue fixing the chosen variant as the current picture.')}</p>
         </div>
       )}
     </div>

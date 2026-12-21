@@ -1302,7 +1302,7 @@ export const useStore = create<State>((set, get) => {
         await get().render()
         const notes = result.warnings.length ? ` · ${result.warnings.join(' · ')}` : ''
         set({
-          status: moved ? t('Placed {0} {0|text|texts} automatically{1}', moved, notes) : t('Nothing to place: add a bubble, voice box or card with text first, or one moved by hand stays where it is.'),
+          status: moved ? t('Placed {0} {0|text|texts} automatically{1}', moved, notes) : t('Nothing to place. Add a bubble, voice box or card with text. Items moved by hand stay where they are.'),
           warning: result.warnings.length > 0,
         })
       } catch (error) {

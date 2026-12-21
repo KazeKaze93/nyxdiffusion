@@ -207,7 +207,7 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on every picture in work')}</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on every picture in the tray')}</Dialog.Title>
           <div className="scroll-thin flex max-h-[40vh] flex-wrap gap-2 overflow-y-auto">
             {pictures.map((picture) => (
               <img key={picture.id} src={api.imageUrl(picture.clean || picture.id, 'thumb')} alt="" className="h-[72px] w-14 rounded object-cover" />
@@ -270,7 +270,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
       useStore.setState({ error: '', notice: t('{0} went in as one sheet on Pick; the look goes on each.{1}', countOf(count), left), noticeUndo: null })
       watchEvery(
         job.id,
-        (done) => t('The look {0} is on {1} of the folder: a new sheet on Pick. A picture picked from it comes into work with the look.{2}', look.name, countOf(done), left),
+        (done) => t('The look {0} is on {1} of the folder: a new sheet on Pick. A picture picked from it goes into the tray with the look.{2}', look.name, countOf(done), left),
         t(' The sheet stays on Pick.'),
       )
       onClose()
@@ -292,9 +292,9 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
         >
           <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('Every picture of a folder on the host’s machine is taken in as one new sheet on Pick, and gets a new version with this look. The files in the folder are only read.')}</p>
+            {t('All pictures in a folder on the engine\'s computer are added as one new sheet in Pick. Each gets a version with this look. Original files are only read.')}</p>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Folder on the host’s machine')}<input
+            {t('Folder on the engine\'s computer')}<input
               autoFocus
               className={cn(FIELD, 'text-foreground')}
               placeholder="D:\SD\Output\2026-12-07"
@@ -302,7 +302,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}
             />
-            <span className="text-[11px]">{t('Type or paste its path: a browser cannot hand it over.')}</span>
+            <span className="text-[11px]">{t('Type or paste its path: the browser cannot provide it.')}</span>
           </label>
           <p className="text-[11px] leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
@@ -416,7 +416,7 @@ export function LookRow() {
                   </>
                 )}
                 <button type="button" className={MENU_ITEM} onClick={act(() => setEvery(inUse))}>
-                  <span className="truncate">{t('Put “')}{inUse.name}{t('” on every picture in work…')}</span>
+                  <span className="truncate">{t('Put “')}{inUse.name}{t('” on every picture in the tray…')}</span>
                 </button>
                 <button type="button" className={MENU_ITEM} onClick={act(() => setFolderLook(inUse))}>
                   <span className="truncate">{t('Put “')}{inUse.name}{t('” on a folder…')}</span>

@@ -178,20 +178,20 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     if (name) {
       changes.sampler = name
       said.push(sampler)
-    } else left.push(t('Its sampler “{0}” is not on this host.', sampler))
+    } else left.push(t('Its sampler “{0}” is missing from this engine.', sampler))
   }
   if (scheduler) {
     const name = hostName(scheduler, options.schedulers, options.names?.scheduler)
     if (name) {
       changes.scheduler = name
       said.push(scheduler)
-    } else left.push(t('Its schedule “{0}” is not on this host.', scheduler))
+    } else left.push(t('Its schedule “{0}” is missing from this engine.', scheduler))
   }
   if (typeof settings.seed === 'number') {
     changes.seed = settings.seed
     said.push(t('seed {0}', settings.seed))
   }
-  const notice = [t('Taken from the example: {0}. Cards and references taken out.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
+  const notice = [t('Copied from the example: {0}. Cards and references removed.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
   return { changes, notice }
 }
 

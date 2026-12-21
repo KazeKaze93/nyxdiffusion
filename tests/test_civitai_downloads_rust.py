@@ -348,7 +348,7 @@ class DownloadsTest(CivitaiRig):
         _answers, jobs, files = self.both([{"version": number} for number in (50, 51, 52, 53, 55, 57, 58)])
         self.assertEqual([job["state"] for job in jobs], ["failed"] * 7)
         self.assertEqual([job["error"] for job in jobs][:4], ["Civitai asks for an API key for this.", "Civitai has no such thing.",
-                                                             "Civitai asks for fewer requests just now: try again in a minute.", "Civitai answered 500."])
+                                                             "Civitai is limiting requests. Try again in a minute.", "Civitai answered 500."])
         self.assertEqual(files, {}, "no .part and no model is left")
 
     # ------------------------------------------------------------ breaks: the server alone

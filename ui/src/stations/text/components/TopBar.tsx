@@ -61,7 +61,7 @@ export function TopBar() {
             {
               value: 'path',
               label: <><PenTool /> <Wide>{t('Path')}</Wide></>,
-              hint: t('Drag a line for the new text of the active line to follow, from its start to its end'),
+              hint: t('Drag a line from start to end for the new text to follow'),
             },
             {
               value: 'warp',

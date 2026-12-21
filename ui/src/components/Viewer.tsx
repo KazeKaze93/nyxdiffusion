@@ -816,7 +816,7 @@ export function Viewer() {
           type="button"
           onClick={toggleBefore}
           aria-pressed={!!before}
-          title={before ? t('Take the version before away') : t('Put the version before beside it')}
+          title={before ? t('Remove the previous version') : t('Put the version before beside it')}
           className={cn(CHIP, before && 'bg-accent font-semibold')}
         >
           <History className="size-3.5" aria-hidden />
@@ -953,7 +953,7 @@ export function Viewer() {
                         type="button"
                         aria-pressed={on}
                         disabled={item === 'split' && !fits}
-                        title={item === 'split' && !fits ? t('Split needs two pictures of one size: this one was extended') : undefined}
+                        title={item === 'split' && !fits ? t('Split needs two pictures of the same size: this one was extended') : undefined}
                         onClick={() => !on && switchMode()}
                         className={cn(
                           'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground',

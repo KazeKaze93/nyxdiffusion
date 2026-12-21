@@ -371,7 +371,7 @@ class CollageTest(Both):
         self.same("NaN width", raw=nan_size, expected=empty)
         # Elsewhere they differ: the engine refuses the piece, the server the canvas.
         nan_piece = ('{"width": 512, "height": 512, "pieces": [{"id": "%s", "x": NaN, "y": 1, "width": 30}]}' % BASE["ids"]["wide"]).encode()
-        self.assertEqual(self.works.answer_collage(json.loads(nan_piece)), (400, {"error": "A piece of the collage has no place."}))
+        self.assertEqual(self.works.answer_collage(json.loads(nan_piece)), (400, {"error": "A collage item has no position."}))
         self.same("NaN x", raw=nan_piece, expected=empty)
         infinite = ('{"width": Infinity, "height": 512, "pieces": [{"id": "%s", "x": 1, "y": 1, "width": 30}]}' % BASE["ids"]["wide"]).encode()
         self.assertEqual(self.works.answer_collage(json.loads(infinite))[0], 200, "the engine clamps Infinity to the largest canvas")

@@ -45,11 +45,11 @@ const names = (): Record<string, [string, string]> => ({
   cfg: ['CFG', ''],
   sampler: [t('Sampler'), ''],
   scheduler: [t('Schedule'), ''],
-  seed: [t('Seed (-1: new)'), ''],
+  seed: [t('Seed (-1: random)'), ''],
   clipSkip: [t('Clip skip (0: the model’s)'), ''],
   count: [t('Pictures'), t('How many pictures a sheet has')],
-  batch: [t('Pictures at once'), t('Only where the host can make several in one pass')],
-  early: [t('Show the sheet half-way'), t('Only where the host can')],
+  batch: [t('Pictures at once'), t('Only where the engine can make several in one pass')],
+  early: [t('Show sheet at halfway'), t('Only where the engine can')],
   turbo: [t('Turbo (TensorRT)'), t('Only where the engine has it')],
   transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
   seamless: [t('Seamless tile'), t('Textures and patterns; SD 1.5 and SDXL checkpoints')],
@@ -61,11 +61,11 @@ const names = (): Record<string, [string, string]> => ({
   regions: [t('Regions'), t('The frame split into parts, each with its own words')],
   prompt: [t('The prompt as it will be'), t('Cards and words put together, each tag once')],
   held: [t('Held back'), t('The negative as it will be, and the tags left out of it')],
-  tool: [t('Tool'), t('What the chosen tool of the picture has: bones, a model, a mask')],
+  tool: [t('Tool'), t('What the chosen tool adds to the picture: bones, a model or a mask')],
   guide: [t('Guide'), t('Depth, skeleton or outline from the same marks')],
   draft: [t('Draft'), t('Colour, roundness and light of what is drawn')],
   strength: [t('Strength'), t('How much the model redraws each kind of fix')],
-  run: [t('Pass of the model'), t('Words, steps, seed and sampler of the fix')],
+  run: [t('Model pass'), t('Words, steps, seed and sampler of the fix')],
 })
 
 /** The parts of one place: shown or hidden, one step up or down. */
@@ -235,7 +235,7 @@ function RequestSection() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
-        {t('The fields of the request form, on Pick and Compose. A hidden field keeps its value and the sheet is made with it; when one changes the pictures and Pick says it nowhere else, the line of settings says so.')}</p>
+        {t('The request fields on Pick and Compose. Hidden fields keep their values and are used to make the sheet; the settings row shows any hidden field that affects it and is not shown elsewhere.')}</p>
       <Labeled label={t('Numbers and lists')} hint={t('Size, steps, CFG, sampler, seed and the rest: side by side, or one under another')}>
         {(id) => (
           <Select
@@ -317,7 +317,7 @@ function SetupsSection() {
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">{t('The page now')}</h3>
         <p className="text-xs text-muted-foreground">
-          {usual(setup) ? t('Laid out as it always is.') : t('Laid out to your own taste.')}</p>
+          {usual(setup) ? t('Laid out as it always is.') : t('Custom layout.')}</p>
         <Button variant="outline" className={cn('h-8 w-fit', DISABLED)} disabled={usual(setup)} onClick={() => void setSetup(null)}>
           {t('Back to the usual layout')}</Button>
       </section>
@@ -416,7 +416,7 @@ export function SettingsView() {
           ) : section === 'compose' ? (
             <PanelSection
               place="compose"
-              about={t('The blocks of the column at the right of Compose. A hidden block keeps what it holds and the request is made with it; the column says when one in use is hidden.')}
+              about={t('The blocks in the right column of Compose. Hidden blocks keep their settings and are used in the request; the column shows which active blocks are hidden.')}
             />
           ) : section === 'fixPanel' ? (
             <PanelSection place="fixPanel" about={t('The sections of the panel of Anatomy in Fix. A hidden section keeps its values, and the fix is made with them.')} />

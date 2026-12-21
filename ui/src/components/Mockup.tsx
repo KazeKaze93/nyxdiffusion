@@ -116,7 +116,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
             </div>
             <div className="flex items-center gap-3">
               <p className="flex-1 text-xs text-muted-foreground">
-                {t('The middle of the picture is cut to the template’s place. More templates come in add-ons (their mockups folder).')}</p>
+                {t('The centre of the picture is cropped to fit the template. More templates come in add-ons (their mockups folder).')}</p>
               <Button className={cn('h-9', DISABLED)} disabled={!made || busy || made.template !== chosen} onClick={save}>
                 {t('Save the mock-up')}</Button>
             </div>

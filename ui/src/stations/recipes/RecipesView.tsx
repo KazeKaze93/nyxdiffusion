@@ -202,7 +202,7 @@ export function RecipesView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
-        <h2 className="text-sm font-medium">{t('Save the way you work now')}</h2>
+        <h2 className="text-sm font-medium">{t('Save the current settings')}</h2>
         <Labeled label={t('Name')}>
           {(id) => (
             <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('Park in a coat')} onChange={(event) => setName(event.target.value)} />
@@ -251,7 +251,7 @@ export function RecipesView() {
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
         {recipes.length === 0 ? (
           <p className="mx-auto mt-16 max-w-md text-center text-sm text-muted-foreground">
-            {t('No recipes yet. Set up a request you like, save it on the left, and it is here to use again or to hand to someone else. A picture opened large can also be saved as a recipe of how it was made.')}</p>
+            {t('No recipes yet. Set up a request and save it on the left to reuse or share. You can also save a recipe from a picture opened large.')}</p>
         ) : (
           <>
             <p className="mb-2 text-xs tabular-nums text-muted-foreground">

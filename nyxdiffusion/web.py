@@ -97,7 +97,7 @@ SAMPLING_SETTING_LABELS = {
                  "mimic_scale_min": "Mimic minimum", "cfg_mode": "CFG schedule", "cfg_scale_min": "CFG minimum",
                  "sched_val": "Schedule value", "separate_feature_channels": "Channels apart",
                  "scaling_startpoint": "Scale from", "variability_measure": "Measure", "interpolate_phi": "Mix"},
-    "autocfg": {"hard": "Hard", "top_k": "Top share", "reference": "Reference CFG (0: the pass's)"},
+    "autocfg": {"hard": "Hard", "top_k": "Top share", "reference": "Reference CFG (0: pass CFG)"},
     "skimmed": {"skimming_cfg": "Skimming CFG", "full_skim_negative": "Skim the negative fully", "flipping_off": "No flipping filter",
                 "start_percent": "Start", "end_percent": "End", "flip_percent": "Flip at"},
     "nag": {"nag_scale": "Scale", "nag_alpha": "Alpha", "nag_tau": "Tau", "start_percent": "Start", "end_percent": "End"},
@@ -215,10 +215,10 @@ def switch_conflict(request):
              ("controls", "ControlNet units")]
     for key, what in named:
         if request.get(key):
-            return "Going on with a second checkpoint does not go with %s: they are on the first one only." % what
+            return "A second checkpoint cannot use %s when continuing a pass. They apply only to the first." % what
     try:
         if lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))[1]:
-            return "Going on with a second checkpoint does not go with a LoRA over the steps."
+            return "Continuing with a second checkpoint cannot use a LoRA whose weight changes over steps."
     except ValueError:
         return None  # lora_steps_problem() says what is wrong with it
     return None
@@ -640,7 +640,7 @@ class Works(object):
             return 404, {"error": "No TIPO model is on disk: put TIPO-100M or TIPO-200M's folder (config.json, its "
                                   ".safetensors and tokenizer.model) into a TIPO folder beside the models."}
         if not words.strip():
-            return 400, {"error": "Write a few words first: TIPO writes them out."}
+            return 400, {"error": "Write a few words first: TIPO expands them."}
         try:
             width, height = int(body.get("width") or 1024), int(body.get("height") or 1024)
             seed = int(body.get("seed") if body.get("seed") is not None else -1)
@@ -684,8 +684,8 @@ class Works(object):
         query = query or {}
         found = self._captioners()
         if not found:
-            return 404, {"error": "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its "
-                                  ".safetensors) into a Captioners folder beside the models."}
+            return 404, {"error": "No picture description model on disk: put a Florence-2, Qwen-VL or JoyCaption model "
+                                  "folder (config.json and .safetensors) in Captioners beside the models."}
         chosen = next((one for one in found if one.name == query.get("captioner")), found[0])
         image = None
         if data:
@@ -982,7 +982,7 @@ class Works(object):
         if given is None:
             return ""
         if not self.host.merges():
-            return "This host cannot merge checkpoints: merge them in ComfyUI or the app."
+            return "This engine cannot merge checkpoints: merge them in ComfyUI or the app."
         try:
             merging.clean(given, self.host.models(), self.host.loras())
         except merging.Refused as error:
@@ -1003,7 +1003,7 @@ class Works(object):
         checkpoint `near`; Refused when one of that name is there."""
         path = self.host.merge_path(kind, name, near)
         if not path:
-            raise merging.Refused("This host cannot merge checkpoints: merge them in ComfyUI or the app.")
+            raise merging.Refused("This engine cannot merge checkpoints: merge them in ComfyUI or the app.")
         if os.path.exists(path):
             raise merging.Refused("There is a file named %s.safetensors in that folder already: give another name." % name)
         return merging.SUBFOLDER + os.sep + name + ".safetensors"
@@ -1027,7 +1027,7 @@ class Works(object):
         """Take a LoRA out of two checkpoints: {"tuned", "base", "rank", "name"}. A job."""
         body = body or {}
         if not self.host.merges():
-            return 400, {"error": "This host cannot take a LoRA out: do it in ComfyUI or the app."}
+            return 400, {"error": "This engine cannot extract a LoRA: do it in ComfyUI or the app."}
         models = self.host.models()
         tuned, base = body.get("tuned"), body.get("base")
         try:
@@ -1043,7 +1043,7 @@ class Works(object):
             listed = self._new_file("loras", name, tuned)
         except merging.Refused as error:
             return 400, {"error": str(error)}
-        job = self.queue.submit("lora_extract", {"tuned": tuned, "base": base, "rank": rank, "name": name, "label": "Taking out %s" % name}, 1)
+        job = self.queue.submit("lora_extract", {"tuned": tuned, "base": base, "rank": rank, "name": name, "label": "Extracting %s" % name}, 1)
         return 200, {"job": job, "file": listed}
 
     def _run_merge(self, job):
@@ -1109,7 +1109,7 @@ class Works(object):
         what = body.get("find")
         if what is not None:
             if what not in self._finds():
-                return 400, {"error": "The host has no detector for that."}
+                return 400, {"error": "The engine has no detector for that."}
             if what in ("figure", "background"):
                 mask, model = self._figure(image)
                 if what == "background":
@@ -1357,8 +1357,8 @@ class Works(object):
             self.library.carried_on(picture_id)
             return True
         if not self.host.can_stop_early():
-            raise RuntimeError("This picture is still as it looked half-way through its steps; open it where it was made "
-                               "(NyxDiffusion's own engine or ComfyUI) to have it carried on.")
+            raise RuntimeError("This picture is still halfway through generation; open it where it was made "
+                               "(NyxDiffusion's engine or ComfyUI) to resume.")
         image = self.host.go_on(self._with_references(dict(record["params"])), state, stopped)
         if image is None:
             return False
@@ -1447,7 +1447,7 @@ class Works(object):
     def answer_turbo_install(self, _body=None):
         state = self.host.turbo_state()
         if not state.get("can"):
-            return 400, {"error": state.get("why") or "Turbo is in NyxDiffusion's own engine only."}
+            return 400, {"error": state.get("why") or "Turbo works only in NyxDiffusion's engine."}
         if state.get("installed"):
             return 200, {"installed": True}
         return 200, {"job": self.queue.submit("turbo_install", {}, 1)}
@@ -1594,8 +1594,8 @@ class Works(object):
             return 200, {"figures": [], "width": width, "height": height, "note": str(error)}
         made = {"figures": pose_edit.read(frames, width, height, resolution), "width": width, "height": height}
         if not made["figures"]:
-            made["note"] = ("No figure was found in the part of the picture this frame keeps: add one and set its pose, "
-                            "or make the frame the picture's shape.")
+            made["note"] = ("No figure found in the cropped area. Add a figure and set its pose, or match the frame to "
+                            "the picture's shape.")
         return 200, made
 
     def answer_pose_save(self, body):
@@ -1918,7 +1918,7 @@ class Works(object):
         if x is None:
             return 400, {"error": "Give an axis at least one value."}
         if y is not None and (x["kind"], x["name"]) == (y["kind"], y["name"]):
-            return 400, {"error": "The two axes are the same thing. Change one of them."}
+            return 400, {"error": "Both axes use the same setting. Change one."}
         total = len(x["values"]) * (len(y["values"]) if y is not None else 1)
         if total > axes.MAX_CELLS:
             return 400, {"error": "That is %d pictures; a sheet with axes has %d at most." % (total, axes.MAX_CELLS)}
@@ -2137,7 +2137,7 @@ class Works(object):
             if dropped:
                 missing = [key for key in dropped if ":" in key]
                 if missing:
-                    notes.append("Sampling options of add-ons that are not on here, left out: %s." % ", ".join(missing))
+                    notes.append("Sampling options omitted because their add-ons aren't installed: %s." % ", ".join(missing))
                 if len(missing) < len(dropped):
                     notes.append("Sampling options left out: %s." % ", ".join(key for key in dropped if ":" not in key))
         for key, kept_text, gone_text in (("mix", "The checkpoint %s is mixed in.", "The checkpoint %s to mix in is not here: left out."),
@@ -2229,7 +2229,7 @@ class Works(object):
         if not self.setups.delete(setup_id):
             setup = self.setups.get(setup_id)
             if setup is not None and setup.get("addon"):
-                return 400, {"error": "This setup comes with the add-on “%s”: switch the add-on off to take it away." % setup["addon"]}
+                return 400, {"error": "This setup comes with the add-on “%s”: switch the add-on off to remove it." % setup["addon"]}
             return 404, {"error": "There is no such setup."}
         return 200, {"setups": self.setups.list()}
 
@@ -2349,7 +2349,7 @@ class Works(object):
             parts["cards"] = chosen
             given["regions"] = parts
         if loose:
-            notes.append("Cards that are not in your packs, written into the texts instead: %s." % ", ".join(loose))
+            notes.append("Texts from cards missing from your packs were added directly to the words: %s." % ", ".join(loose))
         given.update(prompt=prompt, negative=negative, cards=picks)
         wanted = given.get("model") or ""
         short = recipes.model_file
@@ -2426,7 +2426,7 @@ class Works(object):
         if not self.recipes.delete(recipe_id):
             recipe = self.recipes.get(recipe_id)
             if recipe is not None and recipe.get("addon"):
-                return 400, {"error": "This recipe comes with the add-on “%s”: switch the add-on off to take it away." % recipe["addon"]}
+                return 400, {"error": "This recipe comes with the add-on “%s”: switch the add-on off to remove it." % recipe["addon"]}
             return 404, {"error": "There is no such recipe."}
         return 200, {"recipes": self.recipes.list()}
 
@@ -2541,8 +2541,8 @@ class Works(object):
         saved there comes back as a new version. Only from the machine the host runs on."""
         body = body or {}
         if not self.may_open(str(body.get(CLIENT) or "")):
-            return 403, {"error": "Another program can be opened only on the machine the host runs on. Download the picture "
-                                  "and drop the edited file on it."}
+            return 403, {"error": "Another program can be opened only on the computer running the engine. Download the "
+                                  "picture and drop the edited file onto it."}
         record, draft = self._version(str(body.get("id") or ""))
         if record is None or draft is None:
             return 404, {"error": "That picture is not in the library."}
@@ -2589,7 +2589,7 @@ class Works(object):
         """Open the data folder, and only it, on the host's machine. Nothing in the request names
         a path; the rules of may_open() are checked here again."""
         if not self.may_open(str((body or {}).get(CLIENT) or "")):
-            return 403, {"error": "The folder can be opened only on the machine the host runs on."}
+            return 403, {"error": "The folder can be opened only on the machine running the engine."}
         try:
             open_folder(os.path.realpath(self.folder))
         except Exception:
@@ -2756,7 +2756,7 @@ class Works(object):
             return 404, {"error": "There is no such card."}
         removed = self.card_pictures.remove(card[0], card[1], self.cards.path(card[0]))
         if removed is None:
-            return 400, {"error": "This card has no picture of NyxDiffusion's own to remove."}
+            return 400, {"error": "This card has no picture made in NyxDiffusion to remove."}
         return 200, {"removed": removed, "card": self._card_shows(*card)}
 
     def answer_card_picture_undo(self, _body=None):
@@ -2975,7 +2975,7 @@ class Works(object):
         made, and finished in one job. Only from the machine itself: the request names a path."""
         body = body or {}
         words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
-        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be finished only from the machine the host runs on.", words)
+        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be finished only on the computer running the engine.", words)
         if refused:
             return refused
         how = self.clean_finish(body.get("how"))
@@ -3153,7 +3153,7 @@ class Works(object):
             return 400, {"error": "There is no video model named %s here." % name}
         request = video.clean(body, models[name])
         if not request["prompt"].strip():
-            return 400, {"error": "Write what the film should show."}
+            return 400, {"error": "Write what the video should show."}
         for key in ("first", "last"):
             if request[key] and self.library.path(request[key]) is None:
                 return 400, {"error": "The picture to start on is not in the library any more." if key == "first"
@@ -3161,7 +3161,7 @@ class Works(object):
         if any(self.library.path(one) is None for one in request["between"]):
             return 400, {"error": "A picture to pass through is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
-            return 400, {"error": "The film to carry on is not in the library any more."}
+            return 400, {"error": "The video to continue is no longer in the library."}
         wrong = self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
@@ -3181,14 +3181,14 @@ class Works(object):
         if not video.FAMILIES[request["family"]].get("motion"):
             return ""
         if not request["motion_from"]:
-            return "Choose the film whose motion the picture takes."
+            return "Choose a video to copy the motion from."
         record = self.library.get(request["motion_from"])
         if record is None or self.library.video_path(request["motion_from"]) is None:
-            return "The film to take the motion from is not in the library any more."
+            return "The source video for motion is no longer in the library."
         about = record.get("video") or {}
         video.fit_to_motion(request, int(about.get("frames") or 1), float(about.get("fps") or request["fps"]))
         if not request["first"] and not request["after"]:
-            return "Choose the picture to move: the character takes the motion of the film."
+            return "Choose a picture to animate. Its character follows the video's motion."
         return ""
 
     def _voice_of(self, voice_id):
@@ -3213,17 +3213,17 @@ class Works(object):
         long as it, at the talking rate. The error, or "" when all is well."""
         driven = bool(video.FAMILIES[request["family"]].get("sound_driven"))
         if driven and not request.get("voice"):
-            return "Wan S2V moves the picture to a voice: choose a voice."
+            return "Wan S2V animates the picture to match a voice: choose a voice."
         if not request.get("voice"):
             return ""
         if not self.host.video_talk(request["family"]):
             if driven:
                 return "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder."
-            return ("There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
+            return ("No model is installed to make a video speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
                     "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
         heard, seconds = self._voice_of(request["voice"])
         if heard is None:
-            return "The voice is not in the library any more: choose a sound, or a film with its sound."
+            return "The voice is no longer in the library: choose a sound or a video with sound."
         if not request["first"] and not request["after"]:
             return "Choose the picture that speaks."
         if request.get("voice2"):
@@ -3232,7 +3232,7 @@ class Works(object):
                         "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
             second, more = self._voice_of(request["voice2"])
             if second is None:
-                return "The second voice is not in the library any more: choose a sound, or a film with its sound."
+                return "The second voice is no longer in the library: choose a sound or a video with sound."
             seconds += more
         video.fit_to_voice(request, seconds)
         return ""
@@ -3253,14 +3253,14 @@ class Works(object):
         # Wan Animate: the film whose motion the picture takes, given to the host as a file.
         motion = self.library.video_path(request["motion_from"]) if request.get("motion_from") else None
         if request.get("motion_from") and motion is None:
-            raise RuntimeError("The film to take the motion from is not in the library any more.")
+            raise RuntimeError("The source video for motion is no longer in the library.")
         voice = self._voice_of(request["voice"])[0] if request.get("voice") else None
         if request.get("voice") and voice is None:
-            raise RuntimeError("The voice is not in the library any more: choose a sound, or a film with its sound.")
+            raise RuntimeError("The voice is no longer in the library: choose a sound or a video with sound.")
         if voice and request.get("voice2"):
             second = self._voice_of(request["voice2"])[0]
             if second is None:
-                raise RuntimeError("The second voice is not in the library any more: choose a sound, or a film with its sound.")
+                raise RuntimeError("The second voice is no longer in the library: choose a sound or a video with sound.")
             voice = [voice, second]
         stretches = len(ids) - 1
         for number in range(job.total):
@@ -3306,7 +3306,7 @@ class Works(object):
         fast LoRA: its finished version (kind "final"), kept beside it."""
         record = self.library.get(str((body or {}).get("id") or ""))
         if record is None or not record.get("video") or record.get("kind", "draft") != "draft":
-            return 404, {"error": "That film is not in the library."}
+            return 404, {"error": "That video is not in the library."}
         models = self.host.video_models()
         params = record["params"]
         if params.get("model") not in models:
@@ -3337,7 +3337,7 @@ class Works(object):
         picture_id = str(body.get("id") or "")
         path = self.library.video_path(picture_id)
         if path is None:
-            return 404, {"error": "That film is not in the library."}
+            return 404, {"error": "That video is not in the library."}
         at = body.get("at")
         at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and at == at else 0.0
         frame = self.host.video_frame(path, max(0.0, at))
@@ -3462,7 +3462,7 @@ class Works(object):
         film_id, sound_id = str(body.get("id") or ""), str(body.get("sound") or "")
         film, sound = self.library.video_path(film_id), self.library.sound_path(sound_id)
         if film is None:
-            return 404, {"error": "That film is not in the library."}
+            return 404, {"error": "That video is not in the library."}
         if sound is None:
             return 404, {"error": "That sound is not in the library."}
         record = self.library.get(film_id) or {}
@@ -3485,7 +3485,7 @@ class Works(object):
         film_id = str(body.get("id") or "")
         record = self.library.get(film_id)
         if record is None or self.library.video_path(film_id) is None:
-            return 404, {"error": "That film is not in the library."}
+            return 404, {"error": "That video is not in the library."}
         models = self.host.video_upscalers()
         if not models:
             return 400, {"error": "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE."}
@@ -3506,7 +3506,7 @@ class Works(object):
         source = self.library.video_path(request["film"])
         record = self.library.get(request["film"])
         if source is None or record is None:
-            raise RuntimeError("That film is not in the library.")
+            raise RuntimeError("That video is not in the library.")
         made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
         try:
             done = self.host.upscale_video(request, source, made, lambda: job.stop)
@@ -3533,10 +3533,10 @@ class Works(object):
         film_id = str(body.get("id") or "")
         record = self.library.get(film_id)
         if record is None or self.library.video_path(film_id) is None:
-            return 404, {"error": "That film is not in the library."}
+            return 404, {"error": "That video is not in the library."}
         models = self.host.video_smoothers()
         if not models:
-            return 400, {"error": "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder."}
+            return 400, {"error": "No frame interpolation model is installed: put RIFE or FILM in the frame interpolation folder."}
         name = str(body.get("model") or "")
         if name not in models:
             name = sorted(models, key=str.lower)[0]
@@ -3544,7 +3544,7 @@ class Works(object):
         params = record.get("params") or {}
         times = video.smoothed_times(body.get("times"), int(about.get("frames") or params.get("frames") or 1))
         if not times:
-            return 400, {"error": "That film is too long to put frames between its frames: %d frames at most." % video.MOST_SMOOTHED}
+            return 400, {"error": "That video is too long for frame interpolation: %d frames at most." % video.MOST_SMOOTHED}
         request = {"film": film_id, "model": name, "times": times, "slow": body.get("slow") is True,
                    "fps": about.get("fps") or params.get("fps") or 24,
                    "sheet": record.get("sheet") or uuid.uuid4().hex, "label": "Putting frames between frames"}
@@ -3556,7 +3556,7 @@ class Works(object):
         source = self.library.video_path(request["film"])
         record = self.library.get(request["film"])
         if source is None or record is None:
-            raise RuntimeError("That film is not in the library.")
+            raise RuntimeError("That video is not in the library.")
         made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
         try:
             done = self.host.smooth_video(request, source, made, lambda: job.stop)
@@ -3588,7 +3588,7 @@ class Works(object):
         if self.library.get(request["source"]) is None or not self.library.path(request["source"]):
             return 404, {"error": "That picture is not in the library."}
         if self.library.get(request["film"]) is None or self.library.video_path(request["film"]) is None:
-            return 404, {"error": "Choose a film of a face."}
+            return 404, {"error": "Choose a face video."}
         missing = self.host.portrait_missing()
         if missing:
             return 400, {"error": missing}
@@ -3625,7 +3625,7 @@ class Works(object):
         picture = self.library.path(request["source"])
         film = self.library.video_path(request["film"])
         if not picture or film is None:
-            raise RuntimeError("That picture or film is not in the library.")
+            raise RuntimeError("That picture or video is not in the library.")
         made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
         try:
             done = self.host.portrait_video(request, picture, film, made, lambda: job.stop)
@@ -3761,7 +3761,7 @@ class Works(object):
         # A face put on from a reference card: the face found on it, followed inside the spot.
         face = body.get("face") if isinstance(body.get("face"), str) and body.get("face") else None
         if face is not None and (take or not self.host.faces()):
-            return 400, {"error": "A face cannot be put on here." if not take else "Take a thing away or put a face on, not both."}
+            return 400, {"error": "A face cannot be put on here." if not take else "Remove an object or swap a face, one at a time."}
         if face is not None and self.references.path(face) is None:
             return 404, {"error": "That reference picture is gone."}
         if face is not None and not prompt.strip():
@@ -3798,8 +3798,8 @@ class Works(object):
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
         if request["inpaint"] and not self._inpaint_model():
-            return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
-                                  "turn Inpaint model off."}
+            return 400, {"error": "The engine has no inpainting ControlNet (union ProMax, promax in its name): turn "
+                                  "Inpaint model off."}
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
@@ -3874,7 +3874,7 @@ class Works(object):
             if request.get("inpaint"):
                 how["inpaint"] = self._inpaint_model()
                 if not how["inpaint"]:
-                    raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
+                    raise RuntimeError("The engine no longer has an inpainting ControlNet: turn Inpaint model off.")
             sheet = dict(record["params"], turbo=True) if request.get("turbo") else record["params"]
             out, infotext = self.host.repaint(image, mask, sheet, dict(how, looks=looks) if looks else how)
             if job.stop:
@@ -3997,17 +3997,17 @@ class Works(object):
             if isinstance(one, str) and one and one not in references:
                 references.append(one)
         if len(references) > EDIT_REFERENCES:
-            return 400, {"error": "Change reads at most %d other pictures beside the picture." % EDIT_REFERENCES}
+            return 400, {"error": "Change accepts up to %d extra pictures." % EDIT_REFERENCES}
         found = [self.library.latest(one) for one in references]
         if any(one is None or self.library.get(one) is None for one in found):
             return 404, {"error": "One of the other pictures is not in the library any more."}
         if source in found:
-            return 400, {"error": "The picture itself cannot be one of the other pictures."}
+            return 400, {"error": "A picture cannot also be one of its own references."}
         lit_by = model in self.host.relight_backgrounds() and model not in models
         if lit_by and len(found) != 1:
             return 400, {"error": "This IC-Light lights the picture by a background: pick one other picture as the background."}
         if found and model not in models and not lit_by:
-            return 400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}
+            return 400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone. Remove them or pick an edit model."}
         request = {"picture": picture_id, "source": source, "words": words.strip()[:MAX_TEXT], "model": model,
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31), "relight": model not in models,
                    "references": found}
@@ -4099,7 +4099,7 @@ class Works(object):
             return 404, {"error": "That picture is not in the library."}
         sides = canvas.clean_sides(body.get("sides"), record["width"], record["height"])
         if not any(sides.values()):
-            return 400, {"error": "Say how far a side should grow."}
+            return 400, {"error": "Choose how far to extend a side."}
         prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
         prompt = prompt.strip() and prompt or str(record["params"].get("prompt") or "")
         if not prompt.strip():
@@ -4122,8 +4122,8 @@ class Works(object):
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
         if request["inpaint"] and not self._inpaint_model():
-            return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
-                                  "turn Inpaint model off."}
+            return 400, {"error": "The engine has no inpainting ControlNet (union ProMax, promax in its name): turn "
+                                  "Inpaint model off."}
         self.library.drop_variants(picture_id)
         count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("extend", request, count)}
@@ -4150,7 +4150,7 @@ class Works(object):
             if request.get("inpaint"):
                 how["inpaint"] = self._inpaint_model()
                 if not how["inpaint"]:
-                    raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
+                    raise RuntimeError("The engine no longer has an inpainting ControlNet: turn Inpaint model off.")
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):
@@ -4299,7 +4299,7 @@ class Works(object):
         except adjust.Refused as error:
             return 400, {"error": str(error)}
         if adjust.changes_nothing(stack):
-            return 400, {"error": "Nothing is changed yet."}
+            return 400, {"error": "Nothing has changed yet."}
         missing = adjust.lut_missing(stack)
         if missing:
             return 400, {"error": missing}
@@ -4362,7 +4362,7 @@ class Works(object):
                 failed[addon_id] = entry["error"]
                 continue
             if entry.get("code") and not entry["trusted"]:
-                failed[addon_id] = "Its code has changed since it was trusted: switch it off and on again to trust it as it is now."
+                failed[addon_id] = "Its code changed after you trusted it. Turn it off and on again to trust the new version."
                 continue
             problems = []
             for option in entry["options"]:
@@ -4403,7 +4403,7 @@ class Works(object):
                 failed[addon_id] = entry["error"]
                 continue
             if not entry["trusted"]:
-                failed[addon_id] = "Its code has changed since it was trusted: switch it off and on again to trust it as it is now."
+                failed[addon_id] = "Its code changed after you trusted it. Turn it off and on again to trust the new version."
                 continue
             problems = []
             for step in entry["steps"]:
@@ -4432,7 +4432,7 @@ class Works(object):
                 failed[addon_id] = entry["error"]
                 continue
             if not entry["trusted"]:
-                failed[addon_id] = "Its code has changed since it was trusted: switch it off and on again to trust it as it is now."
+                failed[addon_id] = "Its code changed after you trusted it. Turn it off and on again to trust the new version."
                 continue
             problems = []
             for tool in entry["steps"]:
@@ -4659,7 +4659,7 @@ class Works(object):
         """Open the folder of the add-ons on the host's machine, as answer_open_folder does the
         data folder: nothing in the request names a path."""
         if not self.may_open(str((body or {}).get(CLIENT) or "")):
-            return 403, {"error": "The folder can be opened only on the machine the host runs on."}
+            return 403, {"error": "The folder can be opened only on the machine running the engine."}
         try:
             os.makedirs(self.addons.folder, exist_ok=True)
             open_folder(os.path.realpath(self.addons.folder))
@@ -4706,7 +4706,7 @@ class Works(object):
         notes = []
         for step in stack["steps"]:
             if step["op"] == "lut" and step["lut"] and self.luts.find(step["lut"]) is None:
-                notes.append("Its look uses the LUT “%s”, which is not here: take its .cube file in under Colour."
+                notes.append("Its look uses the missing LUT “%s”. Import its .cube file under Colour."
                              % (step["name"] or step["lut"]))
         return notes
 
@@ -4779,7 +4779,7 @@ class Works(object):
         except adjust.Refused as error:
             return (400, {"error": str(error)}), "", {}
         if adjust.changes_nothing(stack):
-            return (400, {"error": "Nothing is changed yet."}), "", {}
+            return (400, {"error": "Nothing has changed yet."}), "", {}
         missing = adjust.lut_missing(stack)
         if missing:
             return (400, {"error": missing}), "", {}
@@ -4795,7 +4795,7 @@ class Works(object):
         refused, name, stack = self._look_to_put(body.get("look"))
         if refused:
             return refused
-        refused, sheet, ids, skipped = self._take_folder(body, "A look can be put on a folder only from the machine the host runs on.")
+        refused, sheet, ids, skipped = self._take_folder(body, "A look can be applied to a folder only on the computer running the engine.")
         if refused:
             return refused
         label = "Putting the look %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
@@ -4813,7 +4813,7 @@ class Works(object):
         pictures = [[record["id"], self.adjust_source(record["clean"])[0]]
                     for record in self.library.tray() if not record["params"].get("page")]
         if not pictures:
-            return 400, {"error": "There are no pictures in work."}
+            return 400, {"error": "There are no pictures in the tray."}
         label = "Putting the look %s on %d picture%s" % (name, len(pictures), "" if len(pictures) == 1 else "s")
         return 200, {"job": self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": pictures, "label": label},
                                               len(pictures))}
@@ -4993,7 +4993,7 @@ def lettering_routes(lettering, works):
     def here_only(answer):
         def route(given):
             if not is_loopback(str(given.get(CLIENT) or "")):
-                return 403, {"error": "Spec files can be read only from the machine the host runs on."}
+                return 403, {"error": "Spec files can be read only on the machine running the engine."}
             return answer(dict((key, value) for key, value in given.items() if key != CLIENT))
         return wants_client(route)
 

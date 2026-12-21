@@ -154,7 +154,7 @@ pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<Strin
     let category = query.get("category").cloned().unwrap_or_default();
     let subset = query.get("subset").map(|one| one.trim().to_string()).unwrap_or_default();
     if !category.is_empty() && !CATEGORIES.contains(&category.as_str()) {
-        return (400, json!({"error": "That is not a kind of font the list has."}));
+        return (400, json!({"error": "That font type is not available."}));
     }
     let list = match catalogue().await {
         Ok(list) => list,

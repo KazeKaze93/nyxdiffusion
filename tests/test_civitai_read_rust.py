@@ -279,7 +279,7 @@ class CivitaiReadTest(CivitaiRig):
 
     def test_refusals_and_redirects(self):
         for status, words in ((401, "Civitai asks for an API key for this."), (404, "Civitai has no such thing."),
-                              (429, "Civitai asks for fewer requests just now: try again in a minute."), (500, "Civitai answered 500."),
+                              (429, "Civitai is limiting requests. Try again in a minute."), (500, "Civitai answered 500."),
                               (418, "Civitai answered 418."), (304, "Civitai answered 304.")):
             Stand.script[("GET", "/api/v1/models")] = (status, {}, {"error": "x"})
             self.assertEqual(self.search({})["error"], words)
@@ -474,7 +474,7 @@ class CivitaiReadTest(CivitaiRig):
         os.remove(os.path.join(self.server_folder, "model-hashes.json"))
         port = self.serve({})
         status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)
-        self.assertEqual((status, made), (502, {"error": "Civitai asks for fewer requests just now: try again in a minute."}))
+        self.assertEqual((status, made), (502, {"error": "Civitai is limiting requests. Try again in a minute."}))
 
     def test_installed_when_civitai_names_versions_only(self):
         for n in range(150):
@@ -494,7 +494,7 @@ class CivitaiReadTest(CivitaiRig):
 
         Stand.script[("POST", "/api/v1/model-versions/by-hash")] = by_hash
         Stand.script[("GET", "*")] = lambda handler: one_by_one(handler) if "/by-hash/" in handler.path else ok({"modelVersions": "x"})
-        self.assertEqual(self.installed({"kind": "loras"})["error"], "Civitai asks for fewer requests just now: try again in a minute.")
+        self.assertEqual(self.installed({"kind": "loras"})["error"], "Civitai is limiting requests. Try again in a minute.")
         Stand.script[("GET", "*")] = lambda handler: (one_by_one(handler) if int(handler.path.rsplit("/", 1)[1], 16) != 7 else (404, {}, b"")) \
             if "/by-hash/" in handler.path else ok({"modelVersions": [{"id": 50}]})
         made = self.installed({"kind": "loras"})

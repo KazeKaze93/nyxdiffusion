@@ -690,7 +690,7 @@ function Adjusting({ picture }: { picture: Picture }) {
     }
   }
 
-  useUnkept(t('Adjust has changes you have not kept'), differs ? wired : '')
+  useUnkept(t('Adjust has unsaved changes'), differs ? wired : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.clean),
@@ -737,7 +737,7 @@ function Adjusting({ picture }: { picture: Picture }) {
                     after={url}
                     at={splitting.at}
                     onAt={(at) => changeSplit((now) => ({ ...now, at }))}
-                    leftTag={graded?.from ? t('Before · as it was kept') : t('Before · the picture')}
+                    leftTag={graded?.from ? t('Before · last saved') : t('Before · the picture')}
                     rightTag={t('After · your changes')}
                   />
                 </div>
@@ -820,7 +820,7 @@ function Adjusting({ picture }: { picture: Picture }) {
               onPointerUp={() => setHolding(false)}
               onPointerLeave={() => setHolding(false)}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
             <span role="group" aria-label={t('How the picture is shown')} className="flex items-center gap-1">
               <span className="flex rounded-md border border-input p-0.5">
                 {[false, true].map((on) => (

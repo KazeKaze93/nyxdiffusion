@@ -106,11 +106,11 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   await panel(page).getByRole('slider').focus()
   await page.keyboard.press('Home')
   await expect(panel(page)).toContainText('2 s')
-  await panel(page).getByRole('button', { name: 'Play the film' }).click()
-  await expect(page.locator('video[aria-label="The film of the poses"]')).toHaveAttribute('src', /^blob:/, { timeout: 120_000 })
+  await panel(page).getByRole('button', { name: 'Play video' }).click()
+  await expect(page.locator('video[aria-label="Pose video"]')).toHaveAttribute('src', /^blob:/, { timeout: 120_000 })
   await panel(page).getByRole('button', { name: 'Back to the pins' }).click()
-  await panel(page).getByRole('button', { name: 'Keep the film' }).click()
-  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await panel(page).getByRole('button', { name: 'Keep video' }).click()
+  await expect(page.getByText('Kept as a video in Video.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
   expect(film.params.warp_loop.poses).toHaveLength(2)
@@ -132,6 +132,6 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   // In the Video station: said to be made by Warp, with no Finish and no loop to make.
   await goTo(page, 'Video')
   await expect(page.getByText('Made from a still by Warp, a tool of Fix')).toBeVisible()
-  await page.getByRole('main', { name: 'Films' }).getByRole('button').first().click()
+  await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
 })

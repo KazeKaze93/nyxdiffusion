@@ -12,14 +12,14 @@ import { PoseEditor } from './PoseEditor'
 import { t } from '@/lib/i18n'
 
 const WORDS: Record<RefKind, { label: string; hint: string }> = {
-  pose: { label: t('Pose'), hint: t('The pose of the body is followed. Who it is and where comes from your words and cards.') },
+  pose: { label: t('Pose'), hint: t('The body follows the pose. Your words and cards set the person and the scene.') },
   character: {
     label: t('Character'),
-    hint: t('Who is in the picture comes over: the hair, the face, how they are drawn. Your words and cards set the scene.'),
+    hint: t('The picture transfers the person\'s hair, face and how they are drawn. Your words and cards set the scene.'),
   },
   style: {
     label: t('Style'),
-    hint: t('The palette and the linework come over, and much of the picture with them. The strongest of the three: lower the weight to keep more of your own request.'),
+    hint: t('Transfers the palette, linework and much of the picture itself. The strongest of the three: lower the weight to follow more of your own request.'),
   },
 }
 
@@ -68,7 +68,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
       )}
       {!picking && ways.length === 0 && (
         <p className="mb-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
-          {t('This host cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.')}</p>
+          {t('This engine cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.')}</p>
       )}
       {!picking && goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
       {!picking && !goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">{t('Not with regions: a Pose reference only.')}</p>}
@@ -145,10 +145,10 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                 aria-label={
                   picking
                     ? t('{0}: press to choose it', card.name || 'Reference picture')
-                    : `${card.name || t('Reference picture')}: ${on ? t('in the request, press to take out') : t('press to put into the request')}`
+                    : `${card.name || t('Reference picture')}: ${on ? t('in the request, press to remove') : t('press to put into the request')}`
                 }
                 disabled={!picking && !on && (full || noWay)}
-                title={!picking && !on && full ? t('A request follows three reference pictures at most') : card.name}
+                title={!picking && !on && full ? t('A request uses up to three reference pictures') : card.name}
                 onClick={() => (picking ? picking.onPick(card.id) : toggleRef(card.id))}
                 className={cn(
                   'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
@@ -233,8 +233,8 @@ export function ChosenReferences() {
                 />
                 <button
                   type="button"
-                  aria-label={t('Take out {0}', card?.name || 'the reference picture')}
-                  title={t('Take out of the request')}
+                  aria-label={t('Remove {0}', card?.name || 'the reference picture')}
+                  title={t('Remove from the request')}
                   onClick={() => toggleRef(pick.id)}
                   className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
                 >

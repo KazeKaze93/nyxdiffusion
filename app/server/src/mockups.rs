@@ -141,7 +141,7 @@ fn coefficients(target: &[(f64, f64)], source: &[(f64, f64)]) -> Result<[f64; 8]
             }
         }
         if matrix[pivot][column].abs() < 1e-12 {
-            return Err("The corners of the template do not make a place.".into());
+            return Err("The template corners do not form an area.".into());
         }
         matrix.swap(column, pivot);
         for row in 0..size {

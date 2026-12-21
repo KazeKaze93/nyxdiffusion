@@ -138,7 +138,7 @@ export function FontsSection() {
       ) : (
         <>
           <p className="text-[11px] text-muted-foreground">
-            {total > fonts.length ? t('The first {0} of {1}: say more of the name to find others.', fonts.length, counted(total)) : t('{0} fonts', fonts.length)}</p>
+            {total > fonts.length ? t('The first {0} of {1}: enter more of the name to find others.', fonts.length, counted(total)) : t('{0} fonts', fonts.length)}</p>
           <ul aria-label={t('Fonts')} className="flex flex-col divide-y rounded-md border">
             {fonts.map((font) => {
               const coming = busy(font)
