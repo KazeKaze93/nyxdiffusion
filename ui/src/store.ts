@@ -449,17 +449,17 @@ export const clearable = (request: SheetRequest | null) =>
     (request.loras?.length ?? 0) > 0)
 
 /** While the pass goes on with a second model: what cannot be put into the request (handoff 15b §5.5). */
-export const GOING_ON = t('Not with a second model going on. Set it to None first.')
+export const GOING_ON = t('Not while continuing with a second model. Set it to None first.')
 
 /** The first thing that stops `Go on with` (handoff 15b §5.5), or ''. */
 export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   const { request } = state
   if (!request) return ''
   if (request.regions) return t('Not with regions: take them off first.')
-  if (request.refs.length) return t('Not with reference pictures: take them out first.')
-  if (request.controls?.length) return t('Not with guides: take them out first.')
-  if (request.loras?.some(overSteps)) return t('Not with a LoRA’s weight over the steps.')
-  if (familyOf(state)) return t('Works with SDXL-kind checkpoints only.')
+  if (request.refs.length) return t('Not with reference pictures: remove them first.')
+  if (request.controls?.length) return t('Not with guides: remove them first.')
+  if (request.loras?.some(overSteps)) return t('Not with LoRA weight changes over steps.')
+  if (familyOf(state)) return t('Works only with SDXL-family checkpoints.')
   if (/align.?your.?steps|gits/i.test(request.scheduler)) return t('Not with the Align Your Steps or GITS schedule.')
   if (Object.keys(request.sampling ?? {}).length) return t('Not with sampling options: turn them off first.')
   return ''
@@ -471,19 +471,19 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
   const { request, options } = state
   if (!request || (request.batch ?? 1) <= 1) return ''
   if (/\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s]\S*?__/i.test(`${request.prompt} ${request.negative}`))
-    return t('Words drawn for each picture make each picture a request of its own.')
-  if (request.refs.length) return t('References are followed one picture at a time.')
+    return t('Words drawn for each picture give each picture its own request.')
+  if (request.refs.length) return t('References work with one picture at a time.')
   if (request.controls?.length) return t('Guides are followed one picture at a time.')
-  if (request.regions) return t('Regions are made one picture at a time.')
+  if (request.regions) return t('Regions work with one picture at a time.')
   if (state.turbo) return t('Turbo’s engine is built for one picture at a time.')
   if (request.transparent) return t('Transparent pictures are made one at a time.')
-  if (!options?.batch?.samplers.includes(request.sampler)) return t('This sampler is made one picture at a time.')
+  if (!options?.batch?.samplers.includes(request.sampler)) return t('This sampler works with one picture at a time.')
   return ''
 }
 
 /** The first thing that stops `Mix in`, or ''. */
 export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
-  familyOf(state) ? t('Works with SDXL-kind checkpoints only.') : ''
+  familyOf(state) ? t('Works only with SDXL-family checkpoints.') : ''
 
 /** Why the request cannot be made as it is, in one line; '' when it can. */
 export function requestBlock(state: Pick<State, 'request' | 'options'>): string {
@@ -635,7 +635,7 @@ export const useStore = create<State>((set, get) => {
           if (job.kind === 'finish' && plain > 0 && job.state === 'done' && was && was.state !== 'done') {
             const why = [...new Set((job.notes?.why ?? []).map(plainWhy))].join(', ')
             set({
-              notice: t('Finished {0}. {1} {1|was|were} finished the plain way: {1|it has|they have} {2}.', job.done, plain, why),
+              notice: t('Finished {0}. {1} {1|was|were} finished without tiles: {1|it has|they have} {2}.', job.done, plain, why),
               noticeUndo: null,
             })
             continue
@@ -652,7 +652,7 @@ export const useStore = create<State>((set, get) => {
           if ((job.kind === 'merge_save' || job.kind === 'lora_extract') && was && was.state !== job.state) {
             if (job.state === 'done') {
               const where = job.notes?.kind === 'loras' ? 'LoRAs' : 'checkpoints'
-              set({ notice: t('Saved {0} among the {1}.', job.notes?.file ?? 'the file', where), noticeUndo: null })
+              set({ notice: t('Saved {0} in {1}.', job.notes?.file ?? 'the file', where), noticeUndo: null })
               void get().reloadOptions()
               void get().readModels(job.notes?.kind === 'loras' ? 'loras' : 'checkpoints', true).catch(() => [])
             } else if (job.state === 'failed') set({ error: job.error || t('It could not be saved.'), notice: '' })
@@ -1066,7 +1066,7 @@ ${one.name}`, one])) } }))
     importSetup: async (file) => {
       try {
         const { saved, setups } = await api.importSetup(file)
-        set({ savedSetups: setups, station: 'settings', error: '', notice: t('Took in the setup “{0}”: use it from the list.', saved.name) })
+        set({ savedSetups: setups, station: 'settings', error: '', notice: t('Imported the setup “{0}”: use it from the list.', saved.name) })
       } catch (error) {
         fail(error)
       }
@@ -1198,7 +1198,7 @@ ${one.name}`, one])) } }))
       const request = get().request
       const was = request?.regions
       if (!request || !was) return
-      const notice = t('Regions taken off.')
+      const notice = t('Regions removed.')
       const run = () => {
         const now = get().request
         if (now) set({ request: { ...now, regions: now.regions ?? was }, notice: '', noticeUndo: null })
@@ -1275,7 +1275,7 @@ ${one.name}`, one])) } }))
     importRecipe: async (file) => {
       try {
         const { recipe, recipes } = await api.importRecipe(file)
-        set({ recipes, station: 'recipes', error: '', notice: t('Took in the recipe “{0}”.', recipe.name) })
+        set({ recipes, station: 'recipes', error: '', notice: t('Imported the recipe “{0}”.', recipe.name) })
       } catch (error) {
         fail(error)
       }
@@ -1369,7 +1369,7 @@ ${one.name}`, one])) } }))
           error: '',
           unkept: '',
           kept: get().kept + 1,
-          notice: lettered ? t('Kept: the lettered picture stands in the tray in place of the one it was made from.') : t('Kept: the fixed picture stands in the tray in place of the one it was made from.'),
+          notice: lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.'),
         })
       } catch (error) {
         fail(error)
@@ -1488,7 +1488,7 @@ ${one.name}`, one])) } }))
       try {
         const { job, pictures, skipped } = await api.finishFolder(folder, finish, prompt)
         const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
-        set({ error: '', notice: t('{0} {0|picture|pictures} went in as one sheet on Pick.{1}', pictures, left), noticeUndo: null })
+        set({ error: '', notice: t('{0} {0|picture|pictures} added as one sheet in Pick.{1}', pictures, left), noticeUndo: null })
         started(job)
         // The new sheet is on Pick as any sheet is.
         void loadLibrary().catch(fail)
@@ -1552,13 +1552,13 @@ ${one.name}`, one])) } }))
       const request = get().request
       if (!request?.prompt.trim()) return
       try {
-        set({ error: '', notice: t('Writing your words out…'), noticeUndo: null })
+        set({ error: '', notice: t('Expanding your words…'), noticeUndo: null })
         const made = await api.writeOut({ words: request.prompt, width: request.width, height: request.height, seed: -1 })
         const now = get().request
         if (!now) return
         if (!made.added) return set({ notice: t('{0} had nothing to add.', made.model) })
         const was = now.prompt
-        const notice = t('{0} wrote your words out.', made.model)
+        const notice = t('{0} expanded your words.', made.model)
         const run = () => {
           const back = get().request
           if (back) set({ request: { ...back, prompt: was }, notice: '', noticeUndo: null })
@@ -1577,7 +1577,7 @@ ${one.name}`, one])) } }))
         const request = get().request
         if (!request || !text) return
         const was = request.prompt
-        const notice = t('Its description put in at the end of your words.')
+        const notice = t('Its description was added to the end of your words.')
         const run = () => {
           const now = get().request
           if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
@@ -1629,7 +1629,7 @@ ${one.name}`, one])) } }))
       if (next.prompt !== request.prompt) next = await withChips(next)
       const was = request
       const run = () => set({ request: was, notice: '', noticeUndo: null })
-      const notice = key === 'all' ? t('Took its settings from {0}: {1}.', name, lines.map((line) => line.said).join(', ')) : t('Took its {0} from {1}.', lines[0].said, name)
+      const notice = key === 'all' ? t('Took its settings from {0}: {1}.', name, lines.map((line) => line.said).join(', ')) : t('Copied its {0} from {1}.', lines[0].said, name)
       set({ request: next, error: '', notice, noticeUndo: { notice, run }, ...(key === 'all' ? { reading: null } : {}) })
       if ((next.model || '') !== (was.model || '')) void get().loadReferences()
     },
@@ -1644,7 +1644,7 @@ ${one.name}`, one])) } }))
           const { picture } = await api.addToLibrary(file, file.name, sheet)
           sheet = picture.sheet
         }
-        const notice = all ? t('Added {0} pictures to the library as one sheet.', files.length) : t('Added {0} to the library: a sheet of one. The request is as it was.', files[0].name)
+        const notice = all ? t('Added {0} pictures to the library as one sheet.', files.length) : t('Added {0} to the library as a one-picture sheet. The request is unchanged.', files[0].name)
         set({ reading: null, error: '', notice, noticeUndo: null })
         await loadLibrary()
       } catch (error) {
@@ -1835,7 +1835,7 @@ ${one.name}`, one])) } }))
         const checkpoints = await get().readModels('checkpoints')
         const entry = entryOfCheckpoint(model, checkpoints)
         if (!entry) {
-          set({ error: t('That checkpoint is not in the index of the host’s folders, so it has no note.') })
+          set({ error: t('That checkpoint is not indexed in the engine\'s folders, so it has no note.') })
           return false
         }
         const mine = await get().noteModel('checkpoints', entry.file, { defaults })

@@ -71,7 +71,7 @@ test('Fix: the tools in three groups at the left, signs alone in a narrow window
   expect((await request.post('/nyxdiffusion/setup', { data: { setup } })).ok()).toBe(true)
   await open(page)
   await goTo(page, 'Fix')
-  await expect(palette(page)).toContainText('Mend with a model')
+  await expect(palette(page)).toContainText('Fix with a model')
   await expect(palette(page)).toContainText('Change with a model')
   await expect(palette(page)).toContainText('By hand, no model')
   await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Face', 'Adjust', 'Frame', 'Motion', 'Warp', 'Pixel art'])
@@ -82,7 +82,7 @@ test('Fix: the tools in three groups at the left, signs alone in a narrow window
 
   // Below 1240 px the names go into tips; every tool is still there by its name.
   await page.setViewportSize({ width: 1200, height: 900 })
-  await expect(palette(page)).not.toContainText('Mend with a model')
+  await expect(palette(page)).not.toContainText('Fix with a model')
   const relight = palette(page).getByRole('button', { name: 'Relight', exact: true })
   await expect(relight).toHaveAttribute('aria-pressed', 'true')
   expect((await palette(page).boundingBox())!.width).toBeLessThanOrEqual(52)
@@ -204,7 +204,7 @@ test('Pick: the request floats as one card; a tile shows its actions on glass wi
   await tile.hover()
   await tile.getByRole('button', { name: /: reject$/ }).click()
   await expect(picture.locator('img')).toHaveCSS('opacity', '0.35')
-  await tile.getByRole('button', { name: 'Take back the rejection' }).click()
+  await tile.getByRole('button', { name: 'Undo rejection' }).click()
   await expect(picture.locator('img')).toHaveCSS('opacity', '1')
 })
 

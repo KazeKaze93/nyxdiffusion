@@ -18,14 +18,14 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
-  const form = page.getByRole('complementary', { name: 'The film to make' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
   await form.getByLabel('What happens').fill('the squares turn into one another')
   await form.getByRole('slider').nth(1).focus() // Films: one
   await page.keyboard.press('Home')
   await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: `Seed ${seed(ids[0])}`, exact: true }).click()
   await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seed(ids[1])}`, exact: true }).click()
   const made = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 film' }).click()
+  await form.getByRole('button', { name: 'Make 1 video' }).click()
   const { sheet } = await (await made).json()
   await settled(request)
   const { sheets: before } = await (await request.get('/nyxdiffusion/videos')).json()
@@ -36,11 +36,11 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   // A film that carries nothing on has nothing to join with.
   await tile.click()
   const player = page.getByRole('dialog')
-  await expect(player.getByRole('button', { name: 'Join with the films it carries on' })).toHaveCount(0)
+  await expect(player.getByRole('button', { name: 'Join with preceding videos' })).toHaveCount(0)
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await expect(player).toHaveCount(0)
   // It starts on the film's end in place of a picture; that can be undone and done again.
-  const carries = form.getByRole('group', { name: 'Carries on a film' })
+  const carries = form.getByRole('group', { name: 'Continues a video' })
   await expect(carries).toBeVisible()
   await expect(form.getByRole('group', { name: 'Start on' })).toHaveCount(0)
   await carries.getByRole('button', { name: 'Start on a picture instead' }).click()
@@ -57,7 +57,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 film' }).click()
+  await form.getByRole('button', { name: 'Make 1 video' }).click()
   const body = (await asking).postDataJSON()
   expect([body.after, body.first, body.last, body.between]).toEqual([first.id, '', ids[2], []])
   const second = (await (await making).json()).sheet
@@ -69,7 +69,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   // Joined: the film before first, the carried one a frame in.
   await page.locator(`[data-film="${carried.id}"]`).click()
   const joined = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video/edit'))
-  await player.getByRole('button', { name: 'Join with the films it carries on' }).click()
+  await player.getByRole('button', { name: 'Join with preceding videos' }).click()
   const answer = await joined
   expect(answer.ok()).toBe(true)
   const clips = answer.request().postDataJSON().edit.clips
@@ -94,7 +94,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seed(ids[0])}`, exact: true }).click()
   const third = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video') && reply.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 film' }).click()
+  await form.getByRole('button', { name: 'Make 1 video' }).click()
   const thirdSheet = (await (await third).json()).sheet
   await settled(request)
   const { sheets: last } = await (await request.get('/nyxdiffusion/videos')).json()
@@ -102,7 +102,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   expect(ending.params.after).toBe(finished)
   await page.locator(`[data-film="${ending.id}"]`).click()
   const chained = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video/edit'))
-  await player.getByRole('button', { name: 'Join with the films it carries on' }).click()
+  await player.getByRole('button', { name: 'Join with preceding videos' }).click()
   const all = await chained
   expect(all.ok()).toBe(true)
   const three = all.request().postDataJSON().edit.clips

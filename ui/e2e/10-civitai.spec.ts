@@ -126,10 +126,10 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await post.click()
   const dialog = page.getByRole('dialog', { name: 'A draft post on Civitai' })
   await expect(dialog.getByRole('button', { name: 'See exactly what will be sent' })).toBeDisabled()
-  const pictures = dialog.getByRole('group', { name: 'Pictures in work' }).getByRole('checkbox')
+  const pictures = dialog.getByRole('group', { name: 'Tray pictures' }).getByRole('checkbox')
   await pictures.nth(0).click()
   await pictures.nth(1).click()
-  await expect(dialog).toContainText('Pictures in work · 2 of 20 chosen')
+  await expect(dialog).toContainText('Tray pictures · 2 of 20 chosen')
   await dialog.getByLabel('Title').fill('Lighthouses')
   const tag = dialog.getByLabel('Add a tag')
   await tag.fill('sea')
@@ -180,7 +180,7 @@ test('section 12: model files still being read for their hash are counted under 
   const asked = [...new Set(kinds)]
   const expected = asked.reduce((sum, kind) => sum + (reading[kind] ?? 0), 0)
   expect(expected).toBeGreaterThan(0)
-  await expect(line).toHaveText(`${expected} model files with no hash beside them are still being read. Press again in a little while to look for them too.`)
+  await expect(line).toHaveText(`${expected} model files are still being checked for hashes. Try again shortly to include them.`)
   // Read by the next press: the line goes.
   reading = { checkpoints: 0, loras: 0, embeddings: 0 }
   await page.getByRole('button', { name: 'Look for newer versions…' }).click()

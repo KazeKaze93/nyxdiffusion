@@ -410,7 +410,7 @@ export function TileSizes<Size extends string>({
 }) {
   return (
     <div role="group" aria-label={label} className="flex shrink-0 items-center">
-      <span className="mr-1.5 text-xs text-muted-foreground">{t('Tiles')}</span>
+      <span className="mr-1.5 text-xs text-muted-foreground">{t('Size')}</span>
       <span className="flex rounded-md bg-sunken p-0.5">
         {sizes.map((size) => (
           <button

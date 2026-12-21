@@ -91,7 +91,7 @@ def clean(given, models, loras=None):
         raise Refused("The recipe of the merge could not be read.")
     method = given.get("method", "sum")
     if method not in METHODS:
-        raise Refused("A merge is a weighted sum or an added difference.")
+        raise Refused("A merge uses a weighted sum or adds a model difference.")
     asked_loras = given.get("loras") or []
     names = {}
     for key, label in (("a", "first"), ("b", "second"), ("c", "third")):
@@ -111,7 +111,7 @@ def clean(given, models, loras=None):
         raise Refused("Choose different checkpoints.")
     blocks = given.get("blocks") or {}
     if not isinstance(blocks, dict) or len(blocks) > 40:
-        raise Refused("The shares of the blocks could not be read.")
+        raise Refused("The block weights could not be read.")
     kept_blocks = {}
     for block, value in blocks.items():
         if not isinstance(block, str) or not re.match(r"^(BASE|M00|IN\d\d|OUT\d\d)$", block):
@@ -143,7 +143,7 @@ def clean_name(given):
     if name.lower().endswith(".safetensors"):
         name = name[:-len(".safetensors")].strip()
     if not name or not NAME.match(name) or name.strip(". ") != name:
-        raise Refused("Give the new file a name: letters, digits, spaces, - and _; no folder.")
+        raise Refused("Name the new file using letters, digits, spaces, - and _. No folder path.")
     return name
 
 
@@ -200,6 +200,6 @@ def metadata(recipe):
 
 def extracted_note(tuned, base, rank):
     # type: (str, str, int) -> Dict[str, Any]
-    said = "Taken out in NyxDiffusion's Merge: the difference of %s from %s, rank %d." % (_short(tuned), _short(base), rank)
+    said = "Extracted in NyxDiffusion's Merge: the difference between %s and %s, rank %d." % (_short(tuned), _short(base), rank)
     return {"description": said, "notes": said, "preferred weight": 1.0,
             "nyxdiffusion": {"extracted": {"tuned": tuned, "base": base, "rank": rank}}}

@@ -181,14 +181,14 @@ export function AudioStation() {
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
         {family.tune && (
           <>
-            <SliderField label={t('Beats a minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
+            <SliderField label={t('Beats per minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
               onChange={(bpm) => setForm({ bpm })} />
             <div className="grid grid-cols-[1.5fr_1fr_1fr] gap-2">
               <Field label={t('Key')}>
                 <Select label={t('Key')} value={form.key} options={sound.keys} onValueChange={(key) => setForm({ key })} />
               </Field>
-              <Field label={t('Beats a bar')}>
-                <Select label={t('Beats a bar')} value={form.meter} options={sound.meters} onValueChange={(meter) => setForm({ meter })} />
+              <Field label={t('Beats per bar')}>
+                <Select label={t('Beats per bar')} value={form.meter} options={sound.meters} onValueChange={(meter) => setForm({ meter })} />
               </Field>
               <Field label={t('Language')}>
                 <Select label={t('Language')} value={form.language} options={sound.languages} onValueChange={(language) => setForm({ language })} />

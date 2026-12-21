@@ -250,13 +250,13 @@ export function ExtendStation() {
     if (shown) await useStore.getState().promote(shown, 'extended')
   }
 
-  useUnkept(t('Extend has sides or variants you have not kept'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
+  useUnkept(t('Extend has unsaved sides or variants'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
+    keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -429,7 +429,7 @@ export function ExtendStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
           </div>
         )}
       </div>
@@ -449,7 +449,7 @@ export function ExtendStation() {
             )}
           </Labeled>
           <span className="text-xs leading-snug text-muted-foreground">
-            {t('Describe the whole scene, wider. Each margin is drawn together with the edge of the picture. Empty: the picture’s own words.')}</span>
+            {t('Describe the expanded scene. Each margin is drawn with the picture\'s edge. Leave blank to use the picture\'s own words.')}</span>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('Shape')}</span>
@@ -492,8 +492,8 @@ export function ExtendStation() {
             ))}
           </div>
           <span className="text-xs leading-snug text-muted-foreground">{t('Or drag an edge of the frame. Each side up to')}{' '}{limit} {' '}{t('px here, steps of 8.')}</span>
-          {wideFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('wide, the most there is.')}</span>}
-          {tallFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('tall, the most there is.')}</span>}
+          {wideFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('widest available')}</span>}
+          {tallFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('tallest available')}</span>}
         </div>
         <SliderField
           label={t('Strength')}
@@ -516,7 +516,7 @@ export function ExtendStation() {
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
               <span className="text-[13px]">{t('Fit what is around')}</span>
-              <span className="break-words text-xs leading-snug text-muted-foreground">{t('Uses')}{' '}{fitModel}{t('. The margins carry on what is at the edge.')}</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground">{t('Uses')}{' '}{fitModel}{t('. The new margins extend the picture at its edges.')}</span>
             </span>
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>
@@ -548,7 +548,7 @@ export function ExtendStation() {
           >
             {grown ? t('Extend to {0} × {1}', width, height) : t('Extend')} · {t('{0} {0|variant|variants}', count)}
           </Button>
-          {!grown && <span className="text-[11px] text-muted-foreground">{t('Grow a side first: drag an edge or pick a shape.')}</span>}
+          {!grown && <span className="text-[11px] text-muted-foreground">{t('Extend a side first: drag an edge or pick a shape.')}</span>}
         </div>
       </aside>
     </div>

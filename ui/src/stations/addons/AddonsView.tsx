@@ -25,7 +25,7 @@ function holds(contents: Addon['contents']) {
     count(contents.recipes, 'recipe', 'recipes'),
     count(contents.sampling, t('sampling option'), t('sampling options')),
     count(contents.adjust, t('step of Adjust'), t('steps of Adjust')),
-    count(contents.fix, t('tool of Fix'), t('tools of Fix')),
+    count(contents.fix, t('Fix tool'), t('Fix tools')),
     count(contents.mockups, t('mock-up template'), t('mock-up templates')),
     count(contents.themes, 'theme', 'themes'),
     count(contents.setups, t('setup'), t('setups')),
@@ -230,7 +230,7 @@ export function AddonsView() {
           </Button>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('An add-on holds packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations. Anything else in it, a program or a script, is not taken; code for its sampling options only when it says so, and only once you trust it. It is checked before it is added, and you see what is in it first.')}</p>
+          {t('An add-on can hold card packs, LUTs, fonts, looks, recipes, sampling options, themes and translations. Programs and scripts are rejected, except declared sampling option code that you trust. The add-on is checked and its contents shown before you add it.')}</p>
         <hr />
         <Button
           variant="outline"
@@ -239,7 +239,7 @@ export function AddonsView() {
         >
           {t('Open the add-ons folder')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('A folder put there by hand is listed here, off. It is checked when you switch it on.')}</p>
+          {t('A folder added by hand is listed here but disabled. It is checked when enabled.')}</p>
         <Button variant="ghost" className="h-8 shrink-0" onClick={() => void load()}>
           {t('Look again')}</Button>
       </aside>

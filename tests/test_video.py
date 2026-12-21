@@ -582,7 +582,7 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(final["params"]["after"], before)
         self.assertGreater(video.frame_at(works.video_file(final["id"])[0], 0).getpixel((32, 32))[2], 180)
         # A picture is not a film to carry on; nor is a film that is gone. Finished then, from words.
-        refused = (400, {"error": "The film to carry on is not in the library any more."})
+        refused = (400, {"error": "The video to continue is no longer in the library."})
         self.assertEqual(works.answer_video(dict(asked, after=red)), refused)
         os.remove(works.library.video_path(before))
         self.assertEqual(works.answer_video(dict(asked, after=before)), refused)
@@ -598,12 +598,12 @@ class RoutesTest(unittest.TestCase):
         dance = self.wait(works, answer["job"]["id"]).pictures[0]
         asked = {"prompt": "a red figure dances", "model": "fake-wan-animate.safetensors", "count": 2, "seed": 4, "seconds": 5}
         # The film and the picture are needed, and must be there.
-        self.assertEqual(works.answer_video(dict(asked, first=red)), (400, {"error": "Choose the film whose motion the picture takes."}))
-        gone = (400, {"error": "The film to take the motion from is not in the library any more."})
+        self.assertEqual(works.answer_video(dict(asked, first=red)), (400, {"error": "Choose a video to copy the motion from."}))
+        gone = (400, {"error": "The source video for motion is no longer in the library."})
         self.assertEqual(works.answer_video(dict(asked, first=red, motion_from="nothing")), gone)
         self.assertEqual(works.answer_video(dict(asked, first=red, motion_from=red)), gone)
         self.assertEqual(works.answer_video(dict(asked, motion_from=dance)),
-                         (400, {"error": "Choose the picture to move: the character takes the motion of the film."}))
+                         (400, {"error": "Choose a picture to animate. Its character follows the video's motion."}))
         status, answer = works.answer_video(dict(asked, first=red, motion_from=dance))
         self.assertEqual(status, 200)
         job = self.wait(works, answer["job"]["id"])
@@ -670,7 +670,7 @@ class RoutesTest(unittest.TestCase):
         asked = {"prompt": "she speaks", "model": "fake-wan-i2v.safetensors", "count": 2, "seed": 3, "seconds": 9, "first": face, "voice": voice, "fast": True}
         self.assertTrue(works.video_options()["families"]["wan_i2v"]["talk"])
         self.assertEqual(works.answer_video(dict(asked, first="")), (400, {"error": "Choose the picture that speaks."}))
-        gone = (400, {"error": "The voice is not in the library any more: choose a sound, or a film with its sound."})
+        gone = (400, {"error": "The voice is no longer in the library: choose a sound or a video with sound."})
         self.assertEqual(works.answer_video(dict(asked, voice="nothing")), gone)
         self.assertEqual(works.answer_video(dict(asked, voice=face)), gone)  # a picture is no voice
         status, answer = works.answer_video(asked)
@@ -748,7 +748,7 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(Heard.voices[-1], works.library.sound_path(one))
         # The second voice gone, or no model for two: said.
         self.assertEqual(works.answer_video(dict(asked, voice2="nothing")),
-                         (400, {"error": "The second voice is not in the library any more: choose a sound, or a film with its sound."}))
+                         (400, {"error": "The second voice is no longer in the library: choose a sound or a video with sound."}))
         host.talks_two = False
         self.assertFalse(works.video_options()["families"]["wan_i2v"]["talkTwo"])
         status, refused = works.answer_video(asked)
@@ -771,7 +771,7 @@ class RoutesTest(unittest.TestCase):
         one = self.voice(works, 2.0)
         self.assertTrue(works.video_options()["families"]["wan_s2v"]["voiceNeeded"])
         asked = {"prompt": "she sings", "model": "fake-wan-s2v.safetensors", "count": 1, "seed": 3, "first": face, "voice": one}
-        self.assertEqual(works.answer_video(dict(asked, voice="")), (400, {"error": "Wan S2V moves the picture to a voice: choose a voice."}))
+        self.assertEqual(works.answer_video(dict(asked, voice="")), (400, {"error": "Wan S2V animates the picture to match a voice: choose a voice."}))
         self.assertEqual(works.answer_video(dict(asked, first="")), (400, {"error": "Choose the picture that speaks."}))
         status, answer = works.answer_video(asked)
         self.assertEqual(status, 200, answer)
@@ -791,7 +791,7 @@ class RoutesTest(unittest.TestCase):
         self.assertFalse(works.video_options()["families"]["wan_i2v"]["talk"])
         status, answer = works.answer_video({"prompt": "x", "model": "fake-wan-i2v.safetensors", "first": face, "voice": self.voice(works)})
         self.assertEqual(status, 400)
-        self.assertIn("no model here to make a film speak", answer["error"])
+        self.assertIn("No model is installed to make a video speak", answer["error"])
         # Without a voice the same model makes a film from the picture, at its own rate.
         status, answer = works.answer_video({"prompt": "x", "model": "fake-wan-i2v.safetensors", "first": face, "seconds": 2})
         self.assertEqual(status, 200)

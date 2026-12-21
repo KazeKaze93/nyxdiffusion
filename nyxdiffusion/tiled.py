@@ -137,7 +137,7 @@ def conflict(params):
             return "A tiled finish cannot go with a LoRA in a region."
         return "A tiled finish cannot go with regions: they are placed on the whole frame."
     if "hypertile" in (params.get("sampling") or {}):
-        return "A tiled finish cannot go with HyperTile, which tiles the attention itself."
+        return "Tiled finishing cannot use HyperTile, which divides attention into tiles itself."
     if params.get("_references"):
         return "A tiled finish cannot go with a pose kept in finishing: turn one of them off."
     return None

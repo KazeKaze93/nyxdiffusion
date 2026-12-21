@@ -113,7 +113,7 @@ export function UpdatesSection() {
           {view.found.notes && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{view.found.notes}</p>}
           {asking ? (
             <div className="flex flex-col gap-2 rounded-md border p-3">
-              <p className="text-xs">{t('The app closes, the new version is installed and starts again.')}</p>
+              <p className="text-xs">{t('The app closes, the new version is installed, and the app restarts.')}</p>
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
               <div className="flex gap-2">
                 <Button className="h-8 w-fit" onClick={() => { setAsking(false); void call('update_install') }}>

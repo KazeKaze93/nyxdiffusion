@@ -24,8 +24,8 @@ pub const MOST_COLOURS: u32 = 64;
 pub const LEAST_SIDE: u32 = 8;
 const BLOCK: &str = "A block is from 1 to 64 pixels.";
 const COLOURS: &str = "The colours are from 2 to 64.";
-const PALETTE: &str = "That is not a palette pixel art can take.";
-const SWITCH: &str = "Dither and large are on or off.";
+const PALETTE: &str = "Pixel art does not support that palette.";
+const SWITCH: &str = "Dither and large must be on or off.";
 pub const TOO_SMALL: &str = "Blocks that large leave too small a picture: take smaller blocks.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -438,7 +438,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
   const going = which === 'without' && !one ? without : (cards ?? [])
   const n = going.length
   const long = n > LONG_RUN
-  const kept = [fromStyleGrid && t('{0} from Style Grid stay under them', counted(fromStyleGrid)), chosenByHand && t('{0} chosen by hand stay as they are', counted(chosenByHand))].filter(
+  const kept = [fromStyleGrid && t('{0} Style Grid pictures stay underneath', counted(fromStyleGrid)), chosenByHand && t('{0} chosen by hand stay as they are', counted(chosenByHand))].filter(
     Boolean,
   )
   const models = options?.models ?? []
@@ -480,7 +480,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                   <label className="flex items-start gap-2">
                     <input type="radio" name="which" className="mt-1" checked={which === 'all'} onChange={() => setWhich('all')} />
                     <span>
-                      {t('All')}{' '}{counted(cards.length)}{t(', the made ones made again')}{kept.length > 0 && <span className="text-muted-foreground"> ({kept.join('; ')})</span>}
+                      {t('All')}{' '}{counted(cards.length)}{t(', including those already made')}{kept.length > 0 && <span className="text-muted-foreground"> ({kept.join('; ')})</span>}
                     </span>
                   </label>
                 </div>
@@ -544,7 +544,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                   />
                   ) ·{' '}
                   <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setModel(requestModel())}>
-                    {t('Take the request’s')}</button>
+                    {t('Match request')}</button>
                 </p>
               </div>
               <div className={cn('rounded-[6px] px-3 py-2 text-xs', long ? 'border border-warning/50 bg-warning/10' : 'bg-secondary')}>

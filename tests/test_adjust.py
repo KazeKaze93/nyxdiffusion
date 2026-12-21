@@ -286,13 +286,13 @@ class LutStepTest(unittest.TestCase):
 
     def test_a_missing_lut_is_named(self):
         gone = {"v": 1, "steps": [{"op": "lut", "lut": "0123456789abcdef", "name": "Teal and orange"}], "parts": []}
-        sentence = "The LUT “Teal and orange” is not here: take its .cube file in again, or turn it off."
+        sentence = "The LUT “Teal and orange” is not here: import its .cube file again, or turn it off."
         self.assertEqual(adjust.lut_missing(adjust.clean_stack(gone)), sentence)
         with self.assertRaises(Refused) as caught:
             adjust.render(sky(), gone, 3)
         self.assertEqual(str(caught.exception), sentence)
         gone["steps"][0]["name"] = ""
-        self.assertEqual(adjust.lut_missing(adjust.clean_stack(gone)), "The LUT is not here: take its .cube file in again, or turn it off.")
+        self.assertEqual(adjust.lut_missing(adjust.clean_stack(gone)), "The LUT is not here: import its .cube file again, or turn it off.")
 
     def test_lut_refusals(self):
         for step, sentence in (({"op": "lut", "strength": 101}, "LUT strength is 0 to 100."),
@@ -598,7 +598,7 @@ class StackTest(unittest.TestCase):
             ({"parts": [{"name": "P", "mask": {"kind": "lasso"}}]}, 'A part has no mask called "lasso".'),
             ({"parts": [{"name": "P", "mask": {"kind": "brush", "map": "not a picture"}}]},
              "The painted mask could not be read: paint it again."),
-            ({"parts": [{"name": "P", "mask": {"kind": "gradient", "from": [0.5, 0.5], "to": [0.5, 0.5]}}]}, "Drag the gradient longer."),
+            ({"parts": [{"name": "P", "mask": {"kind": "gradient", "from": [0.5, 0.5], "to": [0.5, 0.5]}}]}, "Draw a longer gradient."),
             ({"parts": [{"name": "P", "mask": {"kind": "luminance", "from": 50, "to": 40}}]}, "From must be below To."),
             ({"parts": [{"name": "P", "mask": {"kind": "brush"}, "adjust": {"brightness": 200}}]}, "Brightness is −100 to 100."),
         ]
@@ -740,7 +740,7 @@ class GradientMapAndHalftoneTest(unittest.TestCase):
         self.assertEqual(self.clean({"op": "halftone", "size": 39.6, "angle": 90})["size"], 40)
         for mode in ("Mono", "color", "", None, 1):
             self.refused({"op": "halftone", "mode": mode}, "Halftone is in black or in print colours.")
-        for shape in ("dots", "Line", None, 0):
+        for shape in ("dots", "Family", None, 0):
             self.refused({"op": "halftone", "shape": shape}, "Halftone is made of dots or of lines.")
         self.refused({"op": "halftone", "size": 1}, "Cell size is 2 to 40.")
         self.refused({"op": "halftone", "size": 41}, "Cell size is 2 to 40.")

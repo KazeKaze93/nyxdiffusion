@@ -361,7 +361,7 @@ def _solve(rows, values):
     for column in range(size):
         pivot = max(range(column, size), key=lambda index: abs(matrix[index][column]))
         if abs(matrix[pivot][column]) < 1e-12:
-            raise Refused("The corners of the template do not make a place.")
+            raise Refused("The template corners do not form an area.")
         matrix[column], matrix[pivot] = matrix[pivot], matrix[column]
         for row in range(size):
             if row != column:

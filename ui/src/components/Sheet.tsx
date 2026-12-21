@@ -47,7 +47,7 @@ function EarlyField() {
   if (!samplers.length) return null
   const can = samplers.includes(sampler) && !deepCache
   return (
-    <Labeled label={t('Show the sheet half-way')} describe={{ name: t('Show the sheet half-way'), value: early ? 'on' : 'off', entry }}>
+    <Labeled label={t('Show sheet at halfway')} describe={{ name: t('Show sheet at halfway'), value: early ? 'on' : 'off', entry }}>
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
           <Switch id={id} checked={early} onCheckedChange={setEarly} />
@@ -84,7 +84,7 @@ function TransparentField() {
   return (
     <Labeled
       label={t('Transparent background')}
-      hint={t('The pictures come with no background, as PNGs with alpha: LayerDiffuse, with SDXL checkpoints only. Not with Turbo.')}
+      hint={t('Pictures have transparent backgrounds and are saved as PNGs: LayerDiffuse, with SDXL checkpoints only. Not with Turbo.')}
     >
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
@@ -171,7 +171,7 @@ function TurboField() {
             ? t('Could not be built: {0}', said.why)
             : t('{0} Pictures are made without it.', said.why)
   return (
-    <Labeled label={t('Turbo (TensorRT)')} hint={t('Each set of checkpoint, LoRAs and size is built once and kept; a step then takes about 45% less time. The same build takes the finish of these pictures, up to twice their size.')}>
+    <Labeled label={t('Turbo (TensorRT)')} hint={t('Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles finishing at up to twice the size.')}>
       {(id) =>
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
@@ -415,8 +415,8 @@ function LoraField() {
 
 const KEYS: [string, string][] = [
   [t('Click or Space'), t('picks a picture, or puts it back')],
-  ['X', t('rejects it, or takes the rejection back')],
-  [t('V or a double click'), t('opens it large')],
+  ['X', t('rejects it or undoes the rejection')],
+  [t('V or a double-click'), t('opens it large')],
   ['M', t('makes more like it')],
   [t('Left and right arrows'), t('go from picture to picture')],
   [t('Ctrl+Enter in the words'), 'makes a sheet'],
@@ -477,7 +477,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
               className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
               onClick={() => setRequest({ cards: [], refs: [] })}
             >
-              {t('Take out')}</button>
+              {t('Remove')}</button>
           </p>
         )}
       </>
@@ -516,7 +516,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     cfg: <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
     scheduler: <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />,
-    seed: <NumberField name="seed" label={t('Seed (-1: new)')} field="seed" />,
+    seed: <NumberField name="seed" label={t('Seed (-1: random)')} field="seed" />,
     clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
     count: <NumberField name="count" label={t('Pictures')} field="count" />,
     batch: <BatchField />,
@@ -616,7 +616,7 @@ function fromCompose(request: SheetRequest) {
 const HIDDEN_NAMES = (): Record<string, string> => ({
   negative: t('Negative'),
   batch: t('Pictures at once'),
-  early: t('Show the sheet half-way'),
+  early: t('Show sheet at halfway'),
   turbo: t('Turbo (TensorRT)'),
   seamless: t('Seamless tile'),
   likeness: t('More like this: how different'),
@@ -714,7 +714,7 @@ export function RequestStrip() {
         // A field hidden in Settings that changes the pictures: said here, and opened with the form.
         <button
           type="button"
-          title={t('Set in fields hidden in Settings: {0}. Press to see them.', inUse.split(',').map((id) => HIDDEN_NAMES()[id] ?? id).join(', '))}
+          title={t('Hidden in Settings: {0}. Open to view these fields.', inUse.split(',').map((id) => HIDDEN_NAMES()[id] ?? id).join(', '))}
           onClick={() => {
             setFormAll(true)
             setForm(true)
@@ -760,7 +760,7 @@ export function RequestStrip() {
             {t('Make a sheet of')}{' '}{request.count}
           </Button>
       <div ref={keysInside} className="flex shrink-0">
-        <button type="button" aria-label={t('Keys')} aria-expanded={keys} title={t('The keys of this page')} onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
+        <button type="button" aria-label={t('Keys')} aria-expanded={keys} title={t('Keyboard shortcuts')} onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
           ?
         </button>
         {keys && (
@@ -857,8 +857,8 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
       {picture.rejected ? (
         <button
           type="button"
-          aria-label={t('Take back the rejection')}
-          title={t('Take back the rejection (X)')}
+          aria-label={t('Undo rejection')}
+          title={t('Undo rejection (X)')}
           onClick={() => void mark(picture.id, { rejected: false })}
           className={cn(CORNER, 'absolute right-1.5 top-1.5')}
         >
@@ -1104,7 +1104,7 @@ export function Sheets() {
       ))}
       {sheets.length > 0 && keep > 0 && (
         <p className="text-xs text-muted-foreground">
-          {t('Pick keeps the')}{' '}{keep} {' '}{t('newest sheets. When a new sheet starts, the drafts of the oldest are deleted from disk; picked pictures and everything made from them stay.')}</p>
+          {t('Pick keeps the')}{' '}{keep} {' '}{t('newest sheets. When a new sheet starts, unpicked drafts from the oldest are deleted from disk. Picked pictures and their versions stay.')}</p>
       )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
     </div>

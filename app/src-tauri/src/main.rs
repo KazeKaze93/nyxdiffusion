@@ -101,7 +101,7 @@ fn quit(app: &AppHandle) {
     let text = if page.busy {
         words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost.")
     } else {
-        words.tr("A tool holds work that was not kept. Quitting loses it.")
+        words.tr("A tool has unsaved work. Quitting will lose it.")
     };
     show_window(app);
     let handle = app.clone();
@@ -197,7 +197,7 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
     }
     let models_root = setup.models_root.trim().to_string();
     let Some(layout) = detect::model_layout(&PathBuf::from(&models_root)) else {
-        return Err("Choose a folder of models: laid out as Stability Matrix's shared models, or as ComfyUI's models folder.".into());
+        return Err("Choose a model folder structured like Stability Matrix's shared models or ComfyUI's models folder.".into());
     };
     let tools_from = setup.copy_tools_from.trim().to_string();
     if !tools_from.is_empty() && !detect::is_comfyui(&PathBuf::from(&tools_from)) {
@@ -474,7 +474,7 @@ fn ask_to_update(app: &AppHandle) {
     if state.engine.phase() == Phase::Ready && page.busy {
         text = format!("{text}\n\n{}", words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."));
     } else if state.engine.phase() == Phase::Ready && page.unkept {
-        text = format!("{text}\n\n{}", words.tr("A tool holds work that was not kept. Installing loses it."));
+        text = format!("{text}\n\n{}", words.tr("A tool has unsaved work. Installing will lose it."));
     }
     show_window(app);
     let handle = app.clone();

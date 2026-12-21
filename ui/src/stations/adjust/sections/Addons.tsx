@@ -79,7 +79,7 @@ export function Addons() {
       {steps.map((step) => (
         <Step key={step.op} step={step} />
       ))}
-      {missing > 0 && <Muted>{t('Steps of add-ons that are not on here are left out: {0}.', String(missing))}</Muted>}
+      {missing > 0 && <Muted>{t('Steps omitted because their add-ons aren\'t installed: {0}.', String(missing))}</Muted>}
     </>
   )
 }

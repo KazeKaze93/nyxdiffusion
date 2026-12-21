@@ -80,7 +80,7 @@ test('a version found: its notes, asked first, Later changes nothing, then insta
   await expect(found.getByRole('heading')).toHaveText('NyxDiffusion 0.2.0, 2026-12-20')
   await expect(found.getByText('Faster sheets.')).toBeVisible()
   await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
-  await expect(found.getByText('The app closes, the new version is installed and starts again.')).toBeVisible()
+  await expect(found.getByText('The app closes, the new version is installed, and the app restarts.')).toBeVisible()
   // No job runs and nothing is unkept: no warning.
   await expect(found.locator('.text-destructive')).toHaveCount(0)
   await found.getByRole('button', { name: 'Later' }).click()

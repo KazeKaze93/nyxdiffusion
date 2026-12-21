@@ -601,7 +601,7 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
     if gone:
         # A picture made with an add-on's option, finished when that add-on is off: said, not
         # left out, or the finish would not be of the picture as it was made.
-        raise RuntimeError("The sampling option %s is of an add-on that is not on here: switch it on, or turn the option off."
+        raise RuntimeError("The sampling option %s requires an inactive add-on: switch it on, or turn the option off."
                            % gone[0])
     for name in order():
         if name not in options:
@@ -641,11 +641,11 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if module is None:
             if empty is None or helpers is None:
-                raise RuntimeError("This host cannot apply %s." % _label(name))
+                raise RuntimeError("This engine cannot apply %s." % _label(name))
             model = perp_neg_patch(model, empty(), options[name]["neg_scale"], helpers)
             continue
         if node is None:
-            raise RuntimeError("This host cannot apply %s." % _label(name))
+            raise RuntimeError("This engine cannot apply %s." % _label(name))
         settings = dict(options[name])
         if name in ("easycache", "lazycache"):
             settings["verbose"] = False
@@ -747,7 +747,7 @@ def _apply_added(name, model, settings, node, helpers, family):
     """An add-on's option on the model: its core node through the host, or its patch()."""
     entry = ADDED.get(name)
     if entry is None:
-        raise RuntimeError("The sampling option %s is of an add-on that is not on." % name)
+        raise RuntimeError("The sampling option %s requires an inactive add-on." % name)
     if helpers is None or "patch_replace" not in helpers:
         raise RuntimeError("%s (from the add-on “%s”) works on ComfyUI and NyxDiffusion's own engine only."
                            % (entry["label"], entry["addon"]))
@@ -761,5 +761,5 @@ def _apply_added(name, model, settings, node, helpers, family):
     except Exception as error:
         raise RuntimeError("The sampling option %s from the add-on “%s” failed: %s" % (entry["label"], entry["addon"], error))
     if patched is None:
-        raise RuntimeError("The sampling option %s from the add-on “%s” gave no model back." % (entry["label"], entry["addon"]))
+        raise RuntimeError("The sampling option %s from the add-on “%s” returned no model." % (entry["label"], entry["addon"]))
     return patched

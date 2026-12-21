@@ -119,7 +119,7 @@ function LutGroup() {
       const { lut, already, luts: all } = await api.lutAdd(picked, picked.name)
       useAdjust.getState().setLuts(all)
       chooseLut(lut)
-      useStore.setState({ error: '', notice: already ? t('That LUT is here already, as {0}.', lut.name) : t('{0} is taken in.', lut.name), noticeUndo: null })
+      useStore.setState({ error: '', notice: already ? t('That LUT is here already, as {0}.', lut.name) : t('{0} was imported.', lut.name), noticeUndo: null })
     } catch (error) {
       useStore.setState({ error: said(error) })
     } finally {
@@ -155,7 +155,7 @@ function LutGroup() {
       <Sub
         aside={
           <button type="button" className={LINK} disabled={busy} title={pick?.summary} onClick={() => file.current?.click()}>
-            {busy ? t('Taking in…') : t('Take in a .cube…')}
+            {busy ? t('Importing…') : t('Import .cube…')}
           </button>
         }
       >
@@ -183,7 +183,7 @@ function LutGroup() {
           )}
         </Muted>
       )}
-      {gone && <Muted>{t('It is not here: take its .cube file in again.')}</Muted>}
+      {gone && <Muted>{t('It is missing. Import its .cube file again.')}</Muted>}
     </>
   )
 }
@@ -242,7 +242,7 @@ function MatchGroup() {
         value=""
         onValueChange={(value) => value && void take(api.colours(value))}
         items={[
-          { value: '', label: step ? t('Like {0}', String(step.name || 'a picture')) : t('A picture in work…') },
+          { value: '', label: step ? t('Like {0}', String(step.name || 'a picture')) : t('A tray picture…') },
           ...others.map((picture) => ({ value: picture.id, label: `${t('Seed')} ${String(picture.params.seed ?? '')}` })),
         ]}
       />
@@ -252,7 +252,7 @@ function MatchGroup() {
           <StepSlider op="colour_match" field="tone" label={t('Its light')} min={0} max={100} />
           <Muted>
             <button type="button" className={LINK} onClick={() => useAdjust.getState().apply(withoutSteps(useAdjust.getState().stack, ['colour_match']))}>
-              {t('Take these colours off')}</button>
+              {t('Remove these colours')}</button>
           </Muted>
         </>
       )}

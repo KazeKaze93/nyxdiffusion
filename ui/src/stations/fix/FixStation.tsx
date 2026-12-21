@@ -54,7 +54,7 @@ export function FixStation() {
   // Marks made or a result drawn, and not kept yet: leaving the page asks first.
   const marked = useStore((s) => s.past.length)
   const drawn = useStore((s) => s.resultVersion)
-  useUnkept(t('Anatomy has marks you have not kept'), marked || drawn ? `${marked}:${drawn}` : '')
+  useUnkept(t('Anatomy has unsaved marks'), marked || drawn ? `${marked}:${drawn}` : '')
   // In the top bar of the page: what the tool's own row had before, and every tool has.
   const undone = useStore((s) => s.future.length)
   const opened = useStore((s) => !!s.session)
@@ -69,7 +69,7 @@ export function FixStation() {
     redoHint: t('Redo (Ctrl+Y)'),
     keep: () => void toGallery(),
     canKeep: opened,
-    keepHint: t('Keep the chosen variant (or the image): it takes the place of this picture in the tray'),
+    keepHint: t('Keep the chosen variant (or original picture). It replaces the current picture in the tray.'),
     close,
   })
 

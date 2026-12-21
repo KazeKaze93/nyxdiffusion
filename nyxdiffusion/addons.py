@@ -117,7 +117,7 @@ def read_manifest(folder):
         raise Refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit.")
     api = given.get("api")
     if not isinstance(api, int) or isinstance(api, bool):
-        raise Refused("Its manifest does not say which api it is made for (\"api\": %d)." % API)
+        raise Refused("Its manifest does not specify the API version (\"api\": %d)." % API)
     if api > API:
         raise Refused("It is made for a newer NyxDiffusion (add-on api %d; this one has %d)." % (api, API))
     name = _text(given.get("name"), 80)
@@ -377,7 +377,7 @@ def node_fits(option, inputs):
     required, optional = inputs.get("required") or {}, inputs.get("optional") or {}
     model = required.get("model")
     if not (isinstance(model, (list, tuple)) and model and model[0] == "MODEL") or list(inputs.get("outputs") or []) != ["MODEL"]:
-        return "The node %s does not take a model and give one back." % named
+        return "The node %s does not accept and return a model." % named
     wanted = set(key for key in required if key != "model")
     given = set(option["settings"])
     if wanted - given:
@@ -395,7 +395,7 @@ def node_fits(option, inputs):
             fits = kind_of in ("INT", "FLOAT") and (kind_of == "FLOAT" or isinstance(default, int)) \
                 and ("min" not in more or low >= more["min"]) and ("max" not in more or high <= more["max"])
         if not fits:
-            return "The setting %s does not fit the node %s's own (its kind or its limits)." % (key, named)
+            return "The setting %s does not match the node %s's type or limits." % (key, named)
     return None
 
 

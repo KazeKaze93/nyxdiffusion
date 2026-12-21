@@ -11,18 +11,18 @@ import { t } from '@/lib/i18n'
 /** Every tool of Fix: its name, a line of what it does, and its sign. */
 export const FIX_TOOLS: Record<ToolId, { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
   anatomy: { label: t('Anatomy'), hint: t('Fingers, limbs, eyes, teeth: mark the spot and pick the tool'), icon: Hand },
-  text: { label: t('Text'), hint: t('Replace the gibberish text on clothes, signs and equipment'), icon: Type },
+  text: { label: t('Text'), hint: t('Replace unreadable text on clothes, signs and equipment'), icon: Type },
   repaint: { label: t('Repaint'), hint: t('Any spot: paint over it and say what should be there'), icon: Brush },
-  extend: { label: t('Extend'), hint: t('Grow the picture on any side: the model draws the new margins'), icon: Expand },
+  extend: { label: t('Extend'), hint: t('Extend the picture on any side: the model draws the new margins'), icon: Expand },
   redraw: { label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene'), icon: Repeat2 },
   instruct: { label: t('Change'), hint: t('Say what to change, as to a person: "make it night", "turn her head", "a red coat". An edit model draws it'), icon: MessageSquareText },
-  light: { label: t('Relight'), hint: t('Light the picture anew from any side, with any colour; an edit model can then make it believable'), icon: Sun },
-  colour: { label: t('Colour'), hint: t('A black and white photo coloured by a model'), icon: Palette },
-  face: { label: t('Face'), hint: t('A film of the picture whose face moves as a face in a film of yours does: expressions, eyes, mouth, head'), icon: ScanFace },
+  light: { label: t('Relight'), hint: t('Relight the picture from any side, with any colour. An edit model can make the lighting realistic.'), icon: Sun },
+  colour: { label: t('Colour'), hint: t('A black-and-white photo coloured by a model'), icon: Palette },
+  face: { label: t('Face'), hint: t('A video in which the face follows a video of your own: expressions, eyes, mouth and head movements'), icon: ScanFace },
   adjust: { label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model'), icon: SlidersHorizontal },
-  frame: { label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants'), icon: Crop },
-  motion: { label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model'), icon: Clapperboard },
-  warp: { label: t('Warp'), hint: t('Pins on a part you cut out: drag them to change a pose by hand, or make a looping film from poses. No model'), icon: Spline },
+  frame: { label: t('Frame'), hint: t('Crop, straighten, rotate and flip. Crop to fit the subject in a site\'s required shape'), icon: Crop },
+  motion: { label: t('Motion'), hint: t('A looping video from a still: the camera moves using picture depth, without a model'), icon: Clapperboard },
+  warp: { label: t('Warp'), hint: t('Pins on a cut-out part: drag them to change a pose by hand, or make a looping video from poses. No model'), icon: Spline },
   pixel: { label: t('Pixel art'), hint: t('Large pixels and a few colours, as old games drew them. No model'), icon: Grid3x3 },
 }
 
@@ -34,7 +34,7 @@ const NO_ADDONS: FixAddonTool[] = []
 
 /** The three groups of the tools (lib/layout.ts TOOL_GROUP), each with its caption. */
 export const TOOL_GROUPS: [ToolGroup, string][] = [
-  ['mend', t('Mend with a model')],
+  ['mend', t('Fix with a model')],
   ['change', t('Change with a model')],
   ['hand', t('By hand, no model')],
 ]

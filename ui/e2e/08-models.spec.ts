@@ -25,7 +25,7 @@ async function note(request: APIRequestContext, kind: string, file: string, chan
 async function compose(page: Page) {
   await open(page)
   await goTo(page, 'Compose')
-  const off = panel(page).getByRole('button', { name: 'Take the regions off' })
+  const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
 }
 
@@ -57,7 +57,7 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await page.getByRole('button', { name: 'Favourites', exact: true }).click()
   await expect(tile(page, 'pony_look')).toBeVisible()
   await expect(tile(page, 'detail_slider')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Take pony_look out of the favourites' }).click()
+  await page.getByRole('button', { name: 'Remove pony_look from favourites' }).click()
   await page.getByRole('button', { name: 'Favourites', exact: true }).click()
   await expect(tile(page, 'detail_slider')).toBeVisible()
 
@@ -72,7 +72,7 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
 test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony goes to other bases', async ({ page, request }) => {
   await compose(page)
   await shelfOf(page, 'LoRAs')
-  await expect(shelf(page)).toContainText('fake-a has no line set. Set it to hide LoRAs made for other bases.')
+  await expect(shelf(page)).toContainText('fake-a has no family set. Set it to hide LoRAs for other families.')
   await expect(tile(page, 'pony_look')).toBeVisible()
   await expect(tile(page, 'knight_girl')).toBeVisible()
 
@@ -91,7 +91,7 @@ test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony go
   await panel(page).getByLabel('Your own words').blur()
   const chip = panel(page).getByRole('button', { name: /^pony_look 1.00: its weight and words/ })
   await expect(chip).toHaveAttribute('title', 'It is made for Pony, not for the model of the next sheet.')
-  await panel(page).getByRole('button', { name: 'Take pony_look out' }).click()
+  await panel(page).getByRole('button', { name: 'Remove pony_look' }).click()
 
   await note(request, 'checkpoints', 'fake-a.safetensors', { defaults: null })
 })
@@ -147,14 +147,14 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await words.blur()
   await expect(makeButton(page)).toBeEnabled()
   await expect(preview(page)).toContainText('<lora:pony_look:0@0,1@0.5>')
-  await panel(page).getByRole('button', { name: 'Take pony_look out' }).click()
+  await panel(page).getByRole('button', { name: 'Remove pony_look' }).click()
   await expect(makeButton(page)).toBeEnabled()
 
   // A LoRA the host does not have: red, with why.
   await words.fill('a girl in a field, <lora:nothing_here:1>')
   await words.blur()
-  await expect(panel(page).getByRole('button', { name: /^nothing_here 1.00: its weight and words/ })).toHaveAttribute('title', 'Not in the host’s LoRA folders.')
-  await panel(page).getByRole('button', { name: 'Take nothing_here out' }).click()
+  await expect(panel(page).getByRole('button', { name: /^nothing_here 1.00: its weight and words/ })).toHaveAttribute('title', 'Not in the engine\'s LoRA folders.')
+  await panel(page).getByRole('button', { name: 'Remove nothing_here' }).click()
 
   // The sheet carries the chips as tags in the words.
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
@@ -191,7 +191,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).toContainText('then fake-b from 50%')
   await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
-  await expect(panel(page)).toContainText('Not with a second model going on. Set it to None first.')
+  await expect(panel(page)).toContainText('Not while continuing with a second model. Set it to None first.')
   let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await makeButton(page).click()
   let body = (await sent).postDataJSON() as { request: { switch?: unknown; mix?: unknown } }
@@ -258,12 +258,12 @@ test('the page’s own lists: the shelf sorted, a checkpoint’s line chosen and
   await expect(sort).toHaveText('By folder')
 
   await tile(page, 'fake-b').click()
-  const line = page.getByRole('combobox', { name: 'The line fake-b belongs to' })
+  const line = page.getByRole('combobox', { name: 'Model family of fake-b' })
   await expect(line).toHaveText(/^(Not set|From its files)/)
   await choose(page, line, 'Pony')
   await expect(line).toHaveText('Pony')
-  await expect(notice(page)).toContainText('fake-b is of the Pony line.')
+  await expect(notice(page)).toContainText('fake-b is in the Pony family.')
   await choose(page, line, /^(Not set|From its files)/)
-  await expect(notice(page)).toContainText('fake-b has no line set.')
+  await expect(notice(page)).toContainText('fake-b has no family set.')
   await expect(line).toHaveText(/^(Not set|From its files)/)
 })

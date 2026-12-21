@@ -50,7 +50,7 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   await expect(dialog(page).getByRole('radio', { name: 'Top left' })).toHaveAttribute('aria-checked', 'true')
   await dialog(page).getByRole('textbox', { name: 'File names' }).fill('lighthouse-{n}')
 
-  await dialog(page).getByRole('radio', { name: 'Take them off' }).click()
+  await dialog(page).getByRole('radio', { name: 'Remove them' }).click()
   await expect(go).toBeEnabled()
   const downloading = page.waitForEvent('download')
   await go.click()
@@ -74,7 +74,7 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
     await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('button', { name: 'Export…' }).first().click()
     await expect(dialog(page).getByRole('heading', { name: 'Export the picture' })).toBeVisible()
-    await expect(dialog(page).getByRole('radio', { name: 'Take them off' })).toHaveAttribute('aria-checked', 'true')
+    await expect(dialog(page).getByRole('radio', { name: 'Remove them' })).toHaveAttribute('aria-checked', 'true')
     await dialog(page).getByRole('radio', { name: 'PNG' }).click()
     await dialog(page).getByRole('radio', { name: 'None' }).first().click()
     await dialog(page).getByRole('radio', { name: 'Keep them' }).click()

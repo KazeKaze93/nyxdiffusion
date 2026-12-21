@@ -704,7 +704,7 @@ def answer_batch(body, host):
             BATCH["stop"] = True
         return 200, _batch_state()
     if not host.allows_folders():
-        return 403, {"error": "Folders can be processed only when the host is reached from this computer alone."}
+        return 403, {"error": "Folders can be processed only when the engine is accessed from this computer."}
     folder = str(body.get("input") or "").strip().strip('"')
     if not folder or not os.path.isdir(folder):
         return 400, {"error": "That folder does not exist."}

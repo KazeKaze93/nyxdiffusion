@@ -63,7 +63,7 @@ def clean(body):
         y = _number(piece.get("y"), -height, 2 * height)
         size = _number(piece.get("width"), 16, 4 * max(width, height))
         if x is None or y is None or size is None:
-            raise Refused("A piece of the collage has no place.")
+            raise Refused("A collage item has no position.")
         made.append({"id": piece["id"], "x": x, "y": y, "width": size, "cut": piece.get("cut") is True,
                      "flip": piece.get("flip") is True})
     return {"width": width, "height": height, "background": background, "pieces": made}

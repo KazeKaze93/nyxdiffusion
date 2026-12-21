@@ -66,10 +66,10 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   turbo_install: t('Installing turbo'),
   gguf_install: t('Installing the GGUF loader'),
   merge_save: t('Saving the merge'),
-  lora_extract: t('Taking a LoRA out'),
-  video: t('Film'),
-  video_upscale: t('Enlarged film'),
-  video_smooth: t('Smoother film'),
+  lora_extract: t('Extracting a LoRA'),
+  video: t('Video'),
+  video_upscale: t('Enlarged video'),
+  video_smooth: t('Smoother video'),
   portrait: t('Moving face'),
   audio: t('Sound'),
   mesh: t('3D model'),
@@ -170,7 +170,7 @@ export function TopBar() {
           ) : (
             <span
               className="flex h-7 max-w-72 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs shadow-elevation-1"
-              title={t('The checkpoint the host has loaded')}
+              title={t('The checkpoint loaded on the engine')}
             >
               <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 truncate font-medium">{options.model || t('no model loaded')}</span>
@@ -249,10 +249,10 @@ const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-[13
 /** The size a picture is enlarged to: as the hosts work it out, to whole eights. */
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
 
-const ENLARGE_ONLY = t('The upscaler alone, no pass of the model: seconds, and nothing of the picture changes. Details still run.')
+const ENLARGE_ONLY = t('Only the upscaler runs, without a model pass: it takes seconds and preserves the picture. Details still run.')
 const IDLE_LINE = t('Strength, tiles and Keep the pose do nothing with Enlarge only.')
 const IN_TILES =
-  t('The model goes over the picture one 1024 px piece at a time. For a card that runs out of memory at 2× and more. It makes nothing better, and where two pieces disagree a figure can come out half seen.')
+  t('The model works in 1024 px tiles. Use this if your graphics card runs out of memory at 2× or more. It adds no detail, and mismatched tiles can cut off a figure.')
 
 /** How the picked pictures are finished, as one sentence that opens the settings, and the button that does it. */
 function Finishing({ waiting }: { waiting: number }) {
@@ -312,8 +312,8 @@ function Finishing({ waiting }: { waiting: number }) {
   const plainLine = !plain.length
     ? ''
     : reasons.length === 1
-      ? t('{0} of the {1} picked {0|has|have} {2}: {0|it is|they are} finished the plain way.', plain.length, going.length, reasons[0])
-      : t('{0} of the {1} picked are finished the plain way: {2}.', plain.length, going.length, reasons.join(', '))
+      ? t('{0} of the {1} picked {0|has|have} {2}: {0|it is|they are} finished without tiles.', plain.length, going.length, reasons[0])
+      : t('{0} of the {1} picked are finished without tiles: {2}.', plain.length, going.length, reasons.join(', '))
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
     scale: finish.scale,
@@ -371,7 +371,7 @@ function Finishing({ waiting }: { waiting: number }) {
                   label={t('Enlarge with')}
                   className="h-8 bg-background px-2 text-[13px] text-foreground"
                   value={finish.upscaler}
-                  placeholder={t('The host’s own')}
+                  placeholder={t('The engine\'s own')}
                   options={upscalers}
                   onValueChange={(upscaler) => setFinish({ upscaler })}
                   detail={(name) => <ListDetail entry={said?.upscalers[name]} />}
@@ -397,10 +397,10 @@ function Finishing({ waiting }: { waiting: number }) {
               <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
             </div>
           </Hinted>
-          <Hinted hint={{ name: t('Go over it in tiles'), value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
+          <Hinted hint={{ name: t('Finish in tiles'), value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
             <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
               <label htmlFor="finish-tiles" className="min-w-0 text-[13px]">
-                <span className="font-medium">{t('Go over it in tiles')}</span>
+                <span className="font-medium">{t('Finish in tiles')}</span>
                 <span className="block text-[11px] leading-snug text-muted-foreground">{IN_TILES}</span>
               </label>
               <Switch id="finish-tiles" className="mt-0.5" disabled={only} checked={!!finish.tiles} onCheckedChange={(checked) => setFinish({ tiles: checked })} />
@@ -561,20 +561,20 @@ function FolderFinish() {
           <div>
             <h3 className="text-[13px] font-bold">{t('Finish a folder')}</h3>
             <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-              {t('Every picture of a folder on the host’s machine, with the settings above. Each keeps the words its file says it was made with.')}</p>
+              {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the words stored in its file.')}</p>
           </div>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Folder on the host’s machine')}<input
+            {t('Folder on the engine\'s computer')}<input
               className={cn(FIELD, 'h-8 text-foreground')}
               placeholder="D:\SD\Output\2026-12-07"
               value={folder}
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}
             />
-            <span className="text-[11px]">{t('Type or paste its path: a browser cannot hand it over.')}</span>
+            <span className="text-[11px]">{t('Type or paste its path: the browser cannot provide it.')}</span>
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Words for pictures that say none')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder="optional" value={words} onChange={(event) => setWords(event.target.value)} />
+            {t('Words for pictures with no words')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder="optional" value={words} onChange={(event) => setWords(event.target.value)} />
           </label>
           <div className="flex justify-end gap-2">
             <Popover.Close asChild>
@@ -724,7 +724,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
               <button type="button" onClick={act(() => openLetter(picture.id))} title={t('Send to Letter')} className={PANEL_BUTTON}>
                 {t('Letter')}</button>
               {films && (
-                <button type="button" onClick={act(() => openVideo(picture.id))} title={t('Start a film on this picture')} className={PANEL_BUTTON}>
+                <button type="button" onClick={act(() => openVideo(picture.id))} title={t('Start video on this picture')} className={PANEL_BUTTON}>
                   {t('Animate')}</button>
               )}
               {shapes && (
@@ -734,7 +734,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             </>
           )}
           <button type="button" onClick={act(() => void mark(picture.id, { picked: false }))} className={PANEL_BUTTON}>
-            {t('Take out of work')}</button>
+            {t('Remove from tray')}</button>
         </div>
       </Popover.Content>
     </Popover.Root>
@@ -789,8 +789,8 @@ function WithThese() {
           collisionPadding={8}
           className="z-50 flex w-60 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"
         >
-          {item(<LayoutPanelTop className="size-4 text-muted-foreground" aria-hidden />, t('Make a comic page…'), () => setComicOpen(true), tray.some(pageable) ? undefined : t('Nothing in work to put on a page'))}
-          {item(<Shapes className="size-4 text-muted-foreground" aria-hidden />, t('Make a collage…'), () => setCollageOpen(true), tray.length ? undefined : t('Nothing in work to lay on a canvas'), t('Pictures in work laid on a canvas, then redrawn as one'))}
+          {item(<LayoutPanelTop className="size-4 text-muted-foreground" aria-hidden />, t('Make a comic page…'), () => setComicOpen(true), tray.some(pageable) ? undefined : t('No tray pictures to place on a page'))}
+          {item(<Shapes className="size-4 text-muted-foreground" aria-hidden />, t('Make a collage…'), () => setCollageOpen(true), tray.length ? undefined : t('No tray pictures to place on a canvas'), t('Tray pictures laid on a canvas, then redrawn as one'))}
           {item(<ArrowUp className="size-4 text-muted-foreground" aria-hidden />, t('Post a draft to Civitai…'), () => setDraftOpen(true))}
         </Popover.Content>
       </Popover.Portal>
@@ -913,7 +913,7 @@ export function Tray() {
       style={{ height: tray.length ? (inTool ? TRAY_TOOL : TRAY_FULL) : TRAY_EMPTY }}
     >
       <span className="shrink-0 text-xs text-muted-foreground">
-        {t('In work')}<span className="ml-1 tabular-nums text-foreground">{tray.length}</span>
+        {t('Tray')}<span className="ml-1 tabular-nums text-foreground">{tray.length}</span>
       </span>
       {tray.length === 0 ? (
         <span className="truncate text-xs text-muted-foreground">{t('Pick pictures on a sheet: they stay here, also after a restart.')}</span>

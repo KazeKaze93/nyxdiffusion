@@ -30,17 +30,17 @@ pub const MOST_MARK_BYTES: usize = 20 * 1024 * 1024;
 /// The largest JPEG APP1 segment's body.
 const MOST_APP1: usize = 65533;
 
-const SETTINGS: &str = "Export settings are an object.";
+const SETTINGS: &str = "Export settings must be an object.";
 const FORMAT: &str = "Export as PNG, JPEG or WebP.";
 const QUALITY: &str = "Quality is a whole number from 60 to 100.";
 const LOSSLESS: &str = "Lossless is on or off.";
-const SIDE: &str = "The long side is a whole number from 512 to 8192, or as made.";
+const SIDE: &str = "The long side is a whole number from 512 to 8192, or the original size.";
 const WORDS: &str = "Say whether the generation settings go with the pictures.";
 const MARK: &str = "A watermark is none, text or a picture.";
 const TEXT: &str = "The watermark's text is 1 to 200 characters on one line.";
 const COLOUR: &str = "A colour is written #rrggbb.";
-const EDGE: &str = "The text's edge is none, an outline or a shadow.";
-const PLACE: &str = "A place is one of the nine: top-left to bottom-right.";
+const EDGE: &str = "Choose no edge, an outline or a shadow for the text.";
+const PLACE: &str = "Choose one of nine positions, from top-left to bottom-right.";
 const MARGIN: &str = "The margin is 0 to 25 % of the short side.";
 const SIZE: &str = "The size is 1 to 50 % of the short side.";
 const OPACITY: &str = "Opacity is 0 to 100 %.";
@@ -269,7 +269,7 @@ pub fn add_mark(data: &Path, given_name: &str, bytes: &[u8]) -> Result<String, S
         return Err("A watermark picture is at most 4096 pixels a side.".into());
     }
     let folder = marks_folder(data);
-    std::fs::create_dir_all(&folder).map_err(|_| "The watermark could not be kept.")?;
+    std::fs::create_dir_all(&folder).map_err(|_| "The watermark could not be saved.")?;
     let stem = mark_name(given_name);
     let mut name = stem.clone();
     let mut n = 2;
@@ -278,7 +278,7 @@ pub fn add_mark(data: &Path, given_name: &str, bytes: &[u8]) -> Result<String, S
         n += 1;
     }
     let picture = joined(&opened.rgb, opened.alpha.as_deref());
-    std::fs::write(folder.join(format!("{name}.png")), pictures::png(&picture, &[])).map_err(|_| "The watermark could not be kept.")?;
+    std::fs::write(folder.join(format!("{name}.png")), pictures::png(&picture, &[])).map_err(|_| "The watermark could not be saved.")?;
     Ok(name)
 }
 

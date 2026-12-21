@@ -498,7 +498,7 @@ class EveryPictureTest(Both):
                 self.assertEqual(self.works.answer_mark({"id": picture_id, "picked": False})[0], 200)
                 self.assertEqual(self.ask("/mark", {"id": picture_id, "picked": False})[0], 200)
             answer = self.ask("/adjust/every", {"look": look})
-            self.assertEqual(answer, (400, {"error": "There are no pictures in work."}))
+            self.assertEqual(answer, (400, {"error": "There are no pictures in the tray."}))
             self.assertEqual(answer, self.works.answer_adjust_every(json.loads(json.dumps({"look": look}))))
         finally:
             for picture_id in held:

@@ -27,7 +27,7 @@ const HINTS: Record<string, string> = {
   sampler: t('One sampler on each line, by its name.'),
   lora: t('From −2 to 3. 0 is the picture without it. 12 at most.'),
   lora_blocks:
-    t('ALL is all of it, NOSTYLE without its style, STYLE its style only, NONE the picture without it; or block weights as sd-webui-lora-block-weight writes them.'),
+    t('ALL uses all blocks, NOSTYLE omits style, STYLE uses style only, NONE omits the LoRA. Also accepts sd-webui-lora-block-weight syntax.'),
 }
 const SAMPLES: Record<string, string> = {
   text: 'from above\nfrom below\nfrom side\n-',
@@ -111,7 +111,7 @@ function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: strin
       />
       <p className="text-xs leading-snug text-muted-foreground">
         {several
-          ? t('Each is turned on beside the request’s own. - is the request as it is.')
+          ? t('Each is added to the request\'s existing options. - keeps the request unchanged.')
           : setting
             ? t('From {0} to {1}, or off and on. off is the picture without it.', setting.min, setting.max)
             : t('off and on only.')}
@@ -159,7 +159,7 @@ function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
         <p className="text-xs leading-snug text-muted-foreground">
           {form.kind === 'lora_blocks'
             ? inWords
-              ? t('In the words already: its weight stays, its blocks change on each picture.')
+              ? t('Already in the words: weight stays the same; block weights change with each picture.')
               : t('Not in the words: it is added at the end, at weight 1.')
             : inWords
               ? t('In the words already: its weight there is changed on each picture.')
@@ -245,7 +245,7 @@ function AxisField({
             </p>
           ) : category !== null ? (
             <p className="text-xs leading-snug text-muted-foreground">
-              {cardTitles(category).join(' · ') || t('No chosen card is of this category any more.')}
+              {cardTitles(category).join(' · ') || t('No selected card remains in this category.')}
             </p>
           ) : (
             form.kind !== 'none' && (
@@ -418,7 +418,7 @@ function MatrixBlock({
                     <div
                       className="flex items-center justify-center rounded-[6px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
                       style={{ aspectRatio: `${width} / ${height}` }}
-                      title={job ? undefined : t('Not made, or given up')}
+                      title={job ? undefined : t('Not made or abandoned')}
                     >
                       {job ? `${number}${number - 1 === next ? t(' · being made') : ''}` : ''}
                     </div>
@@ -520,7 +520,7 @@ export function CompareStation() {
       : axisY.kind !== 'none' && down === 0
         ? t('Give the second axis a value, or set it to None.')
         : same
-          ? t('The two axes are the same thing. Change one of them.')
+          ? t('Both axes use the same setting. Change one.')
           : across > options.axes.values || down > options.axes.values
             ? t('An axis has {0} values at most.', options.axes.values)
             : total > options.axes.cells
@@ -575,7 +575,7 @@ export function CompareStation() {
   /** At the right of the newest sheet's heading: the size of the tiles, and the keys. */
   const tools = (
     <>
-      <span className="text-xs text-muted-foreground">{t('Tiles')}</span>
+      <span className="text-xs text-muted-foreground">{t('Size')}</span>
       <span role="group" aria-label={t('Size of the tiles')} className="flex rounded-md bg-secondary p-0.5">
         {(['whole', 'large'] as Size[]).map((entry) => (
           <button
@@ -598,7 +598,7 @@ export function CompareStation() {
           type="button"
           aria-label={t('Keys')}
           aria-expanded={keys}
-          title={t('The keys of this page')}
+          title={t('Keyboard shortcuts')}
           onClick={() => setKeys(!keys)}
           className={cn(
             'flex size-7 items-center justify-center rounded-md border border-input text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',

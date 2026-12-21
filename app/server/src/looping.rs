@@ -26,8 +26,8 @@ pub struct Settings {
     pub trim: bool,
 }
 
-pub const TOO_SHORT: &str = "This film is too short to loop with a blend that long.";
-pub const ALREADY: &str = "This film loops already.";
+pub const TOO_SHORT: &str = "This video is too short to loop with a blend that long.";
+pub const ALREADY: &str = "This video already loops.";
 
 /// The settings asked, checked; what is not given takes its usual value.
 pub fn clean(given: Option<&Value>) -> Result<Settings, String> {
@@ -35,7 +35,7 @@ pub fn clean(given: Option<&Value>) -> Result<Settings, String> {
     let given = match given {
         None | Some(Value::Null) => &empty,
         Some(Value::Object(given)) => given,
-        Some(_) => return Err("The loop is described by how, blend and trim.".into()),
+        Some(_) => return Err("Loop settings: method, blend and trim.".into()),
     };
     let how = match given.get("how").map(Value::as_str) {
         None | Some(Some("blend")) => How::Blend,
@@ -163,7 +163,7 @@ mod tests {
             (json!({"blend": 2.5}), "The blend is 0.2 to 2 seconds."),
             (json!({"blend": "1"}), "The blend is 0.2 to 2 seconds."),
             (json!({"trim": "yes"}), "Trim is true or false."),
-            (json!([1]), "The loop is described by how, blend and trim."),
+            (json!([1]), "Loop settings: method, blend and trim."),
         ] {
             assert_eq!(clean(Some(&given)).unwrap_err(), why, "{given}");
         }

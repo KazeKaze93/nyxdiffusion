@@ -152,9 +152,9 @@ function Images() {
             if (!showRecent) void store.loadRecent()
             setShowRecent(!showRecent)
           }}
-          title={t('The pictures in work')}
+          title={t('Pictures in the tray')}
         >
-          {t('In work')}</Button>
+          {t('Tray')}</Button>
         <input
           ref={files}
           type="file"
@@ -204,14 +204,14 @@ function Images() {
       {showRecent && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <Label>{t('In work: click to use, or drag onto a panel')}</Label>
+            <Label>{t('Tray: click to use, or drag onto a panel')}</Label>
             <Button variant="quiet" onClick={() => void store.loadRecent()} title={t('Look for new images')}>
               {t('Refresh')}</Button>
           </div>
           {recent === null ? (
             <p className="text-[11px] text-cl-muted">{t('Looking…')}</p>
           ) : recent.length === 0 ? (
-            <p className="text-[11px] text-cl-muted">{t('Nothing in work: pick pictures on a sheet first.')}</p>
+            <p className="text-[11px] text-cl-muted">{t('The tray is empty. Pick pictures on a sheet first.')}</p>
           ) : (
             <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
               {recent.map((entry) => {
@@ -438,7 +438,7 @@ export function PageSection() {
                 <path d="M6 8h4M8.5 6.5L10 8l-1.5 1.5" />
               </Icon>
               {t('Join with next')}</Button>
-            <Button disabled={!fill} onClick={() => store.clearPanel(picked)} title={t('Take the image out of this panel')}>
+            <Button disabled={!fill} onClick={() => store.clearPanel(picked)} title={t('Remove image from this panel')}>
               {t('Remove image')}</Button>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
