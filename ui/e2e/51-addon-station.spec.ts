@@ -67,6 +67,9 @@ const panel = (page: Page) => page.locator('aside')
 const frame = (page: Page, name: string) => page.frameLocator(`iframe[title="${name}"]`)
 
 test('a station from an add-on: in the rail, its page sandboxed, it asks by messages, gone when off', async ({ page, request }) => {
+  test.setTimeout(180_000)
+  // Jobs left by the tests before this one finish first.
+  await settled(request)
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
   const made = await request.post('/nyxdiffusion/sheet', {
     data: { request: { ...settings, prompt: 'a lighthouse on a rock', count: 1, width: 512, height: 512, cards: [], refs: [] } },
@@ -74,7 +77,7 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   expect(made.ok()).toBe(true)
   await settled(request)
   const picture = (await sheets(request))[0].pictures[0]
-  const before = (await sheets(request)).length
+  const newest = (await sheets(request))[0].id
   const tray = (await (await request.get('/nyxdiffusion/library')).json()).tray.length + 1
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
 
@@ -108,8 +111,12 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   expect(said).toContain('read back yes')
   expect(said).toContain('unknown There is no “files.read” to ask for.')
   await expect(notice(page)).toContainText('Board: all done')
-  // The copy is in the library: a sheet of one beside the sheet it was read from.
-  await expect.poll(async () => (await sheets(request)).length).toBe(before + 1)
+  // The copy is in the library: a new sheet of one, newer than the sheet it was read from
+  // (the library shows only the last sheets, so their count may not grow).
+  await expect.poll(async () => {
+    const [first] = await sheets(request)
+    return first.id !== newest && first.pictures.length === 1
+  }).toBe(true)
 
   // The theme changed: the page is told.
   await page.evaluate("document.documentElement.classList.toggle('dark')")
