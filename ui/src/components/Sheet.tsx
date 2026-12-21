@@ -29,7 +29,7 @@ import { t } from '@/lib/i18n'
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** A field with its name above it. In a panel with a hint strip, `describe` (or else `hint`) is
  * what the strip says of it; elsewhere `hint` is the name's `title`. */

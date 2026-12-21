@@ -206,7 +206,7 @@ export function InstructStation() {
             rows={4}
             value={words}
             spellCheck={false}
-            placeholder={t('make it night, with the street lamps on')}
+            placeholder={t('e.g. {0}', t('make it night, with the street lamps on'))}
             onChange={(event) => setWords(event.target.value)}
           />
         </Field>

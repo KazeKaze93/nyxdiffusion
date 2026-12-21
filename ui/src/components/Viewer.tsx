@@ -501,6 +501,8 @@ export function Viewer() {
   const over = useRef(false) // a panel lies over the picture: Esc closes it first
   over.current = made || menu || choosing || round
   const drag = useRef<{ x: number; y: number; lens: Lens } | null>(null)
+  // Where the last press began: a click that did not move closes the view on the backdrop.
+  const press = useRef<{ x: number; y: number } | null>(null)
   const id = viewing ? viewing.ids[viewing.index] : null
   const versions = useStore((state) => (id ? state.versions[id] : undefined))
   useClosing(made, () => setMade(false), madeInside)
@@ -653,6 +655,7 @@ export function Viewer() {
     setLens(zoom === 1 ? START : { ...lens, zoom })
   }
   const onDown = (event: PointerEvent<HTMLDivElement>) => {
+    press.current = { x: event.clientX, y: event.clientY }
     if (lens.zoom === 1 || (event.target as HTMLElement).closest('[data-panel]')) return
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = { x: event.clientX, y: event.clientY, lens }
@@ -711,6 +714,15 @@ export function Viewer() {
         void useStore.getState().takeEdit(id, file)
       }}
       onWheel={onWheel}
+      onClick={(event) => {
+        // A click beside the picture (remark 14) closes the view, as the dark around a picture does
+        // elsewhere; not on the picture, its buttons, a drag that panned, or two pictures side by side.
+        const from = press.current
+        const moved = !from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 4
+        const target = event.target as HTMLElement
+        if (moved || paired || split || target.closest('img, canvas, video, button, a, input, [data-panel]')) return
+        view(null)
+      }}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}

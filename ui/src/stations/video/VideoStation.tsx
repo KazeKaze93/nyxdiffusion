@@ -805,7 +805,7 @@ export function VideoStation() {
             value={form.prompt}
             onChange={(event) => setForm({ prompt: event.target.value })}
             rows={6}
-            placeholder={t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.')}
+            placeholder={t('e.g. {0}', t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.'))}
           />
         </Field>
         {family.motion && (

@@ -104,7 +104,7 @@ export function HdriPicker({ onChoose }: { onChoose: (file: string) => void }) {
           <label className="relative block">
             <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input type="search" aria-label={t('Search HDRIs')} placeholder={t('Search HDRIs')} value={words} onChange={(event) => setWords(event.target.value)}
-              className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60" />
+              className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60" />
           </label>
           <div role="group" aria-label={t('Kind of place')} className="flex flex-wrap gap-1.5">
             {KINDS.map((one) => (

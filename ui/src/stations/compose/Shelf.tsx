@@ -396,12 +396,35 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const family = !!options.modelDefaults?.[model]?.family
 
   const change = (entry: ModelEntry) => setFound((now) => (now ?? []).map((one) => (one.file === entry.file ? entry : one)))
-  const star = (entry: ModelEntry) =>
-    void noteModel(kind, entry.file, {
-      favourite: entry.mine.favourite ? null : true,
-    }).then((mine) => {
-      if (mine) change({ ...entry, mine })
+  // Under Favourites, a model whose star is taken off leaves the list at once, with Undo (remark 5).
+  const star = (entry: ModelEntry) => {
+    const starring = !entry.mine.favourite
+    void noteModel(kind, entry.file, { favourite: starring ? true : null }).then((mine) => {
+      if (!mine) return
+      if (starring || !favourites) return change({ ...entry, mine })
+      let place = -1
+      setFound((now) => {
+        place = (now ?? []).findIndex((one) => one.file === entry.file)
+        return (now ?? []).filter((one) => one.file !== entry.file)
+      })
+      const notice = t('{0} is no longer a favourite.', entry.name)
+      useStore.setState({
+        notice,
+        noticeUndo: {
+          notice,
+          run: () =>
+            void noteModel(kind, entry.file, { favourite: true }).then((back) => {
+              if (!back) return
+              setFound((now) => {
+                const list = (now ?? []).filter((one) => one.file !== entry.file)
+                list.splice(place < 0 ? list.length : Math.min(place, list.length), 0, { ...entry, mine: back })
+                return list
+              })
+            }),
+        },
+      })
     })
+  }
   const main = (entry: ModelEntry) => {
     if (kind === 'loras') {
       const at = useStore.getState().request?.loras?.findIndex((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ?? -1
@@ -436,8 +459,9 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     return groups.map((group, index) => (
       <section key={`${group.folder}:${index}`} className="flex flex-col gap-2">
         {grouped && (
-          <h3 className="text-xs text-muted-foreground">
-            {group.folder || t('In the folder itself')} · {group.entries.length}
+          <h3 className={cn('flex items-baseline gap-2', index > 0 && 'mt-3')}>
+            <span className="text-base font-semibold text-foreground">{group.folder || t('In the folder itself')}</span>
+            <span className="text-[13px] tabular-nums text-muted-foreground">{group.entries.length}</span>
           </h3>
         )}
         <div className="flex flex-wrap gap-3">
