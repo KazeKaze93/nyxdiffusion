@@ -683,6 +683,42 @@ class KeepTest(Both):
             if got:
                 self.cancel(got)
 
+    def test_tools_of_fix_need_code_and_trust(self):
+        """Stage 4: tools of Fix, each a .json naming its .py, under the code permission; the
+        server checks them as the engine does."""
+        self.start()
+        tool = {"name": "ink-wash", "label": "Ink wash", "code": "ink.py", "icon": "brush", "mask": True, "words": False,
+                "settings": {"strength": {"default": 0.5, "min": 0.1, "max": 1}}}
+        coded = "def run(image, mask, settings, ctx):\n    return image\n"
+        files = {MANIFEST: manifest("ink-kit", name="Ink kit", permissions=["code"]), "fix/ink.py": coded,
+                 "fix/ink-wash.json": json.dumps(tool), "adjust/p.py": coded}
+        tokens = self.stage(zipped(files))
+        self.confirm(tokens)
+        self.confirm(tokens, trust=True)
+        self.listed()
+        for folder in (self.engine_folder, self.server_folder):
+            with io.open(os.path.join(folder, "addons", "ink-kit", "fix", "ink.py"), "a", encoding="utf-8") as handle:
+                handle.write("# changed\n")
+        self.switch({"id": "ink-kit", "on": False})
+        self.switch({"id": "ink-kit", "on": True})
+        self.switch({"id": "ink-kit", "on": True, "trust": True})
+        wrong = {
+            "without permission": ({MANIFEST: manifest("sly-tools"), "fix/ink.py": coded, "fix/t.json": json.dumps(tool)}),
+            "code not there": ({MANIFEST: manifest("no-code", permissions=["code"]), "fix/t.json": json.dumps(tool)}),
+            "two of one name": ({MANIFEST: manifest("twice", permissions=["code"]), "fix/ink.py": coded,
+                                 "fix/a.json": json.dumps(tool), "fix/b.json": json.dumps(tool)}),
+            "a flag not true or false": ({MANIFEST: manifest("flaggy", permissions=["code"]), "fix/ink.py": coded,
+                                          "fix/t.json": json.dumps(dict(tool, model="yes"))}),
+            "bad setting": ({MANIFEST: manifest("bad-set", permissions=["code"]), "fix/ink.py": coded,
+                             "fix/t.json": json.dumps(dict(tool, settings={"x": {"default": 3, "min": 0, "max": 1}}))}),
+            "a file of another kind": ({MANIFEST: manifest("odd", permissions=["code"]), "fix/ink.py": coded,
+                                        "fix/t.json": json.dumps(tool), "fix/x.txt": "x"}),
+        }
+        for name, files in wrong.items():
+            got = self.stage(zipped(files), name)
+            if got:
+                self.cancel(got)
+
     def test_failed_says_what_the_engine_says(self):
         """An add-on whose sampling option names a node this ComfyUI has not: the engine says
         why it could not be loaded; the server lists the engine's words."""

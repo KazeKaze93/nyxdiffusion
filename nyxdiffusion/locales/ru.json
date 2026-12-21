@@ -1688,7 +1688,6 @@
   "It has a file an add-on may not have: {0}. Add-ons hold data only: packs, LUTs, fonts, looks and recipes in their folders.": "Дополнение содержит недопустимый файл: {0}. Допустимы только данные в соответствующих папках: наборы, LUT, шрифты, образы и рецепты.",
   "It has a file outside its own folder ({0}).": "В нём есть файл вне его собственной папки ({0}).",
   "It has a link in it ({0}): links are not taken.": "В нём есть ссылка ({0}): ссылки не принимаются.",
-  "It has code ({0}/{1}), but its manifest does not say so (\"permissions\": [\"code\"]).": "В нём есть код ({0}/{1}), но в манифесте это не указано (\"permissions\": [\"code\"]).",
   "It has no picture yet": "Картинки пока нет",
   "It is {0}, not for the model of the next sheet.": "Это {0}, не для модели следующего листа.",
   "It is made for a newer NyxDiffusion (add-on api {0}; this one has {1}).": "Оно предназначено для более новой версии NyxDiffusion (API дополнений {0}, здесь — {1}).",
@@ -4389,8 +4388,23 @@
   "Two of its steps of Adjust have one name.": "У двух его шагов коррекции одно имя.",
   "step of Adjust": "шаг коррекции",
   "steps of Adjust": "шагов коррекции",
+  "{0} · {1} {1|variant|variants}": "{0} · {1} {1|вариант|варианта|вариантов}",
+  "{0} has variants you have not kept": "В «{0}» есть варианты, которые вы не оставили",
+  "Add-on": "Дополнение",
+  "changed": "изменённая",
+  "Clear the spot": "Стереть место",
+  "It runs the model: the engine must be running.": "Он запускает модель: движок должен работать.",
+  "Paint over the spot the tool should work on": "Закрасьте место, с которым должен работать инструмент",
+  "This tool’s add-on is not on any more.": "Дополнение этого инструмента больше не включено.",
+  "Tool of an add-on": "Инструмент дополнения",
+  "Two of its tools of Fix have one name.": "У двух его инструментов Fix одно имя.",
+  "What the tool is told to draw or do": "Что инструмент должен нарисовать или сделать",
+  "tool of Fix": "инструмент Fix",
+  "tools of Fix": "инструментов Fix",
+  "It has code ({0}/{1}), but its manifest does not say so (\"permissions\": [\"code\"]).": "В нём есть код ({0}/{1}), но в манифесте это не указано (\"permissions\": [\"code\"]).",
   "A step of an add-on is not here any more: switch the add-on on again.": "Шага дополнения больше нет: снова включите дополнение.",
   "The picture for the steps of add-ons could not be read.": "Не удалось прочитать картинку для шагов дополнений.",
-  "The steps of add-ons could not be read.": "Не удалось прочитать шаги дополнений."
+  "The steps of add-ons could not be read.": "Не удалось прочитать шаги дополнений.",
+  "That tool of an add-on is not here any more: switch the add-on on again.": "Этого инструмента дополнения больше нет: снова включите дополнение."
  }
 }
