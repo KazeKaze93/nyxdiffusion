@@ -3499,7 +3499,6 @@
   "{0} MB": "{0} MB",
   "{0} of {1} MB": "{0} / {1} MB",
   "A job is still running. Installing stops it, and what it has not made yet is lost.": "仍有任务在运行。安装会停止它，尚未生成的内容将丢失。",
-  "Could not update: {0}": "无法更新：{0}",
   "Downloading: {0}": "正在下载：{0}",
   "Install": "安装",
   "Install and restart": "安装并重启",
@@ -3514,7 +3513,6 @@
   "The app updates itself; in a browser tab there is nothing to update here.": "应用会自动更新；浏览器页面中无法执行此更新。",
   "The new version": "新版本",
   "This build cannot update itself: it was made without the key that new versions are checked by.": "此版本无法自行更新：构建时没有用于校验新版本的密钥。",
-  "This is NyxDiffusion {0}.": "当前为 NyxDiffusion {0}。",
   "This is the newest version.": "已是最新版本。",
   "Updates": "更新",
   "A job done": "任务完成",
@@ -4471,6 +4469,13 @@
   "shift {0}": "shift {0}",
   "v-pred, zero terminal SNR": "v-pred，zero terminal SNR",
   "What the checkpoint was trained to predict, when its file does not say.": "大模型训练时预测的内容，用于文件未注明时。",
-  "Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on {0}.": "画面分区目前适用于 SDXL、Anima、Z-Image 和 FLUX.2 Klein，暂不支持 {0}。"
+  "Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on {0}.": "画面分区目前适用于 SDXL、Anima、Z-Image 和 FLUX.2 Klein，暂不支持 {0}。",
+  "Current version: {0}": "当前版本：{0}",
+  "Could not reach GitHub. Check the connection and try again.": "无法连接 GitHub。请检查网络后重试。",
+  "The new version’s description could not be read. Try again later.": "无法读取新版本的说明。请稍后重试。",
+  "The download is not signed by the author, so nothing was installed.": "下载内容没有作者的签名，因此未安装任何内容。",
+  "Could not install the new version.": "无法安装新版本。",
+  "Could not check for a new version.": "无法检查新版本。",
+  "Details of the error": "详细信息"
  }
 }
