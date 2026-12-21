@@ -75,7 +75,7 @@ function OnDisk({ disk }: { disk: Disk }) {
         )}
       </dl>
       <p className="text-xs leading-snug text-muted-foreground">
-        {t('Drafts of sheets older than the')}{' '}{disk.keep} {' '}{t('newest are deleted on their own.')}{disk.inside && t(' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).')}
+        {t('Drafts of sheets older than the')}{' '}{disk.keep} {' '}{t('newest are deleted automatically.')}{disk.inside && t(' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).')}
       </p>
     </section>
   )
@@ -135,7 +135,7 @@ function Table({ title, first, children }: { title: string; first: string; child
             <th className="text-right font-normal">{t('Picked')}</th>
             <th className="text-right font-normal">{t('Rejected')}</th>
             <th className="pl-4 font-normal" colSpan={2}>
-              {t('Share picked')}</th>
+              {t('Pick rate')}</th>
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -243,7 +243,7 @@ ${card.name}`}>
                 ))}
               </Table>
             ))}
-            <p className="text-xs text-muted-foreground">{t('Finishing or fixing a picture is not a second choice and is not counted.')}</p>
+            <p className="text-xs text-muted-foreground">{t('Finishing or fixing a picture does not count as a second pick.')}</p>
             {stats.disk && <OnDisk disk={stats.disk} />}
           </div>
         </div>

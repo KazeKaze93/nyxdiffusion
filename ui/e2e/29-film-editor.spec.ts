@@ -26,11 +26,11 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   await open(page)
   await goTo(page, 'Video')
   const earlier = await filmIds(request)
-  const form = page.getByRole('complementary', { name: 'The film to make' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
   await form.getByLabel('What happens').fill('colours drift slowly')
   // The job is asked for before it is waited for: else settled() may look before it is there.
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 2 films' }).click()
+  await form.getByRole('button', { name: 'Make 2 videos' }).click()
   expect((await making).ok()).toBe(true)
   await settled(request)
   await expect(films(page).first()).toBeVisible()
@@ -39,10 +39,10 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   const before = (await stored()).length
   await expect(films(page)).toHaveCount(before)
 
-  await page.getByRole('button', { name: 'Edit films' }).click()
-  const editor = page.getByRole('main', { name: 'Film editor' })
-  const line = editor.getByRole('region', { name: 'The line' })
-  await expect(line).toContainText('The line is empty.')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  const line = editor.getByRole('region', { name: 'Timeline' })
+  await expect(line).toContainText('The timeline is empty.')
   // The two films just made (other films of earlier tests may be there too).
   const ours = (await filmIds(request)).filter((id) => !earlier.includes(id))
   expect(ours).toHaveLength(2)
@@ -51,8 +51,8 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   await expect(clips).toHaveCount(2)
 
   // The records say the films are longer than they are: the trim is refused, and why is said.
-  await editor.getByRole('button', { name: 'Make the film' }).click()
-  await expect(editor.getByRole('alert')).toHaveText(/^Clip 1: the trim must stay inside the film, 0 to 0\.[23] seconds\.$/)
+  await editor.getByRole('button', { name: 'Make video' }).click()
+  await expect(editor.getByRole('alert')).toHaveText(/^Clip 1: the trim must stay inside the video, 0 to 0\.[23] seconds\.$/)
 
   // Each clip trimmed to 0.2 s and slowed to a quarter: 0.8 s each.
   for (const at of [0, 1]) {
@@ -95,8 +95,8 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   // Made: the edit is sent as set, and kept as a new film.
   let asked: { edit: Record<string, unknown> } | null = null
   page.on('request', (sent) => { if (sent.url().endsWith('/video/edit')) asked = sent.postDataJSON() })
-  await editor.getByRole('button', { name: 'Make the film' }).click()
-  const made = editor.getByRole('region', { name: 'The film made' })
+  await editor.getByRole('button', { name: 'Make video' }).click()
+  const made = editor.getByRole('region', { name: 'Output video' })
   await expect(made.locator('video')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/video$/)
   expect(asked!.edit).toMatchObject({
     clips: [{ from: 0, to: 0.2, speed: 0.25, fade: 0 }, { from: 0, to: 0.2, speed: 0.25, fade: 0.4 }],
@@ -117,16 +117,16 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   expect([...webm.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3])
 
   // Back among the films: the new one is there, said to be edited, with no Finish; the line is kept.
-  await editor.getByRole('button', { name: 'Back to the films' }).click()
+  await editor.getByRole('button', { name: 'Back to videos' }).click()
   await expect(films(page)).toHaveCount(before + 1)
-  await expect(page.getByText('Made in the film editor')).toBeVisible()
+  await expect(page.getByText('Made in the video editor')).toBeVisible()
   await films(page).first().click()
   const player = page.getByRole('dialog')
-  await expect(player.getByRole('heading', { name: 'Edited film' })).toBeVisible()
+  await expect(player.getByRole('heading', { name: 'Edited video' })).toBeVisible()
   await expect(player.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
   await player.getByRole('button', { name: 'Close' }).click()
   await page.reload()
   await goTo(page, 'Video')
-  await page.getByRole('button', { name: 'Edit films' }).click()
-  await expect(page.getByRole('main', { name: 'Film editor' }).locator('[data-clip]')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  await expect(page.getByRole('main', { name: 'Video editor' }).locator('[data-clip]')).toHaveCount(2)
 })

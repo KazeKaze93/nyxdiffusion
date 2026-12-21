@@ -825,8 +825,8 @@ def _clean_lut(given):
 def _missing(settings):
     # type: (Dict[str, Any]) -> str
     if settings["name"]:
-        return "The LUT “%s” is not here: take its .cube file in again, or turn it off." % settings["name"]
-    return "The LUT is not here: take its .cube file in again, or turn it off."
+        return "The LUT “%s” is not here: import its .cube file again, or turn it off." % settings["name"]
+    return "The LUT is not here: import its .cube file again, or turn it off."
 
 
 def lut_missing(stack):
@@ -956,11 +956,11 @@ def _clean_depth_of_field(given):
         raise Refused("Depth of field works by the depth or by a gradient.")
     near = given.get("near", False)
     if not isinstance(near, bool):
-        raise Refused("Near too is on or off.")
+        raise Refused("Near blur: on or off.")
     start = _point_or(given, "from", "The gradient's start", (0.5, 1.0))
     end = _point_or(given, "to", "The gradient's end", (0.5, 0.0))
     if start == end:
-        raise Refused("Drag the gradient longer.")
+        raise Refused("Draw a longer gradient.")
     return {"amount": _number(given, "amount", "Blur", 0, 100, 0, whole=True), "source": source,
             "focus": _point_or(given, "focus", "The focus", (0.5, 0.5)),
             "zone": _number(given, "zone", "Sharp zone", 0, 100, 20, whole=True), "near": near, "from": start, "to": end}
@@ -1246,7 +1246,7 @@ def _clean_mask(given):
         _only(mask, ("kind", "invert", "from", "to"), "A gradient mask")
         start, end = _point(mask.get("from"), "The gradient's start"), _point(mask.get("to"), "The gradient's end")
         if start == end:
-            raise Refused("Drag the gradient longer.")
+            raise Refused("Draw a longer gradient.")
         return {"kind": kind, "invert": invert, "from": start, "to": end}
     title, start, stop = ("A depth mask", 50, 100) if kind == "depth" else ("A brightness mask", 0, 35)
     _only(mask, ("kind", "invert", "from", "to", "soft"), title)

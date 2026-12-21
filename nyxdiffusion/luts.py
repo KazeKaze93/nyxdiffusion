@@ -138,7 +138,7 @@ def read_cube(data, file_name=""):
         for offset, line in enumerate(body):
             words = line.split()
             if words:
-                _three(words, "Line %d of the LUT is not three numbers." % (start + offset + 1))
+                _three(words, "LUT line %d must contain three numbers." % (start + offset + 1))
         raise Refused("That file is not a .cube LUT.")  # not reached: some line was bad
     rows = values.size // 3
     needed = size ** 3 if kind == "3d" else size
@@ -407,7 +407,7 @@ class Luts(object):
             if entry is None:
                 added = next((other for other in self._added() if other["id"] == lut_id), None)
                 if added is not None:
-                    raise Refused("This LUT comes with the add-on “%s”: switch the add-on off to take it away." % added["addon"])
+                    raise Refused("This LUT comes with the add-on “%s”: switch the add-on off to remove it." % added["addon"])
                 raise Refused("There is no such LUT.")
             os.replace(self._path(lut_id), self._path(lut_id, DELETED))
             self._write([other for other in entries if other is not entry])

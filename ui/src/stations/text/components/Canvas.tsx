@@ -217,7 +217,7 @@ function Handles({
         className="cursor-grab"
         onPointerDown={grab('move')}
       >
-        <title>{t('Drag to move the place of the text')}</title>
+        <title>{t('Drag to move the text')}</title>
       </circle>
     </g>
   )

@@ -156,7 +156,7 @@ export function wordsWithChips(words: string, chips: LoraChip[] | undefined): st
 export function scheduleProblem(chip: LoraChip): string {
   if (!overSteps(chip)) return ''
   for (const part of chip.text.split(',')) {
-    if (!POINT.test(part)) return t('A LoRA\'s weight over the steps is written WEIGHT@WHEN, as 0@0,1@0.5: \'{0}\' is not.', part.trim())
+    if (!POINT.test(part)) return t('Write LoRA weight changes as WEIGHT@WHEN, e.g. 0@0,1@0.5. \'{0}\' is invalid.', part.trim())
   }
   return ''
 }
@@ -241,7 +241,7 @@ export function finishingSentence(how: {
   poseKept?: boolean
 }): string {
   return [
-    how.scale !== undefined ? `${how.upscaler || t('the host’s upscaler')} × ${how.scale}` : how.upscaler || '',
+    how.scale !== undefined ? `${how.upscaler || t("the engine's upscaler")} × ${how.scale}` : how.upscaler || '',
     how.enlargeOnly ? t('enlarge only') : how.denoise !== undefined ? t('strength {0}', how.denoise) : '',
     how.tiles && !how.enlargeOnly ? t('in tiles') : '',
     how.details === 'off' ? t('details off') : how.details?.length ? t('details: {0}', how.details.join(', ')) : '',
@@ -295,15 +295,15 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
   if (own.cfg !== undefined) parts.push(`CFG ${own.cfg}`)
   if (own.sampler) {
     if (options.samplers.includes(own.sampler)) parts.push(own.sampler)
-    else missing.push(t('Its sampler “{0}” is not on this host; the form keeps its own.', own.sampler))
+    else missing.push(t('Sampler “{0}” is missing. The form uses its current sampler.', own.sampler))
   }
   if (own.scheduler) {
     if (options.schedulers.includes(own.scheduler)) parts.push(own.scheduler)
-    else missing.push(t('Its schedule “{0}” is not on this host; the form keeps its own.', own.scheduler))
+    else missing.push(t('Schedule “{0}” is missing. The form uses its current schedule.', own.scheduler))
   }
   let upscaler = own.upscaler
   if (upscaler && !options.upscalers.includes(upscaler)) {
-    missing.push(t('Its upscaler “{0}” is not on this host; finishing keeps its own.', upscaler))
+    missing.push(t('Upscaler “{0}” is missing. Finishing uses the current upscaler.', upscaler))
     upscaler = undefined
   }
   const finishing = finishingSentence({ upscaler, scale: own.scale, denoise: own.denoise })

@@ -244,8 +244,8 @@ class WarpTest(unittest.TestCase):
             ({"cut": [LASSO], "pins": [[0.5, 1.1]]}, "A pin is a point inside the picture."),
             ({"cut": [LASSO], "pins": [at(100, 200)]}, "Put every pin on the part that moves."),
             ({"cut": [LASSO], "pins": [at(289, 70)]}, "Put every pin on the part that moves."),
-            ({"cut": [LASSO], "pins": pin, "to": []}, "Each pose places every pin inside the picture."),
-            ({"cut": [LASSO], "pins": pin, "to": [[-0.1, 0.5]]}, "Each pose places every pin inside the picture."),
+            ({"cut": [LASSO], "pins": pin, "to": []}, "Each pose must keep every pin inside the picture."),
+            ({"cut": [LASSO], "pins": pin, "to": [[-0.1, 0.5]]}, "Each pose must keep every pin inside the picture."),
             ({"cut": [LASSO], "pins": pin * 2, "bones": [[0, 0]]}, "A bone joins two different pins."),
             ({"cut": [LASSO], "pins": pin * 2, "bones": [[0, 2]]}, "A bone joins two different pins."),
         ]
@@ -302,19 +302,19 @@ class WarpTest(unittest.TestCase):
         self.assertFalse([name for name in self.images() if ".making." in name])
         # The Video station does not loop it again: it loops already.
         status, _, body = self.ask("/video/loop", {"id": record["id"], "loop": {}})
-        self.assertEqual((status, json.loads(body)), (400, {"error": "This film loops already."}))
+        self.assertEqual((status, json.loads(body)), (400, {"error": "This video already loops."}))
 
     def test_film_refusals(self):
         before = self.images()
         pose = [at(340, 70)]
         for warp, said in [
-            ({"cut": [LASSO], "pins": pose}, "A pin film has 2 to 8 poses."),
-            ({"cut": [LASSO], "pins": pose, "poses": [pose]}, "A pin film has 2 to 8 poses."),
-            ({"cut": [LASSO], "pins": pose, "poses": [pose] * 9}, "A pin film has 2 to 8 poses."),
-            ({"cut": [LASSO], "pins": pose, "poses": [pose, pose * 2]}, "Each pose places every pin inside the picture."),
-            ({"cut": [LASSO], "pins": pose, "poses": [pose, pose], "seconds": 13}, "A pin film is 2 to 12 seconds long."),
+            ({"cut": [LASSO], "pins": pose}, "A pose video has 2 to 8 poses."),
+            ({"cut": [LASSO], "pins": pose, "poses": [pose]}, "A pose video has 2 to 8 poses."),
+            ({"cut": [LASSO], "pins": pose, "poses": [pose] * 9}, "A pose video has 2 to 8 poses."),
+            ({"cut": [LASSO], "pins": pose, "poses": [pose, pose * 2]}, "Each pose must keep every pin inside the picture."),
+            ({"cut": [LASSO], "pins": pose, "poses": [pose, pose], "seconds": 13}, "A pose video is 2 to 12 seconds long."),
             ({"cut": [LASSO], "pins": pose, "poses": [pose, pose], "fps": 60}, "A pin film has 24 or 30 frames a second."),
-            ({"cut": [LASSO], "pins": pose, "poses": [pose, pose], "size": 4000}, "The film's size is 720, 1080 or the picture's own."),
+            ({"cut": [LASSO], "pins": pose, "poses": [pose, pose], "size": 4000}, "The video size is 720, 1080 or the picture's own."),
             ({"cut": [LASSO], "pins": [at(10, 10)], "poses": [pose, pose]}, "Put every pin on the part that moves."),
         ]:
             for path in ("/warp/film", "/warp/film/keep"):

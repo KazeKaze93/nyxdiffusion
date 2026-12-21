@@ -528,7 +528,7 @@ async fn locale(State(shared): State<Shared>, Query(query): Query<std::collectio
             let server: Vec<String> = sentences.into_iter().filter(|one| strings.contains_key(one)).collect();
             Json(json!({"code": code, "strings": Value::Object(strings), "server": server})).into_response()
         }
-        None => error(StatusCode::NOT_FOUND, "There is no translation of that language."),
+        None => error(StatusCode::NOT_FOUND, "There is no translation for that language."),
     }
 }
 
@@ -1658,7 +1658,7 @@ async fn worker_said(State(shared): State<Shared>, headers: axum::http::HeaderMa
     }
     let given = object_of(&body);
     let Some(Value::Object(described)) = given.get("job") else {
-        return error(StatusCode::BAD_REQUEST, "Say the job's description.");
+        return error(StatusCode::BAD_REQUEST, "Describe the job to run.");
     };
     if shared.line.said(&id, described) {
         answered(200, json!({}))
@@ -2378,7 +2378,7 @@ async fn ensure_depth(shared: &Shared, id: &str) -> Result<(), String> {
         return Ok(());
     }
     let Some(answer) = ask_engine(shared, axum::http::Method::POST, "/worker/depth", Some(json!({"id": id})), std::time::Duration::from_secs(900)).await else {
-        return Err("The depth could not be worked out: the engine did not answer.".into());
+        return Err("Could not estimate depth: the engine did not answer.".into());
     };
     let Some(map) = answer.get("map").and_then(Value::as_str) else { return Err(grade::NO_DEPTH.into()) };
     let made = adjust::strict_base64(map).filter(|data| pictures::open_grey(data).is_some()).ok_or("The depth reader gave back no picture.")?;
@@ -2465,7 +2465,7 @@ fn addon_runner(shared: &Shared) -> impl Fn(&cv::Mat, &[Value], &grade::Ctx) -> 
         }
         let data = answer.get("plane").and_then(Value::as_str).and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok()).unwrap_or_default();
         if data.len() != plane.data.len() * 4 {
-            return Err("The steps of add-ons gave back no picture of the same size.".into());
+            return Err("The add-on steps did not return a picture of the same size.".into());
         }
         let data = data.as_chunks::<4>().0.iter().map(|four| f32::from_le_bytes(*four)).collect();
         Ok(cv::Mat { w: plane.w, h: plane.h, c: 3, data })
@@ -2529,7 +2529,7 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
             Err(why) => return Ok(adjust_refused(why)),
         };
         if grade::changes_nothing(&stack) {
-            return Ok((400, json!({"error": "Nothing is changed yet."})));
+            return Ok((400, json!({"error": "Nothing has changed yet."})));
         }
         if let Some(missing) = grade::lut_missing(&stack, &luts) {
             return Ok((400, json!({"error": missing})));
@@ -2593,7 +2593,7 @@ async fn export_mark_delete(State(shared): State<Shared>, body: axum::body::Byte
         if !export::mark_name_ok(&name) || !file.is_file() {
             return Err(export::NO_MARK);
         }
-        std::fs::remove_file(file).map_err(|_| "The watermark could not be let go.")?;
+        std::fs::remove_file(file).map_err(|_| "The watermark could not be removed.")?;
         Ok(export::marks(&shared.config.data))
     })
     .await;
@@ -2688,7 +2688,7 @@ async fn export_start(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     };
     let to = importing::text_or_empty(given.get("to"));
     if to != "download" && to != "folder" {
-        return answered(400, json!({"error": "Export to a download or to a folder."}));
+        return answered(400, json!({"error": "Download the export or save it to a folder."}));
     }
     let (settings, material) = match export_ready(&shared, given.get("settings")).await {
         Ok(ready) => ready,
@@ -3514,7 +3514,7 @@ fn warp_film_write(code: &std::path::Path, made: &WarpSource, size: (u32, u32), 
         }
     });
     let written = film::write(&ffmpeg, frames, size, fps, film::Format::Mp4, out)?;
-    Ok((cover.ok_or("The film has no frames.")?, written))
+    Ok((cover.ok_or("The video has no frames.")?, written))
 }
 
 /// POST /warp/film {id, source, warp}: a small film through the poses and back (480 on the long
@@ -3584,7 +3584,7 @@ async fn warp_film_keep(State(shared): State<Shared>, body: axum::body::Bytes) -
 type FilmFound = (std::path::PathBuf, serde_json::Map<String, Value>, (u32, u32), u32);
 
 fn film_of(library: &library::Library, id: &str) -> Result<Result<FilmFound, (u16, Value)>, library::Trouble> {
-    let missing = (404, json!({"error": "That film is not in the library."}));
+    let missing = (404, json!({"error": "That video is not in the library."}));
     let Some(film) = library.beside(id, "video")? else { return Ok(Err(missing)) };
     let Some(record) = library.record(id)? else { return Ok(Err(missing)) };
     let side = |key: &str| record.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -3625,7 +3625,7 @@ fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), f
             }
         }
     };
-    Ok((cover.ok_or("The film has no frames.")?, count))
+    Ok((cover.ok_or("The video has no frames.")?, count))
 }
 
 /// POST /video/loop {id, loop: {how, blend, trim}}: a seamless loop of the film `id`, kept as a
@@ -3706,7 +3706,7 @@ async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response>
         for (i, clip) in asked.clips.iter().enumerate() {
             match film_of(library, &clip.id)? {
                 Ok(found) => films.push(found),
-                Err(_) => return Ok(Err((404, format!("Clip {}: that film is not in the library.", i + 1)))),
+                Err(_) => return Ok(Err((404, format!("Clip {}: that video is not in the library.", i + 1)))),
             }
         }
         let music = match &asked.music {
@@ -3788,7 +3788,7 @@ async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let out = data.join("images").join(format!("{}.making.mp4", library::token()));
         let made = render_edit(&code, &asked, cutting::LARGEST_SIDE, asked.fps, &out).and_then(|(size, sound)| {
             let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-            let cover = film::Frames::open(&ffmpeg, &out, "", size)?.next().ok_or("The film has no frames.")?;
+            let cover = film::Frames::open(&ffmpeg, &out, "", size)?.next().ok_or("The video has no frames.")?;
             Ok((cover, sound))
         });
         if made.is_err() {
@@ -4090,7 +4090,7 @@ fn look_to_put(look: Option<&Value>, luts: &luts::Luts) -> Result<(String, Value
     let name = looks::name(look.get("name")).map_err(|why| why.0)?;
     let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack")).map_err(|why| why.0)?);
     if grade::changes_nothing(&stack) {
-        return Err("Nothing is changed yet.".into());
+        return Err("Nothing has changed yet.".into());
     }
     if let Some(missing) = grade::lut_missing(&stack, luts) {
         return Err(missing);
@@ -4120,7 +4120,7 @@ async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> 
             pictures.push(json!([id, adjust_source(library, &importing::text_or_empty(record.get("clean")))?.0]));
         }
         if pictures.is_empty() {
-            return Ok((400, json!({"error": "There are no pictures in work."})));
+            return Ok((400, json!({"error": "There are no pictures in the tray."})));
         }
         let count = pictures.len();
         let label = format!("Putting the look {name} on {count} picture{}", if count == 1 { "" } else { "s" });

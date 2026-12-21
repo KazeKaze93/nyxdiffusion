@@ -10,7 +10,7 @@ import { current, goTo, open, settled, sheets } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside')
-const preview = (page: Page) => page.locator('video[aria-label="The film from the still"]')
+const preview = (page: Page) => page.locator('video[aria-label="Video from a still"]')
 
 test('Motion: previewed, changed, kept as a film, shown in the Video station', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
@@ -75,7 +75,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   // Kept: a film of its own in the Video station, and the tray picture as it was.
   await expect(keep).toBeEnabled({ timeout: 60_000 })
   await keep.click()
-  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('Kept as a video in Video.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
   expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind', light: 'none', glow: 50, part: 'none', swing: 50, blink: false, glance: false })
@@ -92,7 +92,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   // In the Video station: said to be made from a still, played, and with nothing to finish.
   await goTo(page, 'Video')
   await expect(page.getByText('Made from a still by Motion, a tool of Fix')).toBeVisible()
-  await page.getByRole('main', { name: 'Films' }).getByRole('button').first().click()
+  await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
   const player = page.getByRole('dialog')
   await expect(player.locator('video')).toHaveAttribute('src', new RegExp(`/library/${film.id}/video$`))
   await expect(player.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
@@ -136,7 +136,7 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
 
   // Nothing painted: the picture to paint on, a hint, no preview asked, nothing to keep.
   await expect(panel(page).getByRole('radio', { name: 'Painted' })).toHaveAttribute('aria-checked', 'true')
-  await expect(page.getByText('Draw on the picture where it moves, the way it moves.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Draw on the moving areas, following their motion.', { exact: true })).toBeVisible()
   await expect(panel(page).getByText('Stays still', { exact: true })).toHaveCount(0)
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
   await expect(keep).toBeDisabled()
@@ -180,7 +180,7 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
   await panel(page).getByRole('button', { name: 'Undo the last stroke' }).click()
   await expect(canvas.locator('[data-stroke]')).toHaveCount(1)
   await panel(page).getByRole('button', { name: 'Clear' }).click()
-  await expect(page.getByText('Draw on the picture where it moves, the way it moves.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Draw on the moving areas, following their motion.', { exact: true })).toBeVisible()
   await expect(keep).toBeDisabled()
 
   // Strokes hidden while they are not wanted: the picture is still painted on when empty.
@@ -195,7 +195,7 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
   await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
   await expect(keep).toBeEnabled({ timeout: 60_000 })
   await keep.click()
-  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('Kept as a video in Video.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
   expect(film.params.motion.move).toBe('paint')
@@ -244,7 +244,7 @@ test('Motion: light and water over a painted area, with any move, kept with the 
   // Painted: the area stays and the brush can paint it too; with only the area, nothing moves yet.
   await panel(page).getByRole('radio', { name: 'Painted' }).click()
   await expect(panel(page).getByRole('radio', { name: 'Light here' })).toBeVisible()
-  await expect(page.getByText('Draw on the picture where it moves, the way it moves.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Draw on the moving areas, following their motion.', { exact: true })).toBeVisible()
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
   await expect(keep).toBeDisabled()
 
@@ -264,7 +264,7 @@ test('Motion: light and water over a painted area, with any move, kept with the 
   await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
   await expect(keep).toBeEnabled({ timeout: 60_000 })
   await keep.click()
-  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('Kept as a video in Video.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
   expect(film.params.motion).toMatchObject({ move: 'zoom', light: 'caustics', glow: 51 })
@@ -325,7 +325,7 @@ test('Motion: a part that moves, painted over, cut out and kept with the film', 
   await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
   await expect(keep).toBeEnabled({ timeout: 60_000 })
   await keep.click()
-  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('Kept as a video in Video.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
   expect(film.params.motion).toMatchObject({ part: 'pulse', swing: 51 })
@@ -393,7 +393,7 @@ test('Motion: eyes that blink, painted, repainted closed by the model, one varia
   await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
   await expect(keep).toBeEnabled({ timeout: 60_000 })
   await keep.click()
-  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('Kept as a video in Video.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
   expect(film.params.motion).toMatchObject({ blink: true, glance: false })

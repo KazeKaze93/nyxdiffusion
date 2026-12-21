@@ -100,7 +100,7 @@ class Mcp(object):
         except urllib.error.HTTPError as error:
             error.close()
             if error.code in (401, 403):
-                raise RuntimeError("Civitai did not take the API key for posting (it needs one that may write media).")
+                raise RuntimeError("Civitai rejected the posting API key. A key with media write access is needed.")
             raise RuntimeError("Civitai's MCP server answered %s." % error.code)
         except urllib.error.URLError as error:
             raise RuntimeError("Civitai's MCP server cannot be reached: %s." % getattr(error, "reason", error))
@@ -249,7 +249,7 @@ def send(client, library, request, token):
             raise RuntimeError(UNREADABLE)
         uuid = uploaded.get("uuid") or said.split("\n")[0].strip()
         if not uuid:
-            raise RuntimeError("Civitai gave no id for an uploaded picture.")
+            raise RuntimeError("Civitai returned no ID for the uploaded picture.")
         images.append({"uuid": uuid, "width": picture["width"], "height": picture["height"]})
     arguments = {"images": images, "publish": False}   # a draft, always
     if request["title"]:

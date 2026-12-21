@@ -147,7 +147,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 ))}
               </dl>
             ) : (
-              <p className="text-xs text-muted-foreground">{t('This example says nothing of how it was made.')}</p>
+              <p className="text-xs text-muted-foreground">{t('This example has no generation settings.')}</p>
             )}
             <div className="mt-2 flex items-center gap-2">
               <button
@@ -266,7 +266,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       setProblem((error as Error).message)
     }
   }
-  const scan = file.safe ? t('scan passed') : ''
+  const scan = file.safe ? t('Scan passed') : ''
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border px-2.5 py-2">
       <div className="flex items-baseline gap-2">

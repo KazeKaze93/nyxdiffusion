@@ -238,7 +238,7 @@ function Finding() {
     <Section title={t('Finding the text')} defaultOpen={!options?.models?.ready.light}>
       <Field
         label={t('Search')}
-        hint={t('The detector also finds large, heavy, faint and hand-written lettering, and is not fooled by hair or eyes as often as the search by looks.')}
+        hint={t('The detector also finds large, heavy, faint and handwritten lettering, and is fooled by hair or eyes less often than visual search.')}
       >
         <Hinted hint={{ name: t('Search'), value: label, entry: searchWords?.[SEARCHES.find((entry) => entry.label === label)?.value ?? ''] }}>
         <Select
@@ -253,7 +253,7 @@ function Finding() {
         {t('Looking now:')}{' '}<b>{inUse === 'looks' ? t('by looks alone') : t('with the {0} detector', inUse)}</b>
       </p>
       {models && !models.onnx && (
-        <p className="text-xs text-amber-500">{t('This host\'s Python has no onnxruntime: only the search by looks works.')}</p>
+        <p className="text-xs text-amber-500">{t('This engine\'s Python has no onnxruntime: only visual search works.')}</p>
       )}
       {models?.onnx &&
         (['light', 'full'] as const).map((choice) =>
@@ -285,7 +285,7 @@ function Finding() {
       )}
       <SwitchField
         label={t('Start with the old text')}
-        hint={t('A new line\'s text field starts with what its old letters say, read by the detector\'s reader: correct the gibberish instead of typing it all')}
+        hint={t('The text field starts with the recognised letters. Correct any nonsense instead of retyping the whole line.')}
         checked={readOld}
         onChange={setReadOld}
         disabled={!models?.ready.light && !models?.ready.full}
@@ -471,7 +471,7 @@ function Letters() {
       />
       <SliderField
         label={t('Spread to the old width')}
-        hint={t('A text shorter than the old one is spread towards the old width: spacing first, then wider letters')}
+        hint={t('Shorter text is stretched to the old width: spacing first, then wider letters')}
         value={look.fill}
         onChange={(fill) => setLook({ fill })}
         min={0}
@@ -497,7 +497,7 @@ function Letters() {
       <div className="grid grid-cols-[1fr_auto] items-end gap-3">
         <SliderField
           label={t('Hand-made unevenness')}
-          hint={t('Tilts, shifts and resizes each letter a little, as hand lettering is')}
+          hint={t('Tilts, shifts and resizes each letter a little, as in hand lettering')}
           value={look.uneven}
           onChange={(uneven) => setLook({ uneven })}
           min={0}
@@ -638,7 +638,7 @@ function Surface() {
     >
       <SliderField
         label={t('Light and shadow of the surface')}
-        hint={t('Where the surface under a letter is brighter or darker, so is the letter')}
+        hint={t('Each letter follows the brightness of the surface under it')}
         value={look.shading}
         onChange={(shading) => setLook({ shading })}
         min={0}
@@ -712,9 +712,9 @@ function ModelPass() {
 
   if (options && !options.canBlend) {
     return (
-      <Section title={t('Pass of the model')}>
+      <Section title={t('Model pass')}>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t('In ComfyUI the pass of the model belongs to the workflow: feed the node\'s')}{' '}<b>{t('image')}</b> {' '}{t('and')}{' '}<b>{t('mask')}</b> {' '}{t('outputs to an inpainting pass at a denoise of 0.25 to 0.35. What you select and type here is kept in the node.')}</p>
+          {t('In ComfyUI the workflow runs the model pass: feed the node\'s')}{' '}<b>{t('image')}</b> {' '}{t('and')}{' '}<b>{t('mask')}</b> {' '}{t('outputs to an inpainting pass at a denoise of 0.25 to 0.35. What you select and type here is kept in the node.')}</p>
       </Section>
     )
   }
@@ -723,7 +723,7 @@ function ModelPass() {
   const controlnets = options?.controlnets ?? []
   const guide = model.guide && controlnets.includes(model.guide) ? model.guide : OFF
   return (
-    <Section title={t('Pass of the model')}>
+    <Section title={t('Model pass')}>
       <SliderField
         label={t('Denoising strength')}
         hint={t('0.25 to 0.35 keeps the letters readable; higher brings the gibberish back')}

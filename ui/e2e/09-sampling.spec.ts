@@ -19,7 +19,7 @@ const option = (page: Page, label: string) => section(page).getByRole('switch', 
 async function compose(page: Page) {
   await open(page)
   await goTo(page, 'Compose')
-  const off = panel(page).getByRole('button', { name: 'Take the regions off' })
+  const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
   await panel(page).getByLabel('Your own words').fill('a lighthouse at dusk')
   // Options come back with the last sheet's settings, as the rest of the form does.
@@ -124,7 +124,7 @@ test('criterion 5: regions win; an option turned off with Undo, Perp-Neg greyed 
   await openSection(page)
   await expect(option(page, 'SAG')).toBeChecked()
   await settingsButton(page).click()
-  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await allOff(page)
 })
 
@@ -134,7 +134,7 @@ test('criterion 7: a second model going on turns the section off, and an option 
   const second = form(page).getByRole('group', { name: 'A second model' })
   await second.getByRole('button', { name: 'Go on with' }).click()
   await openSection(page)
-  await expect(form(page)).toContainText('Not with a second model going on. Set it to None first.')
+  await expect(form(page)).toContainText('Not while continuing with a second model. Set it to None first.')
   await expect(option(page, 'PAG')).toBeDisabled()
   await second.getByRole('button', { name: 'None' }).click()
 
@@ -179,7 +179,7 @@ test('criterion 11: the sampling axis, one option at several values and several 
   await expect(page.getByLabel('Setting', { exact: true })).toHaveText(/scale/i)
   const values = page.getByLabel('Across: values, one per line')
   await values.fill('off\n1.5\n3\n200')
-  await expect(page.getByText('200 is out of 0 to 100.').first()).toBeVisible()
+  await expect(page.getByText('200 is outside 0 to 100.').first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toBeDisabled()
   await values.fill('off\n1.5\n3\n6')
   await expect(page.getByText('From 0 to 100, or off and on. off is the picture without it.')).toBeVisible()

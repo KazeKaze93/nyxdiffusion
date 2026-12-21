@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use crate::pictures::Pixels;
 
 pub const FFMPEG: &str = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-pub const NO_FFMPEG: &str = "The app's ffmpeg is missing, so no film can be written. Install NyxDiffusion again.";
+pub const NO_FFMPEG: &str = "The app's ffmpeg is missing, so no video can be saved. Install NyxDiffusion again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -82,7 +82,7 @@ pub(crate) fn quiet(command: &mut Command) -> &mut Command {
 /// The frames, all of `size` and RGB, written as a film of `format` at `fps` frames a second.
 pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32, u32), fps: u32, format: Format, out: &Path) -> Result<usize, String> {
     if size.0 == 0 || size.1 == 0 || !(1..=120).contains(&fps) {
-        return Err("A film needs a size and 1 to 120 frames a second.".into());
+        return Err("A video needs a size and 1 to 120 frames a second.".into());
     }
     if !ffmpeg.is_file() {
         return Err(NO_FFMPEG.into());
@@ -116,7 +116,7 @@ pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32
     }
     if count == 0 {
         let _ = std::fs::remove_file(out);
-        return Err("A film needs at least one frame.".into());
+        return Err("A video needs at least one frame.".into());
     }
     if !done.status.success() {
         let _ = std::fs::remove_file(out);
@@ -138,7 +138,7 @@ pub struct Frames {
 impl Frames {
     pub fn open(ffmpeg: &Path, film: &Path, filter: &str, size: (u32, u32)) -> Result<Frames, String> {
         if size.0 == 0 || size.1 == 0 {
-            return Err("A film needs a size.".into());
+            return Err("A video needs a size.".into());
         }
         let graph = if filter.is_empty() { String::new() } else { format!("{filter},") };
         let mut child = quiet(&mut Command::new(ffmpeg))
@@ -277,7 +277,7 @@ mod tests {
         assert!(write(&ffmpeg, frames(32, 32, 2), (32, 32), 0, Format::Mp4, &out).is_err());
         assert!(write(&ffmpeg, frames(32, 32, 2), (32, 32), 121, Format::Mp4, &out).is_err());
         assert!(write(&ffmpeg, frames(32, 32, 2), (0, 32), 12, Format::Mp4, &out).is_err());
-        assert_eq!(write(&ffmpeg, Vec::new(), (32, 32), 12, Format::Mp4, &out), Err("A film needs at least one frame.".into()));
+        assert_eq!(write(&ffmpeg, Vec::new(), (32, 32), 12, Format::Mp4, &out), Err("A video needs at least one frame.".into()));
         let mut mixed = frames(32, 32, 3);
         mixed[1] = Pixels::new(16, 16, 3, vec![0; 16 * 16 * 3]);
         assert_eq!(write(&ffmpeg, mixed, (32, 32), 12, Format::Mp4, &out), Err("Frame 2 is 16x16 with 3 channels, not 32x32 RGB.".into()));

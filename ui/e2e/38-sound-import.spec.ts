@@ -74,7 +74,7 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
-  const form = page.getByRole('complementary', { name: 'The film to make' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
   await expect(form.getByRole('button', { name: 'A voice from a file…' })).toHaveCount(0)
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-i2v.safetensors', exact: true }).click()
@@ -88,7 +88,7 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   await expect(form.locator('input[type=file][aria-label="A voice file"]')).toHaveValue('')
   await form.getByRole('group', { name: 'The picture that speaks' }).getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 film' }).click()
+  await form.getByRole('button', { name: 'Make 1 video' }).click()
   expect((await asking).postDataJSON().voice).toBe(sound.id)
   // A file with no sound leaves the voice as it was and says why.
   await form.locator('input[type=file][aria-label="A voice file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no sound') })

@@ -102,7 +102,7 @@ export function SplitView({
           <div
             role="slider"
             tabIndex={0}
-            aria-label={t('Where before ends')}
+            aria-label={t('Where Before ends')}
             aria-valuemin={Math.round(LOW * 100)}
             aria-valuemax={Math.round(HIGH * 100)}
             aria-valuenow={Math.round(clamp(at) * 100)}

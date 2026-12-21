@@ -282,8 +282,8 @@ class FrameTest(unittest.TestCase):
 
     def test_refusals(self):
         refusals = [
-            ({}, "Nothing is changed yet."), (None, "Nothing is changed yet."),
-            ({"flip_x": False, "turns": 0, "angle": 0, "crop": [0, 0, 1, 1]}, "Nothing is changed yet."),
+            ({}, "Nothing has changed yet."), (None, "Nothing has changed yet."),
+            ({"flip_x": False, "turns": 0, "angle": 0, "crop": [0, 0, 1, 1]}, "Nothing has changed yet."),
             ({"angle": 45.1}, "Straighten turns by −45° to 45°."), ({"angle": -46}, "Straighten turns by −45° to 45°."),
             ({"angle": "5"}, "Straighten turns by −45° to 45°."), ({"angle": True}, "Straighten turns by −45° to 45°."),
             ({"turns": 4}, "Turn by quarter turns: 0 to 3."), ({"turns": -1}, "Turn by quarter turns: 0 to 3."),
@@ -293,7 +293,7 @@ class FrameTest(unittest.TestCase):
             ({"crop": [-0.1, 0, 0.5, 1]}, "That crop is not inside the picture."), ({"crop": [0, 0, 1]}, "That crop is not inside the picture."),
             ({"crop": ["0", 0, 1, 1]}, "That crop is not inside the picture."), ({"crop": "all"}, "That crop is not inside the picture."),
             ({"crop": [0, 0, 0.1, 1]}, "The crop must keep at least 64 pixels a side."),
-            ("turn", "A frame is an object."), ([1], "A frame is an object."),
+            ("turn", "Frame must be an object."), ([1], "Frame must be an object."),
         ]
         for frame, said in refusals:
             self.assertEqual(self.keep("wide", frame), (400, {"error": said}), frame)
@@ -385,7 +385,7 @@ class FrameTest(unittest.TestCase):
 
     def test_fitting_refusals(self):
         for ratio in (None, [], [1], [1, 1, 1], [0, 1], [1, -2], [1, 6], [6, 1], ["1", 1], [True, 1], "1:1", 1):
-            self.assertEqual(self.fit("wide", ratio), (400, {"error": "That is not a ratio the frame can take."}), ratio)
+            self.assertEqual(self.fit("wide", ratio), (400, {"error": "That aspect ratio is not available."}), ratio)
         self.assertEqual(self.fit("wide", [1, 1], {"angle": 90})[0], 400)
         self.assertEqual(self.ask("/frame/fit", {"source": "0" * 32, "ratio": [1, 1]}), (404, {"error": "That picture is not in the library."}))
         self.assertEqual(self.fit("wide", [1, 5])[0], 200)

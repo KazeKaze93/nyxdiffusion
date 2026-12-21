@@ -41,7 +41,7 @@ const PARTS: { value: PartMove; label: string; hint: string }[] = [
   { value: 'none', label: t('None'), hint: t('No part moves on its own') },
   { value: 'sway', label: t('Sway'), hint: t('Swings back and forth from where you start painting it: a lantern from its hook, a tree from its foot') },
   { value: 'pulse', label: t('Pulse'), hint: t('Grows and shrinks a little: a heart, a glowing orb, a bubble') },
-  { value: 'shake', label: t('Shake'), hint: t('Trembles fast in place: a phone ringing, something cold or scared') },
+  { value: 'shake', label: t('Shake'), hint: t('Trembles fast in place: a ringing phone, something cold or scared') },
   { value: 'spin', label: t('Spin'), hint: t('Turns round its middle: a wheel, a fan, a coin, a star') },
 ]
 const LIGHTS: { value: Light; label: string; hint: string }[] = [
@@ -198,7 +198,7 @@ export function MotionStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   if (!fixing || !picture) return <Refusal picture={picture} words={t('Pick a picture and send it here from the tray.')} />
-  if (picture.params.page) return <Refusal picture={picture} words={t('A comic page is not filmed whole: film its pictures one by one.')} />
+  if (picture.params.page) return <Refusal picture={picture} words={t('A whole comic page cannot be animated. Animate its pictures one at a time.')} />
   return <Filming key={`${picture.id}|${picture.final || picture.id}`} picture={picture} />
 }
 
@@ -320,7 +320,7 @@ function Filming({ picture }: { picture: Picture }) {
     setKeeping(true)
     try {
       await api.motionKeep(picture.id, source, asking())
-      useStore.setState({ error: '', notice: t('Kept as a film: it is in the Video station.') })
+      useStore.setState({ error: '', notice: t('Kept as a video in Video.') })
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {
@@ -332,7 +332,7 @@ function Filming({ picture }: { picture: Picture }) {
     size: size ? `${size.width} × ${size.height}` : sizeOf(picture),
     keep: () => void keep(),
     canKeep: !!film && !error && !keeping && !waiting,
-    keepHint: t('Keep this film: the Video station shows it; the picture stays as it is'),
+    keepHint: t('Keep this video. It appears in Video; the picture stays as it is.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -343,7 +343,7 @@ function Filming({ picture }: { picture: Picture }) {
     <video
       key={film}
       src={film}
-      aria-label={t('The film from the still')}
+      aria-label={t('Video from a still')}
       autoPlay
       loop
       muted
@@ -374,7 +374,7 @@ function Filming({ picture }: { picture: Picture }) {
         ) : media}
         {unpainted && (
           <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
-            {t('Draw on the picture where it moves, the way it moves.')}</p>
+            {t('Draw on the moving areas, following their motion.')}</p>
         )}
         {partless && !unpainted && (
           <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
@@ -386,7 +386,7 @@ function Filming({ picture }: { picture: Picture }) {
         )}
         {(making || keeping) && (
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
-            {keeping ? t('Making the film at its size…') : t('Making the preview…')}</p>
+            {keeping ? t('Making the full-size video…') : t('Making the preview…')}</p>
         )}
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
@@ -441,7 +441,7 @@ function Filming({ picture }: { picture: Picture }) {
             items={[{ value: '24', label: '24' }, { value: '30', label: '30' }]} />
         </section>
         <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Size of the film')}</h3>
+          <h3 className="text-xs font-semibold">{t('Video size')}</h3>
           <ToggleGroup value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
             items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
         </section>
@@ -489,7 +489,7 @@ function Filming({ picture }: { picture: Picture }) {
           }} />
         {error && !unmade && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {t('The film loops: its last frame leads into its first. The preview is small and slower; Keep makes it at its size as an MP4.')}</p>
+          {t('The video loops: its last frame leads into its first. The preview is smaller and slower; Keep saves a full-size MP4.')}</p>
         {byDepth && (
           <p className="text-[11px] leading-snug text-muted-foreground">
             {t('The depth is worked out once by the depth reader and kept; what a near part uncovers is filled from what lies around it.')}</p>
@@ -568,7 +568,7 @@ function EyesSection({ motion, setMotion, made, eyeless, spot, keep, box, size }
       <SwitchField label={t('Look aside')} checked={motion.glance} onChange={(glance) => setMotion({ glance })} />
       {wanted.length > 0 && (
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {t('The model repaints the eyes once, closed or looking aside, and the film shows that now and then. Pick the variant that matches the face best.')}</p>
+          {t('The model repaints the eyes once, closed or looking aside, and the video shows that now and then. Pick the variant that matches the face best.')}</p>
       )}
       {wanted.map((one) => (
         <div key={one.which} className="flex flex-col gap-1.5">

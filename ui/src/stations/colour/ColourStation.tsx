@@ -110,7 +110,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
       useStore.setState({ error: said(error) })
     }
   }
-  useUnkept(t('Colour has changes you have not kept'), canKeep ? JSON.stringify(settings) : '')
+  useUnkept(t('Colour has unsaved changes'), canKeep ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
@@ -141,7 +141,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t('A black and white photo coloured by a model that guesses the colours: skin, sky, leaves and the rest. It keeps the photo\'s own light and shade.')}</p>
+          {t('A model colours a black-and-white photo, guessing the colours of skin, sky, leaves and more. It keeps the original light and shade.')}</p>
         {models.length > 1 && (
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold">{t('Model')}</span>
@@ -150,7 +150,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
         )}
         <SliderField
           label={t('Strength')}
-          hint={t('How strong the colours are: 0 leaves the photo as it was, past 100% they are brighter than the model made them.')}
+          hint={t('Colour strength: 0 keeps the original photo. Above 100% makes colours more vivid than the model output.')}
           value={Math.round(settings.strength * 100)}
           min={0}
           max={150}
@@ -167,7 +167,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
           onPointerUp={() => setComparing(false)}
           onPointerLeave={() => setComparing(false)}
         >
-          {t('Hold to see the picture')}</button>
+          {t('Hold to see original')}</button>
       </aside>
     </div>
   )

@@ -197,7 +197,7 @@ pub fn read_cube_said(data: &[u8], file_name: &str) -> Result<Cube, String> {
             for (offset, line) in body.iter().enumerate() {
                 let said = words(line);
                 if !said.is_empty() {
-                    three_said(&said, &format!("Line {} of the LUT is not three numbers.", start + offset + 1))?;
+                    three_said(&said, &format!("LUT line {} must contain three numbers.", start + offset + 1))?;
                 }
             }
             return Err(NOT.into());
@@ -439,7 +439,7 @@ impl Luts {
         let Some(at) = entries.iter().position(|entry| is_id(id) && entry["id"] == id) else {
             if let Some(added) = self.added(&mut state).into_iter().find(|other| other["id"] == id) {
                 return Err(Refused(format!(
-                    "This LUT comes with the add-on “{}”: switch the add-on off to take it away.",
+                    "This LUT comes with the add-on “{}”: switch the add-on off to remove it.",
                     added["addon"].as_str().unwrap_or_default()
                 )));
             }

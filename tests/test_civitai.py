@@ -158,7 +158,7 @@ class CivitaiTest(unittest.TestCase):
         def busy(request, timeout=None):
             raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
 
-        with self.assertRaisesRegex(RuntimeError, "try again in a minute"):
+        with self.assertRaisesRegex(RuntimeError, "Try again in a minute"):
             civitai.Client(opener=busy).search({})
 
     def test_search_filters_as_the_page_sends_them(self):
@@ -296,7 +296,7 @@ class CivitaiTest(unittest.TestCase):
 
             with self.assertRaises(ValueError) as caught:
                 civitai.Downloads(Odd(base=self.base), lambda: {"loras": [self.loras]}).add(12)
-            self.assertEqual(str(caught.exception), "The file is not on Civitai's own host.", url)
+            self.assertEqual(str(caught.exception), "The file is not on Civitai's own server.", url)
 
     def test_installed_models_by_hash(self):
         found = civitai.lookup_installed(self.client, [{"file": "style/Look.safetensors", "kind": "loras", "sha256": SHA},

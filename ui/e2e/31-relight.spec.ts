@@ -174,7 +174,7 @@ test('Relight: light painted by hand, a stroke taken back, told to the model', a
   expect(painted[1]).toEqual({ points: [[expect.closeTo(0.5, 1), expect.closeTo(0.2, 1)]], size: 0.07, colour: '#9fc4ff' })
   // Taken back: the first stays; the model told of the painted light.
   sent = preview((painted) => painted?.length === 1)
-  await side.getByRole('button', { name: 'Take back a stroke' }).click()
+  await side.getByRole('button', { name: 'Undo a stroke' }).click()
   await sent
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   await side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ }).click()
@@ -302,10 +302,10 @@ test('Relight: an error of the server is shown, and Start again', async ({ page 
   await picked(page, 'a teapot')
   const side = panel(page)
   await page.route('**/nyxdiffusion/relight/preview', (route) =>
-    route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead.' }) }),
+    route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Depth is unavailable: no depth reader is installed on this computer. Use a gradient instead.' }) }),
   )
   await side.getByRole('button', { name: 'Daylight' }).click()
-  await expect(side.getByRole('alert')).toContainText('there is no depth reader on this computer')
+  await expect(side.getByRole('alert')).toContainText('no depth reader is installed on this computer')
   await page.unroute('**/nyxdiffusion/relight/preview')
   await side.getByRole('button', { name: 'Start again' }).click()
   await expect(side.getByRole('button', { name: 'Start again' })).toBeDisabled()

@@ -116,24 +116,24 @@ def read_manifest(folder):
         with io.open(path, encoding="utf-8-sig") as handle:
             given = json.load(handle)
     except (IOError, OSError, ValueError):
-        raise Refused("Its %s is not JSON that can be read." % MANIFEST)
+        raise Refused("Its %s is invalid JSON." % MANIFEST)
     if not isinstance(given, dict):
         raise Refused("Its %s is not a JSON object." % MANIFEST)
     addon_id = given.get("id")
     if not isinstance(addon_id, str) or not ID.match(addon_id):
-        raise Refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit.")
+        raise Refused("Its ID must be 2 to 63 lowercase Latin letters, digits and dashes, starting with a letter or digit.")
     api = given.get("api")
     if not isinstance(api, int) or isinstance(api, bool):
-        raise Refused("Its manifest does not say which api it is made for (\"api\": %d)." % API)
+        raise Refused("Its manifest does not specify the API version (\"api\": %d)." % API)
     if api > API:
-        raise Refused("It is made for a newer NyxDiffusion (add-on api %d; this one has %d)." % (api, API))
+        raise Refused("It needs a newer NyxDiffusion (add-on API %d; this version has %d)." % (api, API))
     name = _text(given.get("name"), 80)
     if not name:
         raise Refused("Its manifest has no name.")
     permissions = given.get("permissions") if isinstance(given.get("permissions"), list) else []
     unknown = [one for one in permissions if one != "code"]
     if unknown:
-        raise Refused("Its manifest asks for a permission this NyxDiffusion does not know: %s." % _text(str(unknown[0]), 40))
+        raise Refused("Its manifest requests an unsupported permission: %s." % _text(str(unknown[0]), 40))
     return {"id": addon_id, "name": name, "version": _text(given.get("version"), 40) or "0",
             "author": _text(given.get("author"), 80), "url": _text(given.get("url"), 300),
             "license": _text(given.get("license"), 80), "description": _text(given.get("description"), 600),
@@ -172,15 +172,15 @@ def files_of(folder):
     for root, folders, names in os.walk(folder):
         for name in folders:
             if _linked(os.path.join(root, name)):
-                raise Refused("It has a link in it (%s): links are not taken." % name)
+                raise Refused("It contains a link (%s). Links are not imported." % name)
         for name in names:
             path = os.path.join(root, name)
             relative = os.path.relpath(path, folder).replace("\\", "/")
             if _linked(path):
-                raise Refused("It has a link in it (%s): links are not taken." % relative)
+                raise Refused("It contains a link (%s). Links are not imported." % relative)
             if not _allowed(relative):
-                raise Refused("It has a file an add-on may not have: %s. Add-ons hold data only: "
-                              "packs, LUTs, fonts, looks and recipes in their folders." % relative)
+                raise Refused("It contains a file not allowed in an add-on: %s. Add-ons store packs, LUTs, fonts, "
+                              "looks and recipes in their own folders." % relative)
             count += 1
             size += os.path.getsize(path)
             if count > MAX_FILES or size > MAX_BYTES:
@@ -444,7 +444,7 @@ def node_fits(option, inputs):
     required, optional = inputs.get("required") or {}, inputs.get("optional") or {}
     model = required.get("model")
     if not (isinstance(model, (list, tuple)) and model and model[0] == "MODEL") or list(inputs.get("outputs") or []) != ["MODEL"]:
-        return "The node %s does not take a model and give one back." % named
+        return "The node %s does not accept and return a model." % named
     wanted = set(key for key in required if key != "model")
     given = set(option["settings"])
     if wanted - given:
@@ -462,7 +462,7 @@ def node_fits(option, inputs):
             fits = kind_of in ("INT", "FLOAT") and (kind_of == "FLOAT" or isinstance(default, int)) \
                 and ("min" not in more or low >= more["min"]) and ("max" not in more or high <= more["max"])
         if not fits:
-            return "The setting %s does not fit the node %s's own (its kind or its limits)." % (key, named)
+            return "The setting %s does not match the node %s's type or limits." % (key, named)
     return None
 
 
@@ -562,13 +562,13 @@ def check(folder):
     options = [read_option(path, folder) for path in found["sampling"] if not path.lower().endswith(CODE)]
     names = [option["name"] for option in options]
     if len(set(names)) != len(names):
-        raise Refused("Two of its sampling options have one name.")
+        raise Refused("Two of its sampling options have the same name.")
     steps = [read_step(path, folder) for path in found["adjust"] if not path.lower().endswith(CODE)]
     if len(set(step["name"] for step in steps)) != len(steps):
-        raise Refused("Two of its steps of Adjust have one name.")
+        raise Refused("Two of its Adjust steps have the same name.")
     tools = [read_tool(path, folder) for path in found["fix"] if not path.lower().endswith(CODE)]
     if len(set(tool["name"] for tool in tools)) != len(tools):
-        raise Refused("Two of its tools of Fix have one name.")
+        raise Refused("Two of its Fix tools have the same name.")
     stations = [read_station(path, folder) for path in found["stations"]]
     if len(set(station["name"] for station in stations)) != len(stations):
         raise Refused("Two of its stations have one name.")
@@ -628,7 +628,7 @@ def unpack(data, into):
             if name.startswith("/") or ":" in name or any(part in ("", ".", "..") for part in parts):
                 raise Refused("It has a file outside its own folder (%s)." % info.filename)
             if stat.S_ISLNK(info.external_attr >> 16):
-                raise Refused("It has a link in it (%s): links are not taken." % info.filename)
+                raise Refused("It contains a link (%s). Links are not imported." % info.filename)
             names.append(name)
         tops = set(name.split("/")[0] for name in names)
         prefix = ""
@@ -649,7 +649,7 @@ def unpack(data, into):
                         break
                     written += len(chunk)
                     if written > info.file_size:
-                        raise Refused("It is not what its own listing says it is (%s)." % info.filename)
+                        raise Refused("It does not match its own listing (%s)." % info.filename)
                     out.write(chunk)
     return root
 
@@ -841,7 +841,7 @@ class Addons(object):
                 try:
                     about = check(folder)
                     if about["id"] != addon_id:
-                        raise Refused("Its folder is %s, but its manifest says its id is %s." % (addon_id, about["id"]))
+                        raise Refused("Its folder is %s, but its manifest lists ID %s." % (addon_id, about["id"]))
                     about["problem"] = ""
                 except Refused as error:
                     about = {"id": addon_id, "name": addon_id, "version": "", "author": "", "url": "", "license": "",
@@ -886,7 +886,7 @@ class Addons(object):
                 folder = os.path.join(self.folder, addon_id)
                 about = check(folder)
                 if about["id"] != addon_id:
-                    raise Refused("Its folder is %s, but its manifest says its id is %s." % (addon_id, about["id"]))
+                    raise Refused("Its folder is %s, but its manifest lists ID %s." % (addon_id, about["id"]))
                 if about["code"] and state["trusted"].get(addon_id) != code_hash(folder):
                     if not trust:
                         raise NeedsTrust(TRUST % about["name"])
@@ -926,7 +926,7 @@ class Addons(object):
                 raise NeedsTrust(TRUST % staged[1]["name"])
             staged = self._staged.pop(token or "", None)
         if staged is None:
-            raise Refused("That add-on is not waiting any more: add it again.")
+            raise Refused("That add-on is no longer pending: add it again.")
         root, about = staged
         target = os.path.join(self.folder, about["id"])
         place = os.path.dirname(root)
@@ -938,7 +938,7 @@ class Addons(object):
                     try:
                         os.replace(target, old)
                     except OSError:
-                        raise Refused("The add-on that is there now is in use: switch it off, restart the app and add it again.")
+                        raise Refused("The existing add-on is in use: switch it off, restart the app and add it again.")
                 os.replace(root, target)
                 state = self._state()
                 state["on"] = [other for other in state["on"] if other != about["id"]] + [about["id"]]

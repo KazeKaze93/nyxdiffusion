@@ -290,7 +290,7 @@ export function MeshViewer({ url, className }: { url: string; className?: string
         {lit === 'failed' && <span role="alert" className="text-[11px] text-destructive">{t('That HDRI could not be read; the studio’s lamps are on.')}</span>}
         {hdri && lit !== 'failed' && <PoweredBy />}
         <span className="ml-1 text-[11px] tabular-nums text-muted-foreground">
-          {state === 'shown' ? t('{0} faces · drag to turn, wheel to come closer', faces.toLocaleString()) : ''}
+          {state === 'shown' ? t('{0} faces · drag to rotate, scroll to zoom', faces.toLocaleString()) : ''}
         </span>
       </div>
     </div>

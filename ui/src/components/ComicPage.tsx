@@ -104,11 +104,11 @@ export function ComicPage() {
           <div className="flex min-h-0 gap-4">
             <div className="flex w-[344px] shrink-0 flex-col gap-2">
               <div className="flex items-center gap-3 text-xs">
-                <span className="flex-1 text-muted-foreground">{t('Pictures in work ·')}{' '}{count} {' '}{t('chosen')}</span>
+                <span className="flex-1 text-muted-foreground">{t('Tray pictures ·')}{' '}{count} {' '}{t('chosen')}</span>
                 <button type="button" className={QUIET} onClick={() => setIds([])}>
                   {t('None')}</button>
               </div>
-              <div role="group" aria-label={t('Pictures in work')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
+              <div role="group" aria-label={t('Tray pictures')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
                 {pictures.map((picture) => {
                   const place = ids.indexOf(picture.id)
                   return (
@@ -173,7 +173,7 @@ export function ComicPage() {
             </p>
           )}
           <div className="flex items-center justify-end gap-2">
-            {filled && <span className="mr-auto text-[11px] text-muted-foreground">{t('Letter’s open page is replaced. Undo in Letter brings it back.')}</span>}
+            {filled && <span className="mr-auto text-[11px] text-muted-foreground">{t('This replaces the open page in Letter. Undo restores it.')}</span>}
             <Button variant="ghost" onClick={close}>
               {t('Cancel')}</Button>
             <Button className={DISABLED} disabled={!count || !layout || opening} onClick={() => void openInLetter()}>

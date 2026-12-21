@@ -19,9 +19,9 @@ import { useHoldKey } from '@/lib/holdKey'
 /** The buttons of Find, and what each makes a mask of. */
 const FIND_NAMES: Record<Finds, string> = { face: t('Faces'), hand: t('Hands'), body: t('Bodies'), figure: t('Figure'), background: t('Background') }
 const FIND_HINTS: Record<Finds, string> = {
-  face: t('A mask of every face the host\'s detectors find'),
-  hand: t('A mask of every hand the host\'s detectors find'),
-  body: t('A mask of every body the host\'s detectors find'),
+  face: t('A mask of every face the engine\'s detectors find'),
+  hand: t('A mask of every hand the engine\'s detectors find'),
+  body: t('A mask of every body the engine\'s detectors find'),
   figure: t('A mask of the figure, everything but the background, by the background removal model'),
   background: t('A mask of the background, everything but the figure, by the background removal model'),
 }
@@ -326,13 +326,13 @@ export function RepaintStation() {
   }
 
   // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept(t('Repaint has strokes you have not kept'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
+  useUnkept(t('Repaint has unsaved strokes'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
+    keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -550,7 +550,7 @@ export function RepaintStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
           </div>
         )}
       </div>
@@ -564,7 +564,7 @@ export function RepaintStation() {
           className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
           items={[
             { value: 'repaint', label: t('Repaint it') },
-            { value: 'take', label: t('Take it away') },
+            { value: 'take', label: t('Remove it') },
             ...(faceLimits?.can ? [{ value: 'face' as const, label: t('Another face') }] : []),
           ]}
         />
@@ -605,7 +605,7 @@ export function RepaintStation() {
               }}
             />
             <p className="text-xs leading-snug text-muted-foreground">
-              {t('Reference cards: a picture of the library becomes one with “Use as a reference”. The face on it is found by the face detector.')}</p>
+              {t('Reference cards: choose “Use as a reference” on a library picture. The face detector finds the face.')}</p>
           </div>
         )}
         <Labeled
@@ -631,7 +631,7 @@ export function RepaintStation() {
           )}
         </Labeled>
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('In your hand')}</span>
+          <span className="text-xs text-muted-foreground">{t('Tool')}</span>
           <ToggleGroup
             value={hand}
             onValueChange={(next) => {
@@ -659,12 +659,12 @@ export function RepaintStation() {
           />
           {hand === 'click' && (
             <p className="text-xs leading-snug text-muted-foreground">
-              {t('Click on the thing; click again to add a part of it. Alt+click or right-click marks what is not the thing.')}{' '}{sam}.
+              {t('Click the object, then click again to add more of it. Alt+click or right-click marks what to exclude.')}{' '}{sam}.
             </p>
           )}
           {finds.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('Find by itself')}</span>
+              <span className="text-xs text-muted-foreground">{t('Auto-find')}</span>
               {finds.map((what) => (
                 <button
                   key={what}
@@ -740,7 +740,7 @@ export function RepaintStation() {
         {take ? (
           <Range
             label={t('Strength')}
-            hint={t('How strongly the model goes over the filled spot to take the seams away. 0: the fill alone, with no model')}
+            hint={t('How strongly the model redraws the filled spot to hide seams. 0 uses only the fill, without the model')}
             value={takeStrength}
             min={takeLimits?.limits.strength[0] ?? 0}
             max={takeLimits?.limits.strength[1] ?? 0.8}
@@ -751,7 +751,7 @@ export function RepaintStation() {
         ) : faceMode ? (
           <Range
             label={t('Strength')}
-            hint={t('How much of the old face goes: low keeps its shape and look, high draws the new one more fully')}
+            hint={t('How much of the face is replaced: low keeps its shape and appearance, high draws more of the new face')}
             value={faceStrength}
             min={limits?.limits.strength[0] ?? 0.2}
             max={limits?.limits.strength[1] ?? 1}
@@ -762,7 +762,7 @@ export function RepaintStation() {
         ) : (
           <Range
             label={t('Strength')}
-            hint={t('How strongly the model goes over the spot: low keeps what is there, 1 leaves nothing of it')}
+            hint={t('How strongly the model redraws the spot. Low keeps its contents; 1 replaces them entirely')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.2}
             max={limits?.limits.strength[1] ?? 1}
@@ -833,7 +833,7 @@ export function RepaintStation() {
             disabled={!ready}
             title="Ctrl+Enter"
           >
-            {take ? t('Take it away') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
+            {take ? t('Remove it') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
           </Button>
           <p className="text-[11px] leading-snug text-muted-foreground">
             {take
@@ -844,7 +844,7 @@ export function RepaintStation() {
                 ? !donor
                   ? t('Choose a picture to take the face from, or add one.')
                   : strokes.length === 0 && !mask
-                    ? t('Mark the face to change: Find by itself › Faces, a click on it, or the brush.')
+                    ? t('Mark the face to change: Auto-find › Faces, click the face or use the brush.')
                     : t('The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.')
               : strokes.length === 0 && !mask
                 ? t('Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.')

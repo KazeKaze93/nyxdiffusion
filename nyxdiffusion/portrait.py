@@ -280,7 +280,7 @@ def animate(networks, picture, picture_box, frames, film_box, strength, write, s
             if film_cut is None:
                 box = film_box(frame)
                 if box is None:
-                    raise RuntimeError("No face was found in the film's first frame.")
+                    raise RuntimeError("No face was found in the video's first frame.")
                 from .liveportrait import crop
 
                 # One cut for the whole film, from its first frame: the head's moves stay in it.

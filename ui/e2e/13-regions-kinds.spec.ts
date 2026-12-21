@@ -14,8 +14,8 @@ const sheetButton = (page: Page) => page.getByRole('button', { name: /^Make a sh
 async function split(page: Page) {
   await open(page)
   await goTo(page, 'Compose')
-  if (await panel(page).getByRole('button', { name: 'Take the regions off' }).count()) {
-    await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  if (await panel(page).getByRole('button', { name: 'Remove regions' }).count()) {
+    await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   }
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
   await expect(page.getByText('Regions · 2 parts')).toBeVisible()
@@ -120,7 +120,7 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
   await expect(coat).toContainText('2')
   await expect(page.getByLabel('In part 2')).toBeVisible()
   await expect(panel(page)).toContainText('Right')
-  await expect(panel(page).getByRole('button', { name: 'Take Red Coat out of part 2' })).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: 'Remove Red Coat from part 2' })).toBeVisible()
   await expect(panel(page)).toContainText('Chosen cards, in prompt order0')
 
   // Alt+0 the whole frame: the same card goes there too.
@@ -144,9 +144,9 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
 
   // Regions taken off: the row is gone, and Undo brings the part's card back.
   await goTo(page, 'Compose')
-  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await expect(page.getByRole('toolbar', { name: 'Cards go to' })).toHaveCount(0)
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByLabel('In part 2')).toBeVisible()
-  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await panel(page).getByRole('button', { name: 'Remove regions' }).click()
 })

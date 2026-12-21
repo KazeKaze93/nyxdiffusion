@@ -89,7 +89,7 @@ class PoseRouteTest(unittest.TestCase):
         # A host that reads no pose still lets one be set from nothing.
         self.host.poses = None
         status, nothing = self.works.answer_pose_read({"ref": self.card, "width": 512, "height": 768})
-        self.assertEqual((status, nothing["figures"], nothing["note"]), (200, [], "The fake host reads no pose."))
+        self.assertEqual((status, nothing["figures"], nothing["note"]), (200, [], "The test engine cannot read poses."))
         self.assertEqual(self.works.answer_pose_save({"figures": [], "width": 512, "height": 768})[0], 400)
 
         status, kept = self.works.answer_pose_save({"figures": [figure(0.3), figure(0.7)], "width": 512, "height": 768, "name": "Two"})

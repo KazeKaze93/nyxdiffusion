@@ -205,7 +205,7 @@ export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => vo
           {goingOn
             ? GOING_ON
             : blocked
-            ? t('Regions go with a Pose reference only. Take out the Character or Style reference first.')
+            ? t('Regions work only with a Pose reference. Remove the Character or Style reference first.')
             : t('One set of words for the whole frame. Split it to give two to four characters words of their own.')}
         </p>
       </div>
@@ -242,8 +242,8 @@ export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => vo
         </button>
         <button
           type="button"
-          aria-label={t('Take the regions off')}
-          title={t('Take the regions off: one set of words for the whole frame')}
+          aria-label={t('Remove regions')}
+          title={t('Remove regions: one set of words for the whole frame')}
           onClick={takeRegionsOff}
           className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
         >
@@ -611,8 +611,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     return { index, from, share }
   })
   const lineUnder = {
-    bands: t('Drag the line between the parts to change their shares. The frame has the request’s shape, {0} × {1}.', width, height),
-    grid: t('Drag the cross to change the shares; drag one line to move it alone. The frame has the request’s shape, {0} × {1}.', width, height),
+    bands: t('Drag the line between parts to resize them. The frame matches the request, {0} × {1}.', width, height),
+    grid: t('Drag the cross to change all part sizes; drag a single line to move only that division. The frame matches the request, {0} × {1}.', width, height),
     paint: t('Paint where each one is. Ground no part covers has the whole frame’s words only. Keys: 1–4 a part, E erase, [ ] brush size.'),
   }[layout]
   const scale = frameWidth / width
@@ -1005,9 +1005,9 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
               {NO_STRENGTH.has(family) ? (
                 <p className="text-xs leading-snug text-muted-foreground">{t('How firmly each part holds is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
               ) : (
-                <Hinted className="flex flex-col gap-1" hint={{ name: t('How firmly each part holds'), value: strength.toFixed(2), entry: fields?.region_strength }}>
+                <Hinted className="flex flex-col gap-1" hint={{ name: t('Part strength'), value: strength.toFixed(2), entry: fields?.region_strength }}>
                   <SliderField
-                    label={t('How firmly each part holds')}
+                    label={t('Part strength')}
                     value={strength}
                     min={0}
                     max={2}
@@ -1033,13 +1033,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       onChange={(number) => change({ bound: number })}
                     />
                     <p className="text-xs leading-snug text-muted-foreground">
-                      {bound > 0 ? t('Above about 2 it can make panels and extra people.') : t('Off. Strong values made panels and extra people.')}
+                      {bound > 0 ? t('Above about 2 it can draw multiple panels and extra people.') : t('Off. Strong values made panels and extra people.')}
                     </p>
                   </Hinted>
                   {bound > 0 && (
-                    <Hinted hint={{ name: t('For how much of the steps'), value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
+                    <Hinted hint={{ name: t('Share of the steps'), value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
                       <SliderField
-                        label={t('For how much of the steps')}
+                        label={t('Share of the steps')}
                         value={until}
                         min={0}
                         max={1}

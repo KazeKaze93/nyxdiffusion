@@ -34,7 +34,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   await expect(page.getByText('896 × 1152', { exact: true })).toBeVisible()
   const main = panel(page).getByRole('button', { name: /^Extend/ })
   await expect(main).toBeDisabled()
-  await expect(panel(page)).toContainText('Grow a side first: drag an edge or pick a shape.')
+  await expect(panel(page)).toContainText('Extend a side first: drag an edge or pick a shape.')
 
   // 5. 3:2 sets 416 left and right; 7. 16:9 and 21:9 are blocked, the line names 16:9 and 576.
   await panel(page).getByRole('button', { name: '3:2', exact: true }).click()
@@ -94,7 +94,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   expect(body.prompt).toBe('a wide meadow, hills on the right')
   expect(body.strength).toBe(1)
   expect(body.inpaint).toBeUndefined()
-  await expect(page.getByRole('button', { name: 'Hold to see the picture' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Hold to see original' })).toBeVisible()
   await settled(request)
   // `\` held shows the picture as it was, as the button does; let go, the variant again. Not while typing.
   const pictures = () => page.evaluate("Array.from(document.querySelectorAll('img')).map((image) => image.getAttribute('src')).filter((src) => src && src.endsWith('/full')).join(' ')")

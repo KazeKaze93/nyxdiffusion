@@ -36,7 +36,7 @@ class BlockWeightsTest(unittest.TestCase):
             lora_blocks.clean(",".join(["x"] * 12))
         with self.assertRaisesRegex(ValueError, "from -2 to 2"):
             lora_blocks.clean(",".join(["5"] * 12))
-        self.assertEqual(lora_blocks.problem("a, <lora:x:1:lbw=nothing>"), "A LoRA's block weights are a preset (ALL, INALL, NONE, NOSTYLE, OUTALL, STYLE) or 12, 17, 20 or 26 numbers: 'nothing' is not.")
+        self.assertEqual(lora_blocks.problem("a, <lora:x:1:lbw=nothing>"), "LoRA block weights must be a preset (ALL, INALL, NONE, NOSTYLE, OUTALL, STYLE) or 12, 17, 20 or 26 numbers. 'nothing' is invalid.")
         self.assertEqual(lora_blocks.problem("a, <lora:x:1:lbw=STYLE>, <lora:y:0.5>"), "")
 
     def test_the_tags_of_the_words(self):

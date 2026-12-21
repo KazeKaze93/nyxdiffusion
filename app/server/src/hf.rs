@@ -32,7 +32,7 @@ pub const KEY_FILE: &str = "hf-token.json";
 const NAME: &str = "Hugging Face";
 pub(crate) const AGENT: &str = "NyxDiffusion (+https://github.com/KazeKaze93/nyxdiffusion)";
 const UNREADABLE: &str = "Hugging Face's answer could not be read.";
-pub const GATED: &str = "This model is gated: ask for access on its page on Hugging Face, then give NyxDiffusion your token.";
+pub const GATED: &str = "This model needs access: request it on its Hugging Face page, then give NyxDiffusion your token.";
 /// Models on a page of the search.
 const PAGE: usize = 30;
 /// Files of a repository listed at most.
@@ -156,11 +156,11 @@ pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16
     let text = |name: &str| query.get(name).map(|one| py::strip(one).to_string()).unwrap_or_default();
     let filter = text("filter");
     if !FILTERS.contains(&filter.as_str()) {
-        return (400, json!({"error": "That is not a filter the search has."}));
+        return (400, json!({"error": "That search filter is not available."}));
     }
     let sort = Some(text("sort")).filter(|one| !one.is_empty()).unwrap_or_else(|| "downloads".into());
     if !SORTS.contains(&sort.as_str()) {
-        return (400, json!({"error": "That is not an order the search has."}));
+        return (400, json!({"error": "That sort order is not available."}));
     }
     let cursor = text("cursor");
     if !cursor.is_empty() && !cursor_ok(&cursor) {
@@ -318,7 +318,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
         return (400, json!({"error": "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin)."}));
     }
     if split(&path) {
-        return (400, json!({"error": "This file is one part of a model split in several; NyxDiffusion takes models in one file."}));
+        return (400, json!({"error": "This file is one part of a split model; NyxDiffusion requires models in one file."}));
     }
     let (info, rev, files) = match listing(data, &id).await {
         Ok(found) => found,
@@ -331,7 +331,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
         return (400, json!({"error": GATED}));
     }
     let roots: Vec<String> = models::download_folders_of(facts, &kind).into_iter().filter(|folder| Path::new(folder).is_dir()).collect();
-    let Some(root) = roots.first() else { return (400, json!({"error": format!("The host has no folder for {kind}.")})) };
+    let Some(root) = roots.first() else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
     let mut folder = PathBuf::from(root);
     for part in text_or(body.get("folder")).replace('\\', "/").split('/') {
         if !part.trim_matches(|c| c == ' ' || c == '.').is_empty() {

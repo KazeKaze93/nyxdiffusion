@@ -86,7 +86,7 @@ export function TextStation() {
   // Lines written or erased, or a result blended, and not kept yet: leaving the page asks first.
   const blendedVersion = useStore((state) => state.resultVersion)
   const written = items.some((item) => item.text.trim() || item.erase)
-  useUnkept(t('Text has lines you have not kept'), written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
+  useUnkept(t('Text has unsaved lines'), written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
   // In the top bar of the page: what the tool's own row had before, and every tool has. The
   // tool has one step back, to the image before the last "Use as the image", and no redo.
   const opened = useStore((state) => !!state.session)

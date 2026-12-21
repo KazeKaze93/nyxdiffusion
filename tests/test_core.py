@@ -803,7 +803,7 @@ class FixTest(Temp):
         self.assertIsNone(switch_conflict({"prompt": "a cat <lora:Hero:0@0,1@1>"}))
         for extra, word in (({"regions": {"prompts": ["a", "b"]}}, "regions"), ({"sampling": {"apg": {}}}, "sampling"),
                             ({"mix": {"model": "fake-a", "ratio": 0.5}}, "mix"), ({"refs": [{"id": "x"}]}, "reference"),
-                            ({"prompt": "a cat <lora:Hero:0@0,1@1>"}, "over the steps")):
+                            ({"prompt": "a cat <lora:Hero:0@0,1@1>"}, "over steps")):
             self.assertIn(word, switch_conflict(dict(base, **extra)), extra)
         status, body = works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "switch": {"model": "fake-b"},
                                                        "sampling": {"apg": {}}}})

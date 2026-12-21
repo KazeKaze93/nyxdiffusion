@@ -36,7 +36,7 @@ from test_library_rust import BINARY, REPO, free_port  # noqa: E402
 
 from nyxdiffusion import web  # noqa: E402
 
-NO_DEPTH = "The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead."
+NO_DEPTH = "Depth is unavailable: no depth reader is installed on this computer. Use a gradient instead."
 WHITE = {"colour": "#ffffff"}
 
 
@@ -203,7 +203,7 @@ class LightTest(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertEqual(json.loads(body)["picture"]["params"]["relight"]["light"]["more"],
                          [{"from": 10.0, "height": 20.0, "colour": "#9fc4ff", "strength": 40.0}])
-        for more, why in [([{}, {}, {}], "Light takes at most three lights."), ([5], "Each other light is a set of numbers."),
+        for more, why in [([{}, {}, {}], "Relight supports up to three lights."), ([5], "Each extra light is a set of numbers."),
                           ([{"strength": 101}], "The light's strength is 0 to 100.")]:
             status, _, body = self.light("/relight/preview", "smooth", dict(left, more=more))
             self.assertEqual((status, json.loads(body)), (400, {"error": why}))
@@ -230,7 +230,7 @@ class LightTest(unittest.TestCase):
         # Refused as the server refuses it.
         for painted, why in [("x", "The painted light is a list of strokes."),
                              ([{"points": [[2, 0]], "size": 0.1, "colour": "#ffffff"}],
-                              "A stroke of painted light is points from 0 to 1, a size of 0.01 to 0.5 and a colour.")]:
+                              "A painted light stroke has coordinates from 0 to 1, a size from 0.01 to 0.5 and a colour.")]:
             status, _, body = self.light("/relight/preview", "smooth", dict(WHITE, painted=painted))
             self.assertEqual((status, json.loads(body)), (400, {"error": why}))
         # The words.

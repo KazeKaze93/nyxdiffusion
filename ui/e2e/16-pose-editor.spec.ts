@@ -17,7 +17,7 @@ test('a pose set by hand: a figure added, a joint dragged, a figure mirrored, ke
   await page.getByRole('button', { name: 'Set the pose by hand' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Set the pose by hand' })
-  await expect(dialog).toContainText('The fake host reads no pose.')
+  await expect(dialog).toContainText('The test engine cannot read poses.')
   await expect(dialog.getByRole('button', { name: 'Keep this pose' })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Add a figure' }).click()
   const joints = dialog.locator('circle[data-joint]')
@@ -63,5 +63,5 @@ test('a pose set by hand: a figure added, a joint dragged, a figure mirrored, ke
   const made = cards.find((card) => card.name === 'dancer, set by hand')
   expect(made?.pose?.figures).toHaveLength(2)
   expect(cards.some((card) => card.name === 'dancer' && !card.pose)).toBe(true)
-  await expect(page.getByRole('button', { name: 'dancer, set by hand: in the request, press to take out' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'dancer, set by hand: in the request, press to remove' })).toBeVisible()
 })

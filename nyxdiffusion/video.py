@@ -352,7 +352,7 @@ def frame_at(path, seconds):
                 break
             found = frame
         if found is None:
-            raise RuntimeError("The film has no frames.")
+            raise RuntimeError("The video has no frames.")
         return found.to_image().convert("RGB")
 
 
@@ -407,10 +407,10 @@ def taken_in(source, path, most_seconds):
     try:
         opened = av.open(source)
     except Exception:
-        raise ValueError("That file is not a film that can be read.")
+        raise ValueError("That file is not a readable video.")
     with opened:
         if not opened.streams.video:
-            raise ValueError("That file is not a film that can be read.")
+            raise ValueError("That file is not a readable video.")
         stream = opened.streams.video[0]
         fps = float(stream.average_rate or stream.guessed_rate or 24)
         heard = bool(opened.streams.audio)
@@ -437,7 +437,7 @@ def taken_in(source, path, most_seconds):
     if count < 2:
         if os.path.exists(quiet):
             os.remove(quiet)
-        raise ValueError("That film has no pictures." if not count else "That file is a still picture, not a film.")
+        raise ValueError("That video has no frames." if not count else "That file is a still picture, not a video.")
     if heard:
         try:
             with_sound(quiet, source, path)

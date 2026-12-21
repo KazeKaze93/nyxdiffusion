@@ -261,13 +261,13 @@ export function LightStation() {
     }
   }
 
-  useUnkept(t('Relight has changes you have not kept'), touched ? asking : variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('Relight has unsaved changes'), touched ? asking : variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: (!!shown || touched) && !running && !busy,
-    keepHint: shown ? t('Keep the variant on show: it takes the place of this picture in the tray') : t('Keep this light: it takes the place of this picture in the tray'),
+    keepHint: shown ? t('Keep the displayed variant. It replaces the current picture in the tray.') : t('Keep this lighting. It replaces the current picture in the tray.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -377,7 +377,7 @@ export function LightStation() {
             </button>
           )}
         </div>
-        <Field label={t('Where the light comes from')} hint={t('Drag the dot: round the dial is the side, the middle is straight in front')}>
+        <Field label={t('Where the light comes from')} hint={t('Drag the dot: the dial sets light direction, the centre means straight in front')}>
           <div className="flex justify-center py-1">
             <div
               ref={dial}
@@ -443,8 +443,8 @@ export function LightStation() {
             {t('Remove this light')}
           </button>
         )}
-        <SliderField label={t('Light around')} hint={t('How much of the light the picture has stays; low leaves the side away from the light dark')} value={light.ambient} min={0} max={100} step={1} onChange={(ambient) => change({ ambient })} />
-        <SliderField label={t('Relief')} hint={t('How deep the shapes are read from the picture')} value={light.relief} min={0} max={100} step={1} onChange={(relief) => change({ relief })} />
+        <SliderField label={t('Ambient light')} hint={t('How much of the light the picture has stays; low leaves the side away from the light dark')} value={light.ambient} min={0} max={100} step={1} onChange={(ambient) => change({ ambient })} />
+        <SliderField label={t('Relief')} hint={t('How strongly the picture\'s depth affects the shapes')} value={light.relief} min={0} max={100} step={1} onChange={(relief) => change({ relief })} />
         <Field label={t('Light painted by hand')} hint={t('Paint on the picture where light should fall: in the colour of the light being set')}>
           <div className="flex flex-col gap-1.5">
             <button
@@ -461,14 +461,14 @@ export function LightStation() {
             {strokes.length > 0 && (
               <div className="flex gap-1.5">
                 <button type="button" onClick={() => change({ painted: strokes.length > 1 ? strokes.slice(0, -1) : undefined })} className={cn(QUIET, 'flex-1 px-2')}>
-                  {t('Take back a stroke')}
+                  {t('Undo a stroke')}
                 </button>
                 <button type="button" onClick={() => change({ painted: undefined })} className={cn(QUIET, 'flex-1 px-2')}>
                   {t('Clear the painting')}
                 </button>
               </div>
             )}
-            {strokes.length >= MOST_STROKES && <p className="text-[11px] text-muted-foreground">{t('That is as many strokes as there can be: take one back to paint more.')}</p>}
+            {strokes.length >= MOST_STROKES && <p className="text-[11px] text-muted-foreground">{t('Stroke limit reached: undo one to paint more.')}</p>}
           </div>
         </Field>
         <button type="button" disabled={!touched} onClick={() => {
@@ -480,7 +480,7 @@ export function LightStation() {
           {t('Start again')}</button>
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {t('The preview lights the shapes the picture has, read from its depth: no model. The edit model then makes the light believable, with its shadows and reflections.')}
+          {t('The preview lights shapes based on their estimated depth, without a model. The edit model then makes the light believable, with shadows and reflections.')}
         </p>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {models.length > 1 ? (
@@ -495,7 +495,7 @@ export function LightStation() {
             </p>
           )}
           {byBackground && (
-            <Field label={t('Background')} hint={t('This IC-Light puts the person on a picture of the tray and lights them as that picture lights them: the dial and the painted light are not used.')}>
+            <Field label={t('Background')} hint={t('This IC-Light places the person on a tray picture and matches its lighting. The dial and painted light are not used.')}>
               <div role="group" aria-label={t('Background')} className="flex flex-wrap gap-1.5">
                 {besides.map((entry, index) => (
                   <button
@@ -540,7 +540,7 @@ export function LightStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'px-3')}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
           )}
           {!touched && !asked && <p className="text-[11px] text-muted-foreground">{t('Move the light to see it on the picture.')}</p>}
         </div>

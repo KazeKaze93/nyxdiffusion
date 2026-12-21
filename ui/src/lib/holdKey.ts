@@ -6,7 +6,7 @@ function typing(target: EventTarget | null) {
 }
 
 /** The one key that shows the picture as it was, in every Fix tool: `\` held down, like the
- * `Hold to see the picture` button. Let go, or the window losing the focus, shows the result again.
+ * `Hold to see original` button. Let go, or the window losing the focus, shows the result again.
  * Does nothing while `enabled` is false, as the button is then disabled. */
 export function useHoldKey(hold: (held: boolean) => void, enabled: boolean) {
   const latest = useRef(hold)

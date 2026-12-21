@@ -36,7 +36,7 @@ from nyxdiffusion.library import Library  # noqa: E402
 
 KEY = "d" * 32
 BASE = {}
-NO_DEPTH = "The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead."
+NO_DEPTH = "Depth is unavailable: no depth reader is installed on this computer. Use a gradient instead."
 
 
 def halves(width, height):
@@ -313,7 +313,7 @@ class DepthTest(unittest.TestCase):
 
     def test_an_engine_that_does_not_answer(self):
         self.worker.down = True
-        self.assertEqual(self.keep("main", dof()), (400, {"error": "The depth could not be worked out: the engine did not answer."}))
+        self.assertEqual(self.keep("main", dof()), (400, {"error": "Could not estimate depth: the engine did not answer."}))
         self.worker.down = False
         self.worker.answer = {"map": "not base64!"}
         self.assertEqual(self.keep("main", dof()), (400, {"error": "The depth reader gave back no picture."}))
