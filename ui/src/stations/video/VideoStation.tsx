@@ -556,7 +556,7 @@ export function VideoStation() {
     api.videos().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
   // The films are read again whenever a job of films makes one more or ends.
-  const filmsMade = jobs.filter((job) => job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
+  const filmsMade = jobs.filter((job) => job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth' || job.kind === 'portrait').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
   }, [load, filmsMade])
@@ -583,7 +583,7 @@ export function VideoStation() {
     void join(groups)
   }, [sheets, join])
 
-  const filmJobs = jobs.filter((job) => (job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth') && (job.state === 'waiting' || job.state === 'running'))
+  const filmJobs = jobs.filter((job) => (job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth' || job.kind === 'portrait') && (job.state === 'waiting' || job.state === 'running'))
   const running = filmJobs.length > 0
   const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
   const films = (
@@ -614,6 +614,7 @@ export function VideoStation() {
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
                   {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
                     : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Warp, a tool of Fix')
+                    : sheet.pictures[0]?.params.portrait ? t('Made from a still by Face, a tool of Fix')
                     : sheet.pictures[0]?.params.edit ? t('Made in the film editor') : sheet.pictures[0]?.params.prompt}</p>
                 {stretchesOf(sheet.pictures).length > 0 && (
                   <Button size="sm" variant="outline" disabled={joining} onClick={() => void join(stretchesOf(sheet.pictures))}
