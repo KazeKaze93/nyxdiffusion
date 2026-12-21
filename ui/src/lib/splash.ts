@@ -3,12 +3,12 @@
  * and <html data-figure>; the app's shell is told them with the theme (lib/layer.ts) and keeps
  * them for the next start. */
 export type Splash = 'list' | 'ring' | 'path'
-export type Figure = 'spark' | 'moon' | 'none'
+export type Figure = 'spark' | 'none'
 
 const SPLASH_KEY = 'nyxdiffusion.splash'
 const FIGURE_KEY = 'nyxdiffusion.figure'
 const SPLASHES: Splash[] = ['list', 'ring', 'path']
-const FIGURES: Figure[] = ['spark', 'moon', 'none']
+const FIGURES: Figure[] = ['spark', 'none']
 
 function stored<T extends string>(key: string, all: T[], fallback: T): T {
   try {

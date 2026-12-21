@@ -244,6 +244,9 @@ class HardenedTest(DraftTest):
 
             def moved(handler, code=code):
                 seen.append(("POST", handler.path, handler.headers.get("Authorization")))
+                # Read the body before answering: closing on an unread body resets the connection
+                # under load (WinError 10053) and the client sees no answer at all.
+                handler.rfile.read(int(handler.headers.get("Content-Length") or 0))
                 handler.send_response(code)
                 handler.send_header("Location", "/elsewhere")
                 handler.send_header("Content-Length", "0")
