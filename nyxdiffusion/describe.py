@@ -45,6 +45,12 @@ FIELDS = {
             "it must match the model family (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
     "cfg": ("How closely the picture follows the words.",
             "Low (3 to 5) is softer and more natural. High (7 to 10) follows the words more closely but may oversaturate colours. CFG++ needs about 1 to 2."),
+    "shift": ("How long a flow model (Anima, Z-Image) stays on the large shapes before the details; empty uses the model's own.",
+              "Higher spends more steps on composition and less on fine detail; lower the reverse. Most pictures need the model's own; "
+              "try a little higher for large sizes."),
+    "prediction": ("What the checkpoint was trained to predict, when its file does not say.",
+                   "Leave it to the file. A v-pred checkpoint whose file does not say so draws grey or burnt pictures: set v-pred, "
+                   "with zero terminal SNR if its page asks for it. Set on an ordinary checkpoint, it ruins the picture."),
     "size": ("The picture's size. Models draw best near the size they were trained at (SDXL: about one megapixel).",
              "Far above it you get doubled bodies and extra limbs: draw near it and enlarge in finishing."),
     "seed": ("The starting noise: the same seed with the same settings gives the same picture.",
