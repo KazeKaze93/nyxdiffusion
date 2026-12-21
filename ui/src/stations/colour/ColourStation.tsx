@@ -9,6 +9,7 @@ import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
+import { useHoldKey } from '@/lib/holdKey'
 
 /* Colour, a tool of Fix (ROADMAP 369): a black and white photo coloured by DDColor. The engine
  * colours it once (nyxdiffusion/colour.py); the server keeps that and mixes it with the photo by
@@ -119,6 +120,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
     close: () => useStore.getState().closeFix(),
   })
 
+  useHoldKey(setComparing, !!preview)
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
@@ -160,11 +162,12 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
           type="button"
           className="inline-flex h-8 items-center self-start rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
           disabled={!preview}
+          title={t('Or hold the \\ key')}
           onPointerDown={() => setComparing(true)}
           onPointerUp={() => setComparing(false)}
           onPointerLeave={() => setComparing(false)}
         >
-          {t('Hold to compare')}</button>
+          {t('Hold to see the picture')}</button>
       </aside>
     </div>
   )

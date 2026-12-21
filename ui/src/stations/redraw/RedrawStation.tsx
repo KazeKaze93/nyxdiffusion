@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 import { t } from '@/lib/i18n'
+import { useHoldKey } from '@/lib/holdKey'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -178,6 +179,8 @@ export function RedrawStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, prompt, strength, count])
 
+  // `\` held shows the picture, as the button under it does.
+  useHoldKey(setOriginal, !!shown)
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
@@ -218,6 +221,7 @@ export function RedrawStation() {
             <button
               type="button"
               disabled={!shown}
+              title={t('Or hold the \\ key')}
               onPointerDown={() => setOriginal(true)}
               onPointerUp={() => setOriginal(false)}
               onPointerLeave={() => setOriginal(false)}

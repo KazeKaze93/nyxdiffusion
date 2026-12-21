@@ -96,6 +96,21 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   expect(body.inpaint).toBeUndefined()
   await expect(page.getByRole('button', { name: 'Hold to see the picture' })).toBeVisible()
   await settled(request)
+  // `\` held shows the picture as it was, as the button does; let go, the variant again. Not while typing.
+  const pictures = () => page.evaluate("Array.from(document.querySelectorAll('img')).map((image) => image.getAttribute('src')).filter((src) => src && src.endsWith('/full')).join(' ')")
+  // The first variant is shown once it is in: a picture other than the one opened.
+  await expect.poll(pictures).toMatch(/\/full$/)
+  await expect.poll(pictures).not.toContain(picture.id)
+  const variant = await pictures()
+  await page.keyboard.down('\\')
+  await expect.poll(pictures).not.toContain(variant)
+  await page.keyboard.up('\\')
+  await expect.poll(pictures).toBe(variant)
+  await panel(page).getByLabel('What the whole frame should show').focus()
+  await page.keyboard.down('\\')
+  await page.waitForTimeout(300)
+  expect(await pictures()).toBe(variant)
+  await page.keyboard.up('\\')
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
   // Kept: the picture is the larger one, the sides are back to 0 with new limits (1152 / 2 = 576 > 448: 576).
   await expect(page.getByText('1344 × 1152', { exact: true })).toBeVisible()

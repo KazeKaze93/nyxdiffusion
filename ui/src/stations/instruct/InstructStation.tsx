@@ -10,6 +10,7 @@ import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
+import { useHoldKey } from '@/lib/holdKey'
 
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
@@ -144,6 +145,8 @@ export function InstructStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, words, chosen, count, chosenOthers.join()])
 
+  // `\` held shows the picture, as the button under it does.
+  useHoldKey(setOriginal, !!shown)
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
@@ -186,6 +189,7 @@ export function InstructStation() {
             <button
               type="button"
               disabled={!shown}
+              title={t('Or hold the \\ key')}
               onPointerDown={() => setOriginal(true)}
               onPointerUp={() => setOriginal(false)}
               onPointerLeave={() => setOriginal(false)}

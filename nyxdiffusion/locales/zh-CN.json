@@ -1937,7 +1937,6 @@
   "Mark": "标记",
   "Mark as favourite": "加入收藏",
   "Mark colour": "符号颜色",
-  "Mark the face to change: Find › Faces, a click on it, or the brush.": "标出要换的脸：查找 › 脸部、点击它，或用画笔。",
   "Mark what to fix on the picture first.": "先在图片上标出要修复的地方。",
   "Marks": "符号",
   "Marks around": "周围符号",
@@ -2768,7 +2767,6 @@
   "Take {0} out of the favourites": "把 {0} 移出收藏",
   "Take a LoRA out": "提取 LoRA",
   "Take a thing away or put a face on, not both.": "去掉一样东西或换上一张脸，二者只能选一。",
-  "Take all out": "全部移除",
   "Take back the last thing drawn in this area": "撤回此区域中最后画的一笔",
   "Take back the rejection": "取消淘汰",
   "Take back the rejection (X)": "取消淘汰（X）",
@@ -4245,7 +4243,6 @@
   "Each large pixel drawn as a block, for showing": "每个大像素画成一个色块，用于展示",
   "Greys": "灰度",
   "Greys from black to white": "从黑到白的灰色",
-  "Hold to compare": "按住对比",
   "How many colours": "颜色数量",
   "How many pixels of the picture make one large pixel.": "多少个图片像素组成一个大像素。",
   "Its own": "自身",
@@ -4336,6 +4333,10 @@
   "Larger": "放大",
   "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "“跟随系统”遵循系统的减少动态效果设置。Less 保留短暂的动效，并停止自行运动的部分；None 停止一切动效。",
   "The picture fits the canvas": "图片适应画布",
-  "The picture is {0} × {1} pixels, shown at {2}%": "图片为 {0} × {1} 像素，以 {2}% 显示"
+  "The picture is {0} × {1} pixels, shown at {2}%": "图片为 {0} × {1} 像素，以 {2}% 显示",
+  "Find by itself": "自动查找",
+  "Remove all cards": "移除所有卡片",
+  "Or hold the \\ key": "或按住 \\ 键",
+  "Mark the face to change: Find by itself › Faces, a click on it, or the brush.": "标出要换的脸：自动查找 › 脸部、点击它，或用画笔。"
  }
 }
