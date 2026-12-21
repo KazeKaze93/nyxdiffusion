@@ -301,6 +301,12 @@ def split_loras(prompt):
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein.
 EDIT_FAMILIES = ("flux2klein",)
+# The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
+# supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
+SHIFTS = {"anima": 3.0, "zimage": 3.0}
+# A request's "prediction", for an SD 1.x or SDXL checkpoint: ModelSamplingDiscrete's sampling
+# and zero terminal SNR.
+PREDICTIONS = {"eps": ("eps", False), "v": ("v_prediction", False), "vz": ("v_prediction", True)}
 # The area such a model works at: about a million pixels, as it was taught, whatever the picture's.
 EDIT_AREA = 1024 * 1024
 # The models that do nothing but change a picture, so they are not offered for drawing, each put
@@ -900,6 +906,23 @@ def _schedule_node(name):
         return None
 
 
+def sampled_as(model, family, shift, prediction):
+    # type: (Any, Optional[str], float, str) -> Any
+    """The model sampled as the pass asks, beside its CFG: a shift for a family of SHIFTS
+    (ModelSamplingAuraFlow, as ComfyUI's workflows for them), a prediction for an SD 1.x or SDXL
+    checkpoint (ModelSamplingDiscrete). What a model does not take is left as the file has it."""
+    if shift and family in SHIFTS:
+        from comfy_extras import nodes_model_advanced
+
+        model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, float(shift))[0]
+    if prediction in PREDICTIONS and not family:
+        from comfy_extras import nodes_model_advanced
+
+        kind, zsnr = PREDICTIONS[prediction]
+        model = nodes_model_advanced.ModelSamplingDiscrete().patch(model, kind, zsnr)[0]
+    return model
+
+
 def flux2_sigmas(asked, run, width, height, discard):
     # type: (int, int, int, int, bool) -> Any
     """The sigmas of a FLUX.2 pass: the Flux2Scheduler node's for `asked` steps at the size the
@@ -960,6 +983,8 @@ class ComfyHost(Host):
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
         self._cutoff = None         # Cutoff's settings for the pass going on (_for_pass), None: off
         self._vae_choice = ""       # the VAE file of the pass going on (_for_pass), "": the model's own
+        self._shift = 0.0           # the shift of the pass going on (_for_pass), 0: the model's own
+        self._prediction = ""       # the prediction of the pass going on (_for_pass), "": the file's own
         self._merge = None          # the merge recipe of the pass going on (_for_pass), None: the checkpoint as it is
         self._merge_parts = {}      # type: Dict[str, Any]  # name: (model, clip or None) of the other checkpoints of a merge
         self._vae_loaded = None     # type: Any  # (file, vae) of the VAE chosen last
@@ -3203,6 +3228,9 @@ class ComfyHost(Host):
         self._cutoff = (sampling.clean(params.get("sampling")) or {}).get("cutoff")
         vae = params.get("vae")
         self._vae_choice = vae if isinstance(vae, str) else ""
+        shift = params.get("shift")
+        self._shift = float(shift) if isinstance(shift, (int, float)) and not isinstance(shift, bool) and shift > 0 else 0.0
+        self._prediction = params.get("prediction") if params.get("prediction") in PREDICTIONS else ""
         merge = params.get("merge")
         self._merge = merge if isinstance(merge, dict) else None
 
@@ -3367,7 +3395,9 @@ class ComfyHost(Host):
         the model as a wrapper that adds it at each step's weight."""
         from . import lora_steps
 
-        model, clip, vae = self._models(self._checkpoint_for(request_model))
+        checkpoint = self._checkpoint_for(request_model)
+        model, clip, vae = self._models(checkpoint)
+        model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
         try:
             blocks = lora_blocks.of_prompt(prompt)
         except ValueError as error:
