@@ -534,6 +534,17 @@ export interface SavedSetup extends Setup {
   addon?: string
 }
 
+/** A step of Adjust an add-on brings, with its settings, as the engine says of it. */
+export interface AdjustAddonStep {
+  /** `addon:<add-on id>:<name>`, the op of its step in a stack. */
+  op: string
+  label: string
+  description: string
+  /** The add-on's name. */
+  addon: string
+  fields: { key: string; label: string; kind: 'number' | 'bool' | 'choice'; default: number | boolean | string; min?: number; max?: number; whole?: boolean; choices?: string[] }[]
+}
+
 export interface Options {
   host: string
   /** How the page is laid out; null: as it always is. */
@@ -628,6 +639,8 @@ export interface Options {
   axes: { values: number; cells: number; emotions?: string[] }
   /** The sampling options, in the order they go on the model. */
   sampling?: SamplingOption[]
+  /** The steps of Adjust the add-ons that are on bring (add-ons, stage 3). */
+  adjustAddons?: AdjustAddonStep[]
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -1244,7 +1257,8 @@ export interface TurboState {
   for?: { state: 'ready' | 'build' | 'building' | 'failed' | 'off'; why: string }
 }
 
-/** An add-on: a folder of data (packs, LUTs, fonts, looks, recipes), no code. */
+/** An add-on: a folder of data (packs, LUTs, fonts, looks, recipes), and code once trusted
+ * (sampling options, steps of Adjust). */
 export interface Addon {
   id: string
   name: string
@@ -1254,8 +1268,8 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
-  /** It runs code of its own in the engine (its sampling options). */
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; adjust?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
+  /** It runs code of its own in the engine (its sampling options, its steps of Adjust). */
   code: boolean
   /** Its code, as it is now, was trusted. */
   trusted: boolean

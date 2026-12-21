@@ -282,11 +282,11 @@ Pictures of the library written out as PNG, JPEG or WebP (`app/server/src/export
 
 ## Add-ons
 
-An add-on is a folder of `<data>/addons` with a manifest (`nyxdiffusion/addons.py`, `app/server/src/addon_store.rs`). After each change the engine is told (`/worker/addons/changed`) and loads their sampling options and code again.
+An add-on is a folder of `<data>/addons` with a manifest (`nyxdiffusion/addons.py`, `app/server/src/addon_store.rs`). After each change the engine is told (`/worker/addons/changed`) and loads their sampling options, steps of Adjust and code again; the server reads the steps of Adjust of those that are on and trusted, so a stack can name them as `addon:<id>:<name>`, and `GET /options` lists them for the page as `adjustAddons` (`op`, `label`, `description`, `addon`, `fields`).
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /addons` *server* | | `addons`: each with its manifest (`id`, `name`, `version`, `author`, `url`, `license`, `description`), `contents` (how many locales, themes, packs, cards, LUTs, fonts, looks, recipes, sampling options, mock-ups and setups it has), `on`, `cover`, `code`, `trusted`, `problem` (why it cannot be read) and `failed` (why the engine could not load one that is on) |
+| `GET /addons` *server* | | `addons`: each with its manifest (`id`, `name`, `version`, `author`, `url`, `license`, `description`), `contents` (how many locales, themes, packs, cards, LUTs, fonts, looks, recipes, sampling options, steps of Adjust, mock-ups and setups it has), `on`, `cover`, `code`, `trusted`, `problem` (why it cannot be read) and `failed` (why the engine could not load one that is on) |
 | `GET /addons/{id}/cover` *server* | | Its cover picture |
 | `POST /addons/stage` *server* | a `.zip` | Unpacked into `addons/.incoming` and checked, waiting to be confirmed: `token`, `addon`, `replaces`. 400 with the reason it is refused |
 | `POST /addons/confirm` *server* | `token`, `trust` | Moved in, in place of one of its id, and switched on: `addon`, `addons`. Code not trusted is refused 409 with `trust: true` until it is sent with `trust` |
@@ -365,6 +365,7 @@ For the engine and the server alone: each takes only the run's worker key (`x-ny
 | `POST /worker/jobs/stop` | engine | `{job, interrupt}`: a job it runs was cancelled on the page |
 | `GET /worker/addons/failed` | engine | `failed`: why each add-on that is on could not be loaded |
 | `POST /worker/addons/changed` | engine | An add-on was switched, added or removed: what the add-ons give is loaded again; `failed` |
+| `POST /worker/adjust/addon` | engine | The steps of add-ons of an Adjust stack on the picture the server has drawn the rest of: `plane` (float32 RGB, little-endian, base64), `w`, `h`, `steps`, `seed`, `full`, `scale`; the `plane` back the same way, or `error` |
 | `POST /worker/colour` | engine | Fix's Colour (see Fix) |
 | `POST /worker/depth` | engine | `{id}`: the picture's depth by the host's first depth reader, near bright, a grey PNG in base64 of its size, and `by`; `map` null when there is no depth reader. 404 for a picture not in the library |
 | `POST /worker/figure` | engine | `{ids}`: for a collage, the figure of each picture as a grey PNG in base64 (`masks`), and `model`, whether there is a background removal model |

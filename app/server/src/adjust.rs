@@ -3,7 +3,7 @@
 //! shows. Only the checking: the pictures are changed by the engine. tests/test_adjust_rust.py
 //! holds this to the engine's answers on many generated stacks.
 
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use base64::Engine;
 use regex::Regex;
@@ -495,6 +495,85 @@ fn op(name: &str) -> Option<(&'static str, Cleaner)> {
     })
 }
 
+// ------------------------------------------------------------------ steps of add-ons
+
+/// The op of a step of an add-on: `addon:<id>:<name>` (`ADDED_PREFIX` in adjust.py).
+pub const ADDED_PREFIX: &str = "addon:";
+
+/// A setting of an add-on's step, as `addons.read_settings` reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Setting {
+    Flag(bool),
+    Choice(String, Vec<String>),
+    Number { default: Value, low: f64, high: f64, whole: bool },
+}
+
+/// A step of Adjust from an add-on that is on and trusted (`set_added` in adjust.py): its op,
+/// its label and its settings with their labels, in the order its file gives them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddedStep {
+    pub op: String,
+    pub label: String,
+    pub settings: Vec<(String, String, Setting)>,
+}
+
+impl AddedStep {
+    fn default_of(setting: &Setting) -> Value {
+        match setting {
+            Setting::Flag(on) => json!(on),
+            Setting::Choice(default, _) => json!(default),
+            Setting::Number { default, .. } => default.clone(),
+        }
+    }
+
+    /// `_clean_added`: the step's settings checked and filled.
+    fn clean(&self, given: &Map<String, Value>) -> Checked<Map<String, Value>> {
+        let keys: Vec<&str> = self.settings.iter().map(|(key, _, _)| key.as_str()).collect();
+        only(given, &keys, &self.label)?;
+        let mut out = Map::new();
+        for (key, label, setting) in &self.settings {
+            let value = match (setting, given.get(key)) {
+                (_, None) => AddedStep::default_of(setting),
+                (Setting::Flag(_), Some(Value::Bool(on))) => json!(on),
+                (Setting::Flag(_), Some(_)) => return refuse(format!("{label} is on or off.")),
+                (Setting::Choice(_, choices), Some(value)) => match value.as_str().filter(|one| choices.iter().any(|choice| choice == one)) {
+                    Some(one) => json!(one),
+                    None => return refuse(format!("{label} is one of {}.", choices.join(", "))),
+                },
+                (Setting::Number { default, low, high, whole }, Some(_)) => number(given, key, label, *low, *high, default.clone(), *whole, None)?,
+            };
+            out.insert(key.clone(), value);
+        }
+        Ok(out)
+    }
+
+    /// At its defaults a step of an add-on changes nothing.
+    pub fn neutral(&self, step: &Value) -> bool {
+        self.settings.iter().all(|(key, _, setting)| {
+            let (given, default) = (step.get(key), AddedStep::default_of(setting));
+            match (given.and_then(Value::as_f64), default.as_f64()) {
+                (Some(a), Some(b)) => a == b,
+                _ => given == Some(&default),
+            }
+        })
+    }
+}
+
+fn added_steps() -> &'static RwLock<Vec<AddedStep>> {
+    static ADDED: OnceLock<RwLock<Vec<AddedStep>>> = OnceLock::new();
+    ADDED.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+/// The steps of the add-ons that are on and trusted; those set before go.
+pub fn set_added(steps: Vec<AddedStep>) {
+    *added_steps().write().unwrap_or_else(|poisoned| poisoned.into_inner()) = steps;
+}
+
+/// The step of an add-on of this op, when it is here.
+pub fn added(op: &str) -> Option<AddedStep> {
+    added_steps().read().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().find(|step| step.op == op).cloned()
+}
+
 // ------------------------------------------------------------------ the parts
 
 /// `read_map`: a brush map is empty, or a PNG of at most MAP_SIDE a side in base64.
@@ -706,9 +785,28 @@ pub fn clean_stack(given: Option<&Value>) -> Checked<Value> {
     }
     let mut seen: Vec<String> = Vec::new();
     let mut clean_steps = Vec::new();
+    let mut added_found = Vec::new(); // after every step of Adjust's own, in their order
     for step in steps {
         let step = dict(Some(step), "A step")?;
         let name = step.get("op");
+        if let Some(Value::String(text)) = name.filter(|name| name.as_str().is_some_and(|text| text.starts_with(ADDED_PREFIX))) {
+            let Some(step_of) = added(text) else { continue }; // its add-on is not here: the rest still holds
+            if seen.contains(text) {
+                return refuse(format!("{} is there twice.", step_of.label));
+            }
+            seen.push(text.clone());
+            let on = match step.get("on") {
+                None => true,
+                Some(Value::Bool(on)) => *on,
+                _ => return refuse("A step is on or off."),
+            };
+            let settings: Map<String, Value> = step.iter().filter(|(key, _)| *key != "op" && *key != "on").map(|(key, value)| (key.clone(), value.clone())).collect();
+            let mut clean = step_of.clean(&settings)?;
+            clean.insert("op".into(), json!(text));
+            clean.insert("on".into(), json!(on));
+            added_found.push(Value::Object(clean));
+            continue;
+        }
         let found = match name {
             Some(Value::String(text)) => op(text).map(|found| (text.clone(), found)),
             _ => None,
@@ -731,6 +829,7 @@ pub fn clean_stack(given: Option<&Value>) -> Checked<Value> {
         clean.insert("on".into(), json!(on));
         clean_steps.push(Value::Object(clean));
     }
+    clean_steps.extend(added_found);
     let parts: Vec<Value> = parts.iter().map(part).collect::<Checked<_>>()?;
     Ok(json!({"v": VERSION, "steps": clean_steps, "parts": parts}))
 }
@@ -756,5 +855,26 @@ mod tests {
         assert_eq!(clean_stack(Some(&json!({"v": 2}))), Err(Refused("This look was made by a newer NyxDiffusion.".into())));
         assert_eq!(clean_stack(Some(&json!({"steps": [{"op": null}]}))), Err(Refused("Adjust has no step called \"None\".".into())));
         assert_eq!(clean_stack(Some(&json!({"steps": [{"op": "clarity", "amount": 101}]}))), Err(Refused("Clarity is \u{2212}100 to 100.".into())));
+    }
+
+    /// The step itself; clean_stack with the registry is held to the engine by
+    /// tests/test_adjust_addons_rust.py (the registry is one for the process, shared by tests).
+    #[test]
+    fn a_step_of_an_addon_checks_its_settings() {
+        let step = AddedStep {
+            op: "addon:unit-test:tone".into(),
+            label: "Tone".into(),
+            settings: vec![("amount".into(), "Amount".into(), Setting::Number { default: json!(0), low: 0.0, high: 10.0, whole: true }),
+                           ("soft".into(), "Soft".into(), Setting::Flag(false)),
+                           ("mode".into(), "Mode".into(), Setting::Choice("a".into(), vec!["a".into(), "b".into()]))],
+        };
+        let given = |value: Value| value.as_object().unwrap().clone();
+        assert_eq!(Value::Object(step.clean(&given(json!({"amount": 2.6}))).unwrap()), json!({"amount": 3, "soft": false, "mode": "a"}));
+        assert!(step.neutral(&json!({"amount": 0, "soft": false, "mode": "a"})));
+        assert!(!step.neutral(&json!({"amount": 0, "soft": true, "mode": "a"})));
+        assert_eq!(step.clean(&given(json!({"amount": 11}))), Err(Refused("Amount is 0 to 10.".into())));
+        assert_eq!(step.clean(&given(json!({"soft": 1}))), Err(Refused("Soft is on or off.".into())));
+        assert_eq!(step.clean(&given(json!({"mode": "c"}))), Err(Refused("Mode is one of a, b.".into())));
+        assert_eq!(step.clean(&given(json!({"x": 1}))), Err(Refused("Tone has no setting \"x\".".into())));
     }
 }
