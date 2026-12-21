@@ -272,7 +272,7 @@ Union-модель (ProMax и подобные) предлагается для 
   - для v-pred-моделей и высокого CFG: CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG (по одной за раз);
   - UNet: Deep Shrink, HyperTile, FreeU;
   - слова: Cutoff (цвет остаётся на том, к чему он написан) на SD 1.5 и SDXL;
-  - скорость: Skip late CFG; DeepCache, EasyCache и LazyCache.
+  - скорость: Skip late CFG; DeepCache, EasyCache, LazyCache и Spectrum (шаги предсказываются по предыдущим: примерно на треть быстрее на SDXL и Anima, та же сцена).
 
   То, чего модель или запрос не принимают (FreeU, SAG и PAG на диффузионном трансформере, SAG и PAG с регионами), не предлагается. Дополнение может добавить ещё.
 - **Clip skip** и **VAE** вместо собственного у чекпоинта; оба сохраняются в тексте картинки.
