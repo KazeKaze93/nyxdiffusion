@@ -769,6 +769,32 @@ class KeepTest(Both):
             if got:
                 self.cancel(got)
 
+    def test_nodes_of_the_pass_are_checked_as_the_engine_checks_them(self):
+        """Stage 6: a sampling option whose place is one of the pass is code alone; the server
+        takes and refuses it as the engine does."""
+        self.start()
+        code = "def picture(image, settings, ctx):\n    return image\n"
+        node = {"name": "invert", "label": "Invert", "code": "nodes.py", "place": "picture"}
+        good = {MANIFEST: manifest("pass-kit", name="Pass kit", permissions=["code"]), "sampling/invert.json": json.dumps(node),
+                "sampling/start.json": json.dumps(dict(node, name="start", place="start")), "sampling/nodes.py": code}
+        tokens = self.stage(zipped(good))
+        self.confirm(tokens, trust=True)
+        self.listed()
+        wrong = {
+            "a core node in the pass": {MANIFEST: manifest("core-pass", permissions=["code"]),
+                                        "sampling/c.json": json.dumps({"name": "c", "node": "nodes_cfg.CFGZeroStar", "place": "end"})},
+            "a place that is not": dict(good, **{MANIFEST: manifest("nowhere", permissions=["code"]),
+                                                 "sampling/invert.json": json.dumps(dict(node, place="after"))}),
+            "a place that is a number": dict(good, **{MANIFEST: manifest("numbered", permissions=["code"]),
+                                                      "sampling/invert.json": json.dumps(dict(node, place=3))}),
+            "both node and code in the pass": dict(good, **{MANIFEST: manifest("both", permissions=["code"]),
+                                                            "sampling/invert.json": json.dumps(dict(node, node="nodes_cfg.CFGZeroStar"))}),
+        }
+        for name, files in wrong.items():
+            got = self.stage(zipped(files), name)
+            if got:
+                self.cancel(got)
+
     def test_a_stations_page_is_served_only_while_on_and_trusted(self):
         """Stage 5: the server alone serves a station's page, file by file, kept in its folder,
         with a policy that lets it reach nothing."""

@@ -449,6 +449,133 @@ POSTERISE = ("import numpy as np\n"
              "    return np.round(image * (levels - 1)) / (levels - 1) + ctx['seed'] * 0\n")
 
 
+# Nodes of the pass: one .py with a function for each place it steps into.
+PASS_CODE = """
+from PIL import ImageOps
+
+def prompt(words, settings, ctx):
+    return {"prompt": words["prompt"] + ", " + settings["add"], "negative": words["negative"]}
+
+def picture(image, settings, ctx):
+    return ImageOps.invert(image.convert("RGB")) if settings["invert"] else image
+
+def start(latent, settings, ctx):
+    return dict(latent, seen=ctx["seed"])
+
+def end(latent, settings, ctx):
+    return latent
+
+def conditioning(encoded, settings, ctx):
+    return encoded
+"""
+PASS_NODES = [
+    {"name": "words", "label": "More words", "code": "nodes.py", "place": "prompt",
+     "settings": {"add": {"default": "a", "choices": ["a", "glow"]}}},
+    {"name": "invert", "label": "Invert", "code": "nodes.py", "place": "picture", "settings": {"invert": {"default": True}}},
+    {"name": "noise", "label": "Noise", "code": "nodes.py", "place": "start"},
+]
+
+
+class PassNodeAddonsTest(unittest.TestCase):
+    """Stage 6: an add-on's code steps into the pass at a place of addons.PASS, chosen as a
+    sampling option is (sampling.run_pass)."""
+
+    def setUp(self):
+        from nyxdiffusion import sampling
+
+        self.sampling = sampling
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-addons-")
+        self.host = FakeHost()
+        self.works = Works(self.host, self.folder)
+        self.addCleanup(lambda: sampling.set_added({}))
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def add(self, nodes=PASS_NODES, code=PASS_CODE, addon_id="pass-kit"):
+        files = {"nyxdiffusion-addon.json": manifest(addon_id=addon_id, permissions=["code"]), "sampling/nodes.py": code}
+        for node in nodes:
+            files["sampling/%s.json" % node["name"]] = json.dumps(node)
+        status, answer = self.works.answer_addon_stage(zipped(files))
+        self.assertEqual(status, 200, answer)
+        status, done = self.works.answer_addon_confirm({"token": answer["token"], "trust": True})
+        self.assertEqual(status, 200, done)
+        return done["addons"][0]
+
+    def made(self, sampling_options):
+        pictures = []
+        request = {"prompt": "a lighthouse", "negative": "", "seed": 7, "width": 64, "height": 64, "model": "",
+                   "sampling": self.sampling.clean(sampling_options)}
+        self.host.generate(request, 1, lambda image, params, info: pictures.append(image), lambda: False)
+        return np.asarray(pictures[0].convert("RGB"), dtype=np.int32)
+
+    def test_nodes_are_options_after_every_model_option_in_the_order_of_the_pass(self):
+        listed = self.add()
+        self.assertEqual(listed["failed"], "")
+        order = self.sampling.order()
+        self.assertEqual(order[-3:], ["pass-kit:words", "pass-kit:noise", "pass-kit:invert"])
+        table = {entry["name"]: entry for entry in web.sampling_table()}
+        self.assertEqual(table["pass-kit:invert"]["addon"], "Calm things")
+        # Never put on the model.
+        self.assertEqual(self.sampling.apply("m", self.sampling.clean({"pass-kit:invert": True}), helpers={"patch_replace": None}), "m")
+
+    def test_each_place_hands_on_what_its_nodes_give(self):
+        self.add()
+        chosen = self.sampling.clean({"pass-kit:words": {"add": "glow"}, "pass-kit:noise": True})
+        ctx = {"seed": 5}
+        self.assertEqual(self.sampling.run_pass("prompt", chosen, {"prompt": "x", "negative": "n"}, ctx), {"prompt": "x, glow", "negative": "n"})
+        self.assertEqual(self.sampling.run_pass("start", chosen, {"samples": 1}, ctx), {"samples": 1, "seen": 5})
+        # Not chosen, or of another place: the value as it was.
+        self.assertEqual(self.sampling.run_pass("picture", chosen, "image", ctx), "image")
+        self.assertEqual(self.sampling.run_pass("end", None, {"samples": 1}, ctx), {"samples": 1})
+
+    def test_the_picture_and_the_words_of_a_pass_are_the_nodes(self):
+        self.add()
+        plain = self.made({})
+        inverted = self.made({"pass-kit:invert": True})
+        self.assertTrue(np.array_equal(inverted, 255 - plain))
+        self.assertTrue(np.array_equal(self.made({"pass-kit:invert": {"invert": False}}), plain))
+        worded = self.made({"pass-kit:words": {"add": "glow"}})
+        self.assertFalse(np.array_equal(worded[-24:], plain[-24:]))  # the words it gave, along the bottom
+        self.assertTrue(np.array_equal(worded[:-24], plain[:-24]))
+
+    def test_a_node_that_fails_or_gives_nothing_is_said_by_name(self):
+        self.add(code=PASS_CODE.replace("return ImageOps.invert", "raise ValueError('bad pixels'); return ImageOps.invert")
+                 .replace("    return {\"prompt\"", "    return None\n    return {\"prompt\""))
+        with self.assertRaises(RuntimeError) as raised:
+            self.made({"pass-kit:invert": True})
+        self.assertEqual(str(raised.exception), "Invert from the add-on “Calm things” failed: bad pixels")
+        with self.assertRaises(RuntimeError) as raised:
+            self.made({"pass-kit:words": True})
+        self.assertEqual(str(raised.exception), "More words from the add-on “Calm things” gave nothing back.")
+
+    def test_a_missing_function_or_a_core_node_in_the_pass_is_refused(self):
+        listed = self.add(code=PASS_CODE.replace("def picture(", "def pictured("))
+        self.assertIn("has no picture(image, settings, ctx) -> image", listed["failed"])
+        self.assertNotIn("pass-kit:invert", self.sampling.order())
+        self.assertIn("pass-kit:words", self.sampling.order())
+        node = {"name": "core", "node": "nodes_cfg.CFGZeroStar", "place": "end"}
+        files = {"nyxdiffusion-addon.json": manifest(addon_id="core-kit", permissions=["code"]), "sampling/core.json": json.dumps(node)}
+        status, answer = self.works.answer_addon_stage(zipped(files))
+        self.assertEqual(status, 400)
+        self.assertIn("a node of the pass (\"place\": end) is the add-on's own \"code\"", answer["error"])
+        node = {"name": "where", "code": "nodes.py", "place": "after"}
+        files = {"nyxdiffusion-addon.json": manifest(addon_id="core-kit", permissions=["code"]), "sampling/where.json": json.dumps(node),
+                 "sampling/nodes.py": PASS_CODE}
+        status, answer = self.works.answer_addon_stage(zipped(files))
+        self.assertEqual(status, 400)
+        self.assertIn("\"place\" is model, guidance, prompt, conditioning, start, end, picture.", answer["error"])
+
+    def test_untrusted_code_is_no_node(self):
+        self.add()
+        with open(os.path.join(self.folder, "addons", "pass-kit", "sampling", "nodes.py"), "a") as handle:
+            handle.write("# changed\n")
+        self.works.load_addon_sampling()
+        self.assertFalse(any(name.startswith("pass-kit:") for name in self.sampling.order()))
+        with self.assertRaises(RuntimeError):
+            self.sampling.apply("m", {"pass-kit:invert": {"invert": True}})
+
+
 class AdjustAddonsTest(unittest.TestCase):
     """Steps of Adjust from add-ons (stage 3): code only, after every step of Adjust's own."""
 

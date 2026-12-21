@@ -4436,11 +4436,21 @@ class ComfyHost(Host):
 
         self._for_pass(request)
         variation = request.get("variation")
-        model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
+        width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
+        # The nodes of the pass that add-ons bring (sampling.run_pass), each at its place.
+        chosen = request.get("sampling")
+        ctx = {"seed": int(params["seed"]), "seeds": [int(one["seed"]) for one in batch] if batch else [int(params["seed"])],
+               "width": width, "height": height, "steps": request.get("steps") or 25, "cfg": request.get("cfg"),
+               "checkpoint": self._checkpoint_for(request.get("model"))}
+        ctx["family"] = self.family(ctx["checkpoint"])
+        words = sampling.run_pass("prompt", chosen, {"prompt": request["prompt"], "negative": request["negative"]}, ctx)
+        model, vae, positive, negative = self._conditioning(request.get("model"), words["prompt"], words["negative"],
                                                             request.get("steps") or 25)
         model = self._mixed(model, request.get("mix"))
-        width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
         model, positive, negative = self._regional(model, positive, negative, request, width, height)
+        encoded = sampling.run_pass("conditioning", chosen, {"positive": positive, "negative": negative}, ctx)
+        positive, negative = encoded["positive"], encoded["negative"]
+        ctx["vae"] = vae
         model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
                                helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))),
                                cfg=request.get("cfg"))
@@ -4466,6 +4476,7 @@ class ComfyHost(Host):
             model = self._layered(model)  # no turbo: its engine is built without the patches
         elif not seamless:  # nor for seamless: its engine pads with zeros
             model = self._turbo_on(model, request, width, height)
+        latent = sampling.run_pass("start", chosen, latent, ctx)
         seeds = [int(one["seed"]) for one in batch] if batch else None
         subseeds = [int(one["subseed"]) for one in batch] if batch and variation is not None else None
         try:
@@ -4477,16 +4488,21 @@ class ComfyHost(Host):
         finally:
             if looks and family == "anima":
                 self._unlike_anima(model)
+        samples = sampling.run_pass("end", chosen, {"samples": samples}, ctx)["samples"]
+
+        def kept(pictures):
+            return [sampling.run_pass("picture", chosen, picture, dict(ctx, index=number)) for number, picture in enumerate(pictures)]
+
         with Seamless([vae] if seamless else [], across):
             if batch:
                 # Each picture decoded on its own: the memory of one, the same pixels. A batch that
                 # stopped half-way keeps the state of the whole pass; generate() cuts it (state_of).
                 pictures = [self._picture(vae, samples[number:number + 1]) for number in range(len(batch))]
-                return pictures, self._checkpoint, self._kept if early is not None else None
+                return kept(pictures), self._checkpoint, self._kept if early is not None else None
             # The last of the batch: references stand before it.
             if transparent:
-                return [self._with_alpha(vae, samples)], self._checkpoint, self._kept if early is not None else None
-            return [self._picture(vae, samples[-1:])], self._checkpoint, self._kept if early is not None else None
+                return kept([self._with_alpha(vae, samples)]), self._checkpoint, self._kept if early is not None else None
+            return kept([self._picture(vae, samples[-1:])]), self._checkpoint, self._kept if early is not None else None
 
     def enlarge(self, image, scale, upscaler):
         """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""
