@@ -10,7 +10,7 @@ It is a desktop app for Windows with an engine of its own: a pinned copy of Comf
 
 It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein, Qwen-Image 2.1 and Ming-Image today.
 
-![A sheet of eight drafts with three picked, one of them finished and fixed, another lettered](docs/images/hero.jpg)
+![The way of work in three steps: a sheet of eight drafts with four picked and one rejected, a picked one finished, then lettered](docs/images/hero.jpg)
 
 > **Status: in development.** Every station works in the app and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
 
@@ -63,7 +63,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Reference pictures** | A picture the model follows for its pose, for who is in it, or for its style. |
 | **Guides** | Up to four ControlNet units built from reference pictures: lines, edges, depth, pose, tile and the rest, each with what the model sees shown beside the picture. |
 | **Regions** | Two to four characters with words of their own: bands, a 2 × 2 grid, painted parts, or one part per figure of a pose. |
-| **Fixing** | Thirteen tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, extending the canvas, redrawing the whole picture, changing it as words say, new light, colour grading, cropping, a looping film from the still, a part moved by pins, pixel art, and colour for a black and white photo. Or the picture opened in Photoshop, Krita, GIMP or another editor, each save coming back as a new version. |
+| **Fixing** | Fourteen tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, extending the canvas, redrawing the whole picture, changing it as words say, new light, colour grading, cropping, a looping film from the still, a part moved by pins, pixel art, colour for a black and white photo, and a face that moves as in another film. Or the picture opened in Photoshop, Krita, GIMP or another editor, each save coming back as a new version. |
 | **Adjust** | Levels, curves, white balance, colour ranges, LUTs, gradient maps, sharpening, light, depth of field, grain, halftone and line art, with parts drawn by brush, gradient or brightness. Saved as looks, put on every picture in work or on a folder. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
@@ -247,7 +247,7 @@ Where a tagger is on disk, each picture made with regions is checked: the tagger
 
 ## Pick: sheets and choosing
 
-![Pick: the request in one line, sheets with picked and rejected drafts, the tray in groups at the bottom](docs/images/pick.jpg)
+![Pick: the request in one line, sheets with the drafts kept and picked, the tray at the bottom](docs/images/pick.jpg)
 
 | | |
 |---|---|
@@ -327,7 +327,7 @@ A picture opened from the tray opens beside the version it was made from: its dr
 
 The picked pictures are enlarged with an upscaler and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft, and opens beside it.
 
-![A finished picture beside its draft, and the newest version on the right](docs/images/finished-compare.jpg)
+![A finished picture on the left, its newest version, lettered, on the right](docs/images/finished-compare.jpg)
 
 How pictures are finished is said in one line beside `Finish`; pressing it opens the panel with the upscaler (`Enlarge with`), `How much larger`, the strength and the details. Everything there applies by itself.
 
@@ -358,7 +358,7 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 
 ## Fix: anatomy, text, any spot, a larger canvas, a new pass, change, relight, adjust, frame, motion, warp, pixel art, colour
 
-A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the rail). The station has thirteen tools, in a palette at the left of the picture, in three groups: `Mend with a model` (Anatomy, Text, Repaint, Extend), `Change with a model` (Redraw, Change, Relight, Colour) and `By hand, no model` (Adjust, Frame, Motion, Warp, Pixel art). When the window is narrower than 1240 px, the palette shows the signs alone, with the names in tips. The station's bar names the tool too (`Fix › Repaint`). The seed and size, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place. In every tool that changes the picture, `Hold to see the picture`, or the `\` key held down, shows it as it was.
+A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the rail). The station has fourteen tools, in a palette at the left of the picture, in three groups: `Mend with a model` (Anatomy, Text, Repaint, Extend), `Change with a model` (Redraw, Change, Relight, Colour, Face) and `By hand, no model` (Adjust, Frame, Motion, Warp, Pixel art). When the window is narrower than 1240 px, the palette shows the signs alone, with the names in tips. The station's bar names the tool too (`Fix › Repaint`). The seed and size, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place. In every tool that changes the picture, `Hold to see the picture`, or the `\` key held down, shows it as it was.
 
 Every tool fits the picture to all the room it has: a small one is made larger, up to four times its size, and from twice its size up its pixels stay square and sharp (pixel art is not smoothed). A chip at the corner of the canvas says the picture's own size and the scale it is shown at.
 

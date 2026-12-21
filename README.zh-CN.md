@@ -12,7 +12,7 @@
 
 它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.2 klein、Qwen-Image 2.1 和 Ming-Image。
 
-![一页八张草稿，选中了三张，其中一张已精修并修正，另一张加了文字](docs/images/hero.jpg)
+![三步完成：一页八张草稿，选中四张、淘汰一张，选中的一张精修，再加上文字](docs/images/hero.jpg)
 
 > **状态：开发中。** 每个工作站在应用里都能用，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。
 
@@ -65,7 +65,7 @@
 | **参考图** | 让模型照着一张图来画：照它的姿势、照图里的人物，或照它的风格。 |
 | **引导** | 用参考图搭建最多四个 ControlNet 单元：线稿、边缘、深度、姿势、tile 等，并在图旁边显示模型从中看到了什么。 |
 | **分区** | 两到四个角色，各有各的词：条带、2 × 2 网格、手绘分区，或按姿势里的每个人物各分一区。 |
-| **修图** | 对选中的图有十三个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、重绘任意位置、扩展画布、整张重画、按文字修改、重新打光、调色、裁切、由静图做循环短片、用图钉移动某一部分、像素画，以及给黑白照片上色。也可以在 Photoshop、Krita、GIMP 或其他编辑器中打开图片，每次保存都会作为新版本回来。 |
+| **修图** | 对选中的图有十四个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、重绘任意位置、扩展画布、整张重画、按文字修改、重新打光、调色、裁切、由静图做循环短片、用图钉移动某一部分、像素画、给黑白照片上色，以及让脸像另一段视频里那样动起来。也可以在 Photoshop、Krita、GIMP 或其他编辑器中打开图片，每次保存都会作为新版本回来。 |
 | **Adjust** | 色阶、曲线、白平衡、色彩范围、LUT、渐变映射、锐化、光效、景深、颗粒、网点和线稿，可以用画笔、渐变或亮度划出局部。可保存为预设（look），套用到所有在制的图或一个文件夹上。 |
 | **前后对比** | 任何一个版本都可以与最新版本并排，或在一条可拖动的分割线两侧对比。 |
 | **加文字** | 对话气泡、旁白框和拟声词，不经过模型直接绘制（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)），还能用多张图拼成漫画页。只给需要的图用，不是每张图都要经过的步骤。 |
@@ -249,7 +249,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## Pick: 草稿页与挑选
 
-![Pick：一行请求，带选中和淘汰草稿的草稿页，底部是分组的托盘](docs/images/pick.jpg)
+![Pick：一行请求，保留并选中草稿的草稿页，底部是托盘](docs/images/pick.jpg)
 
 | | |
 |---|---|
@@ -329,7 +329,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 选中的图先用放大算法放大，再以图片本身为起点由模型重绘一遍。精修后的图在托盘里取代原来的草稿，并在它旁边打开。
 
-![精修后的图与它的草稿并排，最新版本在右边](docs/images/finished-compare.jpg)
+![左边是精修后的图，右边是它加了文字的最新版本](docs/images/finished-compare.jpg)
 
 图片如何精修，在 `Finish` 旁边用一行说明；点击这一行会打开面板，包含放大算法（`Enlarge with`）、`How much larger`、强度和细节。面板里的一切都会自动生效。
 
@@ -360,7 +360,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## Fix: 人体、文字、任意位置、扩展画布、重画、改图、重新打光、调整、裁切、动态、变形、像素画、上色
 
-选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或左侧栏的 `Fix`）。这个工作站有十三个工具，放在图片左侧的工具板中，分为三组：`Mend with a model`（Anatomy、Text、Repaint、Extend）、`Change with a model`（Redraw、Change、Relight、Colour）和 `By hand, no model`（Adjust、Frame、Motion、Warp、Pixel art）。窗口宽度小于 1240 px 时，工具板只显示图标，名字在提示中。工作站栏也会写出当前工具（`Fix › Repaint`）。每个工具的种子和尺寸、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。在每个会改动图片的工具里，按住 `Hold to see the picture` 或 `\` 键，就能看到图片原来的样子。
+选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或左侧栏的 `Fix`）。这个工作站有十四个工具，放在图片左侧的工具板中，分为三组：`Mend with a model`（Anatomy、Text、Repaint、Extend）、`Change with a model`（Redraw、Change、Relight、Colour、Face）和 `By hand, no model`（Adjust、Frame、Motion、Warp、Pixel art）。窗口宽度小于 1240 px 时，工具板只显示图标，名字在提示中。工作站栏也会写出当前工具（`Fix › Repaint`）。每个工具的种子和尺寸、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。在每个会改动图片的工具里，按住 `Hold to see the picture` 或 `\` 键，就能看到图片原来的样子。
 
 每个工具都会让图片占满可用空间：小图会被放大，最多到原尺寸的四倍；从两倍起像素保持方正清晰（像素画不会被平滑）。画布角落的标签显示图片的实际尺寸和当前显示比例。
 
