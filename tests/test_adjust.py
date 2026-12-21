@@ -740,7 +740,7 @@ class GradientMapAndHalftoneTest(unittest.TestCase):
         self.assertEqual(self.clean({"op": "halftone", "size": 39.6, "angle": 90})["size"], 40)
         for mode in ("Mono", "color", "", None, 1):
             self.refused({"op": "halftone", "mode": mode}, "Halftone is in black or in print colours.")
-        for shape in ("dots", "Family", None, 0):
+        for shape in ("dots", "Line", None, 0):
             self.refused({"op": "halftone", "shape": shape}, "Halftone is made of dots or of lines.")
         self.refused({"op": "halftone", "size": 1}, "Cell size is 2 to 40.")
         self.refused({"op": "halftone", "size": 41}, "Cell size is 2 to 40.")

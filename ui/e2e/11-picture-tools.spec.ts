@@ -156,7 +156,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
     window.moved = moved
     window.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: moved }))
   })()`)
-  await expect(page.getByText(/^No tagger on disk: a picture dropped here is read, as anywhere on the page/)).toBeVisible()
+  await expect(page.getByText(/^No tagger on disk\. A picture dropped here is imported normally/)).toBeVisible()
   await expect(page.locator('[data-tag-target]')).toHaveCount(0)
   await page.evaluate(`(() => {
     const field = document.querySelector('textarea[placeholder^="What the cards do not say"]')
@@ -180,7 +180,7 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()
   await expect(tile.getByRole('button', { name: 'Remove from favourites' })).toBeVisible()
-  await expect(page.getByText('None yet. Click a card to put it into the request')).toBeVisible()
+  await expect(page.getByText('None yet. Click a card to add it to the request')).toBeVisible()
 
   await page.reload()
   await expect(current(page)).toHaveText('Compose')
@@ -214,7 +214,7 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   await expect(lines).toContainText('{2$$sword|shield|bow} 2 of 3, none twice, per picture.')
   // A list no file has comes first, never behind "and n more".
   await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}, __birds__')
-  await expect(lines.getByRole('listitem').first()).toContainText('No wildcard list birds: __birds__ stays as written. Put birds.txt into')
+  await expect(lines.getByRole('listitem').first()).toContainText('No wildcard list birds. __birds__ stays as written. Put birds.txt into')
   await words(page).fill('')
 
   // Booru tags offered while a tag is typed: the most used first, Enter or Tab takes one.

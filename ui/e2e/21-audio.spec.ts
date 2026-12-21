@@ -72,7 +72,7 @@ test('a sound is put on a film', async ({ page, request }) => {
   await goTo(page, 'Video')
   const form = page.getByRole('complementary', { name: 'Video to make' })
   await form.getByLabel('What happens').fill('circles drift')
-  await form.getByRole('button', { name: /^Make \d+ films?$/ }).click()
+  await form.getByRole('button', { name: /^Make \d+ videos?$/ }).click()
   await settled(request)
   await page.locator('[data-film]').first().click()
   const player = page.getByRole('dialog')

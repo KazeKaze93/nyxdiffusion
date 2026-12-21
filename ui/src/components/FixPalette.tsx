@@ -27,7 +27,7 @@ export const FIX_TOOLS: Record<ToolId, { label: string; hint: string; icon: Comp
 }
 
 /** The signs a tool of an add-on may name (nyxdiffusion/addons.py ICONS); any other: a puzzle piece. */
-const ADDON_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+export const ADDON_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   brush: Brush, wand: WandSparkles, sparkles: Sparkles, palette: Palette, scissors: Scissors, layers: Layers, sun: Sun, droplet: Droplet, grid: Grid3x3, shapes: Shapes,
 }
 const NO_ADDONS: FixAddonTool[] = []

@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::addons::{linked, text, API, ID, MANIFEST, MAX_MANIFEST, STATE};
 use crate::py;
 
-const KINDS: [(&str, &[&str]); 13] = [
+const KINDS: [(&str, &[&str]); 14] = [
     ("cards", &[".csv"]),
     ("luts", &[".cube"]),
     ("fonts", &[".ttf", ".otf", ".ttc"]),
@@ -30,8 +30,18 @@ const KINDS: [(&str, &[&str]); 13] = [
     ("mockups", &[".json", ".png", ".jpg", ".jpeg", ".webp"]),
     ("themes", &[".json", ".wav", ".ogg", ".mp3", ".flac"]), // a theme and the sounds it brings
     ("locales", &[".json"]),
+    ("stations", &[".json"]), // a station's description; its page is the folder of the same name beside it
 ];
 const CODE: &str = ".py";
+/// The files a station's page may have, in stations/<name>/ and folders in it, at most PAGE_DEPTH deep.
+pub const PAGE: [&str; 18] = [
+    ".html", ".htm", ".js", ".mjs", ".css", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".woff", ".woff2", ".ttf", ".otf", ".txt", ".md",
+];
+const PAGE_DEPTH: usize = 8;
+/// What a station's page may ask the app for, each only when its description lists it.
+const ASKS: [&str; 4] = ["pictures.picked", "picture.read", "picture.add", "notify"];
+/// The signs a tool of Fix or a station may name; any other is shown as a piece of a puzzle.
+const ICONS: [&str; 10] = ["brush", "wand", "sparkles", "palette", "scissors", "layers", "sun", "droplet", "grid", "shapes"];
 const MAX_SETTINGS: usize = 16;
 const BESIDE: [&str; 6] = [".png", ".jpg", ".jpeg", ".webp", ".md", ".txt"];
 const BESIDE_NAMES: [&str; 3] = ["license", "licence", "copying"];
@@ -107,22 +117,22 @@ pub fn read_manifest(folder: &Path) -> Result<Map<String, Value>, Said> {
     if std::fs::metadata(&path).map_or(0, |meta| meta.len()) > MAX_MANIFEST {
         return refused(format!("Its {MANIFEST} is too big."));
     }
-    let Some(given) = json_file(&path) else { return refused(format!("Its {MANIFEST} is not JSON that can be read.")) };
+    let Some(given) = json_file(&path) else { return refused(format!("Its {MANIFEST} is invalid JSON.")) };
     let Value::Object(given) = given else { return refused(format!("Its {MANIFEST} is not a JSON object.")) };
     let id = match given.get("id") {
         Some(Value::String(id)) if py::matches(&ID, id) => id.clone(),
-        _ => return refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit."),
+        _ => return refused("Its ID must be 2 to 63 lowercase Latin letters, digits and dashes, starting with a letter or digit."),
     };
     let api = match given.get("api") {
         Some(Value::Number(number)) if number.is_i64() => number.as_i64().unwrap_or_default(),
         // Past i64 but within u64: newer, named as given (Python keeps every digit).
         Some(Value::Number(number)) if number.is_u64() => {
-            return refused(format!("It is made for a newer NyxDiffusion (add-on api {number}; this one has {API})."));
+            return refused(format!("It needs a newer NyxDiffusion (add-on API {number}; this version has {API})."));
         }
-        _ => return refused(format!("Its manifest does not say which api it is made for (\"api\": {API}).")),
+        _ => return refused(format!("Its manifest does not specify the API version (\"api\": {API}).")),
     };
     if api > API {
-        return refused(format!("It is made for a newer NyxDiffusion (add-on api {api}; this one has {API})."));
+        return refused(format!("It needs a newer NyxDiffusion (add-on API {api}; this version has {API})."));
     }
     let name = text(given.get("name"), 80);
     if name.is_empty() {
@@ -134,7 +144,7 @@ pub fn read_manifest(folder: &Path) -> Result<Map<String, Value>, Said> {
     };
     if let Some(unknown) = permissions.iter().find(|one| one.as_str() != Some("code")) {
         let shown = text(Some(&json!(py::py_str(unknown))), 40);
-        return refused(format!("Its manifest asks for a permission this NyxDiffusion does not know: {shown}."));
+        return refused(format!("Its manifest requests an unsupported permission: {shown}."));
     }
     let version = text(given.get("version"), 40);
     Ok(json!({"id": id, "name": name, "version": if version.is_empty() { "0".to_string() } else { version },
@@ -153,6 +163,9 @@ fn allowed(relative: &str) -> bool {
     if parts.len() == 1 {
         return low == MANIFEST || ends_with_any(&low, &BESIDE) || BESIDE_NAMES.contains(&low.as_str());
     }
+    if parts[0] == "stations" && (3..=PAGE_DEPTH).contains(&parts.len()) {
+        return parts.iter().all(|part| !part.is_empty()) && ends_with_any(&low, &PAGE);
+    }
     parts.len() == 2 && KINDS.iter().any(|(kind, endings)| *kind == parts[0] && ends_with_any(&low, endings))
 }
 
@@ -161,6 +174,7 @@ type Found = HashMap<&'static str, Vec<PathBuf>>;
 /// `files_of`: the files of an add-on by kind, walked as os.walk walks it.
 fn files_of(folder: &Path) -> Result<Found, Said> {
     let mut found: Found = KINDS.iter().map(|(kind, _)| (*kind, Vec::new())).collect();
+    found.insert("pages", Vec::new()); // the files of the stations' pages
     let (mut count, mut size) = (0usize, 0u64);
     walk(folder, folder, &mut found, &mut count, &mut size)?;
     for files in found.values_mut() {
@@ -182,17 +196,17 @@ fn walk(top: &Path, root: &Path, found: &mut Found, count: &mut usize, size: &mu
     }
     for path in &folders {
         if linked(path) {
-            return refused(format!("It has a link in it ({}): links are not taken.", base(path)));
+            return refused(format!("It contains a link ({}). Links are not imported.", base(path)));
         }
     }
     for path in &names {
         let relative = path.strip_prefix(top).map(|rest| rest.to_string_lossy().replace('\\', "/")).unwrap_or_default();
         if linked(path) {
-            return refused(format!("It has a link in it ({relative}): links are not taken."));
+            return refused(format!("It contains a link ({relative}). Links are not imported."));
         }
         if !allowed(&relative) {
             return refused(format!(
-                "It has a file an add-on may not have: {relative}. Add-ons hold data only: packs, LUTs, fonts, looks and recipes in their folders."
+                "It contains a file not allowed in an add-on: {relative}. Add-ons store packs, LUTs, fonts, looks and recipes in their own folders."
             ));
         }
         *count += 1;
@@ -201,7 +215,11 @@ fn walk(top: &Path, root: &Path, found: &mut Found, count: &mut usize, size: &mu
             return refused(format!("It is too big: at most {MAX_FILES} files and 2 GB."));
         }
         let kind = relative.split('/').next().unwrap_or("");
-        if let Some(files) = KINDS.iter().find(|(one, _)| *one == kind).and_then(|(one, _)| found.get_mut(one)) {
+        if kind == "stations" && relative.matches('/').count() > 1 {
+            if let Some(files) = found.get_mut("pages") {
+                files.push(path.clone());
+            }
+        } else if let Some(files) = KINDS.iter().find(|(one, _)| *one == kind).and_then(|(one, _)| found.get_mut(one)) {
             files.push(path.clone());
         }
     }
@@ -343,6 +361,86 @@ pub fn read_tool(path: &Path, folder: &Path) -> Result<String, Said> {
     Ok(name)
 }
 
+/// `read_station`: a station from an add-on's stations/<name>.json, its page in the folder of its
+/// name: {"name", "label", "description", "icon", "page", "asks"}, or why it is refused.
+pub fn read_station(path: &Path, folder: &Path) -> Result<Map<String, Value>, Said> {
+    let place = format!("stations/{}", base(path));
+    let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
+    let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
+    let name = match given.get("name") {
+        Some(Value::String(name)) if py::matches(option_name(), name) => name.clone(),
+        _ => return refused(format!("{place}: its name must be 1 to 40 small Latin letters, digits and dashes.")),
+    };
+    let page = match given.get("page") {
+        None => "index.html".to_string(),
+        Some(Value::String(page)) => page.clone(),
+        Some(_) => String::new(),
+    };
+    let parts: Vec<&str> = page.split('/').collect();
+    let low = page.to_lowercase();
+    if page.is_empty()
+        || parts.iter().any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains('\\') || part.contains(':'))
+        || !(low.ends_with(".html") || low.ends_with(".htm"))
+    {
+        return refused(format!("{place}: \"page\" is the .html of its folder to open."));
+    }
+    let mut file = folder.join("stations").join(&name);
+    for part in &parts {
+        file.push(part);
+    }
+    if !file.is_file() {
+        return refused(format!("{place}: its page stations/{name}/{page} is not there."));
+    }
+    let asks = match given.get("asks") {
+        None => Vec::new(),
+        Some(Value::Array(asks)) => asks.clone(),
+        Some(_) => return refused(format!("{place}: \"asks\" is a list of what its page asks for.")),
+    };
+    for ask in &asks {
+        if !ask.as_str().is_some_and(|ask| ASKS.contains(&ask)) {
+            let shown = match ask {
+                Value::String(text) => text.clone(),
+                other => py::repr(other),
+            };
+            return refused(format!("{place}: it asks for {}, which a page cannot ask for ({}).", text(Some(&json!(shown)), 40), ASKS.join(", ")));
+        }
+    }
+    let icon = given.get("icon").and_then(Value::as_str).filter(|icon| ICONS.contains(icon)).unwrap_or("");
+    let label = match text(given.get("label"), 40) {
+        label if !label.is_empty() => label,
+        _ => name.clone(),
+    };
+    let asked: Vec<&str> = ASKS.iter().copied().filter(|one| asks.iter().any(|ask| ask.as_str() == Some(one))).collect();
+    Ok(json!({"name": name, "label": label, "description": text(given.get("description"), 200), "icon": icon, "page": page, "asks": asked})
+        .as_object()
+        .cloned()
+        .unwrap_or_default())
+}
+
+/// The file of a station's page that a request names, when the add-on is here, its station is,
+/// and the path stays in the station's folder: no empty, dot or link parts, a page's ending.
+pub fn page_file(folder: &Path, name: &str, path: &str) -> Option<PathBuf> {
+    if !py::matches(option_name(), name) {
+        return None;
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() + 2 > PAGE_DEPTH
+        || parts.iter().any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains('\\') || part.contains(':'))
+        || !ends_with_any(&path.to_lowercase(), &PAGE)
+    {
+        return None;
+    }
+    read_station(&folder.join("stations").join(format!("{name}.json")), folder).ok()?;
+    let mut file = folder.join("stations");
+    for part in std::iter::once(name).chain(parts.iter().copied()) {
+        file.push(part);
+        if linked(&file) {
+            return None;
+        }
+    }
+    file.is_file().then_some(file)
+}
+
 type CodeEntry = (String, String, Vec<(String, String, crate::adjust::Setting)>, serde_json::Map<String, Value>);
 
 fn read_code_entry(path: &Path, folder: &Path, kind: &str) -> Result<CodeEntry, Said> {
@@ -387,7 +485,30 @@ pub fn code_hash(folder: &Path) -> String {
             }
         }
     }
+    let place = folder.join("stations");
+    let mut pages = Vec::new();
+    every_file(&place, &place, &mut pages);
+    pages.sort();
+    for relative in pages {
+        digest.update(format!("stations/{relative}").as_bytes());
+        digest.update(b"\0");
+        digest.update(std::fs::read(place.join(&relative)).unwrap_or_default());
+        digest.update(b"\0");
+    }
     digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Every file under `root`, its path from `top` with forward slashes, as os.walk finds them.
+fn every_file(top: &Path, root: &Path, found: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            every_file(top, &path, found);
+        } else if let Ok(rest) = path.strip_prefix(top) {
+            found.push(rest.to_string_lossy().replace('\\', "/"));
+        }
+    }
 }
 
 /// `mockups._corners`: four [x, y] points of numbers.
@@ -464,7 +585,7 @@ pub fn read_template(path: &Path) -> Result<Template, String> {
         return Err(format!("A corner of {name} is outside its picture."));
     }
     if area(&corners) < 64.0 * 64.0 {
-        return Err(format!("The place of {name} is too small, or its corners are not in order."));
+        return Err(format!("The area of {name} is too small, or its corners are out of order."));
     }
     let light = given.get("light").cloned().unwrap_or(json!(1.0));
     let Some(light) = number(Some(&light)).filter(|light| (0.0..=1.0).contains(light)) else {
@@ -571,13 +692,21 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
             }
         }
     }
+    if let Some(first) = found["stations"].iter().chain(found["pages"].iter()).next() {
+        if manifest.get("code") != Some(&json!(true)) {
+            let relative = first.strip_prefix(folder).map(|rest| rest.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            return refused(format!(
+                "It has a page of its own ({relative}), but its manifest does not say so (\"permissions\": [\"code\"])."
+            ));
+        }
+    }
     let mut names = Vec::new();
     for path in found["sampling"].iter().filter(|path| !base(path).to_lowercase().ends_with(CODE)) {
         names.push(read_option(path, folder)?);
     }
     let unique: std::collections::HashSet<&String> = names.iter().collect();
     if unique.len() != names.len() {
-        return refused("Two of its sampling options have one name.");
+        return refused("Two of its sampling options have the same name.");
     }
     let id = manifest.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut steps = Vec::new();
@@ -585,14 +714,22 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
         steps.push(read_step(path, folder, &id)?.op);
     }
     if steps.iter().collect::<std::collections::HashSet<_>>().len() != steps.len() {
-        return refused("Two of its steps of Adjust have one name.");
+        return refused("Two of its Adjust steps have the same name.");
     }
     let mut tools = Vec::new();
     for path in found["fix"].iter().filter(|path| !base(path).to_lowercase().ends_with(CODE)) {
         tools.push(read_tool(path, folder)?);
     }
     if tools.iter().collect::<std::collections::HashSet<_>>().len() != tools.len() {
-        return refused("Two of its tools of Fix have one name.");
+        return refused("Two of its Fix tools have the same name.");
+    }
+    let mut stations = Vec::new();
+    for path in &found["stations"] {
+        stations.push(Value::Object(read_station(path, folder)?));
+    }
+    let station_names: std::collections::HashSet<_> = stations.iter().map(|station| station["name"].clone().to_string()).collect();
+    if station_names.len() != stations.len() {
+        return refused("Two of its stations have one name.");
     }
     let mut templates = 0;
     for path in found["mockups"].iter().filter(|path| base(path).to_lowercase().ends_with(".json")) {
@@ -619,9 +756,10 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     manifest.insert(
         "contents".into(),
         json!({"locales": count("locales"), "themes": theme_files.len(), "packs": count("cards"), "cards": cards, "luts": count("luts"),
-               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "adjust": steps.len(), "fix": tools.len(), "mockups": templates,
+               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "adjust": steps.len(), "fix": tools.len(), "stations": stations.len(), "mockups": templates,
                "setups": count("setups")}),
     );
+    manifest.insert("stations".into(), Value::Array(stations));
     Ok(manifest)
 }
 
@@ -655,7 +793,7 @@ fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
             return refused(format!("It has a file outside its own folder ({shown})."));
         }
         if (attributes >> 16) & 0o170000 == 0o120000 {
-            return refused(format!("It has a link in it ({shown}): links are not taken."));
+            return refused(format!("It contains a link ({shown}). Links are not imported."));
         }
         names.push(name);
     }
@@ -683,7 +821,7 @@ fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
         let mut limited = std::io::Read::take(&mut file, declared + 1);
         let written = std::io::copy(&mut limited, &mut out).or_else(|_| refused(BROKEN))?;
         if written > declared {
-            return refused(format!("It is not what its own listing says it is ({shown})."));
+            return refused(format!("It does not match its own listing ({shown})."));
         }
     }
     Ok(root)
@@ -821,7 +959,7 @@ impl Store {
                     _ => {
                         let about = match check(&folder).and_then(|about| match about.get("id").and_then(Value::as_str) {
                             Some(said) if said == id => Ok(about),
-                            said => refused(format!("Its folder is {id}, but its manifest says its id is {}.", said.unwrap_or(""))),
+                            said => refused(format!("Its folder is {id}, but its manifest lists ID {}.", said.unwrap_or(""))),
                         }) {
                             Ok(mut about) => {
                                 about.insert("problem".into(), json!(""));
@@ -862,6 +1000,19 @@ impl Store {
         COVERS.iter().map(|name| folder.join(name)).find(|path| path.is_file())
     }
 
+    /// A file of a station's page, served only while its add-on is on and its code, page
+    /// included, is trusted as it is now.
+    pub fn page(&self, id: &str, name: &str, path: &str) -> Option<PathBuf> {
+        if !py::matches(&ID, id) || !self.on().iter().any(|one| one == id) || !self.trusted(id) {
+            return None;
+        }
+        let folder = self.folder.join(id);
+        if linked(&folder) {
+            return None;
+        }
+        page_file(&folder, name, path)
+    }
+
     /// `switch`: on (checked first) or off. Code not trusted as it is now is switched on only
     /// with trust. Returns whether anything changed for the engine.
     pub fn switch(&self, id: &str, on: bool, trusting: bool) -> Result<(), Said> {
@@ -875,7 +1026,7 @@ impl Store {
             let about = check(&folder)?;
             let said = about.get("id").and_then(Value::as_str).unwrap_or("");
             if said != id {
-                return refused(format!("Its folder is {id}, but its manifest says its id is {said}."));
+                return refused(format!("Its folder is {id}, but its manifest lists ID {said}."));
             }
             let hash = code_hash(&folder);
             if about.get("code") == Some(&json!(true)) && state["trusted"].get(id).and_then(Value::as_str) != Some(hash.as_str()) {
@@ -932,16 +1083,16 @@ impl Store {
             }
             staged.remove(token)
         };
-        let Some((root, about)) = staged else { return refused("That add-on is not waiting any more: add it again.") };
+        let Some((root, about)) = staged else { return refused("That add-on is no longer pending: add it again.") };
         let id = about.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         let target = self.folder.join(&id);
         let place = root.parent().map(Path::to_path_buf).unwrap_or_default();
         let moved = (|| {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
-                return refused("The add-on that is there now is in use: switch it off, restart the app and add it again.");
+                return refused("The existing add-on is in use: switch it off, restart the app and add it again.");
             }
-            std::fs::rename(&root, &target).or_else(|_| refused("The add-on could not be moved in."))?;
+            std::fs::rename(&root, &target).or_else(|_| refused("The add-on could not be installed."))?;
             let mut state = self.state();
             let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
             on.push(json!(id));

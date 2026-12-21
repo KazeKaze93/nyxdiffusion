@@ -51,7 +51,7 @@ test('a tool of Fix from an add-on: trusted, in the palette, run on a spot, kept
   await open(page)
   await goTo(page, 'Add-ons')
   await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'ink.zip', mimeType: 'application/zip', buffer: zipOf(ADDON) })
-  await expect(panel(page)).toContainText('1 tool of Fix')
+  await expect(panel(page)).toContainText('1 Fix tool')
   await page.getByRole('button', { name: 'Trust and add' }).click()
   await expect(notice(page)).toContainText('Added “Ink kit”')
 

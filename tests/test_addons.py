@@ -86,7 +86,7 @@ class AddonsTest(unittest.TestCase):
     def test_a_whole_addon_is_added_and_used(self):
         staged = self.add(self.whole)
         self.assertIsNone(staged["replaces"])
-        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "fix": 0, "mockups": 0, "setups": 1})
+        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "fix": 0, "stations": 0, "mockups": 0, "setups": 1})
         listed = self.works.answer_addons()[1]["addons"]
         self.assertEqual([(item["id"], item["on"], item["cover"], item["problem"]) for item in listed], [("calm-things", True, True, "")])
         # The pack is known by the add-on and its file, never meeting a styles.csv of elsewhere.
@@ -202,7 +202,7 @@ class AddonsTest(unittest.TestCase):
     def test_broken_data_and_manifests_are_refused(self):
         self.assertIn("not a .zip", self.works.answer_addon_stage(b"not a zip")[1]["error"])
         self.assertIn("no nyxdiffusion-addon.json", self.refused({"cards/styles.csv": PACK}))
-        self.assertIn("id must be", self.refused(dict(self.whole, **{"nyxdiffusion-addon.json": manifest(addon_id="Calm Things")})))
+        self.assertIn("ID must be", self.refused(dict(self.whole, **{"nyxdiffusion-addon.json": manifest(addon_id="Calm Things")})))
         self.assertIn("newer NyxDiffusion", self.refused(dict(self.whole, **{"nyxdiffusion-addon.json": manifest(api=2)})))
         self.assertIn("luts/bad.cube", self.refused(dict(self.whole, **{"luts/bad.cube": "nothing"})))
         self.assertIn("fonts/bad.ttf", self.refused(dict(self.whole, **{"fonts/bad.ttf": b"no font"})))
@@ -233,7 +233,7 @@ class AddonsTest(unittest.TestCase):
         os.makedirs(place)
         with open(os.path.join(place, addons.MANIFEST), "w") as handle:
             handle.write(manifest())
-        self.assertIn("manifest says its id is calm-things", self.works.answer_addons()[1]["addons"][0]["problem"])
+        self.assertIn("manifest lists ID calm-things", self.works.answer_addons()[1]["addons"][0]["problem"])
         self.assertEqual(self.works.answer_addon_switch({"id": "other-name", "on": True})[0], 400)
 
     def test_removed_it_is_gone(self):
@@ -359,9 +359,9 @@ class SamplingAddonsTest(unittest.TestCase):
         answer = self.stage(self.addon(bad + [ZERO]))
         self.works.answer_addon_confirm({"token": answer["token"]})
         listed = self.works.answer_addons()[1]["addons"][0]
-        self.assertIn("does not take a model and give one back", listed["failed"])
+        self.assertIn("does not accept and return a model", listed["failed"])
         self.assertIn("is not in this ComfyUI", listed["failed"])
-        self.assertIn("setting b1 does not fit", listed["failed"])
+        self.assertIn("setting b1 does not match", listed["failed"])
         self.assertIn("needs the settings b2, s1, s2", listed["failed"])
         self.assertEqual([name for name in self.sampling.order() if ":" in name], ["soft-light:zero"])
 
@@ -404,7 +404,7 @@ class SamplingAddonsTest(unittest.TestCase):
         self.assertNotIn("soft-light:double", self.sampling.order())
         listed = self.works.answer_addons()[1]["addons"][0]
         self.assertFalse(listed["trusted"])
-        self.assertIn("changed since it was trusted", listed["failed"])
+        self.assertIn("changed after you trusted it", listed["failed"])
         self.works.answer_addon_switch({"id": "soft-light", "on": False})
         self.assertEqual(self.works.answer_addon_switch({"id": "soft-light", "on": True})[0], 409)
         self.assertEqual(self.works.answer_addon_switch({"id": "soft-light", "on": True, "trust": True})[0], 200)
@@ -546,7 +546,7 @@ class AdjustAddonsTest(unittest.TestCase):
             handle.write("# changed\n")
         self.works.load_addon_sampling()
         self.assertEqual(self.works.adjust_addons_table(), [])
-        self.assertIn("changed since it was trusted", self.works.answer_addons()[1]["addons"][0]["failed"])
+        self.assertIn("changed after you trusted it", self.works.answer_addons()[1]["addons"][0]["failed"])
 
     def test_the_trust_of_an_addon_with_sampling_code_only_is_kept(self):
         from nyxdiffusion import addons
@@ -574,7 +574,7 @@ class AdjustAddonsTest(unittest.TestCase):
         self.assertIn("its code posterise.py is not there", refused(POSTER, code=None))
         self.assertIn("its name must be", refused(dict(POSTER, name="Big Name")))
         self.assertIn("min <= default <= max", refused(dict(POSTER, settings={"a": {"default": 5, "min": 0, "max": 1}})))
-        self.assertIn("Two of its steps of Adjust have one name",
+        self.assertIn("Two of its Adjust steps have the same name",
                       refused(POSTER, more={"adjust/again.json": json.dumps(POSTER)}))
         self.assertIn("is not JSON", refused(POSTER, more={"adjust/broken.json": "{"}))
 
@@ -634,6 +634,75 @@ INK_CODE = ("import numpy as np\n"
             "    if 'repaint' in ctx and ctx['words']:\n"
             "        image = ctx['repaint'](image, where, ctx['words'], settings['strength'])\n"
             "    return image\n")
+
+
+class StationAddonsTest(unittest.TestCase):
+    """Stage 5: stations of add-ons, a .json and its page, read and trusted with the code."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(dir=os.environ.get("NYXD_TEST_TMP"))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def make(self, files):
+        target = os.path.join(self.folder, "made-%d" % len(os.listdir(self.folder)))
+        for name, content in files.items():
+            path = os.path.join(target, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(content.encode("utf-8") if isinstance(content, str) else content)
+        return target
+
+    STATION = {"name": "board", "label": "Board", "description": "Copies a picked picture.", "icon": "grid",
+               "asks": ["notify", "pictures.picked"]}
+
+    def files(self, **more):
+        files = {addons.MANIFEST: manifest("board-kit", permissions=["code"]), "stations/board.json": json.dumps(self.STATION),
+                 "stations/board/index.html": "<p>hi</p>", "stations/board/js/app.js": "1"}
+        files.update(more)
+        return files
+
+    def test_read_and_counted(self):
+        about = addons.check(self.make(self.files()))
+        self.assertEqual(about["contents"]["stations"], 1)
+        self.assertEqual(about["stations"], [{"name": "board", "label": "Board", "description": "Copies a picked picture.", "icon": "grid",
+                                              "page": "index.html", "asks": ["pictures.picked", "notify"]}])
+        # An icon it does not know is none; asks twice, once, in ASKS's order; label from the name.
+        odd = dict(self.STATION, icon="rocket", asks=["notify", "notify"], label="")
+        about = addons.check(self.make(self.files(**{"stations/board.json": json.dumps(odd)})))
+        self.assertEqual((about["stations"][0]["icon"], about["stations"][0]["asks"], about["stations"][0]["label"]), ("", ["notify"], "board"))
+        # A page deeper in its folder.
+        deep = dict(self.STATION, page="a/b/start.htm")
+        about = addons.check(self.make(self.files(**{"stations/board.json": json.dumps(deep), "stations/board/a/b/start.htm": "x"})))
+        self.assertEqual(about["stations"][0]["page"], "a/b/start.htm")
+
+    def test_refused(self):
+        cases = {
+            "manifest does not say so": self.files(**{addons.MANIFEST: manifest("board-kit")}),
+            "is not there": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, page="none.html"))}),
+            "the .html of its folder": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, page="../board.json"))}),
+            "cannot ask for": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, asks=["files.write"]))}),
+            "a list of what": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, asks="notify"))}),
+            "one name": self.files(**{"stations/two.json": json.dumps(self.STATION)}),
+            "not allowed in an add-on": self.files(**{"stations/board/run.exe": "x"}),
+            "not allowed in an add-on: stations/board/a/b/c/d/e/f/g.js": self.files(**{"stations/board/a/b/c/d/e/f/g.js": "x"}),
+        }
+        for why, files in cases.items():
+            with self.assertRaises(addons.Refused, msg=why) as caught:
+                addons.check(self.make(files))
+            self.assertIn(why, str(caught.exception))
+
+    def test_a_page_is_trusted_with_the_code(self):
+        folder = self.make(self.files())
+        before = addons.code_hash(folder)
+        with open(os.path.join(folder, "stations", "board", "js", "app.js"), "a") as handle:
+            handle.write("2")
+        self.assertNotEqual(addons.code_hash(folder), before)
+        # A file moved, its bytes the same: another page, asked about again.
+        moved = addons.code_hash(folder)
+        os.rename(os.path.join(folder, "stations", "board", "js", "app.js"), os.path.join(folder, "stations", "board", "js", "main.js"))
+        self.assertNotEqual(addons.code_hash(folder), moved)
+        bare = self.make({addons.MANIFEST: manifest("plain"), "cards/a.csv": PACK})
+        self.assertEqual(addons.code_hash(bare), addons.code_hash(self.make({addons.MANIFEST: manifest("plain")})))
 
 
 class FixToolAddonsTest(unittest.TestCase):
@@ -766,7 +835,7 @@ class FixToolAddonsTest(unittest.TestCase):
         self.assertEqual((status, answer["error"]),
                          (400, 'It has code (fix/ink.py), but its manifest does not say so ("permissions": ["code"]).'))
         status, answer = self.works.answer_addon_stage(self.addon(more={"fix/other.json": json.dumps(dict(INK, label="Twice"))}))
-        self.assertEqual((status, answer["error"]), (400, "Two of its tools of Fix have one name."))
+        self.assertEqual((status, answer["error"]), (400, "Two of its Fix tools have the same name."))
         status, answer = self.works.answer_addon_stage(self.addon(tools=(dict(INK, mask="yes"),)))
         self.assertEqual((status, answer["error"]), (400, 'fix/ink-wash.json: "mask" is true or false.'))
         self.added()
@@ -776,7 +845,7 @@ class FixToolAddonsTest(unittest.TestCase):
             handle.write(b"\n# changed\n")
         self.works.load_addon_sampling()
         self.assertEqual(self.works.fix_addons_table(), [])
-        self.assertIn("changed since it was trusted", self.works.addons.failed["ink-kit"])
+        self.assertIn("changed after you trusted it", self.works.addons.failed["ink-kit"])
         # Off: gone.
         self.works.answer_addon_switch({"id": "ink-kit", "on": True, "trust": True})
         self.assertEqual(len(self.works.fix_addons_table()), 1)

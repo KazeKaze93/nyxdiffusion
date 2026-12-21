@@ -61,8 +61,15 @@ KINDS = {
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
     "themes": (".json", ".wav", ".ogg", ".mp3", ".flac"),  # a theme and the sounds it brings
     "locales": (".json",),
+    "stations": (".json",),  # a station's description; its page is the folder of the same name beside it
 }
 CODE = ".py"
+# The files a station's page may have, in stations/<name>/ and folders in it, at most PAGE_DEPTH deep.
+PAGE = (".html", ".htm", ".js", ".mjs", ".css", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+        ".woff", ".woff2", ".ttf", ".otf", ".txt", ".md")
+PAGE_DEPTH = 8
+# What a station's page may ask the app for, each only when its description lists it.
+ASKS = ("pictures.picked", "picture.read", "picture.add", "notify")
 MAX_SETTINGS = 16
 OPTION = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 SETTING = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
@@ -109,24 +116,24 @@ def read_manifest(folder):
         with io.open(path, encoding="utf-8-sig") as handle:
             given = json.load(handle)
     except (IOError, OSError, ValueError):
-        raise Refused("Its %s is not JSON that can be read." % MANIFEST)
+        raise Refused("Its %s is invalid JSON." % MANIFEST)
     if not isinstance(given, dict):
         raise Refused("Its %s is not a JSON object." % MANIFEST)
     addon_id = given.get("id")
     if not isinstance(addon_id, str) or not ID.match(addon_id):
-        raise Refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit.")
+        raise Refused("Its ID must be 2 to 63 lowercase Latin letters, digits and dashes, starting with a letter or digit.")
     api = given.get("api")
     if not isinstance(api, int) or isinstance(api, bool):
         raise Refused("Its manifest does not specify the API version (\"api\": %d)." % API)
     if api > API:
-        raise Refused("It is made for a newer NyxDiffusion (add-on api %d; this one has %d)." % (api, API))
+        raise Refused("It needs a newer NyxDiffusion (add-on API %d; this version has %d)." % (api, API))
     name = _text(given.get("name"), 80)
     if not name:
         raise Refused("Its manifest has no name.")
     permissions = given.get("permissions") if isinstance(given.get("permissions"), list) else []
     unknown = [one for one in permissions if one != "code"]
     if unknown:
-        raise Refused("Its manifest asks for a permission this NyxDiffusion does not know: %s." % _text(str(unknown[0]), 40))
+        raise Refused("Its manifest requests an unsupported permission: %s." % _text(str(unknown[0]), 40))
     return {"id": addon_id, "name": name, "version": _text(given.get("version"), 40) or "0",
             "author": _text(given.get("author"), 80), "url": _text(given.get("url"), 300),
             "license": _text(given.get("license"), 80), "description": _text(given.get("description"), 600),
@@ -150,6 +157,8 @@ def _allowed(relative):
     low = parts[-1].lower()
     if len(parts) == 1:
         return low == MANIFEST or low.endswith(BESIDE) or low in BESIDE_NAMES
+    if parts[0] == "stations" and 3 <= len(parts) <= PAGE_DEPTH:
+        return all(parts) and low.endswith(PAGE)
     return len(parts) == 2 and parts[0] in KINDS and low.endswith(KINDS[parts[0]])
 
 
@@ -158,25 +167,28 @@ def files_of(folder):
     """The files of an add-on by kind, as the loaders will read them. A walk that meets a link
     or a file it may not have raises Refused."""
     found = dict((kind, []) for kind in KINDS)  # type: Dict[str, List[str]]
+    found["pages"] = []  # the files of the stations' pages
     count, size = 0, 0
     for root, folders, names in os.walk(folder):
         for name in folders:
             if _linked(os.path.join(root, name)):
-                raise Refused("It has a link in it (%s): links are not taken." % name)
+                raise Refused("It contains a link (%s). Links are not imported." % name)
         for name in names:
             path = os.path.join(root, name)
             relative = os.path.relpath(path, folder).replace("\\", "/")
             if _linked(path):
-                raise Refused("It has a link in it (%s): links are not taken." % relative)
+                raise Refused("It contains a link (%s). Links are not imported." % relative)
             if not _allowed(relative):
-                raise Refused("It has a file an add-on may not have: %s. Add-ons hold data only: "
-                              "packs, LUTs, fonts, looks and recipes in their folders." % relative)
+                raise Refused("It contains a file not allowed in an add-on: %s. Add-ons store packs, LUTs, fonts, "
+                              "looks and recipes in their own folders." % relative)
             count += 1
             size += os.path.getsize(path)
             if count > MAX_FILES or size > MAX_BYTES:
                 raise Refused("It is too big: at most %d files and 2 GB." % MAX_FILES)
             kind = relative.split("/")[0]
-            if kind in found:
+            if kind == "stations" and relative.count("/") > 1:
+                found["pages"].append(path)
+            elif kind in found:
                 found[kind].append(path)
     for kind in found:
         found[kind].sort(key=lambda path: os.path.basename(path).lower())
@@ -317,6 +329,46 @@ def read_tool(path, folder):
     return _read_code_entry(path, folder, "fix")
 
 
+def read_station(path, folder):
+    # type: (str, str) -> Dict[str, Any]
+    """A station from an add-on, its .json in stations/ and its page in the folder of its name:
+
+        {"name": "contact-sheet", "label": "Contact sheet", "description": "one line",
+         "icon": "grid", "page": "index.html", "asks": ["pictures.picked", "picture.read"]}
+
+    The page is shown in a frame of its own with no reach into the app: it asks for what it
+    needs by messages, and only for what "asks" lists (of ASKS). "page" is the .html of its
+    folder to open, "index.html" when not given. Returns {"name", "label", "description",
+    "icon", "page", "asks"}. Raises Refused."""
+    where = "stations/" + os.path.basename(path)
+    try:
+        with io.open(path, encoding="utf-8-sig") as handle:
+            given = json.load(handle)
+    except (IOError, OSError, ValueError):
+        raise Refused("%s is not JSON that can be read." % where)
+    if not isinstance(given, dict):
+        raise Refused("%s is not a JSON object." % where)
+    name = given.get("name")
+    if not isinstance(name, str) or not OPTION.match(name):
+        raise Refused("%s: its name must be 1 to 40 small Latin letters, digits and dashes." % where)
+    page = given.get("page", "index.html")
+    parts = page.split("/") if isinstance(page, str) else []
+    if (not parts or not all(parts) or any(part in (".", "..") or "\\" in part or ":" in part for part in parts)
+            or not page.lower().endswith((".html", ".htm"))):
+        raise Refused("%s: \"page\" is the .html of its folder to open." % where)
+    if not os.path.isfile(os.path.join(folder, "stations", name, *parts)):
+        raise Refused("%s: its page stations/%s/%s is not there." % (where, name, page))
+    asks = given.get("asks", [])
+    if not isinstance(asks, list):
+        raise Refused("%s: \"asks\" is a list of what its page asks for." % where)
+    for ask in asks:
+        if ask not in ASKS:
+            raise Refused("%s: it asks for %s, which a page cannot ask for (%s)." % (where, _text(str(ask), 40), ", ".join(ASKS)))
+    icon = given.get("icon")
+    return {"name": name, "label": _text(given.get("label"), 40) or name, "description": _text(given.get("description"), 200),
+            "icon": icon if icon in ICONS else "", "page": page, "asks": [ask for ask in ASKS if ask in asks]}
+
+
 def _read_code_entry(path, folder, kind):
     # type: (str, str, str) -> Dict[str, Any]
     where = kind + "/" + os.path.basename(path)
@@ -362,6 +414,15 @@ def code_hash(folder):
                 with open(os.path.join(place, name), "rb") as handle:
                     digest.update(handle.read())
                 digest.update(b"\0")
+    place = os.path.join(folder, "stations")
+    pages = []  # type: List[str]
+    for root, _, names in os.walk(place):
+        pages.extend(os.path.relpath(os.path.join(root, name), place).replace("\\", "/") for name in names)
+    for relative in sorted(pages, key=lambda text: text.encode("utf-8")):
+        digest.update(("stations/" + relative).encode("utf-8") + b"\0")
+        with open(os.path.join(place, *relative.split("/")), "rb") as handle:
+            digest.update(handle.read())
+        digest.update(b"\0")
     return digest.hexdigest()
 
 
@@ -477,16 +538,23 @@ def check(folder):
         if code and not manifest["code"]:
             raise Refused("It has code (%s/%s), but its manifest does not say so (\"permissions\": [\"code\"])."
                           % (kind, os.path.basename(code[0])))
+    if (found["stations"] or found["pages"]) and not manifest["code"]:
+        first = (found["stations"] + found["pages"])[0]
+        raise Refused("It has a page of its own (%s), but its manifest does not say so (\"permissions\": [\"code\"])."
+                      % os.path.relpath(first, folder).replace("\\", "/"))
     options = [read_option(path, folder) for path in found["sampling"] if not path.lower().endswith(CODE)]
     names = [option["name"] for option in options]
     if len(set(names)) != len(names):
-        raise Refused("Two of its sampling options have one name.")
+        raise Refused("Two of its sampling options have the same name.")
     steps = [read_step(path, folder) for path in found["adjust"] if not path.lower().endswith(CODE)]
     if len(set(step["name"] for step in steps)) != len(steps):
-        raise Refused("Two of its steps of Adjust have one name.")
+        raise Refused("Two of its Adjust steps have the same name.")
     tools = [read_tool(path, folder) for path in found["fix"] if not path.lower().endswith(CODE)]
     if len(set(tool["name"] for tool in tools)) != len(tools):
-        raise Refused("Two of its tools of Fix have one name.")
+        raise Refused("Two of its Fix tools have the same name.")
+    stations = [read_station(path, folder) for path in found["stations"]]
+    if len(set(station["name"] for station in stations)) != len(stations):
+        raise Refused("Two of its stations have one name.")
     templates = 0
     for path in found["mockups"]:
         if path.lower().endswith(".json"):
@@ -507,7 +575,8 @@ def check(folder):
             raise Refused("locales/%s is not a translation: it has no code or no text." % os.path.basename(path))
     return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(theme_files), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
-                                    "sampling": len(options), "adjust": len(steps), "fix": len(tools), "mockups": templates, "setups": len(found["setups"])})
+                                    "sampling": len(options), "adjust": len(steps), "fix": len(tools), "stations": len(stations), "mockups": templates,
+                                    "setups": len(found["setups"])}, stations=stations)
 
 
 def read_recipe(path):
@@ -542,7 +611,7 @@ def unpack(data, into):
             if name.startswith("/") or ":" in name or any(part in ("", ".", "..") for part in parts):
                 raise Refused("It has a file outside its own folder (%s)." % info.filename)
             if stat.S_ISLNK(info.external_attr >> 16):
-                raise Refused("It has a link in it (%s): links are not taken." % info.filename)
+                raise Refused("It contains a link (%s). Links are not imported." % info.filename)
             names.append(name)
         tops = set(name.split("/")[0] for name in names)
         prefix = ""
@@ -563,7 +632,7 @@ def unpack(data, into):
                         break
                     written += len(chunk)
                     if written > info.file_size:
-                        raise Refused("It is not what its own listing says it is (%s)." % info.filename)
+                        raise Refused("It does not match its own listing (%s)." % info.filename)
                     out.write(chunk)
     return root
 
@@ -755,7 +824,7 @@ class Addons(object):
                 try:
                     about = check(folder)
                     if about["id"] != addon_id:
-                        raise Refused("Its folder is %s, but its manifest says its id is %s." % (addon_id, about["id"]))
+                        raise Refused("Its folder is %s, but its manifest lists ID %s." % (addon_id, about["id"]))
                     about["problem"] = ""
                 except Refused as error:
                     about = {"id": addon_id, "name": addon_id, "version": "", "author": "", "url": "", "license": "",
@@ -800,7 +869,7 @@ class Addons(object):
                 folder = os.path.join(self.folder, addon_id)
                 about = check(folder)
                 if about["id"] != addon_id:
-                    raise Refused("Its folder is %s, but its manifest says its id is %s." % (addon_id, about["id"]))
+                    raise Refused("Its folder is %s, but its manifest lists ID %s." % (addon_id, about["id"]))
                 if about["code"] and state["trusted"].get(addon_id) != code_hash(folder):
                     if not trust:
                         raise NeedsTrust(TRUST % about["name"])
@@ -840,7 +909,7 @@ class Addons(object):
                 raise NeedsTrust(TRUST % staged[1]["name"])
             staged = self._staged.pop(token or "", None)
         if staged is None:
-            raise Refused("That add-on is not waiting any more: add it again.")
+            raise Refused("That add-on is no longer pending: add it again.")
         root, about = staged
         target = os.path.join(self.folder, about["id"])
         place = os.path.dirname(root)
@@ -852,7 +921,7 @@ class Addons(object):
                     try:
                         os.replace(target, old)
                     except OSError:
-                        raise Refused("The add-on that is there now is in use: switch it off, restart the app and add it again.")
+                        raise Refused("The existing add-on is in use: switch it off, restart the app and add it again.")
                 os.replace(root, target)
                 state = self._state()
                 state["on"] = [other for other in state["on"] if other != about["id"]] + [about["id"]]

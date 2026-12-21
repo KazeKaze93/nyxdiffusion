@@ -1293,7 +1293,9 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; adjust?: number; fix?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; adjust?: number; fix?: number; stations?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
+  /** The stations it brings, each a page of its own in a frame. */
+  stations?: AddonStationAbout[]
   /** It runs code of its own in the engine (its sampling options, its steps of Adjust). */
   code: boolean
   /** Its code, as it is now, was trusted. */
@@ -1304,6 +1306,26 @@ export interface Addon {
   problem: string
   on: boolean
   cover: boolean
+}
+
+/** What a station's page may ask the app for (addons.py ASKS). */
+export type StationAsk = 'pictures.picked' | 'picture.read' | 'picture.add' | 'notify'
+
+/** A station as its add-on describes it (stations/<name>.json). */
+export interface AddonStationAbout {
+  name: string
+  label: string
+  description: string
+  icon: string
+  page: string
+  asks: StationAsk[]
+}
+
+/** A station of an add-on that is on and trusted, as the rail shows it: `key` is `station:<add-on>:<name>`. */
+export interface AddonStation extends AddonStationAbout {
+  key: `station:${string}`
+  addon: string
+  addonName: string
 }
 
 /** What a mask can be found of: by the host's detectors, or by its background removal model. */

@@ -75,7 +75,7 @@ test('a version found: its notes, asked first, Later changes nothing, then insta
   await withShell(page, { checkFinds: true })
   await openUpdates(page)
   await page.getByRole('button', { name: 'Look now' }).click()
-  await expect(page.getByRole('status')).toHaveText('NyxDiffusion 0.2.0 is out.')
+  await expect(page.getByRole('status')).toHaveText('NyxDiffusion 0.2.0 is available.')
   const found = page.getByRole('region', { name: 'The new version' })
   await expect(found.getByRole('heading')).toHaveText('NyxDiffusion 0.2.0, 2026-12-20')
   await expect(found.getByText('Faster sheets.')).toBeVisible()

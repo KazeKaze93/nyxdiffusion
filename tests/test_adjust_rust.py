@@ -144,7 +144,7 @@ class Maker(object):
             if self.chance(0.5):
                 given["mode"] = self.pick(["mono", "colour", "Mono", "color", "", None, 1])
             if self.chance(0.5):
-                given["shape"] = self.pick(["dot", "line", "dots", "Family", None, 0])
+                given["shape"] = self.pick(["dot", "line", "dots", "Line", None, 0])
         elif name == "gradient_map":
             if self.chance(0.6):
                 given["amount"] = self.value()
@@ -172,7 +172,7 @@ class Maker(object):
             if self.chance(0.7):
                 given["lut"] = self.pick(["", "0123456789abcdef", "0123456789abcdef\n", "0123456789ABCDEF", "0123456789abcde", "nope", 5, None])
             if self.chance(0.5):
-                given["name"] = self.pick(["", "Video", "x" * 80, "x" * 81, 3, None])
+                given["name"] = self.pick(["", "Film", "x" * 80, "x" * 81, 3, None])
             if self.chance(0.5):
                 given["strength"] = self.value()
         if self.chance(0.04):
