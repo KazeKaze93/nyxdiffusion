@@ -86,7 +86,7 @@ class AddonsTest(unittest.TestCase):
     def test_a_whole_addon_is_added_and_used(self):
         staged = self.add(self.whole)
         self.assertIsNone(staged["replaces"])
-        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "fix": 0, "mockups": 0, "setups": 1})
+        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "fix": 0, "stations": 0, "mockups": 0, "setups": 1})
         listed = self.works.answer_addons()[1]["addons"]
         self.assertEqual([(item["id"], item["on"], item["cover"], item["problem"]) for item in listed], [("calm-things", True, True, "")])
         # The pack is known by the add-on and its file, never meeting a styles.csv of elsewhere.
@@ -634,6 +634,75 @@ INK_CODE = ("import numpy as np\n"
             "    if 'repaint' in ctx and ctx['words']:\n"
             "        image = ctx['repaint'](image, where, ctx['words'], settings['strength'])\n"
             "    return image\n")
+
+
+class StationAddonsTest(unittest.TestCase):
+    """Stage 5: stations of add-ons, a .json and its page, read and trusted with the code."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(dir=os.environ.get("NYXD_TEST_TMP"))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def make(self, files):
+        target = os.path.join(self.folder, "made-%d" % len(os.listdir(self.folder)))
+        for name, content in files.items():
+            path = os.path.join(target, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(content.encode("utf-8") if isinstance(content, str) else content)
+        return target
+
+    STATION = {"name": "board", "label": "Board", "description": "Copies a picked picture.", "icon": "grid",
+               "asks": ["notify", "pictures.picked"]}
+
+    def files(self, **more):
+        files = {addons.MANIFEST: manifest("board-kit", permissions=["code"]), "stations/board.json": json.dumps(self.STATION),
+                 "stations/board/index.html": "<p>hi</p>", "stations/board/js/app.js": "1"}
+        files.update(more)
+        return files
+
+    def test_read_and_counted(self):
+        about = addons.check(self.make(self.files()))
+        self.assertEqual(about["contents"]["stations"], 1)
+        self.assertEqual(about["stations"], [{"name": "board", "label": "Board", "description": "Copies a picked picture.", "icon": "grid",
+                                              "page": "index.html", "asks": ["pictures.picked", "notify"]}])
+        # An icon it does not know is none; asks twice, once, in ASKS's order; label from the name.
+        odd = dict(self.STATION, icon="rocket", asks=["notify", "notify"], label="")
+        about = addons.check(self.make(self.files(**{"stations/board.json": json.dumps(odd)})))
+        self.assertEqual((about["stations"][0]["icon"], about["stations"][0]["asks"], about["stations"][0]["label"]), ("", ["notify"], "board"))
+        # A page deeper in its folder.
+        deep = dict(self.STATION, page="a/b/start.htm")
+        about = addons.check(self.make(self.files(**{"stations/board.json": json.dumps(deep), "stations/board/a/b/start.htm": "x"})))
+        self.assertEqual(about["stations"][0]["page"], "a/b/start.htm")
+
+    def test_refused(self):
+        cases = {
+            "manifest does not say so": self.files(**{addons.MANIFEST: manifest("board-kit")}),
+            "is not there": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, page="none.html"))}),
+            "the .html of its folder": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, page="../board.json"))}),
+            "cannot ask for": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, asks=["files.write"]))}),
+            "a list of what": self.files(**{"stations/board.json": json.dumps(dict(self.STATION, asks="notify"))}),
+            "one name": self.files(**{"stations/two.json": json.dumps(self.STATION)}),
+            "may not have": self.files(**{"stations/board/run.exe": "x"}),
+            "may not have: stations/board/a/b/c/d/e/f/g.js": self.files(**{"stations/board/a/b/c/d/e/f/g.js": "x"}),
+        }
+        for why, files in cases.items():
+            with self.assertRaises(addons.Refused, msg=why) as caught:
+                addons.check(self.make(files))
+            self.assertIn(why, str(caught.exception))
+
+    def test_a_page_is_trusted_with_the_code(self):
+        folder = self.make(self.files())
+        before = addons.code_hash(folder)
+        with open(os.path.join(folder, "stations", "board", "js", "app.js"), "a") as handle:
+            handle.write("2")
+        self.assertNotEqual(addons.code_hash(folder), before)
+        # A file moved, its bytes the same: another page, asked about again.
+        moved = addons.code_hash(folder)
+        os.rename(os.path.join(folder, "stations", "board", "js", "app.js"), os.path.join(folder, "stations", "board", "js", "main.js"))
+        self.assertNotEqual(addons.code_hash(folder), moved)
+        bare = self.make({addons.MANIFEST: manifest("plain"), "cards/a.csv": PACK})
+        self.assertEqual(addons.code_hash(bare), addons.code_hash(self.make({addons.MANIFEST: manifest("plain")})))
 
 
 class FixToolAddonsTest(unittest.TestCase):
