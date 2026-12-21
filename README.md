@@ -8,7 +8,7 @@ Make a sheet of cheap drafts, pick the best, and spend the expensive passes only
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
-It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image and FLUX.2 klein today.
+It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein and Qwen-Image 2.1 today.
 
 ![A sheet of eight drafts with three picked, one of them finished and fixed, another lettered](docs/images/hero.jpg)
 
@@ -85,11 +85,11 @@ It is meant for any model family the engine can put together, not for one kind o
 |---|---|
 | System | Windows 10 or 11, 64-bit. On Linux the app can be built, untried; there is no macOS app |
 | Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD, Intel and the processor alone are not supported yet |
-| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image and FLUX.2 klein, less with their `.gguf` files |
+| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.2 klein and Qwen-Image 2.1, less with their `.gguf` files |
 | Driver | NVIDIA's 580 driver branch or newer |
 | Memory | 16 GB; 32 GB is better for the larger models |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
-| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image and FLUX.2 klein 4B and 9B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.2 klein 4B and 9B and Qwen-Image 2.1, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
 | Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for going over details after finishing. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
@@ -171,6 +171,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 steps, CFG 4.5, `euler`, `simple` |
   | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
   | FLUX.2 klein 4B and 9B | `qwen_3_4b...` for 4B, `qwen_3_8b...` for 9B (told by the header) | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
+  | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 steps, CFG 1, `euler`, `simple`; a file with `turbo` in its name: 8 steps |
 
   All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the form's schedule is not used with it.
 - **GGUF models.** A model of these families may also be a quantized `.gguf` file in `diffusion_models` (Q8_0, Q4_K and the like), told by its header the same way, with the same text encoder and VAE. It is loaded by city96's ComfyUI-GGUF: the form offers to install that loader (about 1 MB, into `Engine/gguf`), and the GGUF models join the list once it is there. A GGUF model is smaller on disk and in memory, not faster.
@@ -367,7 +368,7 @@ Every tool fits the picture to all the room it has: a small one is made larger, 
 | **Repaint** | NyxDiffusion's own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. |
 | **Extend** | NyxDiffusion's own: grow the picture on any side, and the model draws the new margins to fit what is there. |
 | **Redraw** | NyxDiffusion's own: the whole picture gone over again with new words, as several variants. |
-| **Change** | The picture changed as the words say (`make it night`, `a denim jacket instead of the sweater`) by an edit model that reads it: FLUX.2 klein, Qwen-Image-Edit or FLUX.1 Kontext, as several variants. On a 16 GB card one variant takes 7–9 s with klein 4B, 11–13 s with klein 9B, about 35 s with Kontext (fp8) and 60–85 s with Qwen-Image-Edit 2511 (int8), which keeps the rest of the picture best. `Other pictures` adds up to two pictures of the tray that the model reads beside it, picture 2 and 3 of the words (`put her in the room of picture 2`): klein and Kontext read them as more references, Qwen-Image-Edit as its second and third picture. Each other picture adds time: with two, klein 4B took 11 s, Kontext 65 s, Qwen-Image-Edit 128 s. `Character sheet` draws the character from the front, at three-quarters, from the side and from behind, then `Lay the views out as one sheet` puts the four side by side as a new picture: about 35 s with klein 9B, about 190 s with Qwen-Image-Edit. |
+| **Change** | The picture changed as the words say (`make it night`, `a denim jacket instead of the sweater`) by an edit model that reads it: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext, as several variants. On a 16 GB card one variant takes 7–9 s with klein 4B, 11–13 s with klein 9B, about 35 s with Kontext (fp8) and 60–85 s with Qwen-Image-Edit 2511 (int8), which keeps the rest of the picture best. `Other pictures` adds up to two pictures of the tray that the model reads beside it, picture 2 and 3 of the words (`put her in the room of picture 2`): klein and Kontext read them as more references, Qwen-Image-Edit as its second and third picture. Each other picture adds time: with two, klein 4B took 11 s, Kontext 65 s, Qwen-Image-Edit 128 s. `Character sheet` draws the character from the front, at three-quarters, from the side and from behind, then `Lay the views out as one sheet` puts the four side by side as a new picture: about 35 s with klein 9B, about 190 s with Qwen-Image-Edit. |
 | **Relight** | NyxDiffusion's own: a light set on a dial (side, height, colour, strength, light around) shown at once on the picture, with no model, and kept as a version. `Finish` then makes that light believable as several variants: by an edit model, which keeps the picture and lays the light on it, or by IC-Light, which draws the picture anew in that light (its own shadows and sunlit patches, an SD 1.5 look). On a 16 GB card one IC-Light variant takes about 7 s. `Add a light` adds up to two more lights, each from its own side with its own colour and strength (a warm key light and a cool rim light): an edit model is told all of them, and klein 9B lit a figure orange from the left and blue from the right in 9–21 s; IC-Light follows the first light and hardly shows the others. `Paint light` paints light on the picture by hand, in the colour of the light being set: the preview glows there, an edit model is told of the painted glow (klein 9B, 15 s), IC-Light starts from it (it may draw the scene anew around the light). With IC-Light's `fbc` file a `Background` is picked from the tray instead: the person is cut out and put on that picture, lit as it lights them (6–9 s). |
 | **Adjust** | NyxDiffusion's own: colour and tone with no model. See [Adjust](#adjust). |
 | **Frame** | Crop, straighten, turn and flip, with no model; `Fit the subject` puts a crop of the shape a site wants on the figure or face. |
@@ -653,11 +654,11 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 
 - Compose has no editing of packs.
 - Reference pictures: no style; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
-- Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image-Edit only, for editing). They are not listed.
+- Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image 2.1, and Qwen-Image-Edit for editing). They are not listed.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 5B and S2V, Wan Animate 2 and LTX-Video 0.9.x only; not the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, Wan VACE or AnimateDiff. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
-- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B; for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
 - The desktop app for Linux is built from this repository and was not tried on a real machine yet ([ROADMAP](docs/ROADMAP.md), wave 6); there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting

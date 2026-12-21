@@ -12,7 +12,7 @@ export const FLOOR = 10
 
 /** The model families that are diffusion transformers: no keeping apart, no LoRA for one part. */
 export const DIT = new Set(['anima', 'zimage', 'flux2klein'])
-export const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein') }
+export const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein'), qwenimage21: 'Qwen-Image 2.1' }
 export const familyName = (family: string) => FAMILY_NAMES[family] ?? family
 /** Families whose pictures `Part strength` breaks: not used with them (comfy._joint_regional). */
 export const NO_STRENGTH = new Set(['anima'])
