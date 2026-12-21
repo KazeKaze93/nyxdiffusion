@@ -62,13 +62,18 @@ export function sliceOf(names: string[], category: string, spec: string): string
 
 /** What a token draws, in one line under the words. `count` is how many cards it draws from,
  * null when the page could not work it out; `known` whether any pack has its category. */
-export function tokenLine(token: Token, known: boolean, count: number | null, shown: string): string {
-  if (!known) return t('No pack contains category {0}. Skipped.', token.category)
-  if (count === 0) return t('{0} No card in {1} matches. Skipped.', token.text, shown)
-  if (count === null) return t('{0} one card of {1} per picture.', token.text, shown)
+/** A line under the words: what it says, and whether its token is left out of the pictures
+ * (said first, so never behind "and n more", in any language). */
+export type TokenLine = { text: string; skipped: boolean }
+
+export function tokenLine(token: Token, known: boolean, count: number | null, shown: string): TokenLine {
+  if (!known) return { text: t('No pack contains category {0}. Skipped.', token.category), skipped: true }
+  if (count === 0) return { text: t('{0} No card in {1} matches. Skipped.', token.text, shown), skipped: true }
+  if (count === null) return { text: t('{0} one card of {1} per picture.', token.text, shown), skipped: false }
   const cards = t('one of {0} {0|card|cards} per picture', count)
-  if (token.spec) return `${token.text} ${cards}.`
-  return token.kind === 'sgd' ? t('{0} {1}, no repeats until all have been used.', token.text, cards) : t('{0} {1}, drawn anew for each.', token.text, cards)
+  if (token.spec) return { text: `${token.text} ${cards}.`, skipped: false }
+  const text = token.kind === 'sgd' ? t('{0} {1}, no repeats until all have been used.', token.text, cards) : t('{0} {1}, drawn anew for each.', token.text, cards)
+  return { text, skipped: false }
 }
 
 /** A variant, {a|b}, or a wildcard list, __name__, at the top of the words, as
@@ -163,13 +168,16 @@ export function listSize(name: string, lists: Record<string, number>): number | 
 
 /** What a variant or a list draws, in one line under the words. `lists` is null while the
  * page has not had them. */
-export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): string {
-  const missing = (name: string) =>
-    t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder')
+export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): TokenLine {
+  const missing = (name: string) => ({
+    text: t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder'),
+    skipped: true,
+  })
+  const line = (text: string) => ({ text, skipped: false })
   if (variant.kind === 'list') {
     const size = lists ? listSize(variant.name, lists) : null
     if (lists && size === null) return missing(variant.name)
-    return size === null ? t('{0} one line of {1} per picture.', variant.text, variant.name) : t('{0} one of {1} {1|line|lines} per picture.', variant.text, size)
+    return line(size === null ? t('{0} one line of {1} per picture.', variant.text, variant.name) : t('{0} one of {1} {1|line|lines} per picture.', variant.text, size))
   }
   let options = variant.options
   if (variant.list) {
@@ -180,6 +188,6 @@ export function variantLine(variant: Variant, lists: Record<string, number> | nu
   const high = variant.high < 0 ? options : Math.min(variant.high, options)
   const low = Math.min(variant.low, high)
   const many = low === high ? `${high}` : t('{0} to {1}', low, high)
-  if (low === 1 && high === 1) return t('{0} one of {1} per picture.', variant.text, options)
-  return t('{0} {1} of {2}, none twice, per picture.', variant.text, many, options)
+  if (low === 1 && high === 1) return line(t('{0} one of {1} per picture.', variant.text, options))
+  return line(t('{0} {1} of {2}, none twice, per picture.', variant.text, many, options))
 }
