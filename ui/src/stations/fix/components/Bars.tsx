@@ -4,6 +4,7 @@ import { api } from '@/stations/fix/api'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
+import { arrive } from '@/lib/motion'
 import {
   clearMarks,
   goOn,
@@ -116,7 +117,12 @@ export function VariantStrip() {
               seed === variant.seed && 'border-primary',
             )}
           >
-            <img src={api.imageUrl(session.session, `variant-${variant.seed}`, variant.seed)} alt="" className="h-full w-auto" />
+            <img
+              src={api.imageUrl(session.session, `variant-${variant.seed}`, variant.seed)}
+              alt=""
+              onLoad={(event) => arrive(event.currentTarget, `variant:${session.session}:${variant.seed}`)}
+              className="h-full w-auto"
+            />
             <span className="absolute left-1 top-1 rounded bg-background/85 px-1.5 text-[11px] tabular-nums">{variant.seed}</span>
             {variant.asymmetry !== null && (
               <span
@@ -142,7 +148,7 @@ export function VariantStrip() {
       })}
       {!run.done &&
         Array.from({ length: waiting }).map((_, i) => (
-          <div key={i} className="flex aspect-square h-full shrink-0 animate-pulse items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
+          <div key={i} className="flex aspect-square h-full shrink-0 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
             {i === 0 ? 'working…' : ''}
           </div>
         ))}
