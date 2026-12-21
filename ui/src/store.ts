@@ -179,6 +179,8 @@ interface State {
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
+  /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
+  fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
   instruct: (words: string, model: string, count: number, references?: string[], each?: string[]) => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
@@ -296,7 +298,7 @@ name`. */
 export type TileSize = 'S' | 'M' | 'L'
 
 /** The tools of the Fix station. */
-export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face'
+export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face' | `addon:${string}`
 
 /** How far each side of a picture grows, in its pixels. */
 export interface Sides {
@@ -404,9 +406,11 @@ const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<St
 }
 
 /** The tool Fix opens with: the one chosen, unless the setup hides it; then the first shown. */
-const shownTool = (tool: FixTool, setup: Setup | null | undefined): FixTool => {
+const shownTool = (tool: FixTool, setup: Setup | null | undefined, addons?: { tool: string }[]): FixTool => {
   const tools = shown('fixTools', setup) as FixTool[]
-  return tools.includes(tool) ? tool : (tools[0] ?? tool)
+  // A tool of an add-on stays while its add-on is on; the setup does not list those.
+  if (tool.startsWith('addon:') && addons?.some((entry) => entry.tool === tool)) return tool
+  return tools.includes(tool) ? tool : (tools[0] ?? (tool.startsWith('addon:') ? 'adjust' : tool))
 }
 
 /** The family of the model the next sheet is made with ('anima', 'zimage', 'flux2klein'), or ''
@@ -874,6 +878,19 @@ ${one.name}`, one])) } }))
       }
     },
 
+    fixAddon: async (tool, settings, words, strokes, count) => {
+      const id = get().fixing
+      if (!id) return null
+      try {
+        const { job } = await api.fixAddon({ id, tool, settings, words, strokes, count, seed: -1 })
+        started(job)
+        return job.id
+      } catch (error) {
+        fail(error)
+        return null
+      }
+    },
+
     instruct: async (words, model, count, references, each) => {
       const id = get().fixing
       if (!id) return null
@@ -965,7 +982,7 @@ ${one.name}`, one])) } }))
     },
     kept: 0,
 
-    openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup), viewing: null, error: '', notice: '' }),
+    openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons), viewing: null, error: '', notice: '' }),
 
     openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
     videoFirst: null,
@@ -987,7 +1004,7 @@ ${one.name}`, one])) } }))
       // Fix and Letter need a picture: the one in work, or the first of the tray.
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
-      if (id) set({ station, fixing: id, viewing: null, error: '', notice: '', ...(station === 'fix' ? { fixTool: shownTool(get().fixTool, get().options?.setup) } : {}) })
+      if (id) set({ station, fixing: id, viewing: null, error: '', notice: '', ...(station === 'fix' ? { fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons) } : {}) })
     },
 
     arrange: (place, parts) => get().setSetup(withPlace(get().options?.setup, place, parts)),
@@ -1377,7 +1394,7 @@ ${one.name}`, one])) } }))
         // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
         const request = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
-        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup) })
+        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded

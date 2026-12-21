@@ -4388,6 +4388,19 @@
   "The steps of add-ons gave back no picture of the same size.": "附加组件的步骤没有返回同样大小的图片。",
   "Two of its steps of Adjust have one name.": "它有两个调整步骤同名。",
   "step of Adjust": "调整步骤",
-  "steps of Adjust": "调整步骤"
+  "steps of Adjust": "调整步骤",
+  "{0} · {1} {1|variant|variants}": "{0} · {1} 个变体",
+  "{0} has variants you have not kept": "“{0}”有尚未保留的变体",
+  "Add-on": "附加组件",
+  "changed": "修改",
+  "Clear the spot": "清除涂抹",
+  "It runs the model: the engine must be running.": "它会运行模型：引擎必须在运行。",
+  "Paint over the spot the tool should work on": "涂抹工具要处理的地方",
+  "This tool’s add-on is not on any more.": "此工具的附加组件已不再开启。",
+  "Tool of an add-on": "附加组件的工具",
+  "Two of its tools of Fix have one name.": "它有两个修复工具同名。",
+  "What the tool is told to draw or do": "告诉工具要画什么或做什么",
+  "tool of Fix": "修复工具",
+  "tools of Fix": "修复工具"
  }
 }

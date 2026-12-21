@@ -147,6 +147,31 @@ def sampling_table():
     return table
 
 
+ADDON_TOOL_PREFIX = "addon:"
+
+
+class AddonToolSaid(RuntimeError):
+    """What a tool of Fix of an add-on did wrong, in the app's own words: said as it is."""
+
+
+def addon_fields(entry):
+    # type: (Dict[str, Any]) -> List[Dict[str, Any]]
+    """The settings of a step of Adjust or a tool of Fix of an add-on, as the page draws them:
+    [{"key", "label", "default", "kind" (number, bool or choice), and "min", "max", "whole" or
+    "choices"}]."""
+    fields = []
+    for key, (default, low, high) in entry["settings"].items():
+        field = {"key": key, "label": entry["labels"][key], "default": default}  # type: Dict[str, Any]
+        if isinstance(default, bool):
+            field["kind"] = "bool"
+        elif isinstance(default, str):
+            field.update(kind="choice", choices=low)
+        else:
+            field.update(kind="number", min=low, max=high, whole=isinstance(default, int))
+        fields.append(field)
+    return fields
+
+
 def carried(params):
     # type: (Dict[str, Any]) -> Dict[str, Any]
     """A version's params as a tool other than Adjust carries them into what it makes: without
@@ -805,7 +830,7 @@ class Works(object):
         params = dict(carried(pieces[0]["params"]))
         # What was this piece's own and not the collage's: its own words and cards, its regions,
         # what was done to it.
-        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "fixed", "regions", "imported", "like", "references", "controls"):
+        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "addon_tool", "fixed", "regions", "imported", "like", "references", "controls"):
             params.pop(key, None)
         words = collage.words_of([str(record["params"].get("prompt") or "") for record in pieces],
                                  str(behind["params"].get("prompt") or "") if behind is not None else "")
@@ -1232,6 +1257,8 @@ class Works(object):
                 self._turbo_after(job)
         if job.kind == "adjust":
             return self._run_adjust(job)
+        if job.kind == "addon_tool":
+            return self._run_addon_tool(job)
         if job.kind == "card_pictures":
             return self._run_card_pictures(job)
         if job.kind == "go_on":
@@ -1753,6 +1780,7 @@ class Works(object):
                      "sampling": sampling_table(),
                      # The steps of Adjust the add-ons that are on give, with their settings.
                      "adjustAddons": self.adjust_addons_table(),
+                     "fixAddons": self.fix_addons_table(),
                      # The wildcard lists for __name__ in the words, by name with their number of
                      # entries, and the folder the user puts their own .txt lists in.
                      "wildcards": {"folder": self.wildcard_folder,
@@ -4355,7 +4383,8 @@ class Works(object):
             if problems:
                 failed[addon_id] = " ".join(problems)
         sampling.set_added(added)
-        failed.update(self._load_addon_adjust())
+        for addon_id, why in list(self._load_addon_adjust().items()) + list(self._load_addon_fix().items()):
+            failed[addon_id] = (failed[addon_id] + " " + why) if failed.get(addon_id) else why
         self.addons.failed = failed
 
     def _load_addon_adjust(self):
@@ -4379,23 +4408,161 @@ class Works(object):
                     problems.append("Its code adjust/%s could not be loaded: %s" % (os.path.basename(step["code"]), error))
                     continue
                 added[addon_id + ":" + step["name"]] = dict(step, apply=code)
-                fields = []
-                for key, (default, low, high) in step["settings"].items():
-                    field = {"key": key, "label": step["labels"][key], "default": default}  # type: Dict[str, Any]
-                    if isinstance(default, bool):
-                        field["kind"] = "bool"
-                    elif isinstance(default, str):
-                        field.update(kind="choice", choices=low)
-                    else:
-                        field.update(kind="number", min=low, max=high, whole=isinstance(default, int))
-                    fields.append(field)
                 table.append({"op": adjust.ADDED_PREFIX + addon_id + ":" + step["name"], "label": step["label"],
-                              "description": step["description"], "addon": entry["label"], "fields": fields})
+                              "description": step["description"], "addon": entry["label"], "fields": addon_fields(step)})
             if problems:
                 failed[addon_id] = " ".join(problems)
         adjust.set_added(added)
         self._adjust_addons = table
         return failed
+
+    def _load_addon_fix(self):
+        # type: () -> Dict[str, str]
+        """Load the tools of Fix of the add-ons that are on, code only when it is trusted as it
+        is now; say why the others could not be loaded."""
+        loaded, failed, table = {}, {}, []  # type: Dict[str, Dict[str, Any]], Dict[str, str], List[Dict[str, Any]]
+        for entry in self.addons.fix():
+            addon_id = entry["addon"]
+            if entry.get("error"):
+                failed[addon_id] = entry["error"]
+                continue
+            if not entry["trusted"]:
+                failed[addon_id] = "Its code has changed since it was trusted: switch it off and on again to trust it as it is now."
+                continue
+            problems = []
+            for tool in entry["steps"]:
+                try:
+                    code = addons_load_code(tool["code"], addon_id, "run")
+                except Exception as error:
+                    problems.append("Its code fix/%s could not be loaded: %s" % (os.path.basename(tool["code"]), error))
+                    continue
+                key = ADDON_TOOL_PREFIX + addon_id + ":" + tool["name"]
+                loaded[key] = dict(tool, run=code)
+                table.append({"tool": key, "label": tool["label"], "description": tool["description"], "addon": entry["label"],
+                              "icon": tool["icon"], "mask": tool["mask"], "words": tool["words"], "model": tool["model"],
+                              "fields": addon_fields(tool)})
+            if problems:
+                failed[addon_id] = " ".join(problems)
+        self._fix_addons = loaded
+        self._fix_addons_table = table
+        return failed
+
+    def fix_addons_table(self):
+        # type: () -> List[Dict[str, Any]]
+        """The tools of Fix of the add-ons, as the page shows them: {"tool" ("addon:<id>:<name>"),
+        "label", "description", "addon" (its name), "icon", "mask", "words", "model", "fields"
+        (as adjust_addons_table's)}."""
+        return list(getattr(self, "_fix_addons_table", []))
+
+    def answer_fix_addon(self, body):
+        """A tool of Fix from an add-on on a picked picture: body["id"], body["tool"]
+        ("addon:<id>:<name>"), body["settings"], body["words"] (when the tool asks for words),
+        body["strokes"] and body["mask"] (the spot, when it takes one, as Repaint has them),
+        body["count"] (1 to 4) pictures from body["seed"] on. What it makes are variants, as
+        Repaint's are, until one is chosen (answer_promote)."""
+        body = body if isinstance(body, dict) else {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        tool = getattr(self, "_fix_addons", {}).get(str(body.get("tool") or ""))
+        if tool is None:
+            return 404, {"error": "That tool of an add-on is not here any more: switch the add-on on again."}
+        given = body.get("settings")
+        try:
+            settings = adjust._clean_added(tool["label"], tool["settings"], tool["labels"])(given if isinstance(given, dict) else {})
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        words = body.get("words") if tool["words"] and isinstance(body.get("words"), str) else ""
+        strokes = clean_strokes(body.get("strokes"), record["width"], record["height"]) if tool["mask"] else []
+        drawn = segment.from_data_url(body.get("mask"), (record["width"], record["height"])) if tool["mask"] else None
+        if tool["mask"] and not strokes and drawn is None:
+            return 400, {"error": "Paint over the spot first."}
+
+        def whole(key, default, low, high):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            return int(round(max(low, min(high, value))))
+
+        seed = whole("seed", -1, -1, 2 ** 32 - 1)
+        request = {"picture": picture_id, "source": source, "tool": body["tool"], "label": tool["label"], "settings": settings,
+                   "words": words[:MAX_TEXT], "strokes": strokes, "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+        if drawn is not None:
+            request["mask"] = body["mask"]
+        # The variants of an earlier try that were not chosen make way for the new ones.
+        self.library.drop_variants(picture_id)
+        return 200, {"job": self.queue.submit("addon_tool", request, whole("count", 1, 1, 4))}
+
+    def _run_addon_tool(self, job):
+        # type: (Job) -> None
+        import numpy as np
+
+        request = job.request
+        if not self._carry_on(request["source"], lambda: job.stop):
+            return
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        tool = getattr(self, "_fix_addons", {}).get(request["tool"])
+        if tool is None:
+            raise RuntimeError("That tool of an add-on is not here any more: switch the add-on on again.")
+        rgb = image.convert("RGB")
+        spot = None
+        if tool["mask"]:
+            area = canvas.spot_with_colours(rgb.size, request["strokes"], [])
+            drawn = segment.from_data_url(request.get("mask"), rgb.size)
+            if drawn is not None:
+                area = ImageChops.lighter(area, drawn)
+            spot = np.asarray(area.convert("L")) > 127
+        plane = np.asarray(rgb, dtype=np.float32) / 255.0
+        label = tool["label"]
+
+        def picture_of(given):
+            made = np.asarray(given) if given is not None else None
+            if made is None or made.shape != plane.shape:
+                raise AddonToolSaid("%s (of an add-on) gave back no picture of the same size." % label)
+            made = np.clip(np.nan_to_num(made.astype(np.float32)), 0.0, 1.0)
+            return Image.fromarray((made * 255.0 + 0.5).astype(np.uint8), "RGB")
+
+        for index in range(job.total):
+            if job.stop:
+                return
+            seed = request["seed"] + index
+            ctx = {"seed": seed, "words": request["words"], "index": index, "stopped": lambda: bool(job.stop)}  # type: Dict[str, Any]
+            if tool["model"]:
+                def repaint(given, area, words, strength, seed=None, _seed=seed):
+                    # The host's pass over the white of `area`, as Repaint makes it, with the
+                    # picture's own negative and settings.
+                    picture = picture_of(given)
+                    where = np.asarray(area, dtype=bool)
+                    if where.shape != plane.shape[:2]:
+                        raise AddonToolSaid("%s (of an add-on) asked to repaint a spot not of the picture's size." % label)
+                    how = {"prompt": str(words), "negative": str(record["params"].get("negative") or ""),
+                           "strength": max(0.0, min(1.0, float(strength))), "seed": int(_seed if seed is None else seed)}
+                    out, _ = self.host.repaint(picture, Image.fromarray(where.astype(np.uint8) * 255, "L"), record["params"], how)
+                    return np.asarray(out.convert("RGB"), dtype=np.float32) / 255.0
+                ctx["repaint"] = repaint
+            try:
+                made = tool["run"](plane.copy(), None if spot is None else spot.copy(), dict(request["settings"]), ctx)
+            except AddonToolSaid:
+                raise
+            except Exception as error:
+                if job.stop:
+                    return
+                raise RuntimeError("%s (of an add-on) failed: %s" % (label, error))
+            out = picture_of(made)
+            if job.stop:
+                return  # given up half-way: not kept
+            done = {"tool": request["tool"], "label": label, "settings": request["settings"], "seed": seed}
+            if request["words"]:
+                done["words"] = request["words"]
+            variant = self.library.add(out, dict(carried(record["params"]), addon_tool=done), record["sheet"], "",
+                                       parent=request["picture"], kind="variant", made_from=request["source"])
+            job.pictures.append(variant["id"])
+            job.done += 1
 
     def adjust_addons_table(self):
         # type: () -> List[Dict[str, Any]]
@@ -4791,7 +4958,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),
