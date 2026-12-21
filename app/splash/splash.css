@@ -152,53 +152,6 @@ input[type='checkbox'] {
   accent-color: hsl(var(--primary));
 }
 
-.sources {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sources .choice {
-  align-items: flex-start;
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--sunken));
-  cursor: pointer;
-  transition: border-color var(--duration-quick) var(--ease-out);
-}
-
-.sources .choice:hover {
-  border-color: hsl(var(--input));
-}
-
-.sources input[type='checkbox'] {
-  margin-top: 2px;
-  flex: none;
-}
-
-.sources .what {
-  display: grid;
-  min-width: 0;
-}
-
-.sources .kind {
-  font-weight: 600;
-}
-
-.sources .path {
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  word-break: break-all;
-}
-
-.sources .choice:has(input:not(:checked)) .what {
-  opacity: 0.55;
-}
-
 .row {
   display: flex;
   gap: 8px;
@@ -851,6 +804,394 @@ body.wide #report {
 :root[data-motion='none'] *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* The first start fills the window: a picture on the left (45%), the
+ * choices on the right, no card around them. */
+body.first main {
+  max-width: none;
+  height: 100%;
+  padding: 0;
+}
+
+body.first header {
+  display: none;
+}
+
+section.setup {
+  display: grid;
+  grid-template-columns: 45fr 55fr;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: hsl(var(--background));
+  box-shadow: none;
+}
+
+.art {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  background: hsl(var(--sunken));
+}
+
+.art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+}
+
+/* The morning's right edge fades into the form's light grey: it is kept in view when the column
+ * is narrower than the picture. */
+.art .day {
+  display: none;
+  object-position: 100% 50%;
+}
+
+[data-theme='light'] .art .day {
+  display: block;
+}
+
+[data-theme='light'] .art .night {
+  display: none;
+}
+
+.art figcaption {
+  position: absolute;
+  left: 28px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+
+.art .mark {
+  width: 22px;
+  height: 22px;
+  fill: #fff;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6));
+}
+
+.setup-side {
+  overflow-y: auto;
+  display: flex;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--input)) transparent;
+}
+
+.setup-form {
+  width: 100%;
+  max-width: 576px;
+  font-size: 14px;
+  margin: auto;
+  padding: 48px 48px 40px;
+}
+
+h2.welcome {
+  margin: 0 0 8px;
+  font: 600 28px/1.2 var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+.setup .lead {
+  margin: 0 0 32px;
+  font-size: 14px;
+}
+
+.setup .field {
+  margin-bottom: 26px;
+}
+
+.setup .label {
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.setup .hint,
+.setup .error,
+.facts,
+.picker-list,
+button.link {
+  font-size: 13px;
+}
+
+/* The app's own list over a hidden <select>. */
+.picker {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: 1px solid hsl(var(--input));
+  background: hsl(var(--sunken));
+  color: hsl(var(--foreground));
+  text-align: left;
+}
+
+.picker-button:hover {
+  border-color: hsl(var(--muted-foreground));
+}
+
+.picker-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker .chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: hsl(var(--muted-foreground));
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+.picker.open .chevron {
+  transform: rotate(180deg);
+}
+
+.picker-list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--raised));
+  box-shadow: var(--elevation-2);
+}
+
+.picker-list li {
+  padding: 7px 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.picker-list li.active {
+  background: hsl(var(--accent));
+}
+
+.picker-list li[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.setup .row {
+  margin-top: 0;
+}
+
+.setup .row button.quiet {
+  height: 36px;
+}
+
+/* A check that weighs less than the one action of the page: the foreground's colour, not the
+ * accent's. */
+.check input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid hsl(var(--input));
+  border-radius: 4px;
+  background: hsl(var(--sunken));
+  cursor: pointer;
+}
+
+.check input[type='checkbox']:checked {
+  border-color: hsl(var(--foreground));
+  background: hsl(var(--foreground));
+}
+
+.check input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 4px;
+  height: 8px;
+  border: solid hsl(var(--background));
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.sources {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.sources .choice {
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color var(--duration-quick) var(--ease-out);
+}
+
+.sources .choice:hover {
+  border-color: hsl(var(--input));
+}
+
+/* A chosen install stands out by its surface too, not only by its check. */
+.sources .choice:has(input:checked) {
+  border-color: hsl(var(--input));
+  background: hsl(var(--raised));
+}
+
+.sources input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.sources .what {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sources .kind {
+  font-weight: 600;
+}
+
+.sources .gives {
+  color: hsl(var(--foreground) / 0.8);
+  font-size: 13px;
+}
+
+.sources .path {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  word-break: break-all;
+}
+
+button.link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: hsl(var(--muted-foreground));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button.link:hover {
+  color: hsl(var(--foreground));
+}
+
+#old-field .row {
+  margin-top: 8px;
+}
+
+details.more {
+  margin: 0 0 22px;
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 14px;
+}
+
+details.more summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+}
+
+details.more summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Lucide's chevron-right, turned down when open. */
+details.more summary svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+details.more[open] summary svg {
+  transform: rotate(90deg);
+}
+
+details.more summary:hover {
+  color: hsl(var(--foreground));
+}
+
+details.more p {
+  margin: 10px 0 0;
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+}
+
+.facts {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 20px;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 12px;
+}
+
+.facts dt {
+  color: hsl(var(--muted-foreground));
+}
+
+.facts dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.hint.warn {
+  margin: -8px 0 16px;
+  color: hsl(var(--warning, var(--destructive)));
+}
+
+button.primary.wide {
+  width: 100%;
+  height: 44px;
+  font-size: 14px;
+}
+
+.setup .error {
+  margin: 0 0 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
