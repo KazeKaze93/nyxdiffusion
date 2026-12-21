@@ -58,6 +58,11 @@ LIMITS = {
     # Pictures made together in one pass of the model, where the host can (nyxdiffusion.batching).
     "batch": (1, 8),
 }
+# How the model is sampled, set beside the CFG (absent: as the model file has it): "shift" for
+# the flow models that take one (comfy.SHIFTS), "prediction" for an SD 1.x or SDXL checkpoint
+# whose file does not say it is v-pred (eps, v, or v with zero terminal SNR).
+SHIFT_LIMITS = (0.01, 20.0)
+PREDICTIONS = ("eps", "v", "vz")
 # Finishing a picked picture: enlarge it, then go over it with the model.
 # "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
 # "steps": what was set by hand for the steps of detailing (detail.clean_steps).
@@ -437,6 +442,11 @@ class Works(object):
         # panorama ("across"). The engine checks the checkpoint.
         if given.get("seamless") is True or given.get("seamless") == "across":
             request["seamless"] = given["seamless"]
+        shift = given.get("shift")
+        if isinstance(shift, (int, float)) and not isinstance(shift, bool) and shift == shift and shift > 0:
+            request["shift"] = float(max(SHIFT_LIMITS[0], min(SHIFT_LIMITS[1], shift)))
+        if given.get("prediction") in PREDICTIONS:
+            request["prediction"] = given["prediction"]
         # The recipe the form was set from: its pictures are shown on the recipe's card.
         if isinstance(given.get("recipe"), str) and re.match(r"^[0-9a-f]{32}\Z", given["recipe"]):
             request["recipe"] = given["recipe"]

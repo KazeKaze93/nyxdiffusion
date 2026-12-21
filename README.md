@@ -274,6 +274,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 
   What the model or the request cannot take (FreeU, SAG and PAG on a diffusion transformer, SAG and PAG with regions) is not offered. An add-on can bring more.
 - **Clip skip** and a **VAE** in place of the checkpoint's own, both kept in the picture's text.
+- **Shift** for Anima and Z-Image, and **v-pred** (with or without zero terminal SNR) for an SD 1.5 or SDXL checkpoint whose file does not say it is one: set in the request (the page's field is to come), kept in recipes.
 - **The prompt**: the A1111 family's syntax works: `[a:b:when]`, `[a|b]`, weights, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)`, which takes the thing away (NegPiP).
 - **Show the sheet half-way**, on Pick (on by default): each picture shown at half of its steps, then carried on in the background, for the samplers that allow it. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 - **Pictures at once**, in the sheet's form: several pictures of the sheet made in one pass of the model, each the picture its seed gives alone. Words drawn for each picture, references, guides, regions, Turbo and transparent pictures go one picture at a time, and the form says why. A batch shown half-way is carried on one picture at a time, each to the picture its seed gives alone. A pass the card has no memory for is made again with half as many.
