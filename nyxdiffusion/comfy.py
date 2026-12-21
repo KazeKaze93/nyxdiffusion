@@ -1440,6 +1440,9 @@ class ComfyHost(Host):
     def transparent(self):
         return self._layer_files() is not None
 
+    def sample_settings(self):
+        return {"shifts": dict(SHIFTS), "prediction": True}
+
     def faces(self):
         # The model's own attention reads the face (_like): SD and SDXL checkpoints, inside ComfyUI.
         return _node_mappings() is not None

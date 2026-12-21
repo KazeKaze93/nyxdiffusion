@@ -1788,6 +1788,8 @@ class Works(object):
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
                      "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),
+                     # The shift of the flow families that take one, and whether a checkpoint's prediction can be set.
+                     "sampledAs": host.sample_settings(),
                      # The sampling options, their settings and limits (sampling_table).
                      "sampling": sampling_table(),
                      # The steps of Adjust the add-ons that are on give, with their settings.

@@ -4451,6 +4451,18 @@
   "Fix tool": "инструмент Fix",
   "Extract": "Извлечь",
   "It has a page of its own ({0}), but its manifest does not say so (\"permissions\": [\"code\"]).": "В нём есть своя страница ({0}), но в манифесте это не указано (\"permissions\": [\"code\"]).",
-  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "Примерно на треть быстрее на любой модели; сцена остаётся, мелкие детали меняются. nyx_nai, 25 шагов, Euler a: на 36% быстрее (DeepCache — 23%). Anima, 30 шагов: на 38% быстрее (EasyCache — 50%, но меняет картинку вдвое сильнее). Больший рост окна быстрее, но меняет больше. Только ComfyUI."
+  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "Примерно на треть быстрее на любой модели; сцена остаётся, мелкие детали меняются. nyx_nai, 25 шагов, Euler a: на 36% быстрее (DeepCache — 23%). Anima, 30 шагов: на 38% быстрее (EasyCache — 50%, но меняет картинку вдвое сильнее). Больший рост окна быстрее, но меняет больше. Только ComfyUI.",
+  "Anima and Z-Image": "Anima и Z-Image",
+  "As its file says": "Как указано в файле",
+  "Higher spends more steps on composition and less on fine detail; lower the reverse. Most pictures need the model's own; try a little higher for large sizes.": "Выше: больше шагов на композицию и меньше на мелкие детали; ниже наоборот. Большинству картинок подходит собственное значение модели; для больших размеров попробуйте чуть выше.",
+  "How long a flow model (Anima, Z-Image) stays on the large shapes before the details; empty uses the model's own.": "Как долго flow-модель (Anima, Z-Image) работает над крупными формами, прежде чем перейти к деталям; пусто: собственное значение модели.",
+  "Leave it to the file. A v-pred checkpoint whose file does not say so draws grey or burnt pictures: set v-pred, with zero terminal SNR if its page asks for it. Set on an ordinary checkpoint, it ruins the picture.": "Оставьте как в файле. v-pred чекпоинт, в файле которого это не указано, рисует серые или пережжённые картинки: выберите v-pred, с zero terminal SNR, если этого просит его страница. На обычном чекпоинте это портит картинку.",
+  "Prediction": "Предсказание",
+  "SD 1.5 and SDXL checkpoints whose file does not say": "Чекпоинты SD 1.5 и SDXL, в файле которых это не указано",
+  "Shift": "Shift",
+  "Shift (empty: the model’s)": "Shift (пусто: как у модели)",
+  "shift {0}": "shift {0}",
+  "v-pred, zero terminal SNR": "v-pred, zero terminal SNR",
+  "What the checkpoint was trained to predict, when its file does not say.": "Что чекпоинт научен предсказывать, если в его файле это не указано."
  }
 }

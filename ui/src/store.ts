@@ -1844,6 +1844,9 @@ ${one.name}`, one])) } }))
         source = t('{0}’s own settings', shortName(next))
       }
       let after: SheetRequest = { ...request, ...values, model }
+      // A shift or a prediction the model picked does not take is left behind with the model before.
+      if (options.sampledAs?.shifts[family?.family ?? ''] === undefined) delete after.shift
+      if (family) delete after.prediction
       const notices: string[] = []
       const changed = changesLine(request, after)
       if (changed) notices.push(t('{0} taken: {1}.', source, changed))
@@ -1859,7 +1862,11 @@ ${one.name}`, one])) } }))
         after = { ...after, sampling: without(after.sampling, dropped.map((option) => option.name)) }
         notices.push(droppedNotice(dropped, options, next))
       }
-      if (!notices.length) return get().setRequest({ model })
+      if (!notices.length) {
+        set({ request: after })
+        if (model !== request.model) void get().loadReferences()
+        return
+      }
       const notice = notices.join(' ')
       const run = () => {
         const now = get().request
@@ -1875,6 +1882,8 @@ ${one.name}`, one])) } }))
           switch: request.switch,
           mix: request.mix,
           sampling: request.sampling,
+          shift: request.shift,
+          prediction: request.prediction,
         })
         set({ notice: '', noticeUndo: null })
       }

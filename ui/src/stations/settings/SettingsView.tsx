@@ -43,6 +43,8 @@ const names = (): Record<string, [string, string]> => ({
   height: [t('Height'), ''],
   steps: [t('Steps'), ''],
   cfg: ['CFG', ''],
+  shift: [t('Shift (empty: the model’s)'), t('Anima and Z-Image')],
+  prediction: [t('Prediction'), t('SD 1.5 and SDXL checkpoints whose file does not say')],
   sampler: [t('Sampler'), ''],
   scheduler: [t('Schedule'), ''],
   seed: [t('Seed (-1: random)'), ''],

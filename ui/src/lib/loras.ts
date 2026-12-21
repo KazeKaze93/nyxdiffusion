@@ -1,5 +1,6 @@
 import type { CheckpointDefaults, LoraChip, ModelEntry, Options, SheetRequest } from '@/types'
 import { regionsWords } from '@/lib/regions'
+import { predictionWords } from '@/lib/sampling'
 import { t } from '@/lib/i18n'
 
 /* LoRAs as chips (handoff 15b §4), the lines and bases models are made for (§3.3), a
@@ -341,6 +342,8 @@ export function settingsSentence(request: SheetRequest, loaded: string, regionCo
     `${request.width} × ${request.height}`,
     t('{0} {0|step|steps}', request.steps),
     `CFG ${request.cfg}`,
+    request.shift ? t('shift {0}', request.shift) : '',
+    request.prediction ? predictionWords(request.prediction) : '',
     request.sampler,
     request.regions ? regionsWords(request.regions, false) : regionCount ? t('regions {0}', regionCount) : '',
     secondModelWords(request),

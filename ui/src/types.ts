@@ -58,6 +58,10 @@ export interface SheetRequest {
   clipSkip?: number
   /** The VAE file used in place of the checkpoint's own; '' or absent: its own. */
   vae?: string
+  /** The shift of a flow model of `options.sampledAs.shifts`; absent: the model's own. */
+  shift?: number
+  /** How an SD 1.x or SDXL checkpoint is sampled (v with zero terminal SNR: 'vz'); absent: as its file says. */
+  prediction?: 'eps' | 'v' | 'vz'
   /** The pictures with a transparent background (LayerDiffuse, SDXL): only where options.transparent. */
   transparent?: boolean
   /** A picture that tiles: its edges wrap round, or with 'across' its left and right only (a 360°
@@ -589,6 +593,8 @@ export interface Options {
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
   modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number }>
+  /** The families whose shift a request can set, with the model's own, and whether a checkpoint's prediction can be set. */
+  sampledAs?: { shifts: Record<string, number>; prediction: boolean }
   /** A checkpoint's own settings from its note, under the host's name for it. */
   checkpointDefaults?: Record<string, CheckpointDefaults>
   /** The line of models each checkpoint belongs to, where its note or its files say it. */
