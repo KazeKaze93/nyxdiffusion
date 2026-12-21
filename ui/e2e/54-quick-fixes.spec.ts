@@ -35,6 +35,12 @@ test('remark 14: a click beside the picture closes the large view; on the pictur
   await page.locator('.tile-box').first().locator('[data-tile]').dblclick()
   const large = page.getByRole('dialog', { name: 'Picture, large' })
   await expect(large).toBeVisible()
+  // The double click that opened it (Library opens on the first click) leaves it open.
+  await page.keyboard.press('Escape')
+  await goTo(page, 'Library')
+  await page.locator('[data-found]').first().dblclick()
+  await expect(large).toBeVisible()
+  await page.waitForTimeout(500)
   const picture = large.locator('img').first()
   await picture.click()
   await expect(large).toBeVisible()

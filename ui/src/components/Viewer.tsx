@@ -503,6 +503,8 @@ export function Viewer() {
   const drag = useRef<{ x: number; y: number; lens: Lens } | null>(null)
   // Where the last press began: a click that did not move closes the view on the backdrop.
   const press = useRef<{ x: number; y: number } | null>(null)
+  // When the view opened: the second click of the double click that opened it is not a click beside the picture.
+  const openedAt = useRef(performance.now())
   const id = viewing ? viewing.ids[viewing.index] : null
   const versions = useStore((state) => (id ? state.versions[id] : undefined))
   useClosing(made, () => setMade(false), madeInside)
@@ -720,6 +722,7 @@ export function Viewer() {
         const from = press.current
         const moved = !from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 4
         const target = event.target as HTMLElement
+        if (event.detail > 1 || performance.now() - openedAt.current < 400) return
         if (moved || paired || split || target.closest('img, canvas, video, button, a, input, [data-panel]')) return
         view(null)
       }}
