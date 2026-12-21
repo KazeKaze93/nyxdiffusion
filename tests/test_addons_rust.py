@@ -640,6 +640,49 @@ class KeepTest(Both):
                            "sampling/o.json": json.dumps({"name": "coded", "code": "../patch.py"})}), "code by a path")
         self.assertTrue(self.remove({"id": "code-pack"})["gone"])
 
+    def test_steps_of_adjust_need_code_and_trust(self):
+        """Stage 3: steps of Adjust, each a .json naming its .py, under the code permission."""
+        self.start()
+        step = {"name": "posterise", "label": "Posterise", "code": "p.py",
+                "settings": {"levels": {"default": 0, "min": 0, "max": 16}, "soft": {"default": 0.5, "min": 0, "max": 1.5},
+                             "mono_one": {"default": False}, "mode": {"default": "a", "choices": ["a", "b"], "label": "  The   mode "}}}
+        coded = "def apply(image, settings, ctx):\n    return image\n"
+        files = {MANIFEST: manifest("tone-kit", name="Tone kit", permissions=["code"]), "adjust/p.py": coded,
+                 "adjust/posterise.json": json.dumps(step), "sampling/patch.py": CODE,
+                 "sampling/o.json": json.dumps({"name": "coded", "code": "patch.py"})}
+        tokens = self.stage(zipped(files))
+        self.confirm(tokens)
+        self.confirm(tokens, trust=True)
+        self.listed()
+        for folder in (self.engine_folder, self.server_folder):
+            with io.open(os.path.join(folder, "addons", "tone-kit", "adjust", "p.py"), "a", encoding="utf-8") as handle:
+                handle.write("# changed\n")
+        self.switch({"id": "tone-kit", "on": False})
+        self.switch({"id": "tone-kit", "on": True})
+        self.switch({"id": "tone-kit", "on": True, "trust": True})
+        wrong = {
+            "without permission": ({MANIFEST: manifest("sly-steps"), "adjust/p.py": coded, "adjust/s.json": json.dumps(step)}),
+            "code not there": ({MANIFEST: manifest("no-code", permissions=["code"]), "adjust/s.json": json.dumps(step)}),
+            "code by a path": ({MANIFEST: manifest("path-steps", permissions=["code"]), "adjust/p.py": coded,
+                                "adjust/s.json": json.dumps(dict(step, code="..\\p.py"))}),
+            "no code named": ({MANIFEST: manifest("unnamed", permissions=["code"]), "adjust/s.json": json.dumps({"name": "a"})}),
+            "bad name": ({MANIFEST: manifest("bad-name", permissions=["code"]), "adjust/p.py": coded,
+                          "adjust/s.json": json.dumps(dict(step, name="-a"))}),
+            "two of one name": ({MANIFEST: manifest("twice", permissions=["code"]), "adjust/p.py": coded,
+                                 "adjust/a.json": json.dumps(step), "adjust/b.json": json.dumps(step)}),
+            "bad setting": ({MANIFEST: manifest("bad-set", permissions=["code"]), "adjust/p.py": coded,
+                             "adjust/s.json": json.dumps(dict(step, settings={"x": {"default": 3, "min": 0, "max": 1}}))}),
+            "not json": ({MANIFEST: manifest("broken", permissions=["code"]), "adjust/p.py": coded, "adjust/s.json": "["}),
+            "not an object": ({MANIFEST: manifest("listy", permissions=["code"]), "adjust/p.py": coded, "adjust/s.json": "[1]"}),
+            "a file of another kind": ({MANIFEST: manifest("odd", permissions=["code"]), "adjust/p.py": coded,
+                                        "adjust/s.json": json.dumps(step), "adjust/x.txt": "x"}),
+            "nested": ({MANIFEST: manifest("nested", permissions=["code"]), "adjust/in/p.py": coded}),
+        }
+        for name, files in wrong.items():
+            got = self.stage(zipped(files), name)
+            if got:
+                self.cancel(got)
+
     def test_failed_says_what_the_engine_says(self):
         """An add-on whose sampling option names a node this ComfyUI has not: the engine says
         why it could not be loaded; the server lists the engine's words."""

@@ -242,6 +242,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     if shared.edits.watched() {
         watch_edits(&shared);
     }
+    adjust::set_added(shared.addons.adjust_steps());
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -1770,6 +1771,8 @@ async fn addons_failed(shared: &Shared) -> serde_json::Map<String, Value> {
 
 /// The engine is told the add-ons changed: it loads their sampling options and code again.
 async fn addons_changed(shared: &Shared) {
+    let store = shared.addons.clone();
+    adjust::set_added(on_files(move || store.adjust_steps()).await);
     let _ = ask_engine(shared, axum::http::Method::POST, "/worker/addons/changed", Some(json!({})), std::time::Duration::from_secs(60)).await;
 }
 
@@ -2266,15 +2269,21 @@ fn adjust_target(library: &library::Library, given: &serde_json::Map<String, Val
 }
 
 /// `_graded`: a new version of a tray picture, its version `source` with a checked stack on it
-/// at full size. None when the version is gone.
-fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, record: &serde_json::Map<String, Value>, source: &str, stack: &Value, look: &str) -> Result<Option<serde_json::Map<String, Value>>, library::Trouble> {
-    let Some(version) = library.record(source)? else { return Ok(None) };
-    let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(None) };
-    let Some(opened) = pictures::open(&data) else { return Ok(None) };
+/// at full size. Ok(None) when the version is gone; Err with the sentence when the stack could
+/// not be put on (a step of an add-on that failed). `run`: the engine's steps of add-ons.
+#[allow(clippy::too_many_arguments)]
+fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, record: &serde_json::Map<String, Value>, source: &str, stack: &Value, look: &str, run: grade::AddonRun) -> Result<Result<Option<serde_json::Map<String, Value>>, String>, library::Trouble> {
+    let Some(version) = library.record(source)? else { return Ok(Ok(None)) };
+    let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(Ok(None)) };
+    let Some(opened) = pictures::open(&data) else { return Ok(Ok(None)) };
     let text = opened.texts.get("parameters").unwrap_or("").to_string();
     let seed = version.get("params").and_then(|params| params.get("seed"));
     let depth = if grade::needs_depth(stack) { depth_map(library.folder(), source) } else { None };
-    let Ok(made) = grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts, depth) else { return Ok(None) };
+    let made = match grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts, depth, Some(run)) {
+        Ok(made) => made,
+        Err(grade::Refused(why)) if !grade::added_on(stack).is_empty() => return Ok(Err(why)),
+        Err(_) => return Ok(Ok(None)),
+    };
     let mut grade = serde_json::Map::new();
     grade.insert("from".into(), json!(source));
     grade.insert("stack".into(), stack.clone());
@@ -2287,7 +2296,7 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let sheet = importing::text_or_empty(record.get("sheet"));
     let parent = importing::text_or_empty(record.get("id"));
     let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source };
-    library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(Some)
+    library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
 /// An id that can only name a file in the library's folder.
@@ -2394,11 +2403,37 @@ async fn adjust_focus(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     answered(if answer.get("error").is_some() { 500 } else { 200 }, answer)
 }
 
+/// The steps of add-ons in a stack, put on by the engine (`/worker/adjust/addon`): the float
+/// picture after Adjust's own steps is sent as little-endian f32 in base64 and comes back so.
+/// Called from the library's blocking work, so it waits on the engine there.
+fn addon_runner(shared: &Shared) -> impl Fn(&cv::Mat, &[Value], &grade::Ctx) -> Result<cv::Mat, String> + Send + Sync + 'static {
+    use base64::Engine;
+    let shared = shared.clone();
+    let handle = tokio::runtime::Handle::current();
+    move |plane, steps, ctx| {
+        let bytes: Vec<u8> = plane.data.iter().flat_map(|value| value.to_le_bytes()).collect();
+        let body = json!({"plane": base64::engine::general_purpose::STANDARD.encode(bytes), "w": plane.w, "h": plane.h, "steps": steps,
+                          "seed": ctx.seed, "full": [ctx.full.0, ctx.full.1], "scale": ctx.scale});
+        let wait = std::time::Duration::from_secs(600);
+        let answer = handle.block_on(ask_engine(&shared, axum::http::Method::POST, "/worker/adjust/addon", Some(body), wait)).ok_or(grade::ADDED_NEED_ENGINE)?;
+        if let Some(why) = answer.get("error").and_then(Value::as_str) {
+            return Err(why.to_string());
+        }
+        let data = answer.get("plane").and_then(Value::as_str).and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok()).unwrap_or_default();
+        if data.len() != plane.data.len() * 4 {
+            return Err("The steps of add-ons gave back no picture of the same size.".into());
+        }
+        let data = data.as_chunks::<4>().0.iter().map(|four| f32::from_le_bytes(*four)).collect();
+        Ok(cv::Mat { w: plane.w, h: plane.h, c: 3, data })
+    }
+}
+
 /// POST /adjust/preview (Works.answer_adjust_preview): body["source"] with body["stack"] on it,
 /// body["long"] (400 to 1600) on its longer side, as a JPEG.
 async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let long = given.get("long").filter(|long| long.is_number()).and_then(Value::as_f64).unwrap_or(1200.0);
+    let run = addon_runner(&shared);
     let stack = match adjust::clean_stack(given.get("stack")) {
         Ok(stack) => stack,
         Err(why) => return { let (status, answer) = adjust_refused(why); answered(status, answer) },
@@ -2415,7 +2450,7 @@ async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
             return Ok(Err((404, json!({"error": "That picture is not in the library."}))));
         };
         let depth = if grade::needs_depth(&stack) { depth_map(library.folder(), &source) } else { None };
-        Ok(match grade::render(&found.rgb, &stack, found.seed.as_ref(), Some(found.full), &luts, depth) {
+        Ok(match grade::render(&found.rgb, &stack, found.seed.as_ref(), Some(found.full), &luts, depth, Some(&run)) {
             // Colour at full resolution (4:4:4): halved colour would soften fringes the Keep has.
             Ok(made) => Ok(pictures::jpeg_sampled(&made, 92, true)),
             Err(why) => Err((400, json!({"error": why.0}))),
@@ -2433,6 +2468,7 @@ async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
 /// the tray picture body["id"], at full size, kept as a new version of that picture.
 async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
+    let run = addon_runner(&shared);
     if adjust::clean_stack(given.get("stack")).is_ok_and(|stack| grade::needs_depth(&stack)) {
         if let Err(why) = ensure_depth(&shared, &importing::text_or_empty(given.get("source"))).await {
             return answered(400, json!({"error": why}));
@@ -2455,8 +2491,10 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
             return Ok((400, json!({"error": missing})));
         }
         let look: String = given.get("look").and_then(Value::as_str).map(|look| look.chars().take(40).collect()).unwrap_or_default();
-        let Some(made) = graded(library, &packs, &luts, &record, &source, &stack, &look)? else {
-            return Ok((404, json!({"error": "That picture is not in the library."})));
+        let made = match graded(library, &packs, &luts, &record, &source, &stack, &look, &run)? {
+            Ok(Some(made)) => made,
+            Ok(None) => return Ok((404, json!({"error": "That picture is not in the library."}))),
+            Err(why) => return Ok((400, json!({"error": why}))),
         };
         let id = importing::text_or_empty(record.get("id"));
         library.answer_mark(json!({"id": id, "station": "letter"}).as_object().expect("an object"))?;
@@ -3970,6 +4008,7 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
         return not_the_engine();
     }
     let given = object_of(&body);
+    let run = addon_runner(&shared);
     // A look's depth of field by depth on many pictures: each one's depth worked out first.
     // The engine's job waits for this answer without holding its turn, so it can be asked.
     if adjust::clean_stack(given.get("stack")).is_ok_and(|stack| grade::needs_depth(&stack)) {
@@ -3984,7 +4023,10 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
         // Checked again, as adjust.render does: a stack that cannot be read grades nothing.
         let Ok(stack) = adjust::clean_stack(given.get("stack")) else { return Ok(json!({"picture": null})) };
         let look = given.get("look").and_then(Value::as_str).unwrap_or_default();
-        let made = graded(library, &packs, &luts, &record, &importing::text_or_empty(given.get("source")), &stack, look)?;
+        let made = match graded(library, &packs, &luts, &record, &importing::text_or_empty(given.get("source")), &stack, look, &run)? {
+            Ok(made) => made,
+            Err(why) => return Ok(json!({"picture": null, "error": why})),
+        };
         if made.is_some() {
             library.answer_mark(json!({"id": id, "station": "letter"}).as_object().expect("an object"))?;
         }

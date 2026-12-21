@@ -4381,6 +4381,13 @@
   "The start": "启动画面",
   "Waking the graphics card": "唤醒显卡",
   "A spark": "火花",
-  "How the app shows the engine starting, from its next start. Under less motion the light stands still.": "应用如何显示引擎启动，从下次启动起生效。减少动画时光点保持静止。"
+  "How the app shows the engine starting, from its next start. Under less motion the light stands still.": "应用如何显示引擎启动，从下次启动起生效。减少动画时光点保持静止。",
+  "{0} From the add-on “{1}”.": "{0} 来自附加组件「{1}」。",
+  "Steps of add-ons are run by the engine, and it is not running now.": "附加组件的步骤由引擎执行，而引擎现在未在运行。",
+  "Steps of add-ons that are not on here are left out: {0}.": "未启用或已删除的附加组件的步骤已略过：{0}。",
+  "The steps of add-ons gave back no picture of the same size.": "附加组件的步骤没有返回同样大小的图片。",
+  "Two of its steps of Adjust have one name.": "它有两个调整步骤同名。",
+  "step of Adjust": "调整步骤",
+  "steps of Adjust": "调整步骤"
  }
 }

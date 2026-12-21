@@ -4,6 +4,7 @@ Everything a route does is a plain function that returns (status, body), so the 
 call it directly. register_aiohttp() adds the routes to the engine's aiohttp application.
 """
 import base64
+import binascii
 import hashlib
 import io
 import json
@@ -1750,6 +1751,8 @@ class Works(object):
                      "modelDefaults": host.model_defaults(),
                      # The sampling options, their settings and limits (sampling_table).
                      "sampling": sampling_table(),
+                     # The steps of Adjust the add-ons that are on give, with their settings.
+                     "adjustAddons": self.adjust_addons_table(),
                      # The wildcard lists for __name__ in the words, by name with their number of
                      # entries, and the folder the user puts their own .txt lists in.
                      "wildcards": {"folder": self.wildcard_folder,
@@ -4271,7 +4274,10 @@ class Works(object):
         if missing:
             return 400, {"error": missing}
         look = body.get("look") if isinstance(body.get("look"), str) else ""
-        final = self._graded(record, source, stack, look[:40])
+        try:
+            final = self._graded(record, source, stack, look[:40])
+        except adjust.Refused as error:  # a step of an add-on that failed
+            return 400, {"error": str(error)}
         if final is None:
             return 404, {"error": "That picture is not in the library."}
         self.library.mark(record["id"], {"station": "letter"})
@@ -4349,7 +4355,85 @@ class Works(object):
             if problems:
                 failed[addon_id] = " ".join(problems)
         sampling.set_added(added)
+        failed.update(self._load_addon_adjust())
         self.addons.failed = failed
+
+    def _load_addon_adjust(self):
+        # type: () -> Dict[str, str]
+        """Put the steps of Adjust of the add-ons that are on into adjust.OPS, code only when it
+        is trusted as it is now; say why the others could not be loaded."""
+        added, failed, table = {}, {}, []  # type: Dict[str, Dict[str, Any]], Dict[str, str], List[Dict[str, Any]]
+        for entry in self.addons.adjust():
+            addon_id = entry["addon"]
+            if entry.get("error"):
+                failed[addon_id] = entry["error"]
+                continue
+            if not entry["trusted"]:
+                failed[addon_id] = "Its code has changed since it was trusted: switch it off and on again to trust it as it is now."
+                continue
+            problems = []
+            for step in entry["steps"]:
+                try:
+                    code = addons_load_code(step["code"], addon_id, "apply")
+                except Exception as error:
+                    problems.append("Its code adjust/%s could not be loaded: %s" % (os.path.basename(step["code"]), error))
+                    continue
+                added[addon_id + ":" + step["name"]] = dict(step, apply=code)
+                fields = []
+                for key, (default, low, high) in step["settings"].items():
+                    field = {"key": key, "label": step["labels"][key], "default": default}  # type: Dict[str, Any]
+                    if isinstance(default, bool):
+                        field["kind"] = "bool"
+                    elif isinstance(default, str):
+                        field.update(kind="choice", choices=low)
+                    else:
+                        field.update(kind="number", min=low, max=high, whole=isinstance(default, int))
+                    fields.append(field)
+                table.append({"op": adjust.ADDED_PREFIX + addon_id + ":" + step["name"], "label": step["label"],
+                              "description": step["description"], "addon": entry["label"], "fields": fields})
+            if problems:
+                failed[addon_id] = " ".join(problems)
+        adjust.set_added(added)
+        self._adjust_addons = table
+        return failed
+
+    def adjust_addons_table(self):
+        # type: () -> List[Dict[str, Any]]
+        """The steps of Adjust of the add-ons, as the page shows them: {"op", "label",
+        "description", "addon" (its name), "fields": [{"key", "label", "kind" (number, bool or
+        choice), "default", and "min", "max", "whole" or "choices"}]}."""
+        return list(getattr(self, "_adjust_addons", []))
+
+    def answer_worker_adjust_addon(self, body):
+        """For the app's server, which draws Adjust's own steps: the steps of add-ons put on a
+        float picture after them. body: "plane" (float32 RGB, little-endian, base64), "w", "h",
+        "steps" (checked by the server), "seed", "full" ([w, h]), "scale". Answers the plane
+        the same way, or "error" with the sentence (always 200: the server reads it)."""
+        import numpy as np
+
+        body = body if isinstance(body, dict) else {}
+        try:
+            width, height = int(body.get("w")), int(body.get("h"))
+            data = base64.b64decode(str(body.get("plane") or ""), validate=True)
+            plane = np.frombuffer(data, dtype="<f4").reshape(height, width, 3).astype(np.float32)
+        except (TypeError, ValueError, binascii.Error):
+            return 200, {"error": "The picture for the steps of add-ons could not be read."}
+        steps = body.get("steps")
+        if not isinstance(steps, list) or not all(isinstance(step, dict) and str(step.get("op", "")).startswith(adjust.ADDED_PREFIX) for step in steps):
+            return 200, {"error": "The steps of add-ons could not be read."}
+        for step in steps:
+            if step["op"] not in adjust.OPS:
+                return 200, {"error": "A step of an add-on is not here any more: switch the add-on on again."}
+        try:
+            stack = adjust.clean_stack({"steps": steps})
+            full = body.get("full") if isinstance(body.get("full"), list) and len(body["full"]) == 2 else [width, height]
+            ctx = {"seed": body.get("seed") if isinstance(body.get("seed"), int) else 0, "full": (int(full[0]), int(full[1])),
+                   "scale": float(body.get("scale") or 1.0)}
+            made = adjust.apply(plane, stack, ctx)
+        except (adjust.Refused, TypeError, ValueError) as error:
+            return 200, {"error": str(error)}
+        out = np.ascontiguousarray(made, dtype="<f4")
+        return 200, {"plane": base64.b64encode(out.tobytes()).decode("ascii")}
 
     def _addon_looks(self):
         # type: () -> List[Tuple[Any, str]]
@@ -4569,12 +4653,18 @@ class Works(object):
                 return
             if isinstance(self.queue, jobs_module.ServerQueue):
                 # The app's server grades the picture (POST /worker/adjust/grade) and marks it.
-                final = self.queue.ask("POST", "/worker/adjust/grade", {
+                answer = self.queue.ask("POST", "/worker/adjust/grade", {
                     "id": picture_id, "source": source, "stack": job.request["stack"],
-                    "look": job.request.get("look") or ""}, timeout=3600.0).get("picture")
+                    "look": job.request.get("look") or ""}, timeout=3600.0)
+                if answer.get("error"):  # a step of an add-on that failed: the job says why
+                    raise RuntimeError(answer["error"])
+                final = answer.get("picture")
             else:
                 record = self.library.get(picture_id)
-                final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+                try:
+                    final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+                except adjust.Refused as error:
+                    raise RuntimeError(str(error))
                 if final is not None:
                     self.library.mark(picture_id, {"station": "letter"})
             if final is not None:
@@ -4701,7 +4791,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),

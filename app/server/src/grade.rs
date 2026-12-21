@@ -48,6 +48,11 @@ const DISC_SMALL: f32 = 8.0;
 pub const NO_DEPTH: &str = "The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead.";
 const LEVELS_NEUTRAL: [(&str, f64); 5] = [("black", 0.0), ("gamma", 1.0), ("white", 255.0), ("out_black", 0.0), ("out_white", 255.0)];
 
+/// The slot of the steps of add-ons: after every step of Adjust's own, before the dither.
+pub const ADDED_SLOT: i64 = 90;
+/// Said when a stack has steps of add-ons and no engine runs them.
+pub const ADDED_NEED_ENGINE: &str = "Steps of add-ons are run by the engine, and it is not running now.";
+
 /// The slot of each step (`register` in adjust.py): the order they are applied in.
 pub fn slot(op: &str) -> i64 {
     match op {
@@ -74,6 +79,7 @@ pub fn slot(op: &str) -> i64 {
         "halftone" => 75,
         "aberration" => 80,
         "grain" => 81,
+        op if op.starts_with(crate::adjust::ADDED_PREFIX) => ADDED_SLOT,
         _ => 1000,
     }
 }
@@ -103,6 +109,7 @@ fn level_neutral(level: &Value) -> bool {
 pub fn step_neutral(step: &Value) -> bool {
     let zero = |key: &str| number(step, key) == 0.0;
     match step.get("op").and_then(Value::as_str).unwrap_or_default() {
+        op if op.starts_with(crate::adjust::ADDED_PREFIX) => crate::adjust::added(op).is_none_or(|added| added.neutral(step)),
         "denoise" => zero("luminance") && zero("colour"),
         "white_balance" => zero("temperature") && zero("tint"),
         "levels" => object(step, "channels").values().all(level_neutral),
@@ -1350,6 +1357,15 @@ fn apply_step(image: &Mat, step: &Value, ctx: &Ctx, luts: &Luts) -> Result<Mat, 
     })
 }
 
+/// Runs the steps of add-ons on a float picture, after Adjust's own: the engine does
+/// (`/worker/adjust/addon`, `answer_worker_adjust_addon` in web.py). The sentence when it cannot.
+pub type AddonRun<'a> = &'a (dyn Fn(&Mat, &[Value], &Ctx) -> Result<Mat, String> + Sync);
+
+/// `added_steps`: the steps of add-ons in a checked stack that are on and change something.
+pub fn added_on(stack: &Value) -> Vec<Value> {
+    steps(stack).into_iter().filter(|step| step["op"].as_str().is_some_and(|op| op.starts_with(crate::adjust::ADDED_PREFIX)) && on(step) && !step_neutral(step)).collect()
+}
+
 /// `apply`: a checked stack on a float picture, unclipped. before_slot: only the steps whose
 /// slot is below it (the parts too when it is above theirs); from_slot: the steps below it skipped.
 pub fn apply(image: &Mat, stack: &Value, ctx: &Ctx, luts: &Luts, before_slot: Option<i64>, from_slot: Option<i64>) -> Result<Mat, Refused> {
@@ -1368,7 +1384,7 @@ pub fn apply(image: &Mat, stack: &Value, ctx: &Ctx, luts: &Luts, before_slot: Op
             out = apply_parts(&out, &parts, ctx)?;
             parts_done = true;
         }
-        if on(&step) && !step_neutral(&step) {
+        if on(&step) && !step_neutral(&step) && at != ADDED_SLOT {
             out = apply_step(&out, &step, ctx, luts)?;
         }
     }
@@ -1424,11 +1440,22 @@ pub fn cleaned(rgb: &Pixels, stack: &Value, luts: &Luts) -> Pixels {
 }
 
 /// `render`: a picture that went through `cleaned`, perhaps a smaller copy of one of full
-/// size, with the stack on it, clipped and dithered from the picture's seed.
-pub fn render(rgb: &Pixels, stack: &Value, seed: Option<&Value>, full: Option<(usize, usize)>, luts: &Luts, depth: Option<Arc<Mat>>) -> Result<Pixels, Refused> {
+/// size, with the stack on it, clipped and dithered from the picture's seed. The steps of
+/// add-ons are put on last by `run` (None: no engine to run them).
+#[allow(clippy::too_many_arguments)]
+pub fn render(rgb: &Pixels, stack: &Value, seed: Option<&Value>, full: Option<(usize, usize)>, luts: &Luts, depth: Option<Arc<Mat>>, run: Option<AddonRun>) -> Result<Pixels, Refused> {
     let size = (rgb.width as usize, rgb.height as usize);
     let ctx = Ctx { depth, ..context(seed, full.unwrap_or(size), size) };
-    let plane = apply(&to_float(rgb), stack, &ctx, luts, None, Some(CLEAN_END))?;
+    let mut plane = apply(&to_float(rgb), stack, &ctx, luts, None, Some(CLEAN_END))?;
+    let added = added_on(stack);
+    if !added.is_empty() {
+        let run = run.ok_or_else(|| Refused(ADDED_NEED_ENGINE.into()))?;
+        let made = run(&plane, &added, &ctx).map_err(Refused)?;
+        if (made.w, made.h, made.c, made.data.len()) != (plane.w, plane.h, 3, plane.w * plane.h * 3) {
+            return Err(Refused("The steps of add-ons gave back no picture of the same size.".into()));
+        }
+        plane = made;
+    }
     Ok(to_image(&plane, Some(ctx.seed)))
 }
 

@@ -24,6 +24,7 @@ function holds(contents: Addon['contents']) {
     count(contents.looks, 'look', 'looks'),
     count(contents.recipes, 'recipe', 'recipes'),
     count(contents.sampling, t('sampling option'), t('sampling options')),
+    count(contents.adjust, t('step of Adjust'), t('steps of Adjust')),
     count(contents.mockups, t('mock-up template'), t('mock-up templates')),
     count(contents.themes, 'theme', 'themes'),
     count(contents.setups, t('setup'), t('setups')),
@@ -137,7 +138,8 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
   )
 }
 
-/** Add-ons: folders of data made by others (packs of cards, LUTs, fonts, looks, recipes), no code. */
+/** Add-ons: folders made by others (packs of cards, LUTs, fonts, looks, recipes; sampling options and
+ * steps of Adjust, whose code runs only once it is trusted). */
 export function AddonsView() {
   const [addons, setAddons] = useState<Addon[] | null>(null)
   const [waiting, setWaiting] = useState<{ token: string; addon: Addon; replaces: string | null } | null>(null)
