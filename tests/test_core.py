@@ -2385,7 +2385,12 @@ class ComfyPartsTest(Temp):
         def header(**shapes):
             return dict((name.replace("__", "."), {"shape": shape}) for name, shape in shapes.items())
 
-        zimage = {"cap_embedder.1.weight": {"shape": [3840, 2560]}, "noise_refiner.0.attention.k_norm.weight": {"shape": [128]}}
+        zimage = {"cap_embedder.1.weight": {"shape": [3840, 2560]}, "noise_refiner.0.attention.k_norm.weight": {"shape": [128]},
+                  "cap_pad_token": {"shape": [1, 3840]}}
+        # Ming-Image: Z-Image's tensors without its pad tokens; an edit model of Z-Image (dec_net) is Z-Image.
+        ming = dict((name, about) for name, about in zimage.items() if name != "cap_pad_token")
+        zimage_edit = dict(ming, **{"dec_net.cond_embed.weight": {"shape": [3840, 64]}})
+        self.assertEqual([comfy.told_by(one) for one in (ming, zimage_edit)], ["mingimage", "zimage"])
         lumina = {"cap_embedder.1.weight": {"shape": [2304, 2304]}, "noise_refiner.0.attention.k_norm.weight": {"shape": [96]}}
         klein4 = {"double_stream_modulation_img.lin.weight": {"shape": [18432, 3072]}, "txt_in.weight": {"shape": [3072, 7680]}}
         klein9 = {"double_stream_modulation_img.lin.weight": {"shape": [24576, 4096]}, "txt_in.weight": {"shape": [4096, 12288]}}

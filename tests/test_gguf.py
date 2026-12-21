@@ -58,7 +58,7 @@ class HeaderTest(unittest.TestCase):
 
     def test_a_zimage_gguf_is_a_zimage(self):
         path = os.path.join(self.folder, "z.gguf")
-        gguf_file(path, [("cap_embedder.1.weight", [3840, 2560]), ("noise_refiner.0.attention.k_norm.weight", [128])],
+        gguf_file(path, [("cap_embedder.1.weight", [3840, 2560]), ("noise_refiner.0.attention.k_norm.weight", [128]), ("cap_pad_token", [1, 3840])],
                   [("general.architecture", "lumina2")])
         self.assertEqual(comfy.family_of(path), "zimage")
 

@@ -71,7 +71,18 @@ POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_38
 FAMILIES = {
     "anima": {"tell": [("llm_adapter.blocks.0.cross_attn.q_proj.weight", None)],
               "encoder": ("qwen_3_06b",), "clip_type": "stable_diffusion", "vae": ("qwen_image_vae",),
-              "defaults": {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+              "defaults": {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+              # Anima-Turbo (1.0 to 1.2) is distilled: CFG 1 and 8 to 12 steps, as its card says.
+              "named": [("turbo", {"steps": 10, "cfg": 1.0})]},
+    # Ming-Image (Design) is a Z-Image model without Z-Image's learned pad tokens (cap_pad_token)
+    # or its edit's dec_net: ComfyUI tells it so. Read by Ling-mini 2.0; its flow shifted by the
+    # size of the picture (ModelSamplingFlux 1.15, 0.5), 12 steps, CFG 1, as its template. Told
+    # before Z-Image, whose tensors it has.
+    "mingimage": {"tell": [("cap_embedder.1.weight", (0, 3840)), ("noise_refiner.0.attention.k_norm.weight", None)],
+                  "lacks": ("cap_pad_token", "dec_net.cond_embed.weight"),
+                  "encoder": ("ling_mini",), "clip_type": "qwen_image", "vae": ("ming_image_vae",),
+                  "defaults": {"steps": 12, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+                  "flux_shift": (1.15, 0.5)},
     # Z-Image is a Lumina 2 model 3840 wide; Lumina Image 2.0 itself (2304) has another text encoder.
     "zimage": {"tell": [("cap_embedder.1.weight", (0, 3840)), ("noise_refiner.0.attention.k_norm.weight", None)],
                "encoder": ("qwen_3_4b",), "clip_type": "lumina2", "vae": ("ae", "flux_vae", "flux-vae"),
@@ -162,7 +173,7 @@ def told_by(tensors):
         return False
 
     for name, parts in FAMILIES.items():
-        if all(has(end, side) for end, side in parts["tell"]):
+        if all(has(end, side) for end, side in parts["tell"]) and not any(has(end, None) for end in parts.get("lacks", ())):
             return name
     return None
 
@@ -305,6 +316,8 @@ def split_loras(prompt):
     return text, found
 
 
+# The families whose joint attention parts of the frame are put on (_joint_regional).
+REGION_FAMILIES = ("anima", "zimage", "flux2klein")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "qwenimage21")
@@ -928,6 +941,18 @@ def sampled_as(model, family, shift, prediction):
         kind, zsnr = PREDICTIONS[prediction]
         model = nodes_model_advanced.ModelSamplingDiscrete().patch(model, kind, zsnr)[0]
     return model
+
+
+def size_shifted(model, family, width, height):
+    # type: (Any, Optional[str], int, int) -> Any
+    """The model with its flow shifted by the size of the picture (ModelSamplingFlux), for a
+    family whose template does that (its "flux_shift": max and base shift); as it is otherwise."""
+    shift = FAMILIES.get(family or "", {}).get("flux_shift")
+    if not shift:
+        return model
+    from comfy_extras import nodes_model_advanced
+
+    return nodes_model_advanced.ModelSamplingFlux().patch(model, shift[0], shift[1], int(width), int(height))[0]
 
 
 def flux2_sigmas(asked, run, width, height, discard):
@@ -3489,8 +3514,8 @@ class ComfyHost(Host):
         from . import regions
 
         name = self._checkpoint_for(request.get("model"))
-        if self.family(name) == "qwenimage21":
-            raise RuntimeError("Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on Qwen-Image 2.1.")
+        if self.family(name) and self.family(name) not in REGION_FAMILIES:
+            raise RuntimeError("Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -3716,6 +3741,8 @@ class ComfyHost(Host):
         self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self._drawing_family()
+        ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
+        model = size_shifted(model, family, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
         # DeepCache and Spectrum keep what the steps before worked out: a picture carried on
         # would start without it, so a sheet with either is made whole at once.
         parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None \
