@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Braces, ChevronDown, ChevronRight, ImageOff, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
@@ -35,7 +35,7 @@ import { arranged } from '@/lib/layout'
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** In place of a pack's file name: the reference pictures are shown instead of cards. */
@@ -72,8 +72,10 @@ const usePointed = () =>
 
 /** A row of the left list with a `···` at its end (on hover or focus) and the same menu on a
  * right-click: one item, `item`. */
-function RowMore({ label, item, onPick, className, children }: { label: string; item: string; onPick: () => void; className?: string; children: ReactNode }) {
+/** A row of the left list with a "…" menu of one item. `hint` says what the item does; `off`, why it cannot (the item is then disabled). */
+function RowMore({ label, item, hint, off, onPick, className, children }: { label: string; item: string; hint: string; off?: string; onPick: () => void; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  const hintId = useId()
   return (
     <div
       className={cn('group flex items-stretch rounded', className)}
@@ -103,13 +105,18 @@ function RowMore({ label, item, onPick, className, children }: { label: string; 
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent"
+                disabled={!!off}
+                aria-describedby={`${hintId}`}
+                className="flex w-full flex-col gap-0.5 rounded px-2 py-1.5 text-left text-[13px] outline-none enabled:hover:bg-accent enabled:focus-visible:bg-accent disabled:text-muted-foreground"
                 onClick={() => {
                   setOpen(false)
                   onPick()
                 }}
               >
                 {item}
+                <span id={hintId} className="text-xs text-muted-foreground">
+                  {off ?? hint}
+                </span>
               </button>
             </div>
           </Popover.Content>
@@ -170,7 +177,8 @@ function PackList({
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={cn(ROW, inner && 'pl-8', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+      // pr-8: the count ends where it ends on the rows with a "…" button, one column for every count (remark 3).
+      className={cn(ROW, 'pr-8', inner && 'pl-8', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
     >
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
@@ -180,13 +188,15 @@ function PackList({
   )
   return (
     <nav aria-label={t('Packs of cards')} className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
-      <span className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">{t('Models')}</span>
+      <h3 className="px-2 pb-1 pt-1.5 text-[13px] font-semibold text-foreground">{t('Models')}</h3>
       {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
       <hr className="my-1" />
       {row(t('Reference pictures'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
       <RowMore
         label={t('Favourites')}
-        item={t('Make pictures for your favourites…')}
+        item={t('Make preview pictures…')}
+        hint={t('One preview picture for each favourite card, made in the background.')}
+        off={favourites === 0 ? t('No favourite cards yet: star a card first.') : undefined}
         onPick={() => make({ kind: 'favourites' })}
         className={source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
       >
@@ -213,7 +223,8 @@ function PackList({
           <div key={pack.source} className="flex flex-col gap-0.5">
             <RowMore
               label={name}
-              item={t('Make pictures for this pack…')}
+              item={t('Make preview pictures…')}
+              hint={t('One preview picture for each card of this pack, made in the background.')}
               onPick={() => make({ kind: 'pack', source: pack.source, name })}
               className={on ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
             >
@@ -297,7 +308,6 @@ const CardTile = memo(function CardTile({
   place,
   toggle,
   star,
-  faded = false,
   parts = '',
   events,
 }: {
@@ -308,8 +318,6 @@ const CardTile = memo(function CardTile({
   parts?: string
   toggle: (card: Card) => void
   star: (card: Card) => void
-  /** Its star was taken off while the favourites are shown: it stays until the list is read again. */
-  faded?: boolean
 }) {
   const [wide, setWide] = useState<'' | 'right' | 'left'>('')
   const name = useRef<HTMLSpanElement>(null)
@@ -327,7 +335,7 @@ const CardTile = memo(function CardTile({
   return (
     <div
       data-cell
-      className={cn('group relative h-11', faded && 'opacity-45')}
+      className="group relative h-11"
       onContextMenu={(event) => {
         event.preventDefault()
         events.menu(card, event.currentTarget.getBoundingClientRect())
@@ -415,7 +423,6 @@ const PictureTile = memo(function PictureTile({
   place,
   toggle,
   star,
-  faded = false,
   parts = '',
   events,
   making = false,
@@ -426,7 +433,6 @@ const PictureTile = memo(function PictureTile({
   parts?: string
   toggle: (card: Card) => void
   star: (card: Card) => void
-  faded?: boolean
   events: TileEvents
   /** A run of card pictures is making this one now, or will (`Waiting · 2nd`). */
   making?: boolean
@@ -443,7 +449,7 @@ const PictureTile = memo(function PictureTile({
   return (
     <div
       data-cell
-      className={cn('group relative aspect-[3/4] min-w-0', faded && 'opacity-45')}
+      className="group relative aspect-[3/4] min-w-0"
       onContextMenu={(event) => {
         event.preventDefault()
         menu(event)
@@ -703,10 +709,8 @@ export function ComposeStation() {
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Found>({ total: 0, cards: [], groups: [] })
-  // How many favourite cards there are, null until read; and, while the favourites are shown,
-  // those whose star was taken off (they stay in view, faded, until the list is read again).
+  // How many favourite cards there are, null until read.
   const [favourites, setFavourites] = useState<number | null>(null)
-  const [unstarred, setUnstarred] = useState<Set<string>>(() => new Set())
   const [composed, setComposed] = useState<Composed | null>(null)
   const [failed, setFailed] = useState('')
   const [held, setHeld] = useState(heldOpen)
@@ -818,7 +822,6 @@ export function ComposeStation() {
   // The cards shown follow the pack, the category and the search, a moment after the last change.
   useEffect(() => {
     const mine = ++asked.current
-    setUnstarred(new Set())
     if (source === REFERENCES || shelfKind(source)) return
     const liked = source === FAVOURITES
     const timer = window.setTimeout(() => {
@@ -865,24 +868,57 @@ export function ComposeStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp, runStep])
 
-  /** Mark a card a favourite or take the mark off: at once on the page, then on the server. */
+  /** Mark a card a favourite or take the mark off: at once on the page, then on the server. In
+   *  the favourites, a card whose star is taken off leaves the list at once, with Undo (remark 5). */
+  const shownSource = useRef(source)
+  shownSource.current = source
   const star = useCallback((card: Card) => {
     const favourite = !card.favourite
+    const leaving = !favourite && shownSource.current === FAVOURITES
     const flip = (value: boolean) =>
       setFound((now) => ({ ...now, cards: now.cards.map((entry) => (same(entry, card) ? { ...entry, favourite: value } : entry)) }))
-    flip(favourite)
-    setUnstarred((now) => {
-      const next = new Set(now)
-      if (favourite) next.delete(keyOf(card))
-      else next.add(keyOf(card))
-      return next
-    })
+    let place = -1
+    if (leaving) {
+      setFound((now) => {
+        place = now.cards.findIndex((entry) => same(entry, card))
+        const cards = now.cards.filter((entry) => !same(entry, card))
+        return { ...now, total: Math.max(0, now.total - 1), cards, groups: groupsOf(cards) }
+      })
+    } else flip(favourite)
     setFavourites((now) => (now === null ? now : now + (favourite ? 1 : -1)))
-    api.favouriteCard(card.source, card.name, favourite).catch((error: Error) => {
-      flip(!favourite)
-      setFavourites((now) => (now === null ? now : now + (favourite ? -1 : 1)))
-      setFailed(error.message)
-    })
+    const putBack = () => {
+      setFound((now) => {
+        if (now.cards.some((entry) => same(entry, card))) return now
+        const cards = [...now.cards]
+        cards.splice(place < 0 ? cards.length : Math.min(place, cards.length), 0, { ...card, favourite: true })
+        return { ...now, total: now.total + 1, cards, groups: groupsOf(cards) }
+      })
+      setFavourites((now) => (now === null ? now : now + 1))
+    }
+    api.favouriteCard(card.source, card.name, favourite).then(
+      () => {
+        if (!leaving) return
+        const notice = t('{0} is no longer a favourite.', card.name)
+        useStore.setState({
+          notice,
+          noticeUndo: {
+            notice,
+            run: () => {
+              putBack()
+              api.favouriteCard(card.source, card.name, true).catch((error: Error) => setFailed(error.message))
+            },
+          },
+        })
+      },
+      (error: Error) => {
+        if (leaving) putBack()
+        else {
+          flip(!favourite)
+          setFavourites((now) => (now === null ? now : now + (favourite ? -1 : 1)))
+        }
+        setFailed(error.message)
+      },
+    )
   }, [])
 
   const more = () => {
@@ -1015,10 +1051,10 @@ export function ComposeStation() {
     if (group !== before) {
       before = group
       cells.push(
-        <h3 key={`group:${group}`} className="col-span-full flex h-6 items-center gap-2 text-xs text-muted-foreground">
-          <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
-          <span className="text-sm font-semibold text-foreground">{categoryName(card.category)}</span>
-          <span className="tabular-nums">{sizes.get(group) ?? ''}</span>
+        <h3 key={`group:${group}`} className="col-span-full mt-3 flex h-7 items-center gap-2 text-xs text-muted-foreground first:mt-0">
+          <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
+          <span className="text-base font-semibold text-foreground">{categoryName(card.category)}</span>
+          <span className="text-[13px] tabular-nums">{sizes.get(group) ?? ''}</span>
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
           <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
           <MakeChip
@@ -1035,7 +1071,6 @@ export function ComposeStation() {
       parts: inParts.get(keyOf(card)) ?? '',
       toggle: toggleCard,
       star,
-      faded: source === FAVOURITES && unstarred.has(keyOf(card)),
       events,
     }
     const runs = runPlace(run, card)
@@ -1320,14 +1355,7 @@ export function ComposeStation() {
               ),
               loras: (
                 <>
-                <LorasBlock
-                  onBrowse={() => {
-                    setRegionsOpen(false)
-                    setGuideView({ mode: 'none' })
-                    setShelfSelect('')
-                    setSource(MODELS + 'loras')
-                  }}
-                />
+                <LorasBlock />
                 </>
               ),
               references: (
@@ -1340,6 +1368,7 @@ export function ComposeStation() {
                 <GuidesBlock
                   open={!regionsOpen && guideView.mode === 'edit' ? guideView.index : null}
                   onOpen={(index) => openGuides({ mode: 'edit', index })}
+                  onClose={() => setGuideView({ mode: 'none' })}
                   onAdd={() => openGuides({ mode: 'pick', what: 'new', index: guideCount })}
                 />
                 </>
@@ -1352,6 +1381,7 @@ export function ComposeStation() {
                     setGuideView({ mode: 'none' })
                     setRegionsOpen(true)
                   }}
+                  onClose={closeRegions}
                 />
                 </>
               ),

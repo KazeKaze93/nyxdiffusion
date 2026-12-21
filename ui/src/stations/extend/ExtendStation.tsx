@@ -10,6 +10,8 @@ import { SliderField, Switch } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore, type Sides } from '@/store'
 import { t } from '@/lib/i18n'
 import { useHoldKey } from '@/lib/holdKey'
@@ -44,7 +46,7 @@ const SLOWER = [
 
 /** Strength, variants and the switch, kept across reloads; the sides are not. */
 const KEPT = 'nyxdiffusion.extend'
-type Kept = { strength: number; count: number; inpaint: boolean }
+type Kept = { strength: number; inpaint: boolean }
 function storedKept(): Partial<Kept> {
   try {
     const value = JSON.parse(window.localStorage.getItem(KEPT) ?? 'null') as Partial<Kept> | null
@@ -55,7 +57,7 @@ function storedKept(): Partial<Kept> {
 }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -158,7 +160,7 @@ export function ExtendStation() {
   const [sides, setSides] = useState<Sides>(NONE)
   const [prompt, setPrompt] = useState('')
   const [strength, setStrength] = useState(kept.strength ?? limits?.strength ?? 1)
-  const [count, setCount] = useState(kept.count ?? limits?.count ?? 4)
+  const [count, setCount] = useVariants('extend')
   const [inpaint, setInpaint] = useState(kept.inpaint ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
@@ -174,11 +176,11 @@ export function ExtendStation() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(KEPT, JSON.stringify({ strength, count, inpaint }))
+      window.localStorage.setItem(KEPT, JSON.stringify({ strength, inpaint }))
     } catch {
       // Without storage the settings last until the page is loaded anew.
     }
-  }, [strength, count, inpaint])
+  }, [strength, inpaint])
 
   // Another picture, or the kept variant became the picture: its size, and all sides at 0.
   useEffect(() => {
@@ -437,14 +439,14 @@ export function ExtendStation() {
         <div className="flex flex-col gap-1">
           <Labeled label={t('What the whole frame should show')}>
             {(id) => (
-              <textarea
+              <WordsField
                 id={id}
                 rows={3}
                 className={AREA}
                 value={prompt}
                 spellCheck={false}
                 placeholder={t('Empty: the picture’s own words')}
-                onChange={(event) => setPrompt(event.target.value)}
+                onChange={(text) => setPrompt(text)}
               />
             )}
           </Labeled>
@@ -504,14 +506,6 @@ export function ExtendStation() {
           format={(value) => value.toFixed(2)}
           onChange={setStrength}
         />
-        <SliderField
-          label={t('Variants')}
-          value={count}
-          min={limits?.limits.count[0] ?? 1}
-          max={limits?.limits.count[1] ?? 8}
-          step={1}
-          onChange={(value) => setCount(Math.round(value))}
-        />
         {fitModel && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
@@ -539,15 +533,18 @@ export function ExtendStation() {
                 {t('Cancel')}</button>
             </div>
           )}
-          <Button
-            variant={grown && !variants.length ? 'default' : 'secondary'}
-            className={cn('h-9 w-full shrink-0', DISABLED)}
-            onClick={() => void run()}
-            disabled={!size || !grown}
-            title="Ctrl+Enter"
-          >
-            {grown ? t('Extend to {0} × {1}', width, height) : t('Extend')} · {t('{0} {0|variant|variants}', count)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <VariantsField className="justify-between" value={count} onChange={setCount} />
+            <Button
+              variant={grown && !variants.length ? 'default' : 'secondary'}
+              className={cn('h-9 w-full', DISABLED)}
+              onClick={() => void run()}
+              disabled={!size || !grown}
+              title="Ctrl+Enter"
+            >
+              {grown ? t('Extend to {0} × {1}', width, height) : t('Extend')} · {t('{0} {0|variant|variants}', count)}
+            </Button>
+          </div>
           {!grown && <span className="text-[11px] text-muted-foreground">{t('Extend a side first: drag an edge or pick a shape.')}</span>}
         </div>
       </aside>

@@ -56,7 +56,7 @@ MODEL_DEFAULTS = {
     "strength": 0.3, "steps": 24, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 64,
     "variants": 1, "cleanPrompt": True, "guide": "", "guideWeight": 0.6,
 }
-MAX_VARIANTS = 4
+MAX_VARIANTS = 64
 
 # Tags of a prompt that ask the model for text. In a pass over new letters they make it write
 # letters of its own, so the pass leaves them out.

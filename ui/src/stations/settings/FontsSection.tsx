@@ -110,7 +110,7 @@ export function FontsSection() {
             placeholder={t('Search fonts')}
             value={words}
             onChange={(event) => setWords(event.target.value)}
-            className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
           />
         </label>
         <Select

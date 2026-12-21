@@ -55,7 +55,7 @@ const CHIP =
 const CHIP_ON = 'border-foreground/60 bg-secondary font-semibold text-foreground'
 const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const KINDS: { layout: RegionLayout; label: string; Icon: typeof Columns2 }[] = [
   { layout: 'bands', label: t('Bands'), Icon: Columns2 },
@@ -166,7 +166,7 @@ function lostParts(regions: Regions, count: number) {
 const takenOut = (gone: number[]) => (gone.length === 1 ? t('Part {0} taken out.', gone[0] + 1) : t('Parts {0} taken out.', gone.map((index) => index + 1).join(' and ')))
 
 /** The `Regions` block of the request panel, after the guides. */
-export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => void }) {
+export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
   const regions = useStore((state) => state.request?.regions)
   const refs = useStore((state) => state.request?.refs ?? [])
   const goingOn = useStore((state) => !!state.request?.switch)
@@ -251,11 +251,12 @@ export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => vo
         </button>
         <button
           type="button"
-          aria-label={t('Open the regions')}
-          onClick={onOpen}
+          aria-label={open ? t('Close the regions') : t('Open the regions')}
+          aria-expanded={open}
+          onClick={open ? onClose : onOpen}
           className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          <ChevronDown className="size-4" aria-hidden />
+          <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden />
         </button>
       </div>
     </div>

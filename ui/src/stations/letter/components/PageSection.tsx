@@ -74,7 +74,7 @@ function OpenPages() {
                 type="text"
                 value={folder}
                 spellCheck={false}
-                placeholder="C:\Users\you\comic\specs"
+                placeholder={t('e.g. {0}', 'C:\\Users\\you\\comic\\specs')}
                 onChange={(event) => setFolder(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') void listSpecs()

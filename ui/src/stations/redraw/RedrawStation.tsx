@@ -10,13 +10,15 @@ import { cardTitle, tokensOf } from '@/lib/tokens'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 import { t } from '@/lib/i18n'
 import { useHoldKey } from '@/lib/holdKey'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
@@ -101,7 +103,7 @@ export function RedrawStation() {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [prompt, setPrompt] = useState(own)
   const [strength, setStrength] = useState(limits?.strength ?? 0.5)
-  const [count, setCount] = useState(limits?.count ?? 4)
+  const [count, setCount] = useVariants('redraw')
   const [jobId, setJobId] = useState<string | null>(null)
   // How many variants the last press asked for; 0 before the first. The strip stands from then on.
   const [asked, setAsked] = useState(0)
@@ -235,7 +237,7 @@ export function RedrawStation() {
         <Labeled label={t('What the picture should show')} hint={t('The words of the whole picture: change the light, the colours, or the scene')}>
           {(id) => (
             <div className="flex flex-col gap-1">
-              <textarea id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(event) => setPrompt(event.target.value)} />
+              <WordsField id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(text) => setPrompt(text)} />
               {token && <p className="text-xs leading-snug text-destructive">{t('Redraw does not draw cards: write the card’s words in place of')}{' '}{token}.</p>}
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-[11px] text-muted-foreground">
                 <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own words.')}</span>
@@ -260,16 +262,6 @@ export function RedrawStation() {
           />
           <p className="text-[11px] leading-snug text-muted-foreground">{t('0.4 keeps the picture with new light and colours; 0.75 redraws the scene by the words.')}</p>
         </div>
-        <Range
-          label={t('Variants')}
-          hint={t('How many tries to choose from')}
-          value={count}
-          min={limits?.limits.count[0] ?? 1}
-          max={limits?.limits.count[1] ?? 8}
-          step={1}
-          show={String(count)}
-          onChange={setCount}
-        />
         <p className="text-[11px] leading-snug text-muted-foreground">{t('Its regions, references and guides are left out; its sampling options and checkpoint mix go on.')}</p>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
@@ -284,9 +276,12 @@ export function RedrawStation() {
             </div>
           )}
           {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
-          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-            {t('Redraw · {0} {0|variant|variants}', count)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <VariantsField className="justify-between" value={count} onChange={setCount} />
+            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+              {t('Redraw · {0} {0|variant|variants}', count)}
+            </Button>
+          </div>
           {!prompt.trim() ? (
             <p className="text-[11px] text-muted-foreground">{t('Write what the picture should show.')}</p>
           ) : (

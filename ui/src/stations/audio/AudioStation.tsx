@@ -163,7 +163,7 @@ export function AudioStation() {
             value={form.prompt}
             onChange={(event) => setForm({ prompt: event.target.value })}
             rows={4}
-            placeholder={family.lyrics ? t('Warm acoustic folk, fingerpicked guitar, soft vocals, hopeful.') : t('Heavy rain on a tin roof, distant thunder.')}
+            placeholder={family.lyrics ? t('e.g. {0}', t('Warm acoustic folk, fingerpicked guitar, soft vocals, hopeful.')) : t('e.g. {0}', t('Heavy rain on a tin roof, distant thunder.'))}
           />
         </Field>
         {family.lyrics && (
@@ -173,7 +173,7 @@ export function AudioStation() {
               value={form.lyrics}
               onChange={(event) => setForm({ lyrics: event.target.value })}
               rows={7}
-              placeholder={t('[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now')}
+              placeholder={t('e.g. {0}', t('[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now'))}
             />
           </Field>
         )}

@@ -9,12 +9,13 @@ import { pictureFrom, shortModel } from '@/components/CardMark'
 import { counted, DISABLED, roughly } from '@/components/Shell'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useStore } from '@/store'
 import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
 import { t } from '@/lib/i18n'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const ITEM =
   'flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
@@ -486,7 +487,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 </div>
               )}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Base words · each card is added to these alone')}<textarea rows={2} className={AREA} value={base} maxLength={2000} onChange={(event) => setBase(event.target.value)} />
+                {t('Base words · each card is added to these alone')}<WordsField rows={2} className={AREA} value={base} maxLength={2000} onChange={(text) => setBase(text)} />
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {t('Held back')}<input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />

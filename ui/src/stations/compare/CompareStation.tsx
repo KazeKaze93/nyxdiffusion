@@ -17,7 +17,7 @@ import type { AxisForm, CardRef, Composed, SamplingOption, Sheet } from '@/types
 import { t } from '@/lib/i18n'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const HINTS: Record<string, string> = {
   text: t('Words for one column on each line. A line with only - adds nothing: the picture to compare the others with.'),

@@ -29,6 +29,12 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
   await expect(page.getByText('Guide 1 of 1')).toBeVisible()
   await expect(panel(page)).toContainText('Guides 1 of 4')
+  // Remark 4: the guide's chevron closes the open guide and opens it again.
+  await panel(page).getByRole('button', { name: 'Close guide 1' }).click()
+  await expect(page.getByText('Guide 1 of 1')).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: 'Open guide 1', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await panel(page).getByRole('button', { name: 'Open guide 1', exact: true }).click()
+  await expect(page.getByText('Guide 1 of 1')).toBeVisible()
   await expect(panel(page).getByText('Reference pictures')).toHaveCount(0)
   // The first kind the host offers is Pose: one mode only, so who leads is not shown or said.
   await expect(panel(page)).toContainText('Poseweight 1.00 · steps 0–1×')

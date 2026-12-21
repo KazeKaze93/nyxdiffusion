@@ -130,7 +130,7 @@ class InstructRouteTest(unittest.TestCase):
     def test_counts_and_seeds_kept_in_bounds(self):
         host = Asked()
         works, picture = self.works(host)
-        for given, total in [(0, 1), (99, 8), (3.6, 4), (True, 4), ("2", 4), (float("nan"), 4), (None, 4)]:
+        for given, total in [(0, 1), (99, 64), (3.6, 4), (True, 1), ("2", 1), (float("nan"), 1), (None, 1)]:
             status, body = works.answer_instruct({"id": picture["id"], "words": "x", "count": given, "seed": 1})
             self.assertEqual((status, body["job"]["total"]), (200, total), given)
             self.assertTrue(wait_for(lambda: not works.queue.busy()))
@@ -221,7 +221,7 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(works.library.get(job["pictures"][1])["params"]["instruct"]["words"], "Show the same character from behind.")
         # No words at all, or too many: said.
         self.assertEqual(works.answer_instruct({"id": picture["id"], "each": ["", " "]}), (400, {"error": "Write what to change."}))
-        self.assertEqual(works.answer_instruct({"id": picture["id"], "each": ["x"] * 9}), (400, {"error": "Change makes at most 8 variants at once."}))
+        self.assertEqual(works.answer_instruct({"id": picture["id"], "each": ["x"] * 65}), (400, {"error": "Change makes at most 64 variants at once."}))
         # Not a list: the words and the count as before.
         host.asked[:] = []
         self.done(works, works.answer_instruct({"id": picture["id"], "words": "y", "each": "z", "count": 1, "seed": 1}))
@@ -230,7 +230,7 @@ class InstructRouteTest(unittest.TestCase):
     def test_options_say_which_models_there_are(self):
         works, _ = self.works(Asked())
         self.assertEqual(works.answer_options()[1]["instruct"],
-                         {"count": 4, "limits": {"count": [1, 8]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"], "relights": [],
+                         {"count": 1, "limits": {"count": [1, 64]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"], "relights": [],
                           "backgrounds": [], "references": 2})
         works, _ = self.works(Asked(relights=["iclight_sd15_fc.safetensors", "iclight_sd15_fbc.safetensors"], backgrounds=["iclight_sd15_fbc.safetensors"]))
         self.assertEqual(works.answer_options()[1]["instruct"]["relights"], ["iclight_sd15_fc.safetensors", "iclight_sd15_fbc.safetensors"])

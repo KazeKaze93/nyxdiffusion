@@ -37,10 +37,9 @@ test('Change: words, an example, what is sent, the variants, Keep', async ({ pag
   await expect(field).toHaveValue('make it night, with the street lamps on')
   await expect(main).toBeEnabled()
   await field.fill('  a red sky  ')
-  // Fewer variants: the slider by its keys.
-  await side.getByRole('slider').focus()
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('ArrowLeft')
+  // One variant the first time (remark 23); one more by the stepper beside the button.
+  await expect(main).toHaveText('Change · 1 variant')
+  await side.getByRole('button', { name: 'One variant more' }).click()
   await expect(main).toHaveText('Change · 2 variants')
 
   const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
