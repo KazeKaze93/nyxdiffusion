@@ -166,10 +166,14 @@ SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7}
 # Options added by add-ons, by name: {"label", "module", "kind" (a core node) or "patch"
 # (patch(model, settings, ctx) -> model), "settings": {setting: (default, lowest, highest)},
 # "labels": {setting: label}, "models": "unet" | "dit" | "any", "place": "model" | "guidance",
-# "addon": the add-on's name}. Set as a whole by set_added().
+# "addon": the add-on's name}; a node of the pass has a "place" of PASS and "run" (the function
+# of that place's name) in place of "patch". Set as a whole by set_added().
 ADDED = {}  # type: Dict[str, Dict[str, Any]]
 # Where the added options go in ORDER: before the first of these.
 PLACES = {"model": "sag", "guidance": "perpneg"}
+# The places of the pass an add-on's node steps into (nyxdiffusion.addons.PASS), in the order
+# the pass reaches them; never on the model, so after ORDER.
+PASS = ("prompt", "conditioning", "start", "end", "picture")
 
 
 def set_added(options):
@@ -188,7 +192,28 @@ def order():
             if name == before:
                 found.extend(sorted(key for key, entry in ADDED.items() if entry["place"] == place))
         found.append(name)
+    for place in PASS:
+        found.extend(sorted(key for key, entry in ADDED.items() if entry["place"] == place))
     return found
+
+
+def run_pass(place, options, value, ctx):
+    # type: (str, Optional[Dict[str, Any]], Any, Dict[str, Any]) -> Any
+    """value as the nodes of the pass at `place` that are on hand it on, each in the order of
+    its name: the first given value, the next what the first gave back. What a node raises, or
+    giving nothing back, is said with its name and its add-on's."""
+    for name in order():
+        entry = ADDED.get(name)
+        if entry is None or entry["place"] != place or name not in (options or {}):
+            continue
+        try:
+            given = entry["run"](value, dict(options[name]), dict(ctx))
+        except Exception as error:  # noqa: BLE001 - an add-on's code may raise anything
+            raise RuntimeError("%s from the add-on “%s” failed: %s" % (entry["label"], entry["addon"], error))
+        if given is None:
+            raise RuntimeError("%s from the add-on “%s” gave nothing back." % (entry["label"], entry["addon"]))
+        value = given
+    return value
 
 
 def settings_of(name):
@@ -607,6 +632,8 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
         if name not in options:
             continue
         if name not in OPTIONS:
+            if ADDED[name]["place"] in PASS:
+                continue  # its place in the pass is the host's (run_pass)
             model = _apply_added(name, model, options[name], node, helpers, family)
             continue
         module, kind, _, _ = OPTIONS[name]
