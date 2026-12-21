@@ -900,6 +900,25 @@ def _schedule_node(name):
         return None
 
 
+def flux2_sigmas(asked, run, width, height, discard):
+    # type: (int, int, int, int, bool) -> Any
+    """The sigmas of a FLUX.2 pass: the Flux2Scheduler node's for `asked` steps at the size the
+    pass is drawn at (width, height in pixels: a finish's larger size gives a schedule of its
+    own), the last `run` of them where a pass over an existing picture runs fewer; with
+    Discard penultimate sigma made for one step more and its last step but one left out."""
+    import torch
+    from comfy_extras.nodes_flux import Flux2Scheduler
+
+    more = 1 if discard else 0
+    made = Flux2Scheduler.execute(max(1, int(asked)) + more, int(width), int(height))
+    sigmas = getattr(made, "result", made)[0]
+    if run + more < len(sigmas) - 1:
+        sigmas = sigmas[-(run + more + 1):]
+    if discard and len(sigmas) > 2:
+        sigmas = torch.cat([sigmas[:-2], sigmas[-1:]])
+    return sigmas
+
+
 def ays_model_type(config_name):
     # type: (str) -> Optional[str]
     """Which of Align Your Steps' tables fits a model, by the name of its ComfyUI config
@@ -3690,14 +3709,9 @@ class ComfyHost(Host):
             # FLUX.2 has a schedule of its own, set by the size of the picture: what the
             # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
             import comfy.samplers
-            from comfy_extras.nodes_flux import Flux2Scheduler
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            made = Flux2Scheduler.execute(max(1, int(request["steps"])) + more, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
-            sigmas = getattr(made, "result", made)[0]
-            if steps + more < len(sigmas) - 1:
-                sigmas = sigmas[-(steps + more + 1):]
-            sigmas = dropped(sigmas)
+            sigmas = flux2_sigmas(int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
