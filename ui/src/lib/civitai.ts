@@ -224,3 +224,9 @@ export function sized(url: string, width: number): string {
   if (!found) return url
   return `${found[1]}${isVideo(url) ? 'anim=false,transcode=true,' : ''}width=${width}/${found[2]}`
 }
+
+/** A small playing copy of a Civitai video, for its preview under the mouse; null for a picture. */
+export function clip(url: string, width: number): string | null {
+  const found = /^(https:\/\/image\.civitai\.com\/[^/]+\/[^/]+\/)(?:[^/]*=[^/]*\/)?([^/?#]+)$/.exec(url)
+  return found && isVideo(url) ? `${found[1]}transcode=true,width=${width}/${found[2]}` : null
+}

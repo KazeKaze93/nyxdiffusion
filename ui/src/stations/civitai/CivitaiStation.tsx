@@ -32,6 +32,7 @@ import { HubStation, SourceSwitch, keepSource, storedSource, type Source } from 
 import { DownloadsPart, KeyRow, UpdatesPart, UpdatesList } from './LeftParts'
 import { ModelPage } from './ModelPage'
 import { t } from '@/lib/i18n'
+import { useHoverClip } from './HoverClip'
 
 /* The Civitai station, variant CV1 (handoff 15d §3): filters, downloads, updates and the key on
  * the left; the results in the middle; the model page on the right. */
@@ -379,6 +380,7 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
 function Tile({ item, tag, selected, onSelect }: { item: CivitaiItem; tag: string; selected: boolean; onSelect: () => void }) {
   const [broken, setBroken] = useState(false)
   const picture = item.picture && !broken
+  const motion = useHoverClip(item.picture, TILE_WIDTH)
   return (
     <div
       role="option"
@@ -388,9 +390,12 @@ function Tile({ item, tag, selected, onSelect }: { item: CivitaiItem; tag: strin
       onClick={onSelect}
       className="flex w-40 cursor-pointer flex-col gap-1"
     >
-      <div className="relative h-[204px] w-40 overflow-hidden rounded-md bg-secondary">
+      <div className="relative h-[204px] w-40 overflow-hidden rounded-md bg-secondary" {...motion.handlers}>
         {picture ? (
-          <img src={sized(item.picture, TILE_WIDTH)} alt="" width={160} height={204} loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover" />
+          <>
+            <img src={sized(item.picture, TILE_WIDTH)} alt="" width={160} height={204} loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover" />
+            {motion.video}
+          </>
         ) : (
           <span className="flex h-full w-full items-center justify-center text-3xl font-semibold text-muted-foreground">
             {item.name.slice(0, 1).toUpperCase()}
