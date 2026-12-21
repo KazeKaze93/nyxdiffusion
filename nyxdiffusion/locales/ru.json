@@ -4463,6 +4463,7 @@
   "Shift (empty: the model’s)": "Shift (пусто: как у модели)",
   "shift {0}": "shift {0}",
   "v-pred, zero terminal SNR": "v-pred, zero terminal SNR",
-  "What the checkpoint was trained to predict, when its file does not say.": "Что чекпоинт научен предсказывать, если в его файле это не указано."
+  "What the checkpoint was trained to predict, when its file does not say.": "Что чекпоинт научен предсказывать, если в его файле это не указано.",
+  "Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on Qwen-Image 2.1.": "Части кадра пока работают на SDXL, Anima, Z-Image и FLUX.2 Klein, но не на Qwen-Image 2.1."
  }
 }
