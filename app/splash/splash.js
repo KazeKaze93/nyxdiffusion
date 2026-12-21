@@ -174,47 +174,103 @@
     $('to-end').hidden = following
   })
 
-  // The install's steps, read from uv's lines: which is at work, and how many packages came.
-  var STAGES = ['python', 'venv', 'resolve', 'download', 'install', 'engine']
+  // The steps of a start, read from its lines: the install's from uv's (only when there is an
+  // install), then the engine's own. Which is at work, how long the done ones took (seen live
+  // only), and how many packages came.
+  var STAGES = ['python', 'venv', 'resolve', 'download', 'install', 'gpu', 'models', 'tools', 'page']
+  var ENGINE = 5
   var now = -1
+  var installing = false
+  var replaying = false
+  var began = {}
+  var took = {}
   var downloading = 0
   var downloaded = 0
   function stagesFrom(lines) {
     now = -1
+    installing = false
+    began = {}
+    took = {}
     downloading = 0
     downloaded = 0
+    replaying = true
     lines.forEach(stage)
+    replaying = false
     drawStages()
+  }
+  function stageOf(line) {
+    if (/^uv python install/.test(line)) return 0
+    if (/^uv venv/.test(line)) return 1
+    if (/^uv pip sync/.test(line)) return 2
+    if (/^Resolved \d+ packages/.test(line)) return 3
+    if (/^Prepared \d+ packages/.test(line)) return 4
+    if (/^(Installed \d+ packages|Audited \d+ packages)/.test(line)) return ENGINE
+    if (/^\[INFO\] (Detail log|Found comfy_kitchen|Total VRAM|pytorch version|Device:)/.test(line)) return ENGINE
+    if (/Adding extra search path/.test(line)) return ENGINE + 1
+    if (/^\[nyxdiffusion\.|^NyxDiffusion: (preprocessors|the core|own engine|models of)|^DWPose|Import times for custom nodes/.test(line)) return ENGINE + 2
+    if (/^NyxDiffusion: https?:\/\//.test(line)) return ENGINE + 3
+    return -1
   }
   function stage(line) {
     var before = now
-    if (/^uv python install/.test(line)) now = 0
-    else if (/^uv venv/.test(line)) now = 1
-    else if (/^uv pip sync/.test(line)) now = 2
-    else if (/^Resolved \d+ packages/.test(line)) now = 3
-    else if (/^\s*Downloading /.test(line)) downloading++
+    var at = stageOf(line)
+    if (/^\s*Downloading /.test(line)) downloading++
     else if (/^\s*Downloaded /.test(line)) downloaded++
-    else if (/^Prepared \d+ packages/.test(line)) now = 4
-    else if (/^(Installed \d+ packages|Audited \d+ packages)/.test(line)) now = 5
-    if (now !== before || /^\s*Download/.test(line)) drawStages()
+    if (at >= 0 && at < ENGINE) installing = true
+    // Steps only go forward: a late line of an earlier step changes nothing.
+    if (at > now) {
+      var time = Date.now()
+      if (!replaying && now >= 0 && began[now]) took[now] = time - began[now]
+      now = at
+      began[now] = replaying ? 0 : time
+    }
+    if (!replaying && (now !== before || /^\s*Download/.test(line))) drawStages()
   }
   function drawStages() {
+    var root = document.documentElement
     var list = $('stages')
-    list.hidden = now < 0
-    Array.prototype.forEach.call(list.children, function (item, index) {
-      item.className = index < now ? 'done' : index === now ? 'now' : ''
+    // Only the steps: on the path the figure lives in the list too.
+    var items = Array.prototype.slice.call(list.querySelectorAll('li'))
+    // Before its first line a start is at its first step: the install's when one is coming.
+    var current = Math.max(now, installing ? 0 : ENGINE)
+    var shown = []
+    items.forEach(function (item, index) {
+      item.hidden = index < ENGINE && !installing
+      if (!item.hidden) shown.push(index)
+      item.className = index < current ? 'done' : index === current ? 'now' : ''
+      var seconds = took[index] ? Math.max(1, Math.round(took[index] / 1000)) : 0
+      item.querySelector('.took').textContent = seconds && index < current ? T('{0} s').replace('{0}', seconds) : ''
+      var own = item.querySelector('.step-line')
+      own.classList.remove('roam')
+      own.firstElementChild.style.width = index < current ? '100%' : ''
     })
-    $('download-count').textContent =
-      now >= 3 && downloading ? T('{0} of {1}').replace('{0}', downloaded).replace('{1}', downloading) : ''
-    var bar = $('bar')
-    if (now < 0) {
-      bar.className = 'line'
-      bar.firstElementChild.style.transform = ''
-      return
-    }
-    var part = now === 3 && downloading ? downloaded / downloading : 0
-    bar.className = 'line known'
-    bar.firstElementChild.style.transform = 'scaleX(' + ((now + part) / STAGES.length).toFixed(3) + ')'
+    var count = current === 3 && downloading ? T('{0} of {1}').replace('{0}', downloaded).replace('{1}', downloading) : ''
+    $('download-count').textContent = count
+    var part = current === 3 && downloading ? downloaded / downloading : -1
+    var line = items[current].querySelector('.step-line')
+    line.classList.toggle('roam', part < 0)
+    line.firstElementChild.style.width = part < 0 ? '' : (part * 100).toFixed(1) + '%'
+    var at = shown.indexOf(current)
+    // The whole start's share: a step whose own share is not known counts as half done.
+    var share = (at + (part < 0 ? 0.5 : part)) / shown.length
+    list.style.setProperty('--parts', String(shown.length))
+    // Nine parts leave no room for their names on the path: the one at work is named above it.
+    list.classList.toggle('many', shown.length > 6)
+    $('progress').setAttribute('aria-valuenow', String(Math.round(share * 100)))
+    $('progress').setAttribute('aria-valuetext', items[current].querySelector('.name').textContent)
+    $('step-of').textContent = T('Step {0} of {1}').replace('{0}', at + 1).replace('{1}', shown.length)
+    $('now-name').textContent = items[current].querySelector('.name').textContent + (count ? '  ' + count : '')
+    $('ring-fill').style.strokeDashoffset = (100 - share * 100).toFixed(1)
+    // The light: on the list it runs along the step at work (to and fro while its share is not
+    // known), on the path and the ring it stands where the whole start is.
+    var figure = $('figure')
+    var look = root.dataset.splash
+    var host = look === 'path' ? list : look === 'ring' ? $('orbit') : line
+    if (figure.parentNode !== host) host.appendChild(figure)
+    var roaming = look !== 'path' && look !== 'ring' && part < 0
+    figure.classList.toggle('roam', roaming)
+    figure.style.left = roaming || look === 'ring' ? '' : ((look === 'path' ? share : part) * 100).toFixed(1) + '%'
+    $('orbit').style.transform = 'rotate(' + (share * 360).toFixed(1) + 'deg)'
   }
 
   function setDetails(open) {
@@ -263,6 +319,11 @@
           failed(status)
         } else {
           if (status.message) $('start-title').textContent = T(status.message)
+          // An install about to begin shows its steps before its first line.
+          if (!installing && /^Installing NyxDiffusion's own Python/.test(status.message || '')) {
+            installing = true
+            drawStages()
+          }
           if (status.lines.length) $('last-line').textContent = status.lines[status.lines.length - 1]
         }
       })
@@ -380,10 +441,15 @@
     if (next === 'report') openReport()
     else if (next === 'log') show('log')
   })
-  // The look of the engine's page last time: its theme and how much it moves.
+  // The look of the engine's page last time: its theme, how much it moves, how the start shows
+  // its steps and what runs along. An older shell says only the first two.
   invoke('look').then(function (look) {
-    document.documentElement.dataset.theme = look[0]
-    document.documentElement.dataset.motion = look[1]
+    var root = document.documentElement
+    root.dataset.theme = look[0]
+    root.dataset.motion = look[1]
+    root.dataset.splash = look[2] || 'list'
+    root.dataset.figure = look[3] || 'spark'
+    drawStages()
   }, function () {})
   invoke('words')
     .then(learn, function () {})

@@ -255,43 +255,6 @@ pre:focus-visible {
   color: hsl(var(--destructive));
 }
 
-.line {
-  position: relative;
-  height: 4px;
-  margin: 18px 0 12px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: hsl(var(--sunken));
-  box-shadow: 0 0 0 1px hsl(var(--border)) inset;
-}
-
-.line span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 30%;
-  border-radius: 2px;
-  background: hsl(var(--primary));
-  animation: run 1.4s ease-in-out infinite;
-}
-
-/* Work whose share is not known: a segment runs along the line (moved, never resized). */
-@keyframes run {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(334%);
-  }
-}
-
-/* A known share: the whole line's fill, scaled from the left. */
-.line.known span {
-  animation: none;
-  width: 100%;
-  transform-origin: left;
-  transition: transform var(--duration-quick) var(--ease-out);
-}
-
 .last {
   margin: 0;
   min-height: 1.4em;
@@ -327,28 +290,66 @@ button.small {
   font-size: 12px;
 }
 
-/* The install's steps: done ones muted with a tick, the one at work bright. Never by colour
- * alone: each has its own sign. */
+/* The steps of a start. Three looks of one list (html[data-splash]): `list` (the default), the
+ * steps one under another with a sign each; `path`, a row of parts; `ring`, a ring round the
+ * sign. Never by colour alone: done ones have a tick, the one at work a ring and its own line. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.step-of,
+.now-name,
+.ring-box {
+  display: none;
+}
+
 .stages {
   list-style: none;
-  margin: 14px 0 0;
+  margin: 12px 0 14px;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: 2px;
   color: hsl(var(--muted-foreground));
 }
 
-.stages li::before {
-  content: '';
-  display: inline-block;
-  width: 14px;
-  margin-right: 8px;
-  text-align: center;
+.stages li {
+  display: grid;
+  grid-template-columns: 20px 1fr auto auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 28px;
 }
 
-.stages li.done::before {
-  content: '✓';
+.stages .sign {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid hsl(var(--input) / 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.stages li.done .sign {
+  border-color: transparent;
+  background: hsl(var(--success) / 0.16);
   color: hsl(var(--success));
+}
+
+.stages li.done .sign::before {
+  content: '✓';
 }
 
 .stages li.now {
@@ -356,14 +357,342 @@ button.small {
   font-weight: 600;
 }
 
-.stages li.now::before {
-  content: '›';
-  color: hsl(var(--primary));
+.stages li.now .sign {
+  border: 2px solid hsl(var(--primary));
 }
 
-.stages .count {
+.stages li.now .sign::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.stages li:not(.done):not(.now) {
+  color: hsl(var(--muted-foreground) / 0.75);
+}
+
+.stages .count,
+.stages .took {
   font-weight: 400;
+  font-size: 12px;
   color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+/* The line of the step at work: its share when known (packages), else a segment runs along it. */
+.step-line {
+  display: none;
+  position: relative;
+  grid-column: 2 / -1;
+  height: 4px;
+  margin: 8px 0 6px;
+  border-radius: 2px;
+  background: hsl(var(--muted-foreground) / 0.22);
+}
+
+.stages li.now .step-line {
+  display: block;
+}
+
+.step-line i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  border-radius: 2px;
+  background: hsl(var(--primary));
+  transition: width var(--duration-quick) var(--ease-out);
+}
+
+.step-line.roam {
+  overflow: hidden;
+}
+
+.step-line.roam i {
+  width: 30%;
+  transition: none;
+  animation: run 1.4s ease-in-out infinite;
+}
+
+/* Work whose share is not known: a segment runs along the line (moved, never resized). */
+@keyframes run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(334%);
+  }
+}
+
+/* With a figure the figure is what runs; the segment would only race it. */
+:root:not([data-figure='none']) .stages li.now .step-line.roam {
+  overflow: visible;
+}
+
+:root:not([data-figure='none']) .stages li.now .step-line.roam i {
+  display: none;
+}
+
+/* The light on the line: a spark, or the moon of the sign, with a soft trail behind it. */
+.figure {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  pointer-events: none;
+  transition: left var(--duration-base) var(--ease-out);
+}
+
+:root[data-figure='none'] .figure {
+  display: none;
+}
+
+/* The trail: the line's own colour fading out behind the light (it turns with it). */
+.figure .trail {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: 44px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, hsl(var(--primary) / 0), hsl(var(--primary) / 0.55));
+}
+
+.spark-figure,
+.moon-figure {
+  display: none;
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 0 4px hsl(var(--primary) / 0.9)) drop-shadow(0 0 10px hsl(var(--primary) / 0.45));
+}
+
+:root:not([data-figure]) .spark-figure,
+:root[data-figure='spark'] .spark-figure,
+:root[data-figure='moon'] .moon-figure {
+  display: block;
+}
+
+.spark-figure {
+  inset: 3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 40%, hsl(var(--highlight)) 0 22%, hsl(var(--primary)) 60%);
+  animation: glow 1.2s ease-in-out infinite alternate;
+}
+
+.moon-figure {
+  width: 100%;
+  height: 100%;
+  fill: hsl(var(--primary));
+  animation: glow 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes glow {
+  to {
+    opacity: 0.75;
+    transform: scale(0.85);
+  }
+}
+
+/* Standing on a known share, the trail is shorter: the fill is behind it already. */
+.figure:not(.roam) .trail {
+  width: 22px;
+}
+
+/* To and fro while the step's share is not known, turning round at each end. */
+.figure.roam {
+  transition: none;
+  animation: roam 3.2s infinite;
+}
+
+@keyframes roam {
+  0% {
+    left: 0;
+    transform: scaleX(1);
+    animation-timing-function: ease-in-out;
+  }
+  49.9% {
+    left: 100%;
+    transform: scaleX(1);
+  }
+  50% {
+    left: 100%;
+    transform: scaleX(-1);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    left: 0;
+    transform: scaleX(-1);
+  }
+}
+
+/* path: the steps as a row of parts, the name of the one at work large above it. */
+:root[data-splash='path'] .head,
+:root[data-splash='ring'] .head {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+
+:root[data-splash='path'] .step-of,
+:root[data-splash='ring'] .step-of {
+  display: inline;
+}
+
+:root[data-splash='path'] .step-of::after,
+:root[data-splash='ring'] .step-of::after {
+  content: ' ·';
+}
+
+:root[data-splash='path'] .head h2,
+:root[data-splash='ring'] .head h2 {
+  margin: 0;
+  font: 400 12px/1.4 var(--font-sans);
+}
+
+:root[data-splash='path'] .now-name,
+:root[data-splash='ring'] .now-name {
+  display: block;
+  margin: 2px 0 14px;
+  font: 600 20px/1.3 var(--font-display);
+  white-space: pre;
+}
+
+:root[data-splash='path'] .stages {
+  position: relative;
+  grid-template-columns: repeat(var(--parts, 4), minmax(0, 1fr));
+  gap: 5px;
+  margin: 22px 0 14px;
+}
+
+:root[data-splash='path'] .stages li {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 7px;
+  min-height: 0;
+  font-weight: 400;
+}
+
+:root[data-splash='path'] .stages li[hidden] {
+  display: none;
+}
+
+:root[data-splash='path'] .stages .sign,
+:root[data-splash='path'] .stages .count,
+:root[data-splash='path'] .stages .took {
+  display: none;
+}
+
+:root[data-splash='path'] .stages .name {
+  font-size: 11px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+:root[data-splash='path'] .stages.many .name {
+  display: none;
+}
+
+:root[data-splash='path'] .stages li.now .name {
+  color: hsl(var(--primary));
+  font-weight: 600;
+}
+
+:root[data-splash='path'] .step-line {
+  display: block;
+  height: 7px;
+  margin: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+:root[data-splash='path'] .step-line i {
+  border-radius: 4px;
+}
+
+:root[data-splash='path'] .stages > .figure {
+  top: 3.5px;
+}
+
+/* ring: the sign in a ring that fills, the figure on its rim. */
+:root[data-splash='ring'] #start {
+  text-align: center;
+}
+
+:root[data-splash='ring'] .head {
+  justify-content: center;
+}
+
+:root[data-splash='ring'] .ring-box {
+  display: block;
+  position: relative;
+  width: 132px;
+  height: 132px;
+  margin: 6px auto 16px;
+}
+
+.ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ring circle {
+  fill: none;
+  stroke-width: 4;
+}
+
+.ring .track {
+  stroke: hsl(var(--border));
+}
+
+.ring .fill {
+  stroke: hsl(var(--primary));
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset var(--duration-base) var(--ease-out);
+}
+
+.ring-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+}
+
+.orbit {
+  position: absolute;
+  inset: 0;
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.orbit .figure {
+  top: 5%;
+  left: 50%;
+}
+
+:root[data-splash='ring'] .stages {
+  display: none;
+}
+
+:root[data-splash='ring'] .last {
+  text-align: left;
 }
 
 /* A failure: one card with the sign, the title, the cause in plain words, what can be done,
@@ -473,7 +802,9 @@ body.wide #report {
   animation-name: fade;
 }
 
-:root[data-motion='less'] .line span {
+:root[data-motion='less'] .step-line.roam i,
+:root[data-motion='less'] .figure,
+:root[data-motion='less'] .figure * {
   animation: none;
 }
 

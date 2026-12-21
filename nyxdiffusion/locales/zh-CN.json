@@ -4368,6 +4368,20 @@
   "The film made has the sound of the film that leads: a voice to go with the mouth.": "生成的视频带有引导视频的声音：与嘴型同步的语音。",
   "The film that leads": "引导视频",
   "The film's sound": "视频的声音",
-  "All {0} pictures of {1}": "“{1}”中的全部 {0} 张图片"
+  "All {0} pictures of {1}": "“{1}”中的全部 {0} 张图片",
+  "A path of parts": "分段路径",
+  "A ring round the sign": "环绕标志的圆环",
+  "Along the line": "沿进度条移动的图案",
+  "Finding your models": "查找你的模型",
+  "Loading the tools": "加载工具",
+  "Nothing": "无",
+  "Opening the page": "打开页面",
+  "Step {0} of {1}": "第 {0} 步，共 {1} 步",
+  "Steps in a list": "步骤列表",
+  "The start": "启动画面",
+  "Waking the graphics card": "唤醒显卡",
+  "A spark": "火花",
+  "The moon of the sign": "标志上的月亮",
+  "How the app shows the engine starting, from its next start. Under less motion the light stands still.": "应用如何显示引擎启动，从下次启动起生效。减少动画时光点保持静止。"
  }
 }
