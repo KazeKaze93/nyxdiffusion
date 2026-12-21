@@ -470,7 +470,7 @@ fn ask_to_update(app: &AppHandle) {
     let Some(found) = app.state::<update::Updates>().view().found else { return };
     let page = *state.page.lock().unwrap();
     let words = &state.words;
-    let mut text = words.tr("NyxDiffusion {0} is downloaded and installed, then it starts again.").replace("{0}", &found.version);
+    let mut text = words.tr("NyxDiffusion {0} will download, install and restart.").replace("{0}", &found.version);
     if state.engine.phase() == Phase::Ready && page.busy {
         text = format!("{text}\n\n{}", words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."));
     } else if state.engine.phase() == Phase::Ready && page.unkept {

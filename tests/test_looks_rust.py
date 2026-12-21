@@ -73,13 +73,13 @@ def build(folder, own=True):
             {"name": 5, "stack": stack(1)}, {"name": "No stack"}, look("Bool time", 1, True) if False else {"name": "Int time", "stack": stack(2), "created": 5},
         ])
     addon(folder, "pack-one", "Pack One", True, {
-        "many.json": {"looks": [look("Video", 60), look("warm", 61), look("Broken", 1, parts=[{"name": ""}]), "x"]},
+        "many.json": {"looks": [look("Film", 60), look("warm", 61), look("Broken", 1, parts=[{"name": ""}]), "x"]},
         "one.json": look("Single", 62, parts=[BRUSH]),
         "bom.json": b"\xef\xbb\xbf" + json.dumps(look("With BOM", 63)).encode("utf-8"),
         "broken.json": b"{", "list.json": b"[1]", "notes.txt": b"no",
-        "nolooks.json": json.dumps({"looks": "Video"}).encode("utf-8"),
+        "nolooks.json": json.dumps({"looks": "Film"}).encode("utf-8"),
     })
-    addon(folder, "pack-two", u"Pack “Two”", True, {"z.json": {"looks": [look("STRASSE", 64), look("Video", 65)]}})
+    addon(folder, "pack-two", u"Pack “Two”", True, {"z.json": {"looks": [look("STRASSE", 64), look("Film", 65)]}})
     addon(folder, "pack-off", "Pack Off", False, {"hidden.json": look("Hidden", 66)})
 
 
@@ -172,7 +172,7 @@ class SameAnswersTest(Both):
         # Sorted by their folded names (by code point: an accented letter after every ASCII one),
         # an own look before an add-on's of the same name, add-ons' brushes taken out, broken
         # looks and those of an add-on that is off left out.
-        self.assertEqual(names, [("Brushed", None), ("Video", "Pack One"), ("Int time", None), ("Single", "Pack One"), ("spaced", None),
+        self.assertEqual(names, [("Brushed", None), ("Film", "Pack One"), ("Int time", None), ("Single", "Pack One"), ("spaced", None),
                                  (u"Straße", None), ("Warm", None), ("With BOM", "Pack One"), (u"Éclat", None)])
         self.assertEqual(next(one for one in answer["looks"] if one["name"] == "Brushed")["stack"]["parts"][0]["name"], "Sky")
         self.assertEqual(next(one for one in answer["looks"] if one["name"] == "Int time")["created"], 5.0)
@@ -196,7 +196,7 @@ class SameAnswersTest(Both):
         bodies = [
             {"name": "New", "stack": stack(70)}, {"name": "  warm ", "stack": stack(71, [BRUSH, GRADIENT])}, {"name": u"éCLAT", "stack": stack(72)},
             {"name": "STRASSE", "stack": stack(73)}, {"name": "x" * 40, "stack": stack(74)}, {"name": " " + "y" * 40 + " ", "stack": stack(75)},
-            {"name": "Video", "stack": stack(76)},  # an add-on's name: kept as one's own, shown instead
+            {"name": "Film", "stack": stack(76)},  # an add-on's name: kept as one's own, shown instead
             {"name": "x" * 41, "stack": stack(1)}, {"name": "", "stack": stack(1)}, {"name": "　\u001f ", "stack": stack(1)}, {"name": 5, "stack": stack(1)},
             {"stack": stack(1)}, {"name": "No stack"}, {"name": "Newer", "stack": {"v": 2}}, {"name": "Bad", "stack": {"steps": [{"op": "nope"}]}},
             {"name": 7, "stack": {"v": 2}}, {"name": "Empty", "stack": {}}, {},

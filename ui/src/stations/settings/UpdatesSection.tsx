@@ -94,7 +94,7 @@ export function UpdatesSection() {
                   : view.installing
                     ? t('Downloading: {0}', downloaded(view.done, view.total))
                     : view.found
-                      ? t('NyxDiffusion {0} is out.', view.found.version)
+                      ? t('NyxDiffusion {0} is available.', view.found.version)
                       : view.checked && !view.error
                         ? t('This is the newest version.')
                         : ''}

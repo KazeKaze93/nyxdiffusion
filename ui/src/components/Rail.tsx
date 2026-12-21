@@ -4,7 +4,9 @@ import {
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
+import { ADDON_ICONS } from '@/components/FixPalette'
 import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
+import type { AddonStation } from '@/types'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
@@ -62,6 +64,7 @@ export function Rail() {
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
+  const addonStations = useStore((state) => state.addonStations)
   const { goTo } = useStore.getState()
   const low = useLow(FOLD_HEIGHT)
   const [kept, setKept] = useState(false)
@@ -92,6 +95,28 @@ export function Rail() {
         <Icon className="size-[18px] shrink-0" aria-hidden />
         <span className="w-full break-words leading-[13px]">{label}</span>
         {id === 'civitai' && downloading && dot}
+      </button>
+    )
+  }
+
+  // A station of an add-on stands among the app's own, after them, a piece of a puzzle on its sign.
+  const fromAddon = (entry: AddonStation) => {
+    const Icon = ADDON_ICONS[entry.icon] ?? Puzzle
+    const here = entry.key === station
+    return (
+      <button
+        key={entry.key}
+        type="button"
+        aria-current={here ? 'page' : undefined}
+        title={t('{0} (from the add-on “{1}”)', entry.description || entry.label, entry.addonName)}
+        onClick={() => goTo(entry.key)}
+        className={cn(ITEM, here ? HERE : AWAY)}
+      >
+        <Icon className="size-[18px] shrink-0" aria-hidden />
+        <span aria-hidden className="absolute right-2 top-0.5 flex size-3.5 items-center justify-center rounded-full bg-rail">
+          <Puzzle className="size-2.5 text-muted-foreground" />
+        </span>
+        <span className="w-full break-words leading-[13px]">{entry.label}</span>
       </button>
     )
   }
@@ -167,8 +192,11 @@ export function Rail() {
         N
       </span>
       <div data-group="path" className="flex flex-col items-center gap-0.5">{group('path').map(item)}</div>
-      {group('beside').length > 0 && line}
-      <div data-group="beside" className="flex flex-col items-center gap-0.5">{group('beside').map(item)}</div>
+      {group('beside').length + addonStations.length > 0 && line}
+      <div data-group="beside" className="flex flex-col items-center gap-0.5">
+        {group('beside').map(item)}
+        {addonStations.map(fromAddon)}
+      </div>
       <span aria-hidden className="min-h-2 flex-1" />
       {places.length > 0 && (low ? folded : <div data-group="side" className="flex flex-col items-center gap-0.5">{places.map(item)}</div>)}
       {line}

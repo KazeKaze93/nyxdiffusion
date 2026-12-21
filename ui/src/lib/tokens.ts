@@ -165,7 +165,7 @@ export function listSize(name: string, lists: Record<string, number>): number | 
  * page has not had them. */
 export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): string {
   const missing = (name: string) =>
-    t('Wildcard list {0} is missing. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder')
+    t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder')
   if (variant.kind === 'list') {
     const size = lists ? listSize(variant.name, lists) : null
     if (lists && size === null) return missing(variant.name)

@@ -629,7 +629,7 @@ class RoutesTest(unittest.TestCase):
         os.remove(works.library.video_path(dance))
         job = self.wait(works, answer["job"]["id"])
         self.assertEqual(job.state, "failed")
-        self.assertIn("motion from is not in the library", job.error)
+        self.assertIn("source video for motion is no longer in the library", job.error)
         self.assertEqual(works.answer_video_finish({"id": film["id"]}), gone)
 
     def test_a_film_from_one_picture_to_another_on_wan(self):
@@ -710,7 +710,7 @@ class RoutesTest(unittest.TestCase):
         os.remove(works.library.sound_path(voice))
         job = self.wait(works, answer["job"]["id"])
         self.assertEqual(job.state, "failed")
-        self.assertIn("The voice is not in the library", job.error)
+        self.assertIn("The voice is no longer in the library", job.error)
         self.assertEqual(works.answer_video_finish({"id": film["id"]}), gone)
 
     def test_two_people_speak_one_after_the_other(self):
@@ -762,7 +762,7 @@ class RoutesTest(unittest.TestCase):
         os.remove(works.library.sound_path(two))
         job = self.wait(works, answer["job"]["id"])
         self.assertEqual(job.state, "failed")
-        self.assertIn("The second voice is not in the library", job.error)
+        self.assertIn("The second voice is no longer in the library", job.error)
 
     def test_wan_s2v_moves_a_picture_to_a_voice(self):
         host = FakeHost()

@@ -429,6 +429,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/worker/adjust/grade"), axum::routing::post(worker_adjust_grade).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/addons"), get(addons_list))
         .route(&format!("{PREFIX}/addons/{{id}}/cover"), get(addon_cover))
+        .route(&format!("{PREFIX}/addons/{{id}}/station/{{name}}/{{*path}}"), get(addon_page))
         .route(
             &format!("{PREFIX}/addons/stage"),
             axum::routing::post(addon_stage).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
@@ -1803,6 +1804,49 @@ async fn addon_cover(State(shared): State<Shared>, axum::extract::Path(id): axum
         _ => "image/jpeg",
     };
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
+}
+
+/// What a station's page may load: its own files, pictures and fonts it is handed as data or
+/// blobs, styles and scripts inline; nothing from anywhere else, no requests of its own, no forms.
+const PAGE_POLICY: &str = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' data: blob:; \
+     connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+
+async fn addon_page(
+    State(shared): State<Shared>,
+    axum::extract::Path((id, name, path)): axum::extract::Path<(String, String, String)>,
+) -> Response {
+    let store = shared.addons.clone();
+    let found = on_files(move || store.page(&id, &name, &path).and_then(|file| std::fs::read(&file).ok().map(|bytes| (file, bytes)))).await;
+    let Some((file, bytes)) = found else { return not_here() };
+    let kind = match file.extension().and_then(|ending| ending.to_str()).map(str::to_lowercase).as_deref() {
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        _ => "text/plain; charset=utf-8",
+    };
+    (
+        [
+            (header::CONTENT_TYPE, kind),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_SECURITY_POLICY, PAGE_POLICY),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            // The frame is sandboxed, so its origin is "null": its scripts of type module and its
+            // fonts are fetched with CORS, and only it is answered.
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "null"),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn addon_stage(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

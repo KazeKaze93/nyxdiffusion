@@ -143,7 +143,7 @@ class HubTest(CivitaiRig):
     def test_what_the_hub_answers_wrongly_is_said_plainly(self):
         for answer, want in [(ok({"not": "a list"}), (502, {"error": "Hugging Face's answer could not be read."})),
                              ((200, {}, b"<html>"), (502, {"error": "Hugging Face's answer could not be read."})),
-                             ((429, {}, b""), (502, {"error": "Hugging Face asks for fewer requests just now: try again in a minute."})),
+                             ((429, {}, b""), (502, {"error": "Hugging Face is limiting requests. Try again in a minute."})),
                              ((500, {}, b""), (502, {"error": "Hugging Face answered 500."}))]:
             Stand.script[("GET", "/api/models")] = answer
             self.assertEqual(self.ask("GET", "/hf/search"), want, answer)

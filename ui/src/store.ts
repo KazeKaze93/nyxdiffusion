@@ -49,6 +49,8 @@ import type {
   Stroke,
   Version,
   Viewing,
+  AddonStation,
+  Addon,
 } from './types'
 import { t } from '@/lib/i18n'
 import { play } from '@/lib/sounds'
@@ -81,7 +83,15 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings' | AddonStation['key']
+  /** The stations of the add-ons that are on and trusted, in the rail after the app's own. */
+  addonStations: AddonStation[]
+  /** Counts up when the station of an add-on on the page is to load its page again. */
+  stationReloads: number
+  /** Load its page again: the station of an add-on on the page. */
+  reloadStation: () => void
+  /** Read the library and the tray again (something outside the store added a picture). */
+  loadLibraryAgain: () => Promise<void>
   /** Lay one place of the page out (lib/layout.ts): kept as the setup in use at once. */
   arrange: (place: PlaceName, parts: Arranged[]) => Promise<void>
   /** Use a setup; null: the page as it always is. */
@@ -379,7 +389,7 @@ const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compa
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
-    const station = STATIONS.find((entry) => entry === kept?.station) ?? null
+    const station = STATIONS.find((entry) => entry === kept?.station) ?? (kept?.station?.startsWith('station:') ? (kept.station as AddonStation['key']) : null)
     return { station, fixing: typeof kept?.fixing === 'string' ? kept.fixing : null }
   } catch {
     return { station: null, fixing: null }
@@ -393,7 +403,8 @@ const storedStation = (): { station: State['station'] | null; fixing: string | n
  * shown), Pick when there are. */
 const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<State, 'station' | 'fixing'> => {
   const stations = shown('stations', setup)
-  const open = (id: string) => id === 'settings' || stations.includes(id)
+  // A station of an add-on opens again even before the add-ons are read: gone, it says so.
+  const open = (id: string) => id === 'settings' || id.startsWith('station:') || stations.includes(id)
   const start = setup?.start
   if (start && open(start) && start !== 'fix' && start !== 'letter' && (start !== 'pick' || sheets.length))
     return { station: start as State['station'], fixing: null }
@@ -404,6 +415,14 @@ const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<St
   } else if (station && (station !== 'pick' || sheets.length)) return { station, fixing: null }
   return { station: sheets.length || !open('compose') ? 'pick' : 'compose', fixing: null }
 }
+
+/** The stations the add-ons that are on and trusted bring, in the order of the list. */
+export const stationsOf = (addons: Addon[]): AddonStation[] =>
+  addons
+    .filter((addon) => addon.on && addon.trusted && !addon.problem)
+    .flatMap((addon) =>
+      (addon.stations ?? []).map((station) => ({ ...station, key: `station:${addon.id}:${station.name}` as const, addon: addon.id, addonName: addon.name })),
+    )
 
 /** The tool Fix opens with: the one chosen, unless the setup hides it; then the first shown. */
 const shownTool = (tool: FixTool, setup: Setup | null | undefined, addons?: { tool: string }[]): FixTool => {
@@ -551,6 +570,16 @@ const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
 export const useStore = create<State>((set, get) => {
   const fail = (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) })
+  // The stations of the add-ons, read from the server's list (no engine needed): those of the
+  // add-ons that are on, can be read and are trusted as they are now.
+  const readStations = async () => {
+    try {
+      const { addons } = await api.addons()
+      set({ addonStations: stationsOf(addons) })
+    } catch {
+      // The rail keeps what it had; the Add-ons station says what is wrong.
+    }
+  }
 
   const loadLibrary = async () => {
     const { sheets, tray, keep } = await api.library()
@@ -754,6 +783,10 @@ ${one.name}`, one])) } }))
     station: 'pick',
     fixing: null,
     fixTool: 'anatomy',
+    addonStations: [],
+    stationReloads: 0,
+    reloadStation: () => set({ stationReloads: get().stationReloads + 1 }),
+    loadLibraryAgain: () => loadLibrary(),
 
     downloads: [],
     readDownloads: async () => {
@@ -1377,6 +1410,7 @@ ${one.name}`, one])) } }))
     },
 
     reloadOptions: async () => {
+      void readStations()
       try {
         const options = await api.options()
         set({ options: { ...options, model: get().options?.model ?? options.model } })
@@ -1386,6 +1420,7 @@ ${one.name}`, one])) } }))
     },
 
     start: async () => {
+      void readStations()
       try {
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.

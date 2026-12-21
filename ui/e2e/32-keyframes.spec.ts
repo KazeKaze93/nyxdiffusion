@@ -38,7 +38,7 @@ test('a film through keyframes: pictures to pass through, stretches made and joi
   await add.click()
   await add.click()
   await expect(add).toHaveCount(0)
-  await form.getByRole('button', { name: 'Remove picture 4 to pass through' }).click()
+  await form.getByRole('button', { name: 'Remove pass-through picture 4' }).click()
   // A place left empty (picture 3) is not sent.
   await expect(form.getByRole('group', { name: /^Pass through \d$/ })).toHaveCount(3)
   await form.getByRole('slider').nth(1).focus() // Films: one

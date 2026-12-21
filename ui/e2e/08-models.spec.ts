@@ -141,7 +141,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await words.blur()
   await expect(panel(page).getByRole('button', { name: /^pony_look over the steps/ })).toBeVisible()
   await expect(makeButton(page)).toBeDisabled()
-  await expect(panel(page)).toContainText("A LoRA's weight over the steps is written WEIGHT@WHEN")
+  await expect(panel(page)).toContainText("Write LoRA weight changes as WEIGHT@WHEN")
   // Written right, the same chip changes and the sheet can be made; its tag goes as written.
   await words.fill('a girl in a field, <lora:pony_look:0@0,1@0.5>')
   await words.blur()

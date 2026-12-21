@@ -158,7 +158,7 @@ class CivitaiTest(unittest.TestCase):
         def busy(request, timeout=None):
             raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
 
-        with self.assertRaisesRegex(RuntimeError, "try again in a minute"):
+        with self.assertRaisesRegex(RuntimeError, "Try again in a minute"):
             civitai.Client(opener=busy).search({})
 
     def test_search_filters_as_the_page_sends_them(self):

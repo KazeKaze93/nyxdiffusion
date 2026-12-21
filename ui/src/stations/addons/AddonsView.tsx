@@ -26,6 +26,7 @@ function holds(contents: Addon['contents']) {
     count(contents.sampling, t('sampling option'), t('sampling options')),
     count(contents.adjust, t('step of Adjust'), t('steps of Adjust')),
     count(contents.fix, t('Fix tool'), t('Fix tools')),
+    count(contents.stations, t('station'), t('stations')),
     count(contents.mockups, t('mock-up template'), t('mock-up templates')),
     count(contents.themes, 'theme', 'themes'),
     count(contents.setups, t('setup'), t('setups')),

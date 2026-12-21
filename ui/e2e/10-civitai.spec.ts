@@ -101,7 +101,7 @@ test('criterion 11: Use these settings fills Compose, takes cards out, and Undo 
   await page.getByRole('option', { name: 'Watercolor Look' }).click()
   await page.getByRole('button', { name: 'Use these settings' }).click()
   await expect(page.locator('nav[aria-label="Stations"] [aria-current]')).toHaveText('Compose')
-  await expect(notice(page)).toContainText('Taken from the example: words, negative, 832 × 1216, 28 steps, CFG 5, Euler a, Karras, seed 1180244.')
+  await expect(notice(page)).toContainText('Copied from the example: words, negative, 832 × 1216, 28 steps, CFG 5, Euler a, Karras, seed 1180244.')
   await expect(words).toHaveValue('a lighthouse at dusk')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(words).toHaveValue('my own words')
@@ -175,7 +175,7 @@ test('section 12: model files still being read for their hash are counted under 
   await goTo(page, 'Civitai')
   // The kinds chosen on the station are asked (LoRAs at first); their counts add up.
   await page.getByRole('button', { name: 'Look for newer versions…' }).click()
-  const line = page.getByText(/model files with no hash beside them are still being read/)
+  const line = page.getByText(/model files are still being checked for hashes/)
   await expect(line).toBeVisible()
   const asked = [...new Set(kinds)]
   const expected = asked.reduce((sum, kind) => sum + (reading[kind] ?? 0), 0)
@@ -232,7 +232,7 @@ test('section 3a: Hugging Face beside Civitai: its search, a model’s files, wh
   const side = page.getByRole('complementary', { name: 'The model on Hugging Face' })
   await expect(side.getByRole('heading', { name: 'maker/look' })).toBeVisible()
   await expect(side.getByRole('link', { name: 'Its page on Hugging Face' })).toHaveAttribute('href', 'https://huggingface.co/maker/look')
-  await expect(side).toContainText('Gated: ask for access on its page')
+  await expect(side).toContainText('Restricted: request access on its page')
   await expect(side).toContainText('One part of a model split in several: not taken.')
   const files = side.getByRole('list', { name: 'Model files' }).getByRole('listitem')
   await expect(files).toHaveCount(3)

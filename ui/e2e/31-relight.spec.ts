@@ -305,7 +305,7 @@ test('Relight: an error of the server is shown, and Start again', async ({ page 
     route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Depth is unavailable: no depth reader is installed on this computer. Use a gradient instead.' }) }),
   )
   await side.getByRole('button', { name: 'Daylight' }).click()
-  await expect(side.getByRole('alert')).toContainText('there is no depth reader on this computer')
+  await expect(side.getByRole('alert')).toContainText('no depth reader is installed on this computer')
   await page.unroute('**/nyxdiffusion/relight/preview')
   await side.getByRole('button', { name: 'Start again' }).click()
   await expect(side.getByRole('button', { name: 'Start again' })).toBeDisabled()

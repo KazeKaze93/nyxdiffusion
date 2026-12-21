@@ -426,7 +426,7 @@ test('a finished picture opened in Fix or Letter has its own size in the top bar
   await open(page)
   await goTo(page, 'Pick')
   const tray = page.locator('footer')
-  await expect(tray).toContainText('In work1')
+  await expect(tray).toContainText('Tray1')
   const thumb = () => tray.getByRole('button', { name: /^Seed 515151,/ }).first()
   await thumb().hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()

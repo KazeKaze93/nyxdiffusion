@@ -20,6 +20,7 @@ import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
 import { AddonsView } from './stations/addons/AddonsView'
+import { AddonStationView } from './stations/addonstation/AddonStationView'
 import { MergeView } from './stations/merge/MergeView'
 import { SettingsView } from './stations/settings/SettingsView'
 import { RecipesView } from './stations/recipes/RecipesView'
@@ -146,6 +147,8 @@ export default function App() {
             <CivitaiStation />
           ) : station === 'addons' ? (
             <AddonsView />
+          ) : station.startsWith('station:') ? (
+            <AddonStationView />
           ) : station === 'merge' ? (
             <MergeView />
           ) : station === 'settings' ? (
