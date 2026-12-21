@@ -12,7 +12,7 @@ const SPLASH = new URL('../../app/splash/index.html', import.meta.url).href
 const styleOf = (locator: import('@playwright/test').Locator, name: string) =>
   locator.evaluate((element, name) => (globalThis as unknown as { getComputedStyle: (of: unknown) => Record<string, string> }).getComputedStyle(element)[name], name)
 
-type Fake = { look?: string[]; failed?: string; configured?: boolean; lines?: string[] }
+type Fake = { look?: string[]; failed?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown> }
 
 async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
@@ -33,7 +33,7 @@ async function withShell(page: Page, fake: Fake) {
           if (command === 'engine_lines') return lines
           if (command === 'engine_status') return fake.failed ? { phase: 'failed', message: fake.failed, lines } : { phase: 'starting', message: '', lines }
           if (command === 'setup_info') {
-            return { root: 'D:/Nyx', settings: { models: { root: 'D:/Models' } }, nvidia: true, python_size: '3 GB', cards: 'a card', small: 0, models: ['D:/Models'], comfyui: [], old_data: [], library_has_data: true, configured: !!fake.configured }
+            return { root: 'D:/Nyx', settings: { models: { root: 'D:/Models' } }, nvidia: true, python_size: '3 GB', cards: 'a card', small: 0, models: ['D:/Models'], comfyui: [], old_data: [], library_has_data: true, configured: !!fake.configured, ...fake.setup }
           }
           return undefined
         },
@@ -183,10 +183,109 @@ test('an install about to begin shows its steps before its first line', async ({
 test('a shell that cannot say the look leaves the start page dark', async ({ page }) => {
   await withShell(page, { configured: false })
   await page.goto(SPLASH + '#setup')
-  await expect(page.getByRole('heading', { name: 'Set up' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome to NyxDiffusion' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  const start = page.getByRole('button', { name: 'Start', exact: true })
+  const start = page.getByRole('button', { name: 'Set up and start' })
   expect(await styleOf(start, 'color')).not.toBe('rgb(255, 255, 255)')
+})
+
+test('the first start: a picture beside the form, the own list for folders, the installs with what each brings, and the plain facts', async ({ page }) => {
+  await withShell(page, {
+    look: ['dark', 'system'],
+    setup: {
+      models: ['D:/Models', 'D:/ComfyUI/models', 'E:/More'],
+      comfyui: ['D:/ComfyUI'],
+      webui: ['D:/reForge'],
+    },
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(SPLASH + '#setup')
+  await expect(page.getByRole('heading', { name: 'Welcome to NyxDiffusion' })).toBeVisible()
+  // Two columns filling the window: the picture takes 45% of it, the page header is gone.
+  const art = await page.locator('.art').boundingBox()
+  expect(art?.x).toBe(0)
+  expect(Math.round(((art?.width ?? 0) / 1440) * 100)).toBe(45)
+  expect(Math.round(art?.height ?? 0)).toBe(900)
+  await expect(page.locator('header')).toBeHidden()
+  // The models' folder: the native select stays hidden, the app's list shows the value and opens on a click.
+  await expect(page.locator('#models-root')).toBeHidden()
+  const picker = page.locator('.picker[data-for="models-root"]')
+  const button = picker.getByRole('button')
+  await expect(button).toHaveText('D:/Models')
+  await button.click()
+  const options = picker.getByRole('option')
+  await expect(options).toHaveText(['D:/Models', 'D:/ComfyUI/models', 'E:/More'])
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  await options.nth(2).click()
+  await expect(picker.getByRole('listbox')).toBeHidden()
+  await expect(button).toHaveText('E:/More')
+  expect(await page.locator('#models-root').inputValue()).toBe('E:/More')
+  // The keys: down opens it, down and up move, wrapping around, Enter picks, Escape closes with nothing picked.
+  await button.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(picker.getByRole('listbox')).toBeVisible()
+  await expect(picker.locator('li.active')).toHaveText('E:/More')
+  await page.keyboard.press('ArrowDown')
+  await expect(picker.locator('li.active')).toHaveText('D:/Models')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect(picker.locator('li.active')).toHaveText('D:/ComfyUI/models')
+  await page.keyboard.press('Escape')
+  await expect(picker.getByRole('listbox')).toBeHidden()
+  await expect(button).toHaveText('E:/More')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await expect(button).toHaveText('D:/ComfyUI/models')
+  // Each install found says what it brings; a chosen one has a lighter surface, an unchosen one not.
+  const rows = page.locator('#sources li')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0).locator('.gives')).toHaveText("Style Grid's packs and pictures, the tools' models")
+  await expect(rows.nth(1).locator('.gives')).toHaveText("Style Grid's packs and pictures")
+  const chosen = await styleOf(rows.nth(0).locator('label'), 'backgroundColor')
+  await rows.nth(0).locator('label').click()
+  expect(await styleOf(rows.nth(0).locator('label'), 'backgroundColor')).not.toBe(chosen)
+  expect(await styleOf(rows.nth(1).locator('label'), 'backgroundColor')).toBe(chosen)
+  // The technical words wait behind a closed block.
+  const more = page.locator('details.more')
+  await expect(more.locator('p').first()).toBeHidden()
+  await more.locator('summary').click()
+  await expect(more.locator('p').first()).toBeVisible()
+  // The facts: the download and where it goes; no warning without one to give.
+  await expect(page.locator('#download-size')).toHaveText('3 GB, once')
+  await expect(page.locator('#root')).toHaveText('D:/Nyx')
+  await expect(page.locator('#python-hint')).toBeHidden()
+  // One wide button, 44 px high, that saves what was chosen.
+  const start = page.getByRole('button', { name: 'Set up and start' })
+  expect((await start.boundingBox())?.height).toBe(44)
+  await start.click()
+  await expect.poll(async () => (await calls(page, 'save_setup')).length).toBe(1)
+  const [[, saved]] = await calls(page, 'save_setup')
+  expect(saved).toEqual({ setup: { models_root: 'D:/ComfyUI/models', copy_tools_from: ['D:/reForge'], copy_from: '' } })
+})
+
+// The first start shows one scene at two times of day: the night with the dark look, the morning with the light one.
+for (const [theme, shown, hidden] of [['dark', 'night', 'day'], ['light', 'day', 'night']]) {
+  test(`the first start in the ${theme} look shows the ${shown} picture`, async ({ page }) => {
+    await withShell(page, { look: [theme, 'system'] })
+    await page.goto(SPLASH + '#setup')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await expect(page.locator('.art img.' + shown)).toBeVisible()
+    await expect(page.locator('.art img.' + hidden)).toBeHidden()
+    expect(await page.locator('.art img.' + shown).evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(1024)
+  })
+}
+
+test('the first start with nothing found: the list says so and does not open, and a warning stands when there is one', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system'], setup: { models: [], settings: { models: { root: '' } }, nvidia: false, cards: '' } })
+  await page.goto(SPLASH + '#setup')
+  const button = page.locator('.picker[data-for="models-root"]').getByRole('button')
+  await expect(button).toHaveText('Nothing found: choose a folder')
+  await button.click()
+  await expect(page.locator('.picker[data-for="models-root"]').getByRole('listbox')).toBeHidden()
+  await expect(page.locator('#no-sources')).toBeVisible()
+  await expect(page.locator('#python-hint')).toBeVisible()
+  await expect(page.locator('#python-hint')).not.toHaveText('')
 })
 
 test('a failure is one card: its title, the cause in words, start again, and the details open until hidden', async ({ page }) => {
