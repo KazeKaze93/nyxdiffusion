@@ -6,7 +6,7 @@ import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Field, Select, SliderField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -263,7 +263,7 @@ export function LightStation() {
   useUnkept(t('Relight has changes you have not kept'), touched ? asking : variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
-    size: sizeOf(picture),
+    size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: (!!shown || touched) && !running && !busy,
     keepHint: shown ? t('Keep the variant on show: it takes the place of this picture in the tray') : t('Keep this light: it takes the place of this picture in the tray'),

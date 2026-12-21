@@ -278,6 +278,7 @@ function State({ picture, small }: { picture: Picture | undefined; small?: boole
   if (!picture || (!picture.picked && !picture.rejected)) return null
   return (
     <span
+      data-state-chip
       className={cn(
         'flex shrink-0 items-center gap-1 self-start rounded-full px-2.5 text-xs font-semibold',
         small ? 'h-[22px] self-center' : 'h-7',
@@ -971,7 +972,7 @@ export function Viewer() {
                 {seed && t('seed {0}', seed)}
                 {of && ` · ${size?.width} × ${size?.height}`}
               </span>
-              <State picture={current} small />
+              {/* Its state is the first of the actions: no second chip saying it. */}
               {actions}
             </div>
           </>
@@ -992,7 +993,7 @@ export function Viewer() {
                 {seed && t('seed {0}', seed)}
                 {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · the keys act on this one')}
               </span>
-              <State picture={current} small />
+              {/* Its state is the first of the actions: no second chip saying it. */}
               {actions}
             </div>
           </>

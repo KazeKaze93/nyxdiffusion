@@ -245,6 +245,17 @@ test('the large view: one bar floating under the picture, its state the first bu
   await large.getByRole('button', { name: 'More', exact: true }).click()
   await expect(large.getByRole('menuitem', { name: 'Save as a recipe' })).toHaveAttribute('title', /recipe/)
   await page.keyboard.press('Escape')
+
+  // Two side by side, both picked: the kept one says so in a chip, the other only in its Pick
+  // button; no second chip beside the button.
+  await page.keyboard.press('p')
+  await page.keyboard.press('c')
+  await page.keyboard.press('ArrowRight')
+  await expect(large).toContainText('2 of 3')
+  await page.keyboard.press('p')
+  await expect(large.getByRole('button', { name: /^Picked/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(large.locator('[data-state-chip]')).toHaveCount(1)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(large).toHaveCount(0)
 })
@@ -277,7 +288,15 @@ test('Compose: a card without a picture offers to make it; one pack shown offers
   await expect(packWide).toBeVisible()
   await packWide.click()
   await expect(dialog.getByRole('heading', { name: /^Make pictures for .*adventure/ })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: /^Make \d+ pictures?$/ }).click()
+  // While the run goes, a card to come says so at its foot, under its name, not over it.
+  const waiting = page.locator('[data-cell] [data-waiting]').first()
+  await expect(waiting).toBeVisible()
+  const cell = (await waiting.locator('xpath=ancestor::*[@data-cell][1]').boundingBox())!
+  const chip = (await waiting.boundingBox())!
+  expect(chip.y).toBeGreaterThan(cell.y + cell.height / 2)
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(page.locator('[data-waiting]')).toHaveCount(0)
   // A search shows its own button in its place.
   await page.getByPlaceholder('Find a card by its name, its description or its tags').fill('a')
   await expect(packWide).toHaveCount(0)
@@ -389,5 +408,39 @@ test('Fix: a small picture fits the canvas up to four times its size, sharp, its
     await expect(page.locator('header').first()).toContainText(tool)
     await expect(page.getByText('256 × 256', { exact: true }).first(), tool).toBeVisible()
     if (tool !== 'Frame') await expect(page.locator('[style*="pixelated"]').first(), tool).toBeAttached()
+  }
+})
+
+test('a finished picture opened in Fix or Letter has its own size in the top bar, not the size of its draft', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a lantern on a pier', count: 1, width: 512, height: 512, seed: 515151, cards: [], refs: [] } } })).ok()).toBe(true)
+  await settled(request)
+  const draft = (await sheets(request))[0].pictures[0]
+  // Only this one in work: Finish finishes all of the tray, and other tests leave theirs there.
+  const { tray: others } = await (await request.get('/nyxdiffusion/library')).json()
+  for (const other of others as { id: string }[]) await request.post('/nyxdiffusion/mark', { data: { id: other.id, picked: false } })
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: draft.id, picked: true } })).ok()).toBe(true)
+  await open(page)
+  await goTo(page, 'Pick')
+  const tray = page.locator('footer')
+  await expect(tray).toContainText('In work1')
+  const thumb = () => tray.getByRole('button', { name: /^Seed 515151,/ }).first()
+  await thumb().hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()
+  const bar = page.locator('header').first()
+  // The draft itself: its own size.
+  await expect(bar).toContainText('seed 515151 · 512 × 512')
+  await page.locator('header').getByRole('button', { name: 'Close', exact: true }).click()
+
+  // Finished, larger: the bar says the finished size in every tool.
+  await page.getByRole('button', { name: /^Finish \d+$/ }).click()
+  await expect(tray.getByRole('group', { name: 'finished' }).getByRole('button', { name: /^Seed 515151,/ })).toHaveCount(1, { timeout: 30_000 })
+  const finished = await page.evaluate("(async () => { const image = new Image(); image.src = document.querySelector('footer [aria-label=finished] img').src.replace('/thumb', '/full'); await image.decode(); return image.naturalWidth + ' × ' + image.naturalHeight })()")
+  expect(finished).not.toBe('512 × 512')
+  for (const station of ['Fix', 'Letter']) {
+    await thumb().hover()
+    await page.locator('[data-tray-panel]').getByRole('button', { name: station, exact: true }).click()
+    await expect(bar).toContainText(`seed 515151 · ${finished}`)
+    await page.locator('header').getByRole('button', { name: 'Close', exact: true }).click()
   }
 })
