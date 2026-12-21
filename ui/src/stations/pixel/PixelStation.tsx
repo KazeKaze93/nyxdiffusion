@@ -9,6 +9,7 @@ import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
+import { useHoldKey } from '@/lib/holdKey'
 
 /* Pixel art, a tool of Fix (ROADMAP 369): large pixels and few colours, no model. The server
  * makes it (pixel.rs): the preview comes back at its small size, one pixel a block, and is drawn
@@ -135,6 +136,7 @@ function Pixelating({ picture }: { picture: Picture }) {
     { value: 'grey', label: t('Greys'), hint: t('Greys from black to white') },
   ]
 
+  useHoldKey(setComparing, !!preview && !tooSmall)
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
@@ -208,11 +210,12 @@ function Pixelating({ picture }: { picture: Picture }) {
           type="button"
           className="inline-flex h-8 items-center self-start rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
           disabled={!preview || tooSmall}
+          title={t('Or hold the \\ key')}
           onPointerDown={() => setComparing(true)}
           onPointerUp={() => setComparing(false)}
           onPointerLeave={() => setComparing(false)}
         >
-          {t('Hold to compare')}</button>
+          {t('Hold to see the picture')}</button>
       </aside>
     </div>
   )

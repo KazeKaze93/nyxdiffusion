@@ -10,6 +10,7 @@ import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import { useHoldKey } from '@/lib/holdKey'
 
 /** One light, as the server's Light takes it: `from` the side in degrees (0 the right, 90
  * above), `height` how high it stands (90 straight in front), the rest 0..100. */
@@ -279,6 +280,8 @@ export function LightStation() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // `\` held shows the picture, as the button under it does.
+  useHoldKey(setOriginal, !!shown)
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
@@ -531,6 +534,7 @@ export function LightStation() {
             <button
               type="button"
               disabled={!shown}
+              title={t('Or hold the \\ key')}
               onPointerDown={() => setOriginal(true)}
               onPointerUp={() => setOriginal(false)}
               onPointerLeave={() => setOriginal(false)}

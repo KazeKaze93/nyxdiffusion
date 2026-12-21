@@ -1937,7 +1937,6 @@
   "Mark": "Значок",
   "Mark as favourite": "В избранное",
   "Mark colour": "Цвет знака",
-  "Mark the face to change: Find › Faces, a click on it, or the brush.": "Отметьте лицо для замены: Найти › Лица, щелчок по нему или кисть.",
   "Mark what to fix on the picture first.": "Сначала отметьте на картинке, что исправить.",
   "Marks": "Знаки",
   "Marks around": "Знаки вокруг",
@@ -2768,7 +2767,6 @@
   "Take {0} out of the favourites": "Убрать {0} из избранного",
   "Take a LoRA out": "Извлечь LoRA",
   "Take a thing away or put a face on, not both.": "Уберите предмет или поставьте лицо, но не то и другое сразу.",
-  "Take all out": "Убрать все",
   "Take back the last thing drawn in this area": "Отменить последнее нарисованное в этой области",
   "Take back the rejection": "Вернуть из отброшенных",
   "Take back the rejection (X)": "Вернуть из отброшенных (X)",
@@ -4245,7 +4243,6 @@
   "Each large pixel drawn as a block, for showing": "Каждый крупный пиксель нарисован блоком — для показа",
   "Greys": "Серые",
   "Greys from black to white": "Оттенки серого от чёрного до белого",
-  "Hold to compare": "Удерживайте, чтобы сравнить",
   "How many colours": "Сколько цветов",
   "How many pixels of the picture make one large pixel.": "Сколько пикселей картинки составляют один крупный пиксель.",
   "Its own": "Свои",
@@ -4336,6 +4333,10 @@
   "Larger": "Крупнее",
   "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "«Как в системе» следует её настройке уменьшения движения. «Less» оставляет короткие движения и останавливает то, что движется само; «None» останавливает всё.",
   "The picture fits the canvas": "Картинка вписана в холст",
-  "The picture is {0} × {1} pixels, shown at {2}%": "Картинка {0} × {1} пикселей, показана в {2}%"
+  "The picture is {0} × {1} pixels, shown at {2}%": "Картинка {0} × {1} пикселей, показана в {2}%",
+  "Find by itself": "Найти само",
+  "Remove all cards": "Убрать все карточки",
+  "Or hold the \\ key": "Или удерживайте клавишу \\",
+  "Mark the face to change: Find by itself › Faces, a click on it, or the brush.": "Отметьте лицо для замены: Найти само › Лица, щелчок по нему или кисть."
  }
 }
