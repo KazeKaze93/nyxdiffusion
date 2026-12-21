@@ -106,7 +106,7 @@ test('a step of Adjust from an add-on: trusted, set, previewed, kept, off: left 
   // The stack still holds its step: the section says it is left out, and has no settings of it.
   const left = panel(page).getByRole('button', { name: 'From add-ons', exact: true })
   if ((await left.getAttribute('aria-expanded')) !== 'true') await left.click()
-  await expect(panel(page)).toContainText('Steps of add-ons that are not on here are left out: 1.')
+  await expect(panel(page)).toContainText('Steps omitted because their add-ons aren\'t installed: 1.')
   await expect(panel(page).getByRole('slider', { name: 'Levels', exact: true })).toHaveCount(0)
   // Reset takes it out of the stack, and the section goes.
   await left.locator('xpath=ancestor::section[1]').getByRole('button', { name: 'Reset', exact: true }).click()

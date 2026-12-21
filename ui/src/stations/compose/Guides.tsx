@@ -30,9 +30,9 @@ export const KINDS: Record<string, { name: string; line: string }> = {
 const kindName = (type: string) => KINDS[type]?.name ?? type
 
 const MODES: Record<GuideMode, { label: string; line: string }> = {
-  balanced: { label: t('Balanced'), line: t('The words and the picture weigh the same.') },
+  balanced: { label: t('Balanced'), line: t('The words and the picture have equal weight.') },
   prompt: { label: t('Words'), line: t('The words lead; the picture only guides.') },
-  picture: { label: t('Picture'), line: t('The picture leads, even against the words. On SDXL it needs a weight of about 1.5 to 2; at 1 it follows less than Balanced.') },
+  picture: { label: t('Picture'), line: t('The picture takes priority over the words. On SDXL it needs a weight of about 1.5 to 2; at 1 it has less effect than Balanced.') },
 }
 
 const NONE = 'none'
@@ -110,7 +110,7 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
           {FAMILY_NAMES[family] ?? family} {' '}{t('models take no guides')}{guides.length ? t(': the next sheet is made without these.') : '.'}
         </p>
       ) : (
-        !offered && <p className="text-xs leading-snug text-muted-foreground">{t('This host has no ControlNet models, so there are no guides.')}</p>
+        !offered && <p className="text-xs leading-snug text-muted-foreground">{t('This engine has no ControlNet models, so there are no guides.')}</p>
       )}
       {guides.map((guide, index) => {
         const card = cards.find((entry) => entry.id === guide.ref)
@@ -137,8 +137,8 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
             </button>
             <button
               type="button"
-              aria-label={t('Take out guide {0}', index + 1)}
-              title={t('Take this guide out')}
+              aria-label={t('Remove guide {0}', index + 1)}
+              title={t('Remove this guide')}
               onClick={() => removeGuide(index)}
               className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
             >
@@ -368,7 +368,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
                 </button>
                 {mask && (
                   <button type="button" className={QUIET} onClick={() => setGuide(index, { mask: undefined })}>
-                    {t('Take the mask off')}</button>
+                    {t('Remove the mask')}</button>
                 )}
               </div>
             </div>
@@ -390,7 +390,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
               renderOption={(name) => (name === NONE ? t('none · the card is the guide as it is') : name)}
               onValueChange={(preprocessor) => setGuide(index, { preprocessor, settings: undefined })}
             />
-            <span className="leading-snug">{t('The host may fetch this reader’s model from the net the first time it is used.')}</span>
+            <span className="leading-snug">{t('The engine may download this reader\'s model the first time it is used.')}</span>
           </label>
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             {t('Model')}<Select value={guide.model} options={kind?.models ?? []} onValueChange={(model) => setGuide(index, { model })} />

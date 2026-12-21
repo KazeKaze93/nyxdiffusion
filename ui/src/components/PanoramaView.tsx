@@ -139,7 +139,7 @@ export function PanoramaView({ url, onClose }: { url: string; onClose: () => voi
           {state === 'loading' ? t('Opening the picture…') : t('The picture could not be opened.')}</p>
       )}
       <div className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-3 rounded-md border bg-card/85 px-3 py-1.5 text-xs text-muted-foreground">
-        <span>{t('Drag to look round, the wheel to come closer')}</span>
+        <span>{t('Drag to look around, scroll to zoom')}</span>
         <button
           type="button"
           onClick={onClose}

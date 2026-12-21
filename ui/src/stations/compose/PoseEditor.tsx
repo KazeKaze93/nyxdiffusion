@@ -298,7 +298,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
             </div>
             <div className="flex w-[240px] shrink-0 flex-col gap-3 text-xs">
               <p className="leading-snug text-muted-foreground">
-                {t('Drag a joint to move it, a bone to move the whole figure. A wrist takes its hand along, the nose its face. Double-click a joint to hide it, for a part out of the frame or behind the body.')}</p>
+                {t('Drag a joint to move it or a bone to move the whole figure. The wrist moves the hand; the nose moves the face. Double-click a joint to hide it if it is out of frame or hidden behind the body.')}</p>
               {note && <p className="leading-snug text-warning">{note}</p>}
               {!!figures?.length && (
                 <div className="flex flex-col gap-1.5">

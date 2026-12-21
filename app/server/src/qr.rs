@@ -20,7 +20,7 @@ const QUIET: u32 = 4;
 const FREE: u32 = 2;
 const GREY: u8 = 128;
 pub const EMPTY: &str = "Write what the QR code should say.";
-pub const TOO_LONG: &str = "That is too long for a QR code a picture can hide: keep it under 1000 characters, a link best.";
+pub const TOO_LONG: &str = "That is too long for a hidden QR code: use under 1000 characters, ideally a link.";
 
 /// The card's picture for `text`, or why there is none.
 pub fn picture(text: &str) -> Result<Pixels, &'static str> {

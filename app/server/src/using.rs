@@ -113,7 +113,7 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
             let missing: Vec<&String> = dropped.iter().filter(|key| key.contains(':')).collect();
             if !missing.is_empty() {
                 notes.push(format!(
-                    "Sampling options of add-ons that are not on here, left out: {}.",
+                    "Sampling options omitted because their add-ons aren't installed: {}.",
                     missing.iter().map(|key| key.as_str()).collect::<Vec<_>>().join(", ")
                 ));
             }
@@ -173,7 +173,7 @@ fn missing_luts(stack: &Value, here: &Here) -> Vec<String> {
         let there = there.get_or_insert_with(|| luts::ids(&here.places.data));
         if !(luts::is_id(&id) && there.contains(&id)) {
             let shown = if truthy(step.get("name")) { py_str(&step["name"]) } else { py_str(&step["lut"]) };
-            notes.push(format!("Its look uses the LUT “{shown}”, which is not here: take its .cube file in under Colour."));
+            notes.push(format!("Its look uses the missing LUT “{shown}”. Import its .cube file under Colour."));
         }
     }
     notes
@@ -214,7 +214,7 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
         }
     }
     if !loose.is_empty() {
-        notes.push(format!("Cards that are not in your packs, written into the texts instead: {}.", loose.join(", ")));
+        notes.push(format!("Texts from cards missing from your packs were added directly to the words: {}.", loose.join(", ")));
     }
     given.insert("prompt".into(), json!(prompt));
     given.insert("negative".into(), json!(negative));

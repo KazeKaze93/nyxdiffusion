@@ -16,7 +16,7 @@ test('a film through keyframes: pictures to pass through, stretches made and joi
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
-  const form = page.getByRole('complementary', { name: 'The film to make' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
   const add = form.getByRole('button', { name: 'Add a picture to pass through' })
   await form.getByLabel('What happens').fill('the squares turn into one another')
   // Only between a first and a last picture.
@@ -38,12 +38,12 @@ test('a film through keyframes: pictures to pass through, stretches made and joi
   await add.click()
   await add.click()
   await expect(add).toHaveCount(0)
-  await form.getByRole('button', { name: 'Take out picture 4 to pass through' }).click()
+  await form.getByRole('button', { name: 'Remove pass-through picture 4' }).click()
   // A place left empty (picture 3) is not sent.
   await expect(form.getByRole('group', { name: /^Pass through \d$/ })).toHaveCount(3)
   await form.getByRole('slider').nth(1).focus() // Films: one
   await page.keyboard.press('Home')
-  const make = form.getByRole('button', { name: 'Make 1 film' })
+  const make = form.getByRole('button', { name: 'Make 1 video' })
 
   const making = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const made = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
@@ -72,6 +72,6 @@ test('a film through keyframes: pictures to pass through, stretches made and joi
   // The joined film is on a sheet of its own; the stretches can be joined again by hand.
   await expect(page.locator(`[data-film="${film.id}"]`)).toHaveCount(1)
   const again = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video/edit'))
-  await page.getByRole('button', { name: 'Join the stretches' }).click()
+  await page.getByRole('button', { name: 'Join the clips' }).click()
   expect((await again).ok()).toBe(true)
 })

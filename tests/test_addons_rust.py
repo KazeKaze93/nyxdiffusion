@@ -47,7 +47,7 @@ FONT = os.path.join(REPO, "fonts", "bundled", "Bangers-Regular.ttf")
 with io.open(FONT, "rb") as _handle:
     FONT_DATA = _handle.read()
 TOO_BIG = "It is too big: at most 5000 files and 2 GB."
-NOT_WAITING = (400, {"error": "That add-on is not waiting any more: add it again."})
+NOT_WAITING = (400, {"error": "That add-on is no longer pending: add it again."})
 NO_ADDON = (400, {"error": "There is no such add-on."})
 BROKEN_ZIP = "That .zip could not be unpacked."
 CODE = "def patch(model, settings, ctx):\n    return model\n"
@@ -395,7 +395,7 @@ class StageTest(Both):
         data = zipped({MANIFEST: '{"id": "nan-pack", "api": 1, "name": "n", "x": NaN}'})
         self.assertEqual(self.works.answer_addon_stage(data)[0], 200)
         status, _headers, raw = self.ask("POST", "/addons/stage", raw=data)
-        self.assertEqual((status, json.loads(raw.decode("utf-8"))), (400, {"error": "Its %s is not JSON that can be read." % MANIFEST}))
+        self.assertEqual((status, json.loads(raw.decode("utf-8"))), (400, {"error": "Its %s is invalid JSON." % MANIFEST}))
 
     def test_an_api_past_64_bits(self):
         """An "api" past i64 but within u64 is newer, named in full, on both. Past u64 is a known
@@ -408,7 +408,7 @@ class StageTest(Both):
         self.assertEqual(self.works.answer_addon_stage(data)[0], 400)
         status, _headers, raw = self.ask("POST", "/addons/stage", raw=data)
         self.assertEqual(status, 400)
-        self.assertIn("does not say which api", json.loads(raw.decode("utf-8"))["error"])
+        self.assertIn("does not specify the API version", json.loads(raw.decode("utf-8"))["error"])
 
     def test_fonts_are_checked_by_another_reader(self):
         """Known and accepted (troubles log, feat/rust-rest): fonts in add-ons are checked by
@@ -529,7 +529,7 @@ class StageTest(Both):
                 struct.pack_into("<I", smaller, place + 24, 100)
             place = smaller.find(b"PK\x01\x02", place + 4)
         for name, data, said in (("bad crc", bad_crc, (BROKEN_ZIP,)),
-                                 ("size understated", bytes(smaller), (BROKEN_ZIP, "It is not what its own listing says it is (readme.md)."))):
+                                 ("size understated", bytes(smaller), (BROKEN_ZIP, "It does not match its own listing (readme.md)."))):
             with self.assertRaises(Exception) as raised:
                 self.works.answer_addon_stage(data)
             self.assertNotIsInstance(raised.exception, ValueError, name)

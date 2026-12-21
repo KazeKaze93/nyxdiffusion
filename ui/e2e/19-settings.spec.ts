@@ -99,7 +99,7 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   await expect(card).toHaveCount(0)
   await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(path)
   await expect(page.locator('li[data-setup="Quiet desk"]')).toBeVisible()
-  await expect(page.getByRole('status')).toContainText('Took in the setup “Quiet desk”')
+  await expect(page.getByRole('status')).toContainText('Imported the setup “Quiet desk”')
 })
 
 test('the request form: the usual fields in order, one hidden keeps its value and is said in use', async ({ page }) => {
@@ -120,7 +120,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await expect(row(page, 'words').getByRole('switch')).toHaveCount(0)
   await expect(row(page, 'words').getByRole('button', { name: /^Move/ })).toHaveCount(0)
   await row(page, 'negative').getByRole('switch', { name: 'Show Negative' }).click()
-  await row(page, 'seed').getByRole('button', { name: 'Move Seed (-1: new) up' }).click()
+  await row(page, 'seed').getByRole('button', { name: 'Move Seed (-1: random) up' }).click()
   await page.getByLabel('Numbers and lists').click()
   await page.getByRole('option', { name: 'One column' }).click()
 
@@ -164,7 +164,7 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await said.click()
   await expect(column.getByLabel('Negative', { exact: true })).toHaveValue('lowres')
   await column.getByLabel('Negative', { exact: true }).fill('')
-  await column.getByRole('button', { name: 'Hide the blocks hidden in Settings' }).click()
+  await column.getByRole('button', { name: 'Hide optional blocks again' }).click()
   await expect(column.getByRole('button', { name: 'Show the 2 blocks hidden in Settings' })).toBeVisible()
 
   // Fix: a section of the panel of Anatomy hidden, and shown again from the panel.

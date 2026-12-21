@@ -240,12 +240,12 @@ class RoutesTest(unittest.TestCase):
         works = self.works(FakeHost())
         self.assertEqual(works.answer_portrait_film(b"", {"name": "x.mp4"}), (400, {"error": "That file is empty."}))
         status, answer = works.answer_portrait_film(b"not a film at all", {"name": "x.mp4"})
-        self.assertEqual((status, answer["error"]), (400, "That file is not a film that can be read."))
+        self.assertEqual((status, answer["error"]), (400, "That file is not a readable video."))
         buffer = os.path.join(self.root, "still.png")
         Image.new("RGB", (8, 8)).save(buffer)
         with open(buffer, "rb") as handle:
             status, answer = works.answer_portrait_film(handle.read(), None)
-        self.assertEqual((status, answer["error"]), (400, "That file is a still picture, not a film."))
+        self.assertEqual((status, answer["error"]), (400, "That file is a still picture, not a video."))
         self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith((".taking", ".making.mp4", ".pictures.mp4"))])
 
     def test_only_the_first_minute_of_a_long_film_is_taken(self):
@@ -289,7 +289,7 @@ class RoutesTest(unittest.TestCase):
         film = self.film(works)
         self.assertEqual(works.answer_portrait({"id": "gone", "film": film["id"]}),
                          (404, {"error": "That picture is not in the library."}))
-        self.assertEqual(works.answer_portrait({"id": picture["id"]}), (404, {"error": "Choose a film of a face."}))
+        self.assertEqual(works.answer_portrait({"id": picture["id"]}), (404, {"error": "Choose a face video."}))
         # A picture is not a film.
         self.assertEqual(works.answer_portrait({"id": picture["id"], "film": picture["id"]})[0], 404)
         self.assertEqual(works.answer_portrait(None)[0], 404)

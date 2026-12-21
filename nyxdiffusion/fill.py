@@ -1,5 +1,5 @@
 """A spot filled from what is around it, before a light pass of the model takes the seams away:
-the brush that takes a thing away (Repaint's "Take it away").
+the brush that takes a thing away (Repaint's "Remove it").
 
 LaMa (big-lama, as lama-cleaner and comfyui-inpaint-nodes have it) when its file is on disk,
 else OpenCV's own inpainting (Telea), which every host has. Nothing is ever downloaded."""

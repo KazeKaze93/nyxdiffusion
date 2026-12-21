@@ -100,7 +100,7 @@ function ToolSection() {
     return (
       <Section title={t('Donor')}>
         <SwitchField label={t('Mirror')} hint={t('Flip the copy across its own line: the other eye, the other earring.')} checked={tools.mirror} onChange={(mirror) => setTools({ mirror })} />
-        <p className="text-xs text-muted-foreground">{t('Three drags: outline the good fragment, drag along it base to tip, then drag where the copy goes.')}</p>
+        <p className="text-xs text-muted-foreground">{t('Three drags: outline the source fragment, drag along it from base to tip, then drag where the copy goes.')}</p>
         <DonorCopies />
       </Section>
     )
@@ -120,7 +120,7 @@ function DonorCopies() {
   return (
     <div className="space-y-1.5">
       <Button size="sm" variant="secondary" onClick={() => copyAgain(donor.id)}>{t('Copy again')}</Button>
-      <p className="text-xs text-muted-foreground">{t('The same fragment to one more place: then drag where it goes. For a row of buttons, a pair of earrings or straps.')}</p>
+      <p className="text-xs text-muted-foreground">{t('Copy the same fragment to another place and drag it into position. For a row of buttons, a pair of earrings or straps.')}</p>
     </div>
   )
 }
@@ -147,7 +147,7 @@ function ModelSection() {
           ]}
         />
       </Field>
-      {!model && <p className="text-xs text-muted-foreground">{t('Drag from the wrist to the tip of the middle finger (heel to the second toe). Paint the bad hand with Mask first: it is painted over under the model.')}</p>}
+      {!model && <p className="text-xs text-muted-foreground">{t('Drag from the wrist to the middle fingertip (heel to second toe). First cover the flawed hand with Mask; this area is filled beneath the new model.')}</p>}
       {model && (
         <>
           <PoseField model={model} />
@@ -261,7 +261,7 @@ function RunSection() {
   if (node) {
     // ComfyUI: the prompts, the seed and the sampler are the node's own widgets.
     return (
-      <Section title={t('Pass of the model')}>
+      <Section title={t('Model pass')}>
         {draft && (
           <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">
             {draft.plan.map((p, i) => (
@@ -272,17 +272,17 @@ function RunSection() {
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          {t('Anatomy Fix runs these passes with the workflow\'s model, its words, background and sampler settings; Anatomy Fix Draft gives the draft, the mask and the strength map to a pass of your own. Close the editor and queue the workflow: what you set here is kept in the node.')}</p>
+          {t('Anatomy Fix runs these passes with the workflow\'s model, words, background and sampler settings. Anatomy Fix Draft outputs the draft, mask and strength map for your own pass. Close the editor and queue the workflow. Settings are saved in the node.')}</p>
       </Section>
     )
   }
 
   return (
-    <Section title={t('Pass of the model')}>
+    <Section title={t('Model pass')}>
       <Field label={t('Words')}>
         <Textarea value={prompts.prompt} onChange={(e) => setPrompts({ prompt: e.target.value })} rows={3} />
       </Field>
-      <Field label={t('Background')} hint={t('What lies behind the erased place, and nothing else: sky, a wall, a sleeve. Name it, above all for a large area. Empty: a plain background prompt; hands, people and bare skin are kept out either way.')}>
+      <Field label={t('Background')} hint={t('Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.')}>
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
       <Field label={t('Negative')}>
@@ -305,7 +305,7 @@ function RunSection() {
       {options && options.samplers.length > 0 && <SamplerField value={model.sampler} samplers={options.samplers} onChange={(sampler) => setModel({ sampler })} />}
       <SliderField label={t('Resolution')} hint={t('The side of the square the model works on around the mask.')} value={model.resolution} min={512} max={1536} step={64} format={(v) => `${v} px`} onChange={(resolution) => setModel({ resolution })} />
       {options?.canSoften && (
-        <SwitchField label={t('Soft edges')} hint={t('Repaint each pixel as strongly as the Strength view shows, with the host\'s soft inpainting, so the drawn parts fade into the picture at their edges.')} checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
+        <SwitchField label={t('Soft edges')} hint={t('Repaint each pixel as strongly as shown in Strength, using the engine\'s soft inpainting so the painted areas blend into the picture.')} checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
       )}
 
       {draft && (
@@ -317,7 +317,7 @@ function RunSection() {
           ))}
           {draft.expected !== null && <div>{t('Variants are sorted by tip count;')}{' '}{draft.expected} {' '}{t('expected.')}</div>}
           {draft.judge === 'symmetry' && <div>{t('Variants are sorted by how alike the two eyes are.')}</div>}
-          {draft.judge === 'likeness' && <div>{t('Variants are sorted by how alike the copies stay to their fragment.')}</div>}
+          {draft.judge === 'likeness' && <div>{t('Variants are sorted by how closely the copies match the source fragment.')}</div>}
         </div>
       )}
     </Section>
@@ -336,7 +336,7 @@ function RunButton() {
   const running = !!run?.run && !run.done
   const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
   const reason = !options?.canInpaint
-    ? t('The pass of the model is not available in this host.')
+    ? t('The model pass is not available on this engine.')
     : isEmpty(marks)
       ? t('Mark what to fix on the picture first.')
       : busy
@@ -403,9 +403,9 @@ function GuideSection() {
           <Field label={t('Model')}>
             <Select value={model || models[0]} options={models} onValueChange={(value) => setGuide({ model: value })} />
           </Field>
-          {!model && <p className="text-xs text-warning">{t('No model fits this guide by its name: pick one.')}</p>}
+          {!model && <p className="text-xs text-warning">{t('No model name matches this guide. Choose a model.')}</p>}
           <SliderField label={t('Weight')} value={guide.weight} min={0.1} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(weight) => setGuide({ weight })} />
-          <SliderField label={t('Until')} hint={t('Followed for this share of the steps; the model finishes the details on its own.')} value={guide.end} min={0.1} max={1} step={0.05} format={pct} onChange={(end) => setGuide({ end })} />
+          <SliderField label={t('Until')} hint={t('Followed for this share of the steps. The model adds the remaining details on its own.')} value={guide.end} min={0.1} max={1} step={0.05} format={pct} onChange={(end) => setGuide({ end })} />
         </>
       )}
     </Section>

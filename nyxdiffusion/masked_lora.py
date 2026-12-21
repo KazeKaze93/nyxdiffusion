@@ -336,7 +336,7 @@ def lora_files(given, find):
         for name, weight in tags:
             path = find(name)
             if path is None:
-                raise RuntimeError("The LoRA %s of a region is not in the host's LoRA folders." % name)
+                raise RuntimeError("The LoRA %s of a region is not in the engine's LoRA folders." % name)
             files.append((path, weight))
         made.append(files)
     return made

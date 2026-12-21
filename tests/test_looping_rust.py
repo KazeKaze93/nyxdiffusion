@@ -120,18 +120,18 @@ class LoopTest(unittest.TestCase):
         status, answer = self.loop(self.films["film"])
         self.assertEqual(status, 200, answer)
         for film, settings, code, why in (
-            (answer["film"]["id"], None, 400, "This film loops already."),
-            (self.films["short"], {"blend": 0.5}, 400, "This film is too short to loop with a blend that long."),
+            (answer["film"]["id"], None, 400, "This video already loops."),
+            (self.films["short"], {"blend": 0.5}, 400, "This video is too short to loop with a blend that long."),
             (self.films["film"], {"blend": 3}, 400, "The blend is 0.2 to 2 seconds."),
             (self.films["film"], {"how": "spin"}, 400, "A loop is made by blend or by bounce."),
-            (BASE["ids"]["wide"], None, 404, "That film is not in the library."),
-            ("0" * 32, None, 404, "That film is not in the library."),
+            (BASE["ids"]["wide"], None, 404, "That video is not in the library."),
+            ("0" * 32, None, 404, "That video is not in the library."),
         ):
             self.assertEqual(self.loop(film, settings), (code, {"error": why}), (film, settings))
         # A film Motion made loops already.
         status, _, body = self.ask("/motion/keep", {"id": BASE["ids"]["wide"], "source": BASE["ids"]["wide"], "motion": {"move": "zoom", "seconds": 2}})
         self.assertEqual(status, 200, body)
-        self.assertEqual(self.loop(json.loads(body)["picture"]["id"]), (400, {"error": "This film loops already."}))
+        self.assertEqual(self.loop(json.loads(body)["picture"]["id"]), (400, {"error": "This video already loops."}))
         # The short film loops with a shorter blend: 20 frames, a blend of 4.
         status, answer = self.loop(self.films["short"], {"blend": 0.2})
         self.assertEqual(status, 200, answer)

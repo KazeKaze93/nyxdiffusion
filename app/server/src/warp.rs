@@ -21,8 +21,8 @@ pub const NO_CUT: &str = "Paint or lasso the part that moves first.";
 pub const PINS: &str = "Place 1 to 64 pins on the part that moves.";
 pub const PIN_INSIDE: &str = "A pin is a point inside the picture.";
 pub const PIN_OFF: &str = "Put every pin on the part that moves.";
-pub const POSE: &str = "Each pose places every pin inside the picture.";
-pub const POSES: &str = "A pin film has 2 to 8 poses.";
+pub const POSE: &str = "Each pose must keep every pin inside the picture.";
+pub const POSES: &str = "A pose video has 2 to 8 poses.";
 pub const BONE: &str = "A bone joins two different pins.";
 
 /// How a shape of the cut-out is drawn.
@@ -154,9 +154,9 @@ pub fn clean(value: Option<&Value>, film: bool) -> Result<Warp, String> {
         };
         (to, Vec::new())
     };
-    let seconds = whole(given, "seconds", 4.0, &[2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0], "A pin film is 2 to 12 seconds long.")?;
+    let seconds = whole(given, "seconds", 4.0, &[2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0], "A pose video is 2 to 12 seconds long.")?;
     let fps = whole(given, "fps", 24.0, &[24.0, 30.0], "A pin film has 24 or 30 frames a second.")?;
-    let size = whole(given, "size", 1080.0, &[0.0, 720.0, 1080.0], "The film's size is 720, 1080 or the picture's own.")?;
+    let size = whole(given, "size", 1080.0, &[0.0, 720.0, 1080.0], "The video size is 720, 1080 or the picture's own.")?;
     Ok(Warp { cut, pins, bones, to, poses, seconds, fps, size })
 }
 
@@ -950,11 +950,11 @@ mod tests {
         let mut settings = good.clone();
         settings["poses"] = json!([pose, pose]);
         for (key, value, said) in [
-            ("seconds", json!(1), "A pin film is 2 to 12 seconds long."),
-            ("seconds", json!(13), "A pin film is 2 to 12 seconds long."),
-            ("seconds", json!(2.5), "A pin film is 2 to 12 seconds long."),
+            ("seconds", json!(1), "A pose video is 2 to 12 seconds long."),
+            ("seconds", json!(13), "A pose video is 2 to 12 seconds long."),
+            ("seconds", json!(2.5), "A pose video is 2 to 12 seconds long."),
             ("fps", json!(25), "A pin film has 24 or 30 frames a second."),
-            ("size", json!(480), "The film's size is 720, 1080 or the picture's own."),
+            ("size", json!(480), "The video size is 720, 1080 or the picture's own."),
         ] {
             let mut given = settings.clone();
             given[key] = value;

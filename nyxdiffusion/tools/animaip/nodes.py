@@ -415,7 +415,7 @@ class AnimaIPAdapterApply:
                 "strength": ("FLOAT", {"default": 1.0, "min": 0.0,
                                        "max": 2.0, "step": 0.05}),
                 "ref_image_size": ("INT", {"default": 512, "min": 224, "max": 2048, "step": 16,
-                                           "tooltip": "Must be multiple of 16 (patch_size)"}),
+                                           "tooltip": "Must be a multiple of 16 (patch_size)"}),
                 "siglip_layer": ("INT", {"default": -1, "min": -1, "max": 24,
                                          "tooltip": "SigLIP2 hidden_states index. -1=last (default). Must match training config."}),
                 "ip_cfg_scale": ("FLOAT", {"default": 4.0, "min": 1.0, "max": 10.0, "step": 0.05,

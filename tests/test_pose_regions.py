@@ -129,7 +129,7 @@ class RouteTest(unittest.TestCase):
         # A host that reads no pose says so as the Pose reference does.
         self.host.poses = None
         self.assertEqual(self.works.answer_regions_from_pose({"ref": self.card, "width": 768, "height": 1024}),
-                         (400, {"error": "The fake host reads no pose."}))
+                         (400, {"error": "The test engine cannot read poses."}))
         self.assertEqual(self.works.answer_regions_from_pose({"ref": "gone", "width": 768, "height": 1024})[0], 404)
 
 

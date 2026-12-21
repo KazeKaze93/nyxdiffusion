@@ -182,8 +182,8 @@ export function samplingAxisProblem(
     if (word === 'off' || word === 'on' || word === '-') continue
     if (!setting) return t('{0}: off and on only.', option.label)
     const number = Number(line.replace(',', '.'))
-    if (Number.isNaN(number)) return t('“{0}” is not a number, off or on.', line)
-    if (number < (setting.min ?? number) || number > (setting.max ?? number)) return t('{0} is out of {1} to {2}.', line, setting.min, setting.max)
+    if (Number.isNaN(number)) return t('“{0}” must be a number, off or on.', line)
+    if (number < (setting.min ?? number) || number > (setting.max ?? number)) return t('{0} is outside {1} to {2}.', line, setting.min, setting.max)
   }
   return ''
 }

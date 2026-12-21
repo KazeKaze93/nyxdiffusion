@@ -398,12 +398,12 @@ fn depth_of_field(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
     let near = match given.get("near") {
         None => false,
         Some(Value::Bool(on)) => *on,
-        _ => return refuse("Near too is on or off."),
+        _ => return refuse("Near blur: on or off."),
     };
     let start = point_or(given, "from", "The gradient's start", [0.5, 1.0])?;
     let end = point_or(given, "to", "The gradient's end", [0.5, 0.0])?;
     if start == end {
-        return refuse("Drag the gradient longer.");
+        return refuse("Draw a longer gradient.");
     }
     Ok(object(vec![
         ("amount", whole(given, "amount", "Blur", 0.0, 100.0, 0)?),
@@ -701,7 +701,7 @@ fn mask(given: Option<&Value>) -> Checked<Map<String, Value>> {
         let start = point(mask.get("from"), "The gradient's start")?;
         let end = point(mask.get("to"), "The gradient's end")?;
         if start == end {
-            return refuse("Drag the gradient longer.");
+            return refuse("Draw a longer gradient.");
         }
         return Ok(object(vec![("kind", json!(kind)), ("invert", json!(invert)), ("from", start), ("to", end)]));
     }

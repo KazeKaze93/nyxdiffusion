@@ -347,7 +347,7 @@ impl Setups {
         let id = py::id_text(body.get("id"));
         if !self.delete(&id) {
             if let Some(label) = self.get(&id).and_then(|setup| setup.get("addon").and_then(Value::as_str).map(str::to_string)) {
-                return (400, json!({"error": format!("This setup comes with the add-on “{label}”: switch the add-on off to take it away.")}));
+                return (400, json!({"error": format!("This setup comes with the add-on “{label}”: switch the add-on off to remove it.")}));
             }
             return (404, json!({"error": "There is no such setup."}));
         }

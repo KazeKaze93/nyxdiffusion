@@ -111,7 +111,7 @@ class FontsTest(CivitaiRig):
             self.assertEqual((status, [font["id"] for font in answer["fonts"]], answer["total"]), (200, ids, len(ids)), query)
         self.assertEqual(self.paths(), ["/v1/fonts"], "the catalogue is kept, not asked for again")
         for wrong in ("icons", "Serif", "x"):
-            self.assertEqual(self.ask("GET", "/fonts/catalog?category=" + wrong), (400, {"error": "That is not a kind of font the list has."}))
+            self.assertEqual(self.ask("GET", "/fonts/catalog?category=" + wrong), (400, {"error": "That font type is not available."}))
 
     def test_a_long_catalogue_is_cut(self):
         self.script([entry("font-%d" % n, "Font %d" % n) for n in range(350)])

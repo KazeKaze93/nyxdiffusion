@@ -54,7 +54,7 @@ function filmName(film: Picture) {
   const words = String(film.params.imported ? film.params.prompt || film.params.imported : film.params.prompt ?? '')
   const short = words.length > 40 ? `${words.slice(0, 40)}…` : words
   const length = film.video?.seconds ? t('{0} s', film.video.seconds.toFixed(1)) : ''
-  return [short || t('Film'), length].filter(Boolean).join(' · ')
+  return [short || t('Video'), length].filter(Boolean).join(' · ')
 }
 
 function Moving({ picture }: { picture: Picture }) {
@@ -143,7 +143,7 @@ function Moving({ picture }: { picture: Picture }) {
         {size && shown.width > 0 ? (
           <div className="relative shrink-0 overflow-hidden" style={{ width: shown.width, height: shown.height }} data-face-shown>
             {made ? (
-              <video key={made} src={api.videoUrl(made)} aria-label={t('The film made')} className="absolute inset-0 h-full w-full"
+              <video key={made} src={api.videoUrl(made)} aria-label={t('Output video')} className="absolute inset-0 h-full w-full"
                 autoPlay loop controls playsInline data-face-made={made} />
             ) : (
               <img src={api.imageUrl(source, 'full')} alt={t('The picture')} className="absolute inset-0 h-full w-full" style={{ imageRendering: crisp(scale) }} />
@@ -156,9 +156,9 @@ function Moving({ picture }: { picture: Picture }) {
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t('The face of the picture moves as the face in a film does: its expressions, eyes, mouth and the turns of the head. Film yourself or anyone looking at the camera; one face, well lit, works best.')}</p>
-        <Field label={t('Film of a face')}>
-          <Select label={t('Film of a face')} value={settings.film} options={[NO_FILM, ...films.map((film) => film.id)]}
+          {t('The face in the picture follows the expressions, eyes, mouth and head turns in a video. Record yourself or anyone facing the camera; one well-lit face works best.')}</p>
+        <Field label={t('Face video')}>
+          <Select label={t('Face video')} value={settings.film} options={[NO_FILM, ...films.map((film) => film.id)]}
             renderOption={(id) => {
               const found = films.find((film) => film.id === id)
               return found ? filmName(found) : t('Choose a film')
@@ -167,29 +167,29 @@ function Moving({ picture }: { picture: Picture }) {
         </Field>
         <input ref={file} type="file" accept="video/*" className="hidden" data-face-file onChange={(event) => void takeFilm(event.target.files?.[0])} />
         <Button size="sm" variant="outline" className="self-start" disabled={taking} onClick={() => file.current?.click()}
-          title={t('A film from your phone or camera: its first minute is taken')}>
+          title={t('A video from your phone or camera: uses its first minute')}>
           <Upload />
-          {taking ? t('Taking it in…') : t('A film of your own…')}
+          {taking ? t('Importing…') : t('Your own video…')}
         </Button>
         {chosen && (
-          <video key={chosen.id} src={api.videoUrl(chosen.id)} aria-label={t('The film that leads')} className="w-full rounded-md border bg-canvas"
+          <video key={chosen.id} src={api.videoUrl(chosen.id)} aria-label={t('Source video')} className="w-full rounded-md border bg-canvas"
             autoPlay loop muted playsInline />
         )}
-        <SliderField label={t('Expressions')} hint={t('How strongly the film\'s expressions are taken: 100% as the film has them.')}
+        <SliderField label={t('Expressions')} hint={t('How strongly the video\'s expressions are transferred: 100% matches the video.')}
           value={Math.round(settings.strength * 100)} min={25} max={200} step={5} format={(value) => `${value}%`}
           onChange={(value) => change({ strength: value / 100 })} />
         {chosen?.video?.sound && (
-          <SwitchField label={t('The film\'s sound')} hint={t('The film made has the sound of the film that leads: a voice to go with the mouth.')}
+          <SwitchField label={t('Video sound')} hint={t('The output video uses sound from the source video, so the voice matches the mouth.')}
             checked={settings.sound} onChange={(sound) => change({ sound })} />
         )}
         <Button onClick={() => void make()} disabled={!chosen || running} data-face-make>
           <Clapperboard />
-          {t('Make the film')}
+          {t('Make video')}
         </Button>
         {job && running && <p role="status" className="text-xs tabular-nums text-muted-foreground">{jobLine(job, jobs)}</p>}
         {made && (
           <div className="flex flex-col gap-2">
-            <p className="text-xs text-muted-foreground">{t('Kept in the Video station, on a sheet of its own.')}</p>
+            <p className="text-xs text-muted-foreground">{t('Kept in Video on its own sheet.')}</p>
             <Button size="sm" variant="outline" className="self-start" onClick={() => useStore.getState().goTo('video')}>
               {t('Open the Video station')}</Button>
           </div>

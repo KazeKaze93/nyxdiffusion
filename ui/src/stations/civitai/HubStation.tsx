@@ -252,7 +252,7 @@ function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
       {model.gated && (
         <p className="text-xs leading-snug">
           <Lock className="mr-1 inline size-3" aria-hidden />
-          {model.token ? t('Gated: the download works once your account is let in on its page.') : t('Gated: ask for access on its page, then keep your token here.')}{' '}
+          {model.token ? t('Restricted: download is available once your account has been granted access.') : t('Restricted: request access on its page, then save your token here.')}{' '}
           {!model.token && (
             <button type="button" className={QUIET_LINK} onClick={askToken}>
               {t('Set the token')}</button>
@@ -308,7 +308,7 @@ function FileRow({ id, file }: { id: string; file: HubFile }) {
             renderOption={(value) => (value === 'none' ? t('Where it goes…') : HUB_KIND_WORDS[value as HubKind])}
           />
           <button type="button" disabled={!kind || busy} onClick={() => void download()} className={cn(BORDERED, 'h-7 w-auto px-3')}>
-            {busy ? t('In the list') : t('Download')}</button>
+            {busy ? t('Queued') : t('Download')}</button>
         </div>
       )}
       {problem && <span className="text-[11px] text-destructive">{problem}</span>}
@@ -353,7 +353,7 @@ function TokenRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> })
       <Popover.Portal>
         <Popover.Content data-keeps-panels side="top" align="start" sideOffset={8} className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none">
           {from === 'environment' ? (
-            <p className="leading-snug text-muted-foreground">{t('HF_TOKEN is set where the host runs; it wins over a kept token. Change it there.')}</p>
+            <p className="leading-snug text-muted-foreground">{t('HF_TOKEN is set in the engine\'s environment and overrides a saved token. Change it there.')}</p>
           ) : (
             <>
               <p className="leading-snug text-muted-foreground">{t('Search and most downloads work without one. Gated models need it; a read token is enough.')}</p>
@@ -374,7 +374,7 @@ function TokenRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> })
                   {t('Keep')}</button>
                 {from === 'file' && (
                   <button type="button" className={QUIET_LINK} onClick={() => void keep('')}>
-                    {t('Forget the token')}</button>
+                    {t('Remove token')}</button>
                 )}
               </div>
             </>

@@ -35,7 +35,7 @@ const ALL_TEXT: SliderSpec[] = [
   { key: 'rotation', label: t('Tilt, °'), hint: t('Tilt all text, degrees'), min: -45, max: 45, step: 0.5 },
   { key: 'opacity', label: t('Opacity'), hint: t('How solid all text is'), min: 0.1, max: 1, step: 0.05 },
   { key: 'gradient_angle', label: t('Gradient angle, °'), hint: t('Which way every gradient runs: 0 top to bottom, 90 left to right'), min: -180, max: 180, step: 5 },
-  { key: 'drip', label: t('Drips'), hint: t('Drips run down from the letters: none to many and long'), min: 0, max: 1, step: 0.05 },
+  { key: 'drip', label: t('Drips'), hint: t('Drips run down from the letters, from none to many long drips'), min: 0, max: 1, step: 0.05 },
 ]
 const BUBBLE_GLOW: SliderSpec = {
   key: 'caption_bubble_glow',
@@ -54,7 +54,7 @@ const TAIL_ANGLE: SliderSpec = {
   step: 5,
 }
 const BUBBLES: SliderSpec[] = [
-  { key: 'bubble_size', label: t('Largest font, %'), hint: t('Largest font in a bubble, % of image height'), min: 1, max: 30, step: 0.5 },
+  { key: 'bubble_size', label: t('Largest font, %'), hint: t('Maximum font size in a bubble, % of image height'), min: 1, max: 30, step: 0.5 },
   {
     key: 'bubble_min_size',
     label: t('Smallest font, %'),
@@ -90,7 +90,7 @@ const CUSTOM_MOOD: SliderSpec[] = [
   { key: 'jitter', label: t('Letters wobble'), hint: t('Letters move off the line'), min: 0, max: 1, step: 0.05 },
   { key: 'size_jitter', label: t('Letter sizes vary'), hint: t('Letters differ in size'), min: 0, max: 1, step: 0.05 },
   { key: 'rough', label: t('Ragged edges'), hint: t('Letter edges are torn'), min: 0, max: 1, step: 0.05 },
-  { key: 'line_tilt', label: t('Lines tilt, °'), hint: t('Each line tilts a little, degrees'), min: 0, max: 15, step: 0.5 },
+  { key: 'line_tilt', label: t('Lines tilt, °'), hint: t('Each line tilts slightly, in degrees'), min: 0, max: 15, step: 0.5 },
   { key: 'line_shift', label: t('Lines shift'), hint: t('Lines move sideways'), min: 0, max: 1, step: 0.05 },
   { key: 'line_spacing', label: t('Line spacing'), hint: t('Space between lines'), min: 0.7, max: 1.6, step: 0.02 },
 ]
@@ -169,7 +169,7 @@ const TOOL_HINTS: Record<Tool, string> = {
   off: t('Pick a drawing tool on the left, or click an area to change it.'),
   bubble: t('Drag on the image where the bubble goes, or just click.'),
   brush: t('Paint where it goes: the words, a mark, or a cover. A field opens beside it for the text or the mark.'),
-  eraser: t('Rub out what was painted.'),
+  eraser: t('Erase what was painted.'),
   panels: t('The panels tool works on the page: pick the arrow or a drawing tool for areas.'),
   voice: t('Drag out a box for a speaker outside the panel; type what they say.'),
   card: t('Drag out a form; type its header, then one LABEL: value per line.'),
@@ -248,7 +248,7 @@ function AreasPanel() {
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-cl-text">{t('Area')}{' '}{index + 1}</span>
               <span className="flex items-center">
-                <Button variant="quiet" onClick={() => undoShape(region.id)} title={t('Take back the last thing drawn in this area')}>
+                <Button variant="quiet" onClick={() => undoShape(region.id)} title={t('Undo the last change drawn in this area')}>
                   {t('Undo stroke')}</Button>
                 <Button variant="quiet" onClick={() => removeRegion(region.id)}>
                   {t('Delete')}</Button>
@@ -317,7 +317,7 @@ function AreasPanel() {
               <>
                 <Slider
                   label={t('Size, %')}
-                  hint={t('Text size, % of what the area gives')}
+                  hint={t('Text size, % of available space')}
                   value={Math.round((region.scale ?? 1) * 100)}
                   min={30}
                   max={300}
@@ -327,7 +327,7 @@ function AreasPanel() {
                 />
                 {region.follow !== true && (
                   <Slider
-                    label={region.rotation === undefined && region.kind === 'sfx' ? t('Tilt, ° (random now)') : t('Tilt, °')}
+                    label={region.rotation === undefined && region.kind === 'sfx' ? t('Tilt, ° (random)') : t('Tilt, °')}
                     hint={t('Tilt of the text, degrees')}
                     value={region.rotation ?? 0}
                     min={-90}
@@ -699,9 +699,9 @@ export function SidePanel() {
       {embedded && !comfy && (
         <Section id="cl-auto" title={t('Automatic mode')} summary={auto ? t('on') : t('off')} open={open.auto} onToggle={fold('auto')}>
           <div>
-            <Toggle id="cl-auto-toggle" checked={auto} onChange={setAuto} label={t('Letter every new image while it is generated')} />
+            <Toggle id="cl-auto-toggle" checked={auto} onChange={setAuto} label={t('Add lettering to each new picture as it is made')} />
             <p className="mt-1 text-[11px] leading-snug text-cl-muted">
-              {t('Uses the three texts above and this look for each image a generation makes.')}</p>
+              {t('Uses the three texts above and this look for each generated image.')}</p>
           </div>
         </Section>
       )}

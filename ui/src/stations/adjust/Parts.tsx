@@ -349,7 +349,7 @@ function PartCard({ part, size }: { part: Part; size: { width: number; height: n
           <input type="checkbox" checked={!!part.mask.invert} onChange={invert} className="accent-[hsl(var(--foreground))]" />
           {t('Invert')}</label>
       )}
-      {part.mask.kind === 'gradient' && <Muted>{t('Drag on the picture: the full change where the drag starts, none where it ends.')}</Muted>}
+      {part.mask.kind === 'gradient' && <Muted>{t('Drag on the picture: full strength at the start, zero at the end.')}</Muted>}
       {part.mask.kind === 'brush' && <Muted>{t('Paint on the picture; the brush is under it.')}</Muted>}
       {part.mask.kind === 'depth' && <DepthNote />}
       <div className="h-px bg-border" />
@@ -539,7 +539,7 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
         <button type="button" className={LINK} onClick={onClear}>
           {t('Clear')}</button>
       </div>
-      <span className="text-[11px] text-muted-foreground">{t('Keys: B brush, E erase, [ ] size, M show the mask, Ctrl+Z a stroke back.')}</span>
+      <span className="text-[11px] text-muted-foreground">{t('Keys: B brush, E erase, [ ] size, M show mask, Ctrl+Z undo stroke.')}</span>
     </div>
   )
 }

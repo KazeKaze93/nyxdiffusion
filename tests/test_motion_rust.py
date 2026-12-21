@@ -35,7 +35,7 @@ from test_host_facts import Host  # noqa: E402
 
 FFMPEG = os.path.join(REPO, "app", "ffmpeg", "bin", "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
 NO_DEPTH = "The depth of this picture is not worked out: there is no depth reader on this computer. Zoom and Pan need none."
-NO_DEPTH_SCENE = "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none."
+NO_DEPTH_SCENE = "Depth is unavailable: no depth reader is installed on this computer. The video wallpaper doesn't need one."
 
 
 def setUpModule():
@@ -443,7 +443,7 @@ class MotionTest(Served):
         for motion, said in [({"part": "spin"}, "Paint the part that moves first."),
                              ({"part": "spin", "light": "rays", "paint": [area]}, "Paint the part that moves first."),
                              ({"part": "hop", "paint": [part]}, "The part's move is one of none, sway, pulse, shake and spin."),
-                             ({"part": "spin", "swing": -1, "paint": [part]}, "How much the part moves is 0 to 100.")]:
+                             ({"part": "spin", "swing": -1, "paint": [part]}, "Movement amount must be 0 to 100.")]:
             for path in ("/motion/preview", "/motion/keep"):
                 self.assertEqual(self.refused(path, "corner", motion), (400, {"error": said}), (path, motion))
 
@@ -518,9 +518,9 @@ class MotionTest(Served):
         before = self.library_ids()
         for motion, said in [({"move": "spin"}, "The move is one of push, orbit, sway, zoom, pan and paint."),
                              ({"strength": 120}, "The strength is 0 to 100."),
-                             ({"seconds": 20}, "A film from a still is 2 to 12 seconds long."),
-                             ({"fps": 60}, "A film from a still has 24 or 30 frames a second."),
-                             ({"size": 4096}, "The film's size is 720, 1080 or the picture's own."),
+                             ({"seconds": 20}, "A video from a still is 2 to 12 seconds long."),
+                             ({"fps": 60}, "A video from a still has 24 or 30 frames a second."),
+                             ({"size": 4096}, "The video size is 720, 1080 or the picture's own."),
                              ({"overlay": "hail"}, "The particles are one of none, snow, rain, petals, embers and dust."),
                              ({"place": "under"}, "The particles go in front or behind."),
                              ("zoom", "The motion's settings are not readable.")]:

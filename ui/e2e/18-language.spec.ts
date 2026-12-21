@@ -19,7 +19,7 @@ test('the language: English at first, a translation of one’s own with English 
   // The language is chosen in Settings › Look, which Settings opens on.
   await goTo(page, 'Settings')
   const menu = page.getByRole('radiogroup', { name: 'Language' })
-  await expect(page.getByText(/A translation of your own is a \.json file of texts in .*locales/)).toBeVisible()
+  await expect(page.getByText(/A custom translation is a \.json file in .*locales/)).toBeVisible()
   await expect(menu.getByRole('radio', { name: /^English/ })).toHaveAttribute('aria-checked', 'true')
   await expect(menu.getByRole('radio', { name: /^Русский/ })).toBeVisible()
   await menu.getByRole('radio', { name: /^Esperanto/ }).click()

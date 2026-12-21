@@ -29,15 +29,15 @@ pub const LARGEST_SIDE: u32 = 1920;
 pub const NOT_AN_EDIT: &str = "The edit is described by clips, music, sound, titles, shape and fit.";
 pub const CLIP_COUNT: &str = "An edit has 1 to 50 clips.";
 pub const TOO_LONG: &str = "An edit is at most 10 minutes long.";
-pub const SOUND_SWITCH: &str = "The films' own sound is on or off.";
-pub const MUSIC: &str = "The music is a sound of the library with a volume and a fade-out.";
+pub const SOUND_SWITCH: &str = "Original video sound is on or off.";
+pub const MUSIC: &str = "Choose music from the library, with volume and fade-out settings.";
 pub const MUSIC_VOLUME: &str = "The music's volume is 0 to 200%.";
 pub const MUSIC_FADE: &str = "The music's fade-out is 0 to 10 seconds.";
 pub const TITLE_COUNT: &str = "An edit has at most 10 titles.";
 pub const PLACE: &str = "A title goes at the top, the middle or the bottom.";
 pub const SIZE: &str = "A title is small, medium or large.";
-pub const SHAPE: &str = "The shape is the film's own, 16:9, 9:16 or 1:1.";
-pub const FIT: &str = "The film is fitted to its shape by crop or by bars.";
+pub const SHAPE: &str = "The aspect ratio is the video's own, 16:9, 9:16 or 1:1.";
+pub const FIT: &str = "The video is cropped or fitted with bars.";
 pub const NO_SOUND: &str = "That sound is not in the library.";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -156,11 +156,11 @@ fn seconds(value: f64) -> String {
 }
 
 fn clip_of(n: usize, given: &Value) -> Result<Clip, String> {
-    let given = given.as_object().ok_or_else(|| format!("Clip {n} names no film."))?;
-    let id = given.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or_else(|| format!("Clip {n} names no film."))?;
+    let given = given.as_object().ok_or_else(|| format!("Clip {n} needs a video."))?;
+    let id = given.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or_else(|| format!("Clip {n} needs a video."))?;
     let (from, to) = match (given.get("from").and_then(number), given.get("to").and_then(number)) {
         (Some(from), Some(to)) if from >= 0.0 && to > from => (from, to),
-        _ => return Err(format!("Clip {n}: the trim is a start and an end in seconds, the end after the start.")),
+        _ => return Err(format!("Clip {n}: set a start and end in seconds. The end must follow the start.")),
     };
     let speed = ranged(given, "speed", 1.0, 0.25..=4.0, &format!("Clip {n}: the speed is 0.25 to 4 times."))?;
     let fade = ranged(given, "fade", 0.0, 0.0..=2.0, &format!("Clip {n}: a crossfade is 0 to 2 seconds."))?;
@@ -189,7 +189,7 @@ fn title_of(n: usize, given: &Value, total: f64) -> Result<Title, String> {
     let text: String = text.chars().map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
     let (from, to) = match (given.get("from").and_then(number), given.get("to").and_then(number)) {
         (Some(from), Some(to)) if from >= 0.0 && to > from && to <= total + 0.005 => (from, to),
-        _ => return Err(format!("Title {n} must start and end inside the film, 0 to {} seconds.", seconds(total))),
+        _ => return Err(format!("Title {n} must start and end inside the video, 0 to {} seconds.", seconds(total))),
     };
     let place = word(given, "place", Place::Bottom, &PLACES, PLACE)?;
     let size = word(given, "size", Size::Medium, &SIZES, SIZE)?;
@@ -246,7 +246,7 @@ pub fn clean(given: Option<&Value>) -> Result<Edit, String> {
 pub fn inside(edit: &mut Edit, lengths: &[f64]) -> Result<(), String> {
     for (i, (clip, film)) in edit.clips.iter_mut().zip(lengths).enumerate() {
         if clip.to > film + 0.05 {
-            return Err(format!("Clip {}: the trim must stay inside the film, 0 to {} seconds.", i + 1, seconds(*film)));
+            return Err(format!("Clip {}: the trim must stay inside the video, 0 to {} seconds.", i + 1, seconds(*film)));
         }
         clip.to = clip.to.min(*film);
         if clip.length() < SHORTEST - 1e-9 || clip.to <= clip.from {
@@ -723,15 +723,15 @@ mod tests {
             (json!({"clips": []}), CLIP_COUNT.to_string()),
             (json!({"clips": many}), CLIP_COUNT.to_string()),
             (json!({"clips": "a"}), CLIP_COUNT.to_string()),
-            (json!({"clips": [1]}), "Clip 1 names no film.".into()),
-            (json!({"clips": [{"from": 0, "to": 1}]}), "Clip 1 names no film.".into()),
-            (json!({"clips": [{"id": "", "from": 0, "to": 1}]}), "Clip 1 names no film.".into()),
-            (json!({"clips": [{"id": 5, "from": 0, "to": 1}]}), "Clip 1 names no film.".into()),
-            (json!({"clips": [clip("a", 0.0, 1.0, 1.0, 0.0), {"id": "b", "to": 1}]}), "Clip 2: the trim is a start and an end in seconds, the end after the start.".into()),
-            (json!({"clips": [{"id": "a", "from": "0", "to": 1}]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
-            (json!({"clips": [clip("a", -0.1, 1.0, 1.0, 0.0)]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
-            (json!({"clips": [clip("a", 1.0, 1.0, 1.0, 0.0)]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
-            (json!({"clips": [clip("a", 2.0, 1.0, 1.0, 0.0)]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
+            (json!({"clips": [1]}), "Clip 1 needs a video.".into()),
+            (json!({"clips": [{"from": 0, "to": 1}]}), "Clip 1 needs a video.".into()),
+            (json!({"clips": [{"id": "", "from": 0, "to": 1}]}), "Clip 1 needs a video.".into()),
+            (json!({"clips": [{"id": 5, "from": 0, "to": 1}]}), "Clip 1 needs a video.".into()),
+            (json!({"clips": [clip("a", 0.0, 1.0, 1.0, 0.0), {"id": "b", "to": 1}]}), "Clip 2: set a start and end in seconds. The end must follow the start.".into()),
+            (json!({"clips": [{"id": "a", "from": "0", "to": 1}]}), "Clip 1: set a start and end in seconds. The end must follow the start.".into()),
+            (json!({"clips": [clip("a", -0.1, 1.0, 1.0, 0.0)]}), "Clip 1: set a start and end in seconds. The end must follow the start.".into()),
+            (json!({"clips": [clip("a", 1.0, 1.0, 1.0, 0.0)]}), "Clip 1: set a start and end in seconds. The end must follow the start.".into()),
+            (json!({"clips": [clip("a", 2.0, 1.0, 1.0, 0.0)]}), "Clip 1: set a start and end in seconds. The end must follow the start.".into()),
             (json!({"clips": [clip("a", 0.0, 1.0, 0.24, 0.0)]}), "Clip 1: the speed is 0.25 to 4 times.".into()),
             (json!({"clips": [clip("a", 0.0, 1.0, 4.01, 0.0)]}), "Clip 1: the speed is 0.25 to 4 times.".into()),
             (json!({"clips": [{"id": "a", "from": 0, "to": 1, "speed": "fast"}]}), "Clip 1: the speed is 0.25 to 4 times.".into()),
@@ -757,10 +757,10 @@ mod tests {
             (edit(json!({"titles": [{"from": 0, "to": 1}]})), "Title 1 has no text.".into()),
             (edit(json!({"titles": [{"text": "x", "from": 0, "to": 1}, {"text": "y".repeat(201), "from": 0, "to": 1}]})), "Title 2 is longer than 200 letters.".into()),
             (edit(json!({"titles": [{"text": "a\nb\nc\nd", "from": 0, "to": 1}]})), "Title 1 has more than 3 lines.".into()),
-            (edit(json!({"titles": [{"text": "x", "from": 0, "to": 7.1}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
-            (edit(json!({"titles": [{"text": "x", "from": -1, "to": 1}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
-            (edit(json!({"titles": [{"text": "x", "from": 2, "to": 2}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
-            (edit(json!({"titles": [{"text": "x", "to": 2}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": 0, "to": 7.1}]})), "Title 1 must start and end inside the video, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": -1, "to": 1}]})), "Title 1 must start and end inside the video, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": 2, "to": 2}]})), "Title 1 must start and end inside the video, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "to": 2}]})), "Title 1 must start and end inside the video, 0 to 7.0 seconds.".into()),
             (edit(json!({"titles": [{"text": "x", "from": 0, "to": 1, "place": "left"}]})), PLACE.into()),
             (edit(json!({"titles": [{"text": "x", "from": 0, "to": 1, "size": 3}]})), SIZE.into()),
             (edit(json!({"shape": "4:3"})), SHAPE.into()),
@@ -774,8 +774,8 @@ mod tests {
     #[test]
     fn trims_must_stay_inside_their_films() {
         let mut made = clean(Some(&edit(json!({})))).unwrap();
-        assert_eq!(inside(&mut made.clone(), &[3.9, 5.0]), Err("Clip 1: the trim must stay inside the film, 0 to 3.9 seconds.".into()));
-        assert_eq!(inside(&mut made.clone(), &[4.0, 2.5]), Err("Clip 2: the trim must stay inside the film, 0 to 2.5 seconds.".into()));
+        assert_eq!(inside(&mut made.clone(), &[3.9, 5.0]), Err("Clip 1: the trim must stay inside the video, 0 to 3.9 seconds.".into()));
+        assert_eq!(inside(&mut made.clone(), &[4.0, 2.5]), Err("Clip 2: the trim must stay inside the video, 0 to 2.5 seconds.".into()));
         // A hair past the end is pulled back to it.
         assert_eq!(inside(&mut made, &[3.96, 3.0]), Ok(()));
         assert_eq!((made.clips[0].to, made.clips[1].to), (3.96, 3.0));

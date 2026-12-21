@@ -45,7 +45,7 @@ const DOF_LAYERS: usize = 6;
 const DOF_RAMP: f32 = 0.35;
 /// The disc's radius above which it is drawn on a smaller copy, in pixels.
 const DISC_SMALL: f32 = 8.0;
-pub const NO_DEPTH: &str = "The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead.";
+pub const NO_DEPTH: &str = "Depth is unavailable: no depth reader is installed on this computer. Use a gradient instead.";
 const LEVELS_NEUTRAL: [(&str, f64); 5] = [("black", 0.0), ("gamma", 1.0), ("white", 255.0), ("out_black", 0.0), ("out_white", 255.0)];
 
 /// The slot of the steps of add-ons: after every step of Adjust's own, before the dither.
@@ -145,8 +145,8 @@ pub fn changes_nothing(stack: &Value) -> bool {
 /// `_missing`.
 fn missing(step: &Value) -> String {
     match step.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()) {
-        Some(name) => format!("The LUT “{name}” is not here: take its .cube file in again, or turn it off."),
-        None => "The LUT is not here: take its .cube file in again, or turn it off.".into(),
+        Some(name) => format!("The LUT “{name}” is not here: import its .cube file again, or turn it off."),
+        None => "The LUT is not here: import its .cube file again, or turn it off.".into(),
     }
 }
 
@@ -1452,7 +1452,7 @@ pub fn render(rgb: &Pixels, stack: &Value, seed: Option<&Value>, full: Option<(u
         let run = run.ok_or_else(|| Refused(ADDED_NEED_ENGINE.into()))?;
         let made = run(&plane, &added, &ctx).map_err(Refused)?;
         if (made.w, made.h, made.c, made.data.len()) != (plane.w, plane.h, 3, plane.w * plane.h * 3) {
-            return Err(Refused("The steps of add-ons gave back no picture of the same size.".into()));
+            return Err(Refused("The add-on steps did not return a picture of the same size.".into()));
         }
         plane = made;
     }
