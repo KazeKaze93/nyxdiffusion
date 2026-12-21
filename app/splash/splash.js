@@ -54,6 +54,8 @@
     ;['setup', 'start', 'failed', 'report'].forEach(function (name) {
       $(name).hidden = name !== step
     })
+    // The first start fills the window: a picture on one side, the choices on the other.
+    document.body.classList.toggle('first', step === 'setup')
     // The log goes under the start (when asked for) and the failure (open at first, it says
     // why), and fills the log window.
     $('console-box').hidden = !(step === 'log' || (step === 'failed' && failedOpen) || (step === 'start' && detailsOpen))
@@ -74,6 +76,94 @@
       select.insertBefore(own, select.firstChild)
     }
     if (chosen) select.value = chosen
+    drawPicker(select)
+  }
+
+  // A list of the app's own look over each <select> of the setup: the select keeps the value,
+  // the picker shows it and opens a list of its options under it.
+  function pickerOf(select) {
+    return document.querySelector('.picker[data-for="' + select.id + '"]')
+  }
+
+  function drawPicker(select) {
+    var picker = pickerOf(select)
+    if (!picker) return
+    picker.innerHTML = ''
+    var button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'picker-button'
+    button.setAttribute('aria-haspopup', 'listbox')
+    button.setAttribute('aria-expanded', 'false')
+    var value = document.createElement('span')
+    value.className = 'picker-value'
+    value.textContent = select.value || T('Nothing found: choose a folder')
+    button.appendChild(value)
+    var chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    chevron.setAttribute('viewBox', '0 0 16 16')
+    chevron.setAttribute('class', 'chevron')
+    chevron.innerHTML = '<path d="M4 6l4 4 4-4" />'
+    button.appendChild(chevron)
+    var list = document.createElement('ul')
+    list.className = 'picker-list'
+    list.setAttribute('role', 'listbox')
+    list.hidden = true
+    Array.prototype.forEach.call(select.options, function (option, index) {
+      var item = document.createElement('li')
+      item.setAttribute('role', 'option')
+      item.textContent = option.value
+      item.dataset.index = String(index)
+      if (option.value === select.value) item.setAttribute('aria-selected', 'true')
+      item.addEventListener('mousedown', function (event) {
+        event.preventDefault()
+        choose(index)
+      })
+      list.appendChild(item)
+    })
+    picker.appendChild(button)
+    picker.appendChild(list)
+    var active = Math.max(0, select.selectedIndex)
+    function mark() {
+      Array.prototype.forEach.call(list.children, function (item, index) {
+        item.classList.toggle('active', index === active)
+      })
+      if (list.children[active]) list.children[active].scrollIntoView({ block: 'nearest' })
+    }
+    function open(on) {
+      if (on && !select.options.length) return
+      list.hidden = !on
+      button.setAttribute('aria-expanded', on ? 'true' : 'false')
+      picker.classList.toggle('open', on)
+      if (on) {
+        active = Math.max(0, select.selectedIndex)
+        mark()
+      }
+    }
+    function choose(index) {
+      select.selectedIndex = index
+      open(false)
+      drawPicker(select)
+      pickerOf(select).querySelector('.picker-button').focus()
+    }
+    button.addEventListener('click', function () {
+      open(list.hidden)
+    })
+    button.addEventListener('blur', function () {
+      open(false)
+    })
+    button.addEventListener('keydown', function (event) {
+      var count = select.options.length
+      if (event.key === 'Escape') {
+        open(false)
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        if (list.hidden) return open(true)
+        active = (active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count
+        mark()
+      } else if ((event.key === 'Enter' || event.key === ' ') && !list.hidden) {
+        event.preventDefault()
+        choose(active)
+      }
+    })
   }
 
   function pickInto(select) {
@@ -100,7 +190,7 @@
     if (known) return
     var item = document.createElement('li')
     var label = document.createElement('label')
-    label.className = 'choice'
+    label.className = 'choice check'
     var box = document.createElement('input')
     box.type = 'checkbox'
     box.checked = true
@@ -110,10 +200,14 @@
     var name = document.createElement('span')
     name.className = 'kind'
     name.textContent = T(KINDS[kind])
+    var gives = document.createElement('span')
+    gives.className = 'gives'
+    gives.textContent = kind === 'comfyui' ? T("Style Grid's packs and pictures, the tools' models") : T("Style Grid's packs and pictures")
     var path = document.createElement('span')
     path.className = 'path'
     path.textContent = folder
     what.appendChild(name)
+    what.appendChild(gives)
     what.appendChild(path)
     label.appendChild(box)
     label.appendChild(what)
@@ -142,8 +236,9 @@
     show('setup')
     $('root').textContent = info.root
     var saved = info.settings
+    $('download-size').textContent = T('{0}, once').replace('{0}', info.python_size)
     var hint = info.nvidia
-      ? T("NyxDiffusion's own Python is installed once beside the program: {0}.").replace('{0}', info.python_size)
+      ? ''
       : info.cards
         ? T('NyxDiffusion needs an NVIDIA graphics card for now; this computer has {0}.').replace('{0}', info.cards)
         : T('NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.')
@@ -151,7 +246,9 @@
       hint += ' ' + T('The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.')
         .replace('{0}', info.cards).replace('{1}', String(info.small))
     }
+    hint = hint.trim()
     $('python-hint').textContent = hint
+    $('python-hint').hidden = !hint
     fill($('models-root'), info.models, saved.models.root)
     $('sources').innerHTML = ''
     $('no-sources').hidden = false

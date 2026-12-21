@@ -16,39 +16,67 @@
         <h1>NyxDiffusion</h1>
       </header>
 
-      <section id="setup" hidden>
-        <h2 data-t>Set up</h2>
-        <p class="lead" data-t>NyxDiffusion makes pictures with ComfyUI's core. These choices can be changed later from the tray icon, under Settings.</p>
+      <section id="setup" class="setup" hidden>
+        <!-- The first start: a picture on the left, the few choices on the right. -->
+        <figure class="art" aria-hidden="true">
+          <!-- One scene at two times of day: the night with the dark look, a misty morning with the light one. -->
+          <img class="night" src="welcome.webp" alt="" />
+          <img class="day" src="welcome-day.webp" alt="" />
+          <figcaption>
+            <svg class="mark" viewBox="240 160 640 640">
+              <path d="M290 770V254h90l250 370V254h104v516h-90L394 400v370z" />
+              <path class="moon" d="M760.6 180A70 70 0 1 0 824.8 276.4A58 58 0 1 1 760.6 180z" />
+            </svg>
+          </figcaption>
+        </figure>
 
-        <div class="field">
-          <label for="models-root" data-t>Models</label>
-          <div class="row">
-            <select id="models-root"></select>
-            <button type="button" class="quiet" id="pick-models" data-t>Choose a folder…</button>
+        <div class="setup-side">
+          <div class="setup-form">
+            <h2 class="welcome" data-t>Welcome to NyxDiffusion</h2>
+            <p class="lead" data-t>Show it where your models are, and it is ready in a few minutes.</p>
+
+            <div class="field">
+              <span class="label" id="models-label" data-t>Model folder</span>
+              <div class="row">
+                <select id="models-root" hidden></select>
+                <div class="picker" data-for="models-root" aria-labelledby="models-label"></div>
+                <button type="button" class="quiet" id="pick-models" data-t>Choose a folder…</button>
+              </div>
+              <p class="hint" data-t>Where your checkpoints and LoRAs are, as Stability Matrix or ComfyUI keeps them. Nothing in it changes.</p>
+            </div>
+
+            <div class="field" id="sources-field">
+              <span class="label" data-t>Import from existing installations</span>
+              <ul class="sources" id="sources"></ul>
+              <p class="hint" id="no-sources" data-t>No ComfyUI, A1111, Forge or reForge was found here.</p>
+              <button type="button" class="link" id="pick-source" data-t>Add another folder…</button>
+              <p class="error" id="source-error" hidden></p>
+            </div>
+
+            <div class="field" id="old-field" hidden>
+              <label class="choice check"><input type="checkbox" id="copy-old" checked /> <span data-t>Bring in the pictures, recipes and notes of NyxxWorks</span></label>
+              <div class="row">
+                <select id="old-data" hidden></select>
+                <div class="picker" data-for="old-data" aria-label="NyxxWorks"></div>
+              </div>
+            </div>
+
+            <details class="more">
+              <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg><span data-t>What happens when you start</span></summary>
+              <p data-t>NyxDiffusion runs ComfyUI's core on its own, with no node graph. It installs its own Python once, beside the program, and leaves any Python of yours alone.</p>
+              <p data-t>From ComfyUI it copies the ControlNet preprocessors' models, the text tool's models, the list of its other model folders, and the Style Grid's packs and pictures. From A1111, Forge or reForge it copies the Style Grid's packs and pictures. Nothing there is changed, and every choice here can be changed later from the tray icon, under Settings.</p>
+            </details>
+
+            <dl class="facts">
+              <div><dt data-t>Download</dt><dd id="download-size"></dd></div>
+              <div><dt data-t>Installs into</dt><dd id="root"></dd></div>
+            </dl>
+            <p class="hint warn" id="python-hint" hidden></p>
+
+            <p class="error" id="setup-error" hidden></p>
+            <button type="button" class="primary wide" id="save" data-t>Set up and start</button>
           </div>
-          <p class="hint" data-t>A folder laid out as Stability Matrix's shared models, or as ComfyUI's models folder. Nothing in it is changed.</p>
         </div>
-
-        <div class="field" id="sources-field">
-          <span class="label" data-t>Copy from what is installed already</span>
-          <ul class="sources" id="sources"></ul>
-          <p class="hint" id="no-sources" data-t>No ComfyUI, A1111, Forge or reForge was found here.</p>
-          <div class="row"><button type="button" class="quiet" id="pick-source" data-t>Add a folder…</button></div>
-          <p class="error" id="source-error" hidden></p>
-          <p class="hint" data-t>Once, so NyxDiffusion does not need them again. From ComfyUI: the preprocessors' models, the text tool's models, and the Style Grid's packs and pictures. From A1111, Forge or reForge: the Style Grid's packs and pictures. Nothing there is changed.</p>
-        </div>
-
-        <p class="hint" id="python-hint"></p>
-
-        <div class="field" id="old-field" hidden>
-          <label class="choice"><input type="checkbox" id="copy-old" checked /> <span data-t>Copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name</span></label>
-          <div class="row"><select id="old-data"></select></div>
-          <p class="hint" data-t>A copy: the folder it comes from is not changed.</p>
-        </div>
-
-        <p class="error" id="setup-error" hidden></p>
-        <div class="actions"><button type="button" class="primary" id="save" data-t>Start</button></div>
-        <p class="hint root"><span data-t>Everything NyxDiffusion keeps is in</span> <span id="root"></span></p>
       </section>
 
       <section id="start" hidden>
