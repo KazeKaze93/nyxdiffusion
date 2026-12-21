@@ -242,6 +242,9 @@ fn not_a_bare_name(code: &str) -> bool {
     code.contains(['/', '\\']) || code.chars().nth(1) == Some(':')
 }
 
+/// The places of the pass an add-on's code may step into (`addons.PASS`).
+pub const PASS: [&str; 5] = ["prompt", "conditioning", "start", "end", "picture"];
+
 /// `read_option`, as far as checking goes: the option's name, or why it is refused.
 fn read_option(path: &Path, folder: &Path) -> Result<String, Said> {
     let place = format!("sampling/{}", base(path));
@@ -256,13 +259,18 @@ fn read_option(path: &Path, folder: &Path) -> Result<String, Said> {
     if !["unet", "dit", "any"].iter().any(|one| models == json!(one)) {
         return refused(format!("{place}: \"models\" is unet, dit or any."));
     }
-    if !["model", "guidance"].iter().any(|one| at == json!(one)) {
-        return refused(format!("{place}: \"place\" is model or guidance."));
+    if !["model", "guidance"].iter().chain(PASS.iter()).any(|one| at == json!(one)) {
+        return refused(format!("{place}: \"place\" is model, guidance, {}.", PASS.join(", ")));
     }
     let given_node = given.get("node").filter(|value| !value.is_null());
     let given_code = given.get("code").filter(|value| !value.is_null());
     if given_node.is_none() == given_code.is_none() {
         return refused(format!("{place} names either a \"node\" of ComfyUI's core or its \"code\", one of them."));
+    }
+    let in_pass = PASS.iter().any(|one| at == json!(one));
+    if given_node.is_some() && in_pass {
+        let at = at.as_str().unwrap_or("");
+        return refused(format!("{place}: a node of the pass (\"place\": {at}) is the add-on's own \"code\", not a node of ComfyUI's core."));
     }
     if let Some(node) = given_node {
         let parts: Vec<&str> = node.as_str().map(|node| node.split('.').collect()).unwrap_or_default();
