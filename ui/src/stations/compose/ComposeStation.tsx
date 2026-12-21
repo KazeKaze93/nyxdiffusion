@@ -1004,8 +1004,8 @@ export function ComposeStation() {
   })
   // And one for each variant, {a|b}, and wildcard list, __name__.
   for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
-  // What will not be drawn (no such pack or list) first: it is never behind "and n more".
-  tokenLines.sort((one, other) => Number(!one.startsWith('No ')) - Number(!other.startsWith('No ')))
+  // What will not be drawn (no such pack, card or list) first: it is never behind "and n more".
+  tokenLines.sort((one, other) => Number(other.skipped) - Number(one.skipped))
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
   const cells: React.ReactNode[] = []
@@ -1388,8 +1388,8 @@ export function ComposeStation() {
                 {tokenLines.length > 0 && (
                   <ul aria-label={t('The tokens in your words')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
                     {tokenLines.slice(0, 3).map((line) => (
-                      <li key={line} className="break-words">
-                        {line}
+                      <li key={line.text} className="break-words">
+                        {line.text}
                       </li>
                     ))}
                     {tokenLines.length > 3 && <li>{t('and {0} more', tokenLines.length - 3)}</li>}
