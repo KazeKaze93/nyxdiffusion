@@ -86,7 +86,7 @@ class AddonsTest(unittest.TestCase):
     def test_a_whole_addon_is_added_and_used(self):
         staged = self.add(self.whole)
         self.assertIsNone(staged["replaces"])
-        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "mockups": 0, "setups": 1})
+        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "fix": 0, "mockups": 0, "setups": 1})
         listed = self.works.answer_addons()[1]["addons"]
         self.assertEqual([(item["id"], item["on"], item["cover"], item["problem"]) for item in listed], [("calm-things", True, True, "")])
         # The pack is known by the add-on and its file, never meeting a styles.csv of elsewhere.
@@ -618,6 +618,170 @@ class AdjustAddonsTest(unittest.TestCase):
         stack = self.adjust.clean_stack({"steps": [{"op": "addon:soft-light:posterise", "levels": 2}]})
         self.assertEqual(float(self.adjust.apply(image, stack, {"seed": 0, "full": (2, 2), "scale": 1.0}).max()), 0.0)
         self.assertEqual(float(image.max()), 0.0)
+
+
+INK = {"name": "ink-wash", "label": "Ink wash", "code": "ink.py", "description": "Greys a spot, then lets the model draw it.",
+       "icon": "brush", "mask": True, "words": True, "model": True,
+       "settings": {"strength": {"default": 0.5, "min": 0.1, "max": 1}, "grey": {"default": True}}}
+# Greys the spot (or all of it), keeps what it was given, then repaints the spot when there are words.
+INK_CODE = ("import numpy as np\n"
+            "SEEN = []\n"
+            "def run(image, mask, settings, ctx):\n"
+            "    SEEN.append((None if mask is None else int(mask.sum()), ctx['words'], ctx['index'], ctx['seed'], 'repaint' in ctx))\n"
+            "    where = np.ones(image.shape[:2], bool) if mask is None else mask\n"
+            "    if settings['grey']:\n"
+            "        image[where] = image[where].mean(axis=1, keepdims=True)\n"
+            "    if 'repaint' in ctx and ctx['words']:\n"
+            "        image = ctx['repaint'](image, where, ctx['words'], settings['strength'])\n"
+            "    return image\n")
+
+
+class FixToolAddonsTest(unittest.TestCase):
+    """Tools of Fix from add-ons (stage 4): code only, run as a job of the engine, its pictures
+    variants of the picture as Repaint's are."""
+
+    def setUp(self):
+        from test_adjust_web import wait_for
+
+        self.wait_for = wait_for
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-addons-")
+        self.works = Works(FakeHost(), self.folder)
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def addon(self, tools=(INK,), code=INK_CODE, permissions=("code",), more=None):
+        files = {"nyxdiffusion-addon.json": manifest(addon_id="ink-kit", permissions=list(permissions))}
+        for tool in tools:
+            files["fix/%s.json" % tool["name"]] = json.dumps(tool)
+        if code is not None:
+            files["fix/ink.py"] = code
+        files.update(more or {})
+        return zipped(files)
+
+    def added(self, data=None, trust=True):
+        status, answer = self.works.answer_addon_stage(data or self.addon())
+        self.assertEqual(status, 200, answer)
+        return self.works.answer_addon_confirm({"token": answer["token"], "trust": trust})
+
+    def picked(self):
+        self.works.answer_sheet({"request": {"prompt": "a lighthouse", "count": 1, "seed": 3, "width": 64, "height": 48}})
+        self.assertTrue(self.wait_for(lambda: not self.works.queue.busy()))
+        picture = self.works.answer_library()[1]["sheets"][0]["pictures"][0]
+        self.works.answer_mark({"id": picture["id"], "picked": True})
+        return picture
+
+    def run_tool(self, body):
+        status, answer = self.works.answer_fix_addon(body)
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(self.wait_for(lambda: not self.works.queue.busy()))
+        return next(entry for entry in self.works.answer_jobs()[1]["jobs"] if entry["id"] == answer["job"]["id"])
+
+    def seen(self):
+        return self.works._fix_addons["addon:ink-kit:ink-wash"]["run"].__globals__["SEEN"]
+
+    def test_a_tool_is_offered_with_its_settings_and_flags(self):
+        status, done = self.added()
+        self.assertEqual(status, 200, done)
+        self.assertEqual((done["addons"][0]["contents"]["fix"], done["addons"][0]["failed"]), (1, ""))
+        self.assertEqual(self.works.fix_addons_table(), [{
+            "tool": "addon:ink-kit:ink-wash", "label": "Ink wash", "description": "Greys a spot, then lets the model draw it.",
+            "addon": "Calm things", "icon": "brush", "mask": True, "words": True, "model": True,
+            "fields": [{"key": "strength", "label": "Strength", "default": 0.5, "kind": "number", "min": 0.1, "max": 1.0, "whole": False},
+                       {"key": "grey", "label": "Grey", "default": True, "kind": "bool"}]}])
+        self.assertEqual(self.works.answer_options()[1]["fixAddons"], self.works.fix_addons_table())
+        # An icon not on the list is left to the page's own sign.
+        odd = dict(INK, icon="rocket")
+        self.assertEqual(addons.read_tool(self.write("fix/ink-wash.json", odd), self.folder)["icon"], "")
+
+    def write(self, name, given):
+        path = os.path.join(self.folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(given, handle)
+        open(os.path.join(os.path.dirname(path), "ink.py"), "a").close()
+        return path
+
+    def test_the_tool_runs_on_the_spot_and_its_pictures_are_variants(self):
+        self.added()
+        picture = self.picked()
+        strokes = [{"points": [[10, 10], [30, 20]], "width": 8}]
+        job = self.run_tool({"id": picture["id"], "tool": "addon:ink-kit:ink-wash", "settings": {"strength": 0.8},
+                             "words": "a calm sea", "strokes": strokes, "count": 2, "seed": 40})
+        self.assertEqual((job["kind"], job["state"], len(job["pictures"])), ("addon_tool", "done", 2))
+        seen = self.seen()
+        self.assertEqual([entry[1:] for entry in seen], [("a calm sea", 0, 40, True), ("a calm sea", 1, 41, True)])
+        self.assertTrue(0 < seen[0][0] < 64 * 48)  # the spot painted, not the whole picture
+        variant = self.works.library.get(job["pictures"][0])
+        self.assertEqual(variant["params"]["addon_tool"], {"tool": "addon:ink-kit:ink-wash", "label": "Ink wash",
+                                                            "settings": {"strength": 0.8, "grey": True}, "seed": 40, "words": "a calm sea"})
+        # Chosen as any variant is, it is the picture's newest version, a version a tool of Fix made.
+        status, chosen = self.works.answer_promote({"id": picture["id"], "variant": variant["id"]})
+        self.assertEqual(status, 200, chosen)
+        self.assertEqual(self.works.library.latest(picture["id"]), chosen["picture"]["id"])
+
+    def test_what_is_asked_is_checked(self):
+        self.added()
+        picture = self.picked()
+        tool = "addon:ink-kit:ink-wash"
+        for body, answer in (
+                ({"id": "nope", "tool": tool}, (404, {"error": "That picture is not in the library."})),
+                ({"id": picture["id"], "tool": "addon:ink-kit:gone"},
+                 (404, {"error": "That tool of an add-on is not here any more: switch the add-on on again."})),
+                ({"id": picture["id"], "tool": tool, "settings": {"strength": 3}, "strokes": [{"points": [[1, 1]], "width": 4}]},
+                 (400, {"error": "Strength is 0.1 to 1."})),
+                ({"id": picture["id"], "tool": tool, "settings": {"grey": "yes"}, "strokes": [{"points": [[1, 1]], "width": 4}]},
+                 (400, {"error": "Grey is on or off."})),
+                ({"id": picture["id"], "tool": tool}, (400, {"error": "Paint over the spot first."}))):
+            self.assertEqual(self.works.answer_fix_addon(body), answer)
+
+    def test_a_tool_without_mask_words_or_model_gets_none_of_them(self):
+        plain = dict(INK, mask=False, words=False, model=False)
+        self.added(self.addon(tools=(plain,)))
+        picture = self.picked()
+        job = self.run_tool({"id": picture["id"], "tool": "addon:ink-kit:ink-wash", "words": "ignored", "count": 9, "seed": 2,
+                             "strokes": [{"points": [[1, 1]], "width": 4}]})
+        self.assertEqual((job["state"], len(job["pictures"])), ("done", 4))  # at most 4
+        self.assertEqual(self.seen()[0], (None, "", 0, 2, False))
+        made = self.works.library.open(job["pictures"][0]).convert("RGB")
+        pixels = np.asarray(made, dtype=np.int16)
+        self.assertLessEqual(int(np.abs(pixels - pixels.mean(axis=2, keepdims=True)).max()), 1)  # all of it greyed
+
+    def test_code_that_fails_or_gives_back_the_wrong_thing_fails_the_job(self):
+        for code, words in (("def run(image, mask, settings, ctx):\n    raise KeyError('inside')\n", "Ink wash (of an add-on) failed: 'inside'"),
+                            ("def run(image, mask, settings, ctx):\n    return image[:4]\n", "Ink wash (of an add-on) gave back no picture of the same size."),
+                            ("def run(image, mask, settings, ctx):\n    return ctx['repaint'](image, mask[:2], 'x', 1)\n",
+                             "Ink wash (of an add-on) asked to repaint a spot not of the picture's size.")):
+            with self.subTest(words=words):
+                self.tearDown()
+                self.setUp()
+                self.added(self.addon(code=code))
+                picture = self.picked()
+                job = self.run_tool({"id": picture["id"], "tool": "addon:ink-kit:ink-wash", "strokes": [{"points": [[1, 1]], "width": 4}]})
+                self.assertEqual((job["state"], job["pictures"]), ("failed", []))
+                self.assertIn(words, job["error"])
+
+    def test_untrusted_or_without_permission_it_is_not_loaded(self):
+        status, answer = self.works.answer_addon_stage(self.addon(permissions=()))
+        self.assertEqual((status, answer["error"]),
+                         (400, 'It has code (fix/ink.py), but its manifest does not say so ("permissions": ["code"]).'))
+        status, answer = self.works.answer_addon_stage(self.addon(more={"fix/other.json": json.dumps(dict(INK, label="Twice"))}))
+        self.assertEqual((status, answer["error"]), (400, "Two of its tools of Fix have one name."))
+        status, answer = self.works.answer_addon_stage(self.addon(tools=(dict(INK, mask="yes"),)))
+        self.assertEqual((status, answer["error"]), (400, 'fix/ink-wash.json: "mask" is true or false.'))
+        self.added()
+        self.assertEqual(len(self.works.fix_addons_table()), 1)
+        # Its code changed by hand: not loaded until trusted again.
+        with open(os.path.join(self.folder, "addons", "ink-kit", "fix", "ink.py"), "ab") as handle:
+            handle.write(b"\n# changed\n")
+        self.works.load_addon_sampling()
+        self.assertEqual(self.works.fix_addons_table(), [])
+        self.assertIn("changed since it was trusted", self.works.addons.failed["ink-kit"])
+        # Off: gone.
+        self.works.answer_addon_switch({"id": "ink-kit", "on": True, "trust": True})
+        self.assertEqual(len(self.works.fix_addons_table()), 1)
+        self.works.answer_addon_switch({"id": "ink-kit", "on": False})
+        self.assertEqual(self.works.fix_addons_table(), [])
 
 
 if __name__ == "__main__":

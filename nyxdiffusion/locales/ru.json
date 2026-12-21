@@ -4388,6 +4388,19 @@
   "The steps of add-ons gave back no picture of the same size.": "Шаги дополнений не вернули картинку того же размера.",
   "Two of its steps of Adjust have one name.": "У двух его шагов коррекции одно имя.",
   "step of Adjust": "шаг коррекции",
-  "steps of Adjust": "шагов коррекции"
+  "steps of Adjust": "шагов коррекции",
+  "{0} · {1} {1|variant|variants}": "{0} · {1} {1|вариант|варианта|вариантов}",
+  "{0} has variants you have not kept": "В «{0}» есть варианты, которые вы не оставили",
+  "Add-on": "Дополнение",
+  "changed": "изменённая",
+  "Clear the spot": "Стереть место",
+  "It runs the model: the engine must be running.": "Он запускает модель: движок должен работать.",
+  "Paint over the spot the tool should work on": "Закрасьте место, с которым должен работать инструмент",
+  "This tool’s add-on is not on any more.": "Дополнение этого инструмента больше не включено.",
+  "Tool of an add-on": "Инструмент дополнения",
+  "Two of its tools of Fix have one name.": "У двух его инструментов Fix одно имя.",
+  "What the tool is told to draw or do": "Что инструмент должен нарисовать или сделать",
+  "tool of Fix": "инструмент Fix",
+  "tools of Fix": "инструментов Fix"
  }
 }

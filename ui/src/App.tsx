@@ -12,6 +12,7 @@ import { FileReading } from './components/FileReading'
 import { Viewer } from './components/Viewer'
 import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
+import { AddonToolStation } from './stations/addontool/AddonToolStation'
 import { VideoStation } from './stations/video/VideoStation'
 import { AudioStation } from './stations/audio/AudioStation'
 import { MeshStation } from './stations/mesh/MeshStation'
@@ -122,7 +123,7 @@ export default function App() {
         {ready && station === 'fix' && <FixPalette />}
         {ready ? (
           station === 'fix' ? (
-            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : <FixStation />
+            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : fixTool.startsWith('addon:') ? <AddonToolStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
           ) : station === 'compose' ? (
