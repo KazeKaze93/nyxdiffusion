@@ -339,14 +339,14 @@ fn set_language(app: AppHandle, state: tauri::State<AppState>, code: String) {
 
 /// The page's look as the app's own page takes it: `dark` or `light` (the system already asked),
 /// the motion setting (`system`, `less` or `none`), how the start shows its steps (`list`,
-/// `ring` or `path`) and what runs along its line (`spark`, `moon` or `none`). Anything
+/// `ring` or `path`) and whether a spark runs along its line (`spark` or `none`). Anything
 /// else is the default.
 fn look_of(text: &str) -> (String, String, String, String) {
     let mut words = text.split_whitespace();
     let theme = if words.next() == Some("light") { "light" } else { "dark" };
     let motion = words.next().filter(|motion| matches!(*motion, "less" | "none")).unwrap_or("system");
     let splash = words.next().filter(|splash| matches!(*splash, "ring" | "path")).unwrap_or("list");
-    let figure = words.next().filter(|figure| matches!(*figure, "moon" | "none")).unwrap_or("spark");
+    let figure = words.next().filter(|figure| matches!(*figure, "none")).unwrap_or("spark");
     (theme.to_string(), motion.to_string(), splash.to_string(), figure.to_string())
 }
 
@@ -643,12 +643,13 @@ mod tests {
         assert_eq!(look_of(""), all("dark", "system", "list", "spark"));
         assert_eq!(look_of("purple fast"), all("dark", "system", "list", "spark"));
         assert_eq!(look_of("LIGHT less"), all("dark", "less", "list", "spark"));
-        assert_eq!(look_of("light less ring moon"), all("light", "less", "ring", "moon"));
+        assert_eq!(look_of("light less ring none"), all("light", "less", "ring", "none"));
+        assert_eq!(look_of("light less ring moon"), all("light", "less", "ring", "spark"));
         assert_eq!(look_of("dark system path spark\n"), all("dark", "system", "path", "spark"));
         assert_eq!(look_of("dark system list none"), all("dark", "system", "list", "none"));
         assert_eq!(look_of("dark system wheel cat"), all("dark", "system", "list", "spark"));
         assert_eq!(look_of("dark system RING Moon"), all("dark", "system", "list", "spark"));
-        // A figure of an earlier build falls back to the spark.
+        // A figure of an earlier build (the moon, an owl) falls back to the spark.
         assert_eq!(look_of("dark system list owl"), all("dark", "system", "list", "spark"));
     }
 }

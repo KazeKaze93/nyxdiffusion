@@ -157,7 +157,6 @@ const SPLASHES: [Splash, string][] = [
 
 const FIGURES: [Figure, string][] = [
   ['spark', t('A spark')],
-  ['moon', t('The moon of the sign')],
   ['none', t('Nothing')],
 ]
 
