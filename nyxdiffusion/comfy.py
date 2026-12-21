@@ -3639,10 +3639,10 @@ class ComfyHost(Host):
         self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self._drawing_family()
-        # DeepCache keeps what the previous step worked out: a picture carried on would start
-        # without it, so a sheet with DeepCache is made whole at once.
+        # DeepCache and Spectrum keep what the steps before worked out: a picture carried on
+        # would start without it, so a sheet with either is made whole at once.
         parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None \
-            and request["sampler"] in EARLY_SAMPLERS and "deepcache" not in (request.get("sampling") or {})
+            and request["sampler"] in EARLY_SAMPLERS and not set(sampling.REMEMBERING) & set(request.get("sampling") or {})
         if resume is not None and not parts:
             raise RuntimeError("This picture cannot be carried on from where it stopped: make it again.")
         held = {}

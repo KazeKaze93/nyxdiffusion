@@ -141,6 +141,11 @@ SAMPLING = {
                   "The first three steps and the last two are whole.",
                   "About a third faster with a whole pass every 2nd step, more at every 3rd; the same character and look, but the framing and "
                   "the small things come out otherwise. For the sheet, where a picture is chosen anyway. ComfyUI only."),
+    "spectrum": ("Spectrum: between steps worked out, a step's result is forecast from the ones before it (a smooth curve through them, "
+                 "mixed with the last change carried on) instead of a pass of the model. The first steps and the last tenth are worked out.",
+                 "About a third faster on any model, the same scene with its small things redrawn: nyx_nai at 25 steps with Euler a 36% "
+                 "faster (DeepCache 23%), Anima at 30 steps 38% (EasyCache 50%, but it changes the picture twice as much). "
+                 "A higher window growth skips more and changes more. ComfyUI only."),
     "latecfg": ("The last share of the steps follows the words alone, and the negative is not worked out there, so those steps cost half.",
                 "Faster by about a tenth at 0.3 and a fifth at 0.4 on SDXL, the picture almost the same. ComfyUI only."),
     "skipcfg": ("reForge's Skip Early CFG: the first share of the steps follows the words alone, without the negative.",

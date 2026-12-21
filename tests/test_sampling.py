@@ -354,6 +354,133 @@ class ReforgeSettingsTest(unittest.TestCase):
                 sampling.apply(model, sampling.clean({name: True}), node=lambda *a: None, helpers={"calc_cond_batch": None})
 
 
+class SpectrumTest(unittest.TestCase):
+    """Spectrum: steps between passes worked out forecast from the outputs before them."""
+
+    @staticmethod
+    def model():
+        class Model(object):
+            def __init__(self):
+                self.model_options = {}
+
+            def clone(self):
+                made = Model()
+                made.model_options = dict(self.model_options)
+                return made
+
+            def set_model_unet_function_wrapper(self, wrapper):
+                self.model_options["model_function_wrapper"] = wrapper
+
+        return Model()
+
+    def test_off_unless_asked_for_the_defaults_and_the_limits(self):
+        self.assertIsNone(sampling.clean({"spectrum": False}))
+        self.assertEqual(sampling.clean({"spectrum": True}), {"spectrum": {
+            "weight": 0.3, "degree": 3, "ridge": 0.1, "window": 2, "growth": 0.25, "warmup": 6, "stop": 0.9}})
+        made = sampling.clean({"spectrum": {"weight": 3, "degree": 0, "ridge": -1, "window": 1, "growth": 9, "warmup": 99, "stop": 2}})
+        self.assertEqual(made["spectrum"], {"weight": 1.0, "degree": 1, "ridge": 0.0, "window": 2, "growth": 2.0, "warmup": 20, "stop": 1.0})
+        self.assertIn("spectrum", sampling.CACHES)
+        self.assertIn("spectrum", sampling.COMFY_ONLY)
+        self.assertIsNotNone(sampling.conflict({"sampling": {"spectrum": {}, "easycache": {}}}))
+        self.assertIsNotNone(sampling.conflict({"sampling": {"spectrum": {}, "deepcache": {}}}))
+        self.assertIsNone(sampling.conflict({"sampling": {"spectrum": {}, "freeu": {}}}))
+        with self.assertRaises(RuntimeError):  # ComfyUI's sampling only
+            sampling.apply(self.model(), sampling.clean({"spectrum": True}), helpers={})
+
+    def test_where_a_sigma_is_in_the_schedule(self):
+        sigmas = [10.0, 8.0, 4.0, 0.0]
+        self.assertEqual([sampling.step_at(one, sigmas) for one in (12.0, 10.0, 9.0, 8.0, 6.0, 4.0, 1.0, 0.0)],
+                         [0.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.75, 3.0])
+
+    def test_the_forecast_follows_a_curve_and_the_last_change(self):
+        import torch
+
+        times = [-1.0, -0.6, -0.2, 0.2]
+        outputs = [torch.full((1, 2), 3 * t * t - t + 1) for t in times]
+        exact = sampling.spectrum_forecast(times, outputs, 0.6, 2, 0.0, 1.0)
+        self.assertTrue(torch.allclose(exact, torch.full((1, 2), 3 * 0.36 - 0.6 + 1), atol=1e-4))
+        straight = sampling.spectrum_forecast(times, outputs, 0.6, 2, 0.0, 0.0)
+        last, before = 3 * 0.04 - 0.2 + 1, 3 * 0.04 + 0.2 + 1
+        self.assertTrue(torch.allclose(straight, torch.full((1, 2), last + (last - before)), atol=1e-4))
+        half = sampling.spectrum_forecast(times, outputs, 0.6, 2, 0.0, 0.5)
+        self.assertTrue(torch.allclose(half, (exact + straight) / 2, atol=1e-4))
+        self.assertEqual((half.shape, half.dtype), (outputs[0].shape, outputs[0].dtype))
+        # One output: that one; a ridge pulls the curve towards nothing.
+        one = sampling.spectrum_forecast([0.0], [torch.full((2,), 5.0)], 0.5, 3, 0.0, 0.0)
+        self.assertEqual(one.tolist(), [5.0, 5.0])
+        self.assertLess(float(sampling.spectrum_forecast(times, outputs, 0.6, 2, 2.0, 1.0)[0, 0]), float(exact[0, 0]))
+
+    def test_which_steps_are_worked_out_and_which_forecast(self):
+        import torch
+
+        calls = []
+        counts = {}
+        # A curve of degree 2 with no ridge: outputs on a straight line are forecast on it.
+        made = sampling.spectrum_patch(self.model(), sampling.clean({"spectrum": {"degree": 2, "ridge": 0, "growth": 0}})["spectrum"], counts)
+        wrapper = made.model_options["model_function_wrapper"]
+        sigmas = torch.tensor([float(25 - i) for i in range(26)])
+
+        def apply_model(x, t, **c):
+            calls.append(float(t[0]))
+            return x + float(t[0])
+
+        def call(step, cond=(0, 1), size=4, listed=sigmas):
+            x = torch.zeros(2, size, 1, 1)
+            return wrapper(apply_model, {"input": x, "timestep": torch.tensor([float(listed[step])] * 2),
+                                         "c": {"transformer_options": {"sample_sigmas": listed}}, "cond_or_uncond": list(cond)})
+
+        outs = [call(step) for step in range(25)]
+        worked = [25 - int(one) for one in calls]
+        # The first six, then one in two (the first after the warmup forecast), then the last
+        # tenth (from 22.5 on).
+        self.assertEqual(worked, [0, 1, 2, 3, 4, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 24])
+        self.assertEqual(counts, {"worked": 16, "forecast": 9})
+        # A forecast from outputs on a straight line lies on it.
+        self.assertAlmostEqual(float(outs[6][0, 0]), 19.0, places=3)
+        self.assertAlmostEqual(float(outs[8][0, 0]), 17.0, places=3)
+        # The next pass (a sigma above the last) starts afresh: its warmup is worked out again.
+        del calls[:]
+        for step in range(8):
+            call(step)
+        self.assertEqual([25 - int(one) for one in calls], [0, 1, 2, 3, 4, 5, 7])
+        # Without a warmup too: the next pass's first step has nothing of its own to forecast from.
+        bare = sampling.spectrum_patch(self.model(), sampling.clean({"spectrum": {"warmup": 0, "growth": 0, "stop": 1.0}})["spectrum"])
+        first = bare.model_options["model_function_wrapper"]
+        for again in range(2):
+            del calls[:]
+            for step in range(25):
+                x = torch.zeros(2, 4, 1, 1)
+                first(apply_model, {"input": x, "timestep": torch.tensor([float(sigmas[step])] * 2),
+                                    "c": {"transformer_options": {"sample_sigmas": sigmas}}, "cond_or_uncond": [0, 1]})
+            self.assertEqual([25 - int(one) for one in calls], list(range(0, 25, 2)))
+        # Another batch of conditionings and another size each keep their own outputs.
+        del calls[:]
+        call(9, cond=(1,))
+        call(9, size=8)
+        self.assertEqual(len(calls), 2)
+        # Growth widens the window after each step worked out past the warmup.
+        del calls[:]
+        grown = sampling.spectrum_patch(self.model(), sampling.clean({"spectrum": {"growth": 1.0, "stop": 1.0}})["spectrum"])
+        wrapper = grown.model_options["model_function_wrapper"]
+        for step in range(25):
+            call(step)
+        self.assertEqual([25 - int(one) for one in calls], [0, 1, 2, 3, 4, 5, 7, 10, 14, 19])
+
+    def test_without_a_schedule_every_call_is_worked_out_and_wrappers_chain(self):
+        import torch
+
+        seen = []
+        model = self.model()
+        model.set_model_unet_function_wrapper(lambda apply_model, args: seen.append("before") or apply_model(args["input"], args["timestep"], **args["c"]))
+        made = sampling.spectrum_patch(model, sampling.clean({"spectrum": {"warmup": 0}})["spectrum"])
+        self.assertIsNot(made, model)
+        wrapper = made.model_options["model_function_wrapper"]
+        x = torch.zeros(1, 1)
+        for _ in range(4):
+            wrapper(lambda x, t, **c: x + 1, {"input": x, "timestep": torch.tensor([1.0]), "c": {}})
+        self.assertEqual(seen, ["before"] * 4)
+
+
 class DeepCacheTest(unittest.TestCase):
     """DeepCache: between whole passes only the outer blocks, from what the last whole pass kept."""
 
