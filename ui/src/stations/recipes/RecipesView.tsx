@@ -13,7 +13,7 @@ import type { AxisForm, Recipe } from '@/types'
 import { t } from '@/lib/i18n'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const shortModel = (name: string) =>
   name
@@ -205,7 +205,7 @@ export function RecipesView() {
         <h2 className="text-sm font-medium">{t('Save the current settings')}</h2>
         <Labeled label={t('Name')}>
           {(id) => (
-            <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('Park in a coat')} onChange={(event) => setName(event.target.value)} />
+            <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('e.g. {0}', t('Park in a coat'))} onChange={(event) => setName(event.target.value)} />
           )}
         </Labeled>
         <Labeled label={t('Note')} hint={t('For whoever opens the recipe: what it is for, what to change')}>

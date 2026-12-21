@@ -573,7 +573,7 @@ function FolderFinish() {
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t('Folder on the engine\'s computer')}<input
               className={cn(FIELD, 'h-8 text-foreground')}
-              placeholder="D:\SD\Output\2026-12-07"
+              placeholder={t('e.g. {0}', 'D:\\SD\\Output\\2026-12-07')}
               value={folder}
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}

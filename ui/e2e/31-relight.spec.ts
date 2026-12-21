@@ -200,11 +200,8 @@ test('Relight: finished by the edit model, a variant kept', async ({ page, reque
   const id = await picked(page, 'a kettle')
   const side = panel(page)
   await side.getByRole('button', { name: 'Sunset' }).click()
-  // Fewer variants: the slider by its keys.
-  const variants = side.getByRole('slider').last()
-  await variants.focus()
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('ArrowLeft')
+  // Two variants: one more than the first time's one (remark 23).
+  await side.getByRole('button', { name: 'One variant more' }).click()
   const finish = side.getByRole('button', { name: 'Finish by the edit model · 2 variants' })
   const kept = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/relight/keep'))
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
@@ -236,9 +233,6 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   await expect(page.getByRole('option')).toHaveText(['fake-edit', 'iclight_sd15_fbc', 'iclight_sd15_fc'])
   await page.getByRole('option', { name: 'iclight_sd15_fc' }).click()
   await side.getByRole('button', { name: 'Cool' }).click()
-  const variants = side.getByRole('slider').last()
-  await variants.focus()
-  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowLeft')
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
   await side.getByRole('button', { name: 'Finish by the edit model · 1 variant' }).click()
@@ -282,9 +276,6 @@ test('Relight: IC-Light lit by a background picked from the tray', async ({ page
     await expect(backgrounds.locator('[aria-pressed="true"]')).toHaveCount(1)
     await pictures.last().click()
   }
-  const variants = side.getByRole('slider').last()
-  await variants.focus()
-  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowLeft')
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
   await finish.click()

@@ -12,6 +12,8 @@ import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { AddonField, FixAddonTool, Stroke } from '@/types'
 
@@ -22,12 +24,11 @@ import { Segmented } from '../adjust/controls'
  * tries. The engine runs the add-on's code; what it makes are variants, kept as Repaint's are. */
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
-const MOST = 4
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -80,7 +81,7 @@ export function AddonToolStation() {
   const [words, setWords] = useState('')
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const [brush, setBrush] = useState(40)
-  const [count, setCount] = useState(1)
+  const [count, setCount] = useVariants(fixTool)
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
@@ -302,20 +303,12 @@ export function AddonToolStation() {
         )}
         {tool.words && (
           <Labeled label={t('Words')} hint={t('What the tool is told to draw or do')}>
-            {(id) => <textarea id={id} rows={3} className={AREA} value={words} spellCheck={false} onChange={(event) => setWords(event.target.value)} />}
+            {(id) => <WordsField id={id} rows={3} className={AREA} value={words} spellCheck={false} onChange={(text) => setWords(text)} />}
           </Labeled>
         )}
         {tool.fields.map((field) => (
           <Field key={field.key} field={field} value={settings[field.key] ?? field.default} onChange={(next) => setSettings((now) => ({ ...now, [field.key]: next }))} />
         ))}
-        <Labeled label={t('Variants')} hint={t('How many tries to choose from')}>
-          {(id) => (
-            <div className="flex items-center gap-2">
-              <Slider id={id} label={t('Variants')} className="min-w-0 flex-1" min={1} max={MOST} step={1} value={[count]} onValueChange={([next]) => setCount(next)} />
-              <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">{count}</span>
-            </div>
-          )}
-        </Labeled>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
@@ -328,9 +321,12 @@ export function AddonToolStation() {
                 {t('Cancel')}</button>
             </div>
           )}
-          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-            {t('{0} · {1} {1|variant|variants}', tool.label, count)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <VariantsField className="justify-between" value={count} onChange={setCount} />
+            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+              {t('{0} · {1} {1|variant|variants}', tool.label, count)}
+            </Button>
+          </div>
           {needsSpot && <p className="text-[11px] text-muted-foreground">{t('Paint over the spot first.')}</p>}
           {tool.model && <p className="text-[11px] text-muted-foreground">{t('It runs the model: the engine must be running.')}</p>}
         </div>

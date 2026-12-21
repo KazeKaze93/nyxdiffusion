@@ -36,7 +36,7 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   const field = page.getByLabel('What the picture should show')
   await expect(field).toHaveValue('a lighthouse on a cliff')
   const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
-  await expect(main).toHaveText('Redraw · 4 variants')
+  await expect(main).toHaveText('Redraw · 1 variant')
 
   // 3. Empty words: disabled, with its line.
   await field.fill('')
@@ -48,7 +48,7 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   // 2. What is sent: the defaults of options.redraw and a new seed.
   const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/redraw'))
   await main.click()
-  expect((await sent).postDataJSON()).toEqual({ id, prompt: 'a lighthouse on a cliff, night, moonlight', strength: 0.5, count: 4, seed: -1 })
+  expect((await sent).postDataJSON()).toEqual({ id, prompt: 'a lighthouse on a cliff, night, moonlight', strength: 0.5, count: 1, seed: -1 })
   await settled(request)
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
   await expect(keep).toBeEnabled()

@@ -9,6 +9,7 @@ import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import { useHoldKey } from '@/lib/holdKey'
 
@@ -92,7 +93,7 @@ export function LightStation() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [model, setModel] = useState('')
-  const [count, setCount] = useState(limits?.count ?? 4)
+  const [count, setCount] = useVariants('relight')
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
@@ -513,9 +514,6 @@ export function LightStation() {
               </div>
             </Field>
           )}
-          {models.length > 0 && (
-            <SliderField label={t('Variants')} value={count} min={limits?.limits.count[0] ?? 1} max={limits?.limits.count[1] ?? 8} step={1} onChange={setCount} />
-          )}
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
@@ -527,9 +525,12 @@ export function LightStation() {
                 {t('Cancel')}</button>
             </div>
           )}
-          <Button className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void finish()} disabled={!ready}>
-            {t('Finish by the edit model · {0} {0|variant|variants}', count)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            {models.length > 0 && <VariantsField className="justify-between" value={count} onChange={setCount} />}
+            <Button className={cn('h-9 w-full', DISABLED)} onClick={() => void finish()} disabled={!ready}>
+              {t('Finish by the edit model · {0} {0|variant|variants}', count)}
+            </Button>
+          </div>
           {asked > 0 && (
             <button
               type="button"

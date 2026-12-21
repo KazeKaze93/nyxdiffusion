@@ -191,7 +191,7 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
               const text = event.clipboardData.getData('text')
               if (/civitai\.(com|green)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
             }}
-            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
           />
         </label>
 
@@ -451,7 +451,7 @@ function OtherBase({ bases, add }: { bases: string[]; add: (base: string) => voi
               value={text}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && take()}
-              placeholder={t('Flux.1 D')}
+              placeholder={t('e.g. {0}', t('Flux.1 D'))}
               className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             />
             <button type="button" onClick={take} className={cn(BORDERED, 'h-7 w-auto')}>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckSquare, ChevronDown, Plus, Square, X } from 'lucide-react'
+import { CheckSquare, ChevronDown, Square, X } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
@@ -244,8 +244,9 @@ export function ChipList() {
   )
 }
 
-/** The block `LoRAs N` of the request panel, with `Browse`, which opens the shelf on LoRAs. */
-export function LorasBlock({ onBrowse }: { onBrowse: () => void }) {
+/** The block `LoRAs N` of the request panel. LoRAs are picked under LoRAs in the left list, the one
+ *  way in (remark 6): with none chosen, the block says so. */
+export function LorasBlock() {
   const count = useStore((state) => state.request?.loras?.length ?? 0)
   // The index of the LoRAs is read once: the chips need their trigger words and notes.
   useEffect(() => {
@@ -263,14 +264,8 @@ export function LorasBlock({ onBrowse }: { onBrowse: () => void }) {
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span>{t('LoRAs')}</span>
         <span className={cn('tabular-nums', count ? 'text-foreground' : 'text-muted-foreground')}>{count || t('none')}</span>
-        <button
-          type="button"
-          onClick={onBrowse}
-          className="ml-auto flex h-[26px] items-center gap-1 rounded-md border border-input px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-        >
-          <Plus className="size-3.5" aria-hidden />
-          {t('Browse')}</button>
       </div>
+      {!count && <p className="text-xs text-faint">{t('Pick them under LoRAs in the list on the left.')}</p>}
       <ChipList />
     </section>
   )

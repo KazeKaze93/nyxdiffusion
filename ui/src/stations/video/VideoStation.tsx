@@ -3,8 +3,9 @@ import { Dialog } from 'radix-ui'
 import { Film, Scissors, Volume2, X } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
+import { Field, Input, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { t } from '@/lib/i18n'
 import { jobLine } from '@/components/Shell'
 import { useStore } from '@/store'
@@ -800,12 +801,12 @@ export function VideoStation() {
           </Field>
         )}
         <Field label={t('What happens')} hint={t('The scene, what moves and how, the camera, and the sound: voices, noises, music.')}>
-          <Textarea
+          <WordsField className={TEXTAREA}
             aria-label={t('What happens')}
             value={form.prompt}
-            onChange={(event) => setForm({ prompt: event.target.value })}
+            onChange={(text) => setForm({ prompt: text })}
             rows={6}
-            placeholder={t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.')}
+            placeholder={t('e.g. {0}', t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.'))}
           />
         </Field>
         {family.motion && (

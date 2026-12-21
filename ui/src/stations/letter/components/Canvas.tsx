@@ -895,7 +895,7 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) done()
               if (event.key === 'Escape') done()
             }}
-            className="block w-full resize-none rounded-b border border-cl-border bg-cl-raised px-2 py-1 text-sm text-cl-text placeholder:text-cl-muted"
+            className="block w-full resize-none rounded-b border border-cl-border bg-cl-raised px-2 py-1 text-sm text-cl-text placeholder:text-faint"
           />
         </div>
       )}

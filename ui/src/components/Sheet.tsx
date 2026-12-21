@@ -21,6 +21,7 @@ import { onLabels, predictionWords } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { batchBlock, clearable, hiddenInUse, requestBlock, sendable, useStore, type TileSize } from '@/store'
 import { REQUEST_GRID, arranged, columnsOf } from '@/lib/layout'
 import type { Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
@@ -29,7 +30,7 @@ import { t } from '@/lib/i18n'
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** A field with its name above it. In a panel with a hint strip, `describe` (or else `hint`) is
  * what the strip says of it; elsewhere `hint` is the name's `title`. */
@@ -521,7 +522,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         <Labeled label={t('Words')} aside={<ClearButton />}>
           {(id) => (
             <TagDrop>
-              <textarea
+              <WordsField
                 id={id}
                 rows={6}
                 autoFocus
@@ -529,7 +530,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
                 value={request.prompt}
                 spellCheck={false}
                 placeholder={t('What the pictures should show')}
-                onChange={(event) => setRequest({ prompt: event.target.value })}
+                onChange={(text) => setRequest({ prompt: text })}
                 // A LoRA tag typed or pasted here becomes a chip when the field is left.
                 onBlur={() => useStore.getState().takeTags()}
                 onKeyDown={onKey}
@@ -561,13 +562,13 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     negative: (
       <Labeled label={t('Negative')}>
         {(id) => (
-          <textarea
+          <WordsField
             id={id}
             rows={3}
             className={AREA}
             value={request.negative}
             spellCheck={false}
-            onChange={(event) => setRequest({ negative: event.target.value })}
+            onChange={(text) => setRequest({ negative: text })}
             onKeyDown={onKey}
           />
         )}

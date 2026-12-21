@@ -42,8 +42,8 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await expect(packs(page).getByRole('button', { name: /^Embeddings/ })).toContainText('1')
 
   await shelfOf(page, 'LoRAs')
-  await expect(shelf(page)).toContainText('characters · 1')
-  await expect(shelf(page)).toContainText('styles · 1')
+  await expect(shelf(page)).toContainText(/characters\s*1/)
+  await expect(shelf(page)).toContainText(/styles\s*1/)
   // Old ink is SD 1.5, the loaded model SDXL: in the collapsed group.
   await expect(shelf(page)).toContainText('For other bases (1)')
   await expect(tile(page, 'old_ink')).toHaveCount(0)
@@ -57,9 +57,18 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await page.getByRole('button', { name: 'Favourites', exact: true }).click()
   await expect(tile(page, 'pony_look')).toBeVisible()
   await expect(tile(page, 'detail_slider')).toHaveCount(0)
+  // Remark 5: unstarred under Favourites, it leaves the list at once; Undo stars it again.
   await page.getByRole('button', { name: 'Remove pony_look from favourites' }).click()
+  await expect(tile(page, 'pony_look')).toHaveCount(0)
+  await expect(notice(page)).toContainText('pony_look is no longer a favourite.')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(tile(page, 'pony_look')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remove pony_look from favourites' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove pony_look from favourites' }).click()
+  await expect(tile(page, 'pony_look')).toHaveCount(0)
   await page.getByRole('button', { name: 'Favourites', exact: true }).click()
   await expect(tile(page, 'detail_slider')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Star pony_look' })).toBeVisible()
 
   // The detail column: the description as plain words, trigger words, weight.
   await tile(page, 'detail_slider').click()

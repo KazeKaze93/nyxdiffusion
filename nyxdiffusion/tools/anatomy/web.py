@@ -44,12 +44,12 @@ MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color
                 "extension, or build the editor with <code>npm run build</code> in the ui folder.</p></body></html>")
 
 MODEL_DEFAULTS = {
-    "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 4,
+    "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 1,
     "seed": -1, "soft": False,
 }
 LIMITS = {
     "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
-    "count": (1, 12), "seed": (-1, 2 ** 31 - 1),
+    "count": (1, 64), "seed": (-1, 2 ** 31 - 1),
     "outline": (0.0, 6.0), "shading": (0.0, 1.0), "surface": (0.0, 1.0), "depth": (0.0, 1.0), "lash": (0.0, 0.6),
     "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "split": (0.1, 0.9), "copy": (0.1, 0.9), "edge": (0.1, 0.9),
     "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),

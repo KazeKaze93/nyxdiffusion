@@ -20,9 +20,11 @@ import { useStore } from '@/stations/text/store'
 import type { Effect, Search } from '@/stations/text/types'
 import { Button } from '@/components/ui/button'
 import { DISABLED } from '@/components/Shell'
-import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip } from '@/components/ui/controls'
+import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip, TEXTAREA } from '@/components/ui/controls'
 import { fontFamilyOf } from '@/stations/text/fonts'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
+import { keepVariants, VariantsField } from '@/components/Variants'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 import { t } from '@/lib/i18n'
@@ -760,17 +762,8 @@ function ModelPass() {
           )}
         </>
       )}
-      <SliderField
-        label={t('Variants')}
-        hint={t('Passes with different seeds, to pick the one whose letters came out right. Each takes as long as one pass.')}
-        value={model.variants}
-        onChange={(variants) => setModel({ variants })}
-        min={1}
-        max={4}
-        step={1}
-      />
       <Field label={t('Words')} hint={t('Taken from the image when it carries them. Empty works too.')}>
-        <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder={t('Empty works too')} />
+        <WordsField className={TEXTAREA} value={prompt} onChange={(text) => setPrompt(text)} rows={3} placeholder={t('Empty works too')} />
       </Field>
       <SwitchField
         label={t('Leave out words that ask for text')}
@@ -779,7 +772,7 @@ function ModelPass() {
         onChange={(cleanPrompt) => setModel({ cleanPrompt })}
       />
       <Field label={t('Negative')}>
-        <Textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2} />
+        <WordsField className={TEXTAREA} value={negative} onChange={(text) => setNegative(text)} rows={2} />
       </Field>
       <Hinted hint={{ name: t('Sampler'), value: model.sampler, entry: samplerWords?.[model.sampler] }}>
       <Field label={t('Sampler')}>
@@ -842,10 +835,19 @@ export function SidePanel() {
       </div>
       {options?.canBlend !== false && (
         <div className="flex flex-col gap-1.5 border-t p-3">
-          <Button className={cn('h-9 w-full', DISABLED)} disabled={!ready || blending} onClick={() => void blend()} title="Ctrl+Enter">
-            {blending && <LoaderCircle className="animate-spin" />}
-            {t('Blend in · {0} {0|variant|variants}', variants)}
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            <VariantsField className="justify-between"
+              value={variants}
+              onChange={(count) => {
+                useStore.getState().setModel({ variants: count })
+                keepVariants('text', count)
+              }}
+            />
+            <Button className={cn('h-9 w-full', DISABLED)} disabled={!ready || blending} onClick={() => void blend()} title="Ctrl+Enter">
+              {blending && <LoaderCircle className="animate-spin" />}
+              {t('Blend in · {0} {0|variant|variants}', variants)}
+            </Button>
+          </div>
           {!ready && (
             <p className="text-[11px] leading-snug text-muted-foreground">
               {session ? t('Type new text for a line, or erase one, first.') : t('Open an image first.')}
