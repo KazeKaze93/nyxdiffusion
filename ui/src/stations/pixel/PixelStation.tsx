@@ -5,7 +5,7 @@ import { crisp, fitScale } from '@/lib/fit'
 import { api } from '@/api'
 import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
-import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -30,7 +30,7 @@ const COMIC_PAGE = t('A comic page is made pixel art panel by panel: change its 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 function Refusal({ picture, words }: { picture: Picture | undefined; words: string }) {
-  useToolBar({ seed: String(picture?.params.seed ?? ''), size: sizeOf(picture), keep: () => undefined, canKeep: false, close: () => useStore.getState().closeFix() })
+  useToolBar({ seed: String(picture?.params.seed ?? ''), size: useVersionSize(picture, picture?.final), keep: () => undefined, canKeep: false, close: () => useStore.getState().closeFix() })
   return <p className="m-auto max-w-md text-center text-sm text-muted-foreground">{words}</p>
 }
 

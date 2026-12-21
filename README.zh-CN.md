@@ -282,7 +282,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## 托盘与大图视图
 
-![大图：左边是关于它的已知信息，右边是可以对它做的操作](docs/images/viewer.jpg)
+![大图：图下方是一条操作栏，栏上方展开了它是如何生成的](docs/images/viewer.jpg)
 
 底部的托盘存放在制的图，按它们在流程中走到哪一步分组，每组带有数量：`draft`、`finished`、`fixed`。Statistics、Settings、Civitai、Merge 和 Add-ons 没有托盘：它们把托盘的高度让出来。加文字不在主流程上：加了文字的图仍留在加文字之前所在的组里，带一个小气泡标记。
 
@@ -434,7 +434,7 @@ Adjust 不经过模型来调色：工作时在缩小的副本上计算预览，`
 
 ## Letter
 
-![Letter：精修后的图上放置了一个对话气泡、一个旁白框和一个拟声词](docs/images/letter.jpg)
+![Letter：精修后的图上放置了一个旁白和一个拟声词](docs/images/letter.jpg)
 
 选中的图从托盘送到 Letter（托盘中图片上方面板里的 `Letter`，或左侧栏的 `Letter`）。这个工作站就是 [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering) 的编辑器：对话气泡、旁白框、拟声词、符号和手绘区域，全部不经过模型直接画在图上。它的仓库中有完整说明。
 
@@ -523,7 +523,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## Compare: 带坐标轴的草稿页
 
-![带坐标轴的草稿页：横向三张服装卡片，纵向三种光线，同一个种子](docs/images/compare.jpg)
+![带坐标轴的草稿页：横向三种帽子加一列不添加，纵向三种表情，同一个种子](docs/images/compare.jpg)
 
 这种草稿页上的每张图种子相同、设置相同，彼此之间只差在一条或两条命名坐标轴上的位置。
 
