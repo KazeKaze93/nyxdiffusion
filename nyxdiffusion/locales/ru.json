@@ -4381,6 +4381,13 @@
   "The start": "Экран запуска",
   "Waking the graphics card": "Пробуждение видеокарты",
   "A spark": "Искра",
-  "How the app shows the engine starting, from its next start. Under less motion the light stands still.": "Как приложение показывает запуск движка — со следующего запуска. При уменьшенном движении огонёк стоит на месте."
+  "How the app shows the engine starting, from its next start. Under less motion the light stands still.": "Как приложение показывает запуск движка — со следующего запуска. При уменьшенном движении огонёк стоит на месте.",
+  "{0} From the add-on “{1}”.": "{0} Из дополнения «{1}».",
+  "Steps of add-ons are run by the engine, and it is not running now.": "Шаги дополнений выполняет движок, а он сейчас не запущен.",
+  "Steps of add-ons that are not on here are left out: {0}.": "Шаги выключенных или удалённых дополнений пропущены: {0}.",
+  "The steps of add-ons gave back no picture of the same size.": "Шаги дополнений не вернули картинку того же размера.",
+  "Two of its steps of Adjust have one name.": "У двух его шагов коррекции одно имя.",
+  "step of Adjust": "шаг коррекции",
+  "steps of Adjust": "шагов коррекции"
  }
 }

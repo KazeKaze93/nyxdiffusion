@@ -17,6 +17,7 @@ import { LookRow } from './Looks'
 import { maskColour, paintPlane, plane, lumaOf, type BrushMap } from './masks'
 import { BrushBar, forgetMaps, mapOf, mapPainted, Parts, withMask } from './Parts'
 import { SECTIONS, type Section } from './sections'
+import { ADDED_PREFIX, Addons, registerAddonSteps, useAddonSteps } from './sections/Addons'
 import { changes, empty, fromWire, needsDepth, numberOf, RANGE_CENTRES, RANGES, same, settingOf, wire, withoutSteps, withStep, withSteps, type GradientMask, type HslRange, type Point } from './stack'
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
@@ -116,6 +117,21 @@ function SectionBox({ section }: { section: Section }) {
       {open && <Body />}
     </section>
   )
+}
+
+/** The section of the steps the add-ons bring: shown when there is one, or when the stack holds
+ * a step of an add-on that is not on here. */
+function AddonsBox() {
+  const steps = useAddonSteps()
+  registerAddonSteps(steps)
+  // Every step of an add-on in the stack, so Reset and the eye also take one whose add-on is gone.
+  const inStack = useAdjust((state) => state.stack.steps.filter((step) => step.op.startsWith(ADDED_PREFIX)).map((step) => step.op).join('\n'))
+  const section = useMemo<Section>(() => {
+    const ops = [...new Set([...steps.map((step) => step.op), ...inStack.split('\n').filter(Boolean)])]
+    return { id: 'addons', title: t('From add-ons'), ops, Body: Addons }
+  }, [steps, inStack])
+  if (!steps.length && !inStack) return null
+  return <SectionBox section={section} />
 }
 
 // ------------------------------------------------------------ the preview
@@ -835,6 +851,7 @@ function Adjusting({ picture }: { picture: Picture }) {
         {SECTIONS.map((section) => (
           <SectionBox key={section.id} section={section} />
         ))}
+        <AddonsBox />
         <Parts size={size} />
       </aside>
     </div>

@@ -1,6 +1,7 @@
 """Add-ons (nyxdiffusion/addons.py): only data is taken, a .zip is checked before it is in, and
 the packs, LUTs, fonts, looks and recipes of the add-ons that are on are listed and used, and
 those of the add-ons that are off are not."""
+import base64
 import io
 import json
 import os
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import unittest
 import zipfile
+
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -83,7 +86,7 @@ class AddonsTest(unittest.TestCase):
     def test_a_whole_addon_is_added_and_used(self):
         staged = self.add(self.whole)
         self.assertIsNone(staged["replaces"])
-        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "mockups": 0, "setups": 1})
+        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "adjust": 0, "mockups": 0, "setups": 1})
         listed = self.works.answer_addons()[1]["addons"]
         self.assertEqual([(item["id"], item["on"], item["cover"], item["problem"]) for item in listed], [("calm-things", True, True, "")])
         # The pack is known by the add-on and its file, never meeting a styles.csv of elsewhere.
@@ -434,6 +437,187 @@ class SamplingAddonsTest(unittest.TestCase):
         axis = axes._sampling_axis({"option": "soft-light:soft-freeu", "setting": "b1", "values": ["0.5", "1.5", "9"]})
         self.assertEqual([value["label"] for value in axis["values"]], ["0.5", "1.5", "2"])
         self.assertEqual(axis["name"], "Soft FreeU b1")
+
+POSTER = {"name": "posterise", "label": "Posterise", "code": "posterise.py", "description": "Fewer tones.",
+          "settings": {"levels": {"default": 0, "min": 0, "max": 16, "label": "Levels"}, "mono": {"default": False},
+                       "mode": {"default": "even", "choices": ["even", "soft"]}}}
+POSTERISE = ("import numpy as np\n"
+             "def apply(image, settings, ctx):\n"
+             "    if settings['mono']:\n"
+             "        image = image.mean(axis=2, keepdims=True).repeat(3, axis=2)\n"
+             "    levels = max(2, settings['levels'])\n"
+             "    return np.round(image * (levels - 1)) / (levels - 1) + ctx['seed'] * 0\n")
+
+
+class AdjustAddonsTest(unittest.TestCase):
+    """Steps of Adjust from add-ons (stage 3): code only, after every step of Adjust's own."""
+
+    def setUp(self):
+        from nyxdiffusion import adjust
+
+        self.adjust = adjust
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-addons-")
+        self.works = Works(FakeHost(), self.folder)
+        self.addCleanup(lambda: adjust.set_added({}))
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def addon(self, steps=(POSTER,), code=POSTERISE, permissions=("code",), more=None):
+        files = {"nyxdiffusion-addon.json": manifest(addon_id="soft-light", permissions=list(permissions))}
+        for step in steps:
+            files["adjust/%s.json" % step["name"]] = json.dumps(step)
+        if code is not None:
+            files["adjust/posterise.py"] = code
+        files.update(more or {})
+        return zipped(files)
+
+    def added(self, data=None, trust=True):
+        status, answer = self.works.answer_addon_stage(data or self.addon())
+        self.assertEqual(status, 200, answer)
+        return self.works.answer_addon_confirm({"token": answer["token"], "trust": trust})
+
+    def test_a_step_is_offered_checked_and_put_on_last(self):
+        status, done = self.added()
+        self.assertEqual(status, 200, done)
+        self.assertEqual(done["addons"][0]["contents"]["adjust"], 1)
+        self.assertEqual(done["addons"][0]["failed"], "")
+        table = self.works.adjust_addons_table()
+        self.assertEqual([(row["op"], row["label"], row["addon"], row["description"]) for row in table],
+                         [("addon:soft-light:posterise", "Posterise", "Calm things", "Fewer tones.")])
+        self.assertEqual(table[0]["fields"], [
+            {"key": "levels", "label": "Levels", "default": 0, "kind": "number", "min": 0, "max": 16, "whole": True},
+            {"key": "mono", "label": "Mono", "default": False, "kind": "bool"},
+            {"key": "mode", "label": "Mode", "default": "even", "kind": "choice", "choices": ["even", "soft"]}])
+        op = "addon:soft-light:posterise"
+        stack = self.adjust.clean_stack({"steps": [{"op": op, "levels": 3}, {"op": "grain", "amount": 10}]})
+        self.assertEqual([step["op"] for step in stack["steps"]], ["grain", op])
+        self.assertEqual(stack["steps"][1], {"levels": 3, "mono": False, "mode": "even", "op": op, "on": True})
+        # Held to its limits and kinds, as Adjust's own are.
+        for bad, words in (({"levels": 17}, "Levels is 0 to 16."), ({"mono": 1}, "Mono is on or off."),
+                           ({"mode": "x"}, "Mode is one of even, soft."), ({"other": 1}, 'Posterise has no setting "other".')):
+            with self.assertRaises(self.adjust.Refused) as raised:
+                self.adjust.clean_stack({"steps": [dict(bad, op=op)]})
+            self.assertEqual(str(raised.exception), words)
+        # At its defaults it changes nothing and is skipped.
+        self.assertTrue(self.adjust.changes_nothing(self.adjust.clean_stack({"steps": [{"op": op}]})))
+        self.assertEqual(self.adjust.added_steps(stack), [stack["steps"][1]])
+        # Put on after every step of Adjust's own, whatever the order it was written in: a grey
+        # ramp posterised to three tones, then grain would break the tones; after, they stay.
+        ramp = np.repeat(np.linspace(0, 1, 64, dtype=np.float32)[None, :, None], 3, axis=2).repeat(4, axis=0)
+        ctx = {"seed": 5, "full": (64, 4), "scale": 1.0}
+        made = self.adjust.apply(ramp, stack, ctx)
+        self.assertEqual(sorted(set(np.round(made.ravel(), 4).tolist())), [0.0, 0.5, 1.0])
+
+    def test_the_route_of_the_server_puts_the_steps_on_a_plane(self):
+        self.added()
+        plane = np.linspace(0, 1, 2 * 3 * 3, dtype="<f4").reshape(2, 3, 3)
+        body = {"plane": base64.b64encode(plane.tobytes()).decode("ascii"), "w": 3, "h": 2, "seed": 1, "full": [6, 4], "scale": 0.5,
+                "steps": [{"op": "addon:soft-light:posterise", "levels": 2}]}
+        status, answer = self.works.answer_worker_adjust_addon(body)
+        self.assertEqual(status, 200, answer)
+        made = np.frombuffer(base64.b64decode(answer["plane"]), dtype="<f4").reshape(2, 3, 3)
+        self.assertEqual(made.tolist(), np.round(plane).tolist())
+        for broken, words in ((dict(body, plane="!!"), "could not be read"), (dict(body, w=4), "could not be read"),
+                              (dict(body, steps=[{"op": "grain", "amount": 5}]), "steps of add-ons could not be read"),
+                              (dict(body, steps=[{"op": "addon:soft-light:gone"}]), "not here any more"),
+                              (dict(body, steps=[{"op": "addon:soft-light:posterise", "levels": 99}]), "Levels is 0 to 16.")):
+            self.assertIn(words, self.works.answer_worker_adjust_addon(broken)[1]["error"])
+
+    def test_off_or_gone_its_step_is_left_out_and_the_rest_holds(self):
+        self.added()
+        look = {"steps": [{"op": "addon:soft-light:posterise", "levels": 3}, {"op": "grain", "amount": 10}]}
+        self.works.answer_addon_switch({"id": "soft-light", "on": False})
+        self.assertEqual(self.works.adjust_addons_table(), [])
+        self.assertEqual([step["op"] for step in self.adjust.clean_stack(look)["steps"]], ["grain"])
+        # A step of Adjust's own that is not there is still refused.
+        with self.assertRaises(self.adjust.Refused):
+            self.adjust.clean_stack({"steps": [{"op": "posterise"}]})
+
+    def test_code_needs_its_permission_and_trust_and_changed_code_waits(self):
+        status, answer = self.works.answer_addon_stage(self.addon(permissions=()))
+        self.assertEqual(status, 400)
+        self.assertIn("It has code (adjust/posterise.py), but its manifest does not say so", answer["error"])
+        status, asked = self.added(trust=False)
+        self.assertEqual((status, asked.get("trust")), (409, True))
+        self.assertEqual(self.works.adjust_addons_table(), [])
+        self.assertEqual(self.added()[0], 200)
+        with open(os.path.join(self.folder, "addons", "soft-light", "adjust", "posterise.py"), "a") as handle:
+            handle.write("# changed\n")
+        self.works.load_addon_sampling()
+        self.assertEqual(self.works.adjust_addons_table(), [])
+        self.assertIn("changed since it was trusted", self.works.answer_addons()[1]["addons"][0]["failed"])
+
+    def test_the_trust_of_an_addon_with_sampling_code_only_is_kept(self):
+        from nyxdiffusion import addons
+
+        folder = os.path.join(self.folder, "older")
+        os.makedirs(os.path.join(folder, "sampling"))
+        with open(os.path.join(folder, "sampling", "double.py"), "wb") as handle:
+            handle.write(DOUBLE.encode())
+        # The hash as it was before steps of Adjust came: the name and the contents.
+        import hashlib
+        before = hashlib.sha256(b"double.py\0" + DOUBLE.encode() + b"\0").hexdigest()
+        self.assertEqual(addons.code_hash(folder), before)
+        os.makedirs(os.path.join(folder, "adjust"))
+        with open(os.path.join(folder, "adjust", "double.py"), "wb") as handle:
+            handle.write(DOUBLE.encode())
+        self.assertNotEqual(addons.code_hash(folder), before)
+
+    def test_descriptors_are_checked_when_it_comes_in(self):
+        def refused(step, code=POSTERISE, more=None):
+            status, answer = self.works.answer_addon_stage(self.addon([step], code, more=more))
+            self.assertEqual(status, 400, step)
+            return answer["error"]
+        self.assertIn("\"code\" is the name of a .py beside it", refused(dict(POSTER, code="../x.py")))
+        self.assertIn("\"code\" is the name of a .py beside it", refused({"name": "a", "label": "A"}))
+        self.assertIn("its code posterise.py is not there", refused(POSTER, code=None))
+        self.assertIn("its name must be", refused(dict(POSTER, name="Big Name")))
+        self.assertIn("min <= default <= max", refused(dict(POSTER, settings={"a": {"default": 5, "min": 0, "max": 1}})))
+        self.assertIn("Two of its steps of Adjust have one name",
+                      refused(POSTER, more={"adjust/again.json": json.dumps(POSTER)}))
+        self.assertIn("is not JSON", refused(POSTER, more={"adjust/broken.json": "{"}))
+
+    def test_a_look_put_on_every_picture_fails_with_the_steps_words(self):
+        from test_adjust_web import wait_for
+
+        self.added(self.addon(code="def apply(image, settings, ctx):\n    raise KeyError('inside')\n"))
+        self.works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 3, "width": 64, "height": 64}})
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        picture = self.works.answer_library()[1]["sheets"][0]["pictures"][0]
+        self.works.answer_mark({"id": picture["id"], "picked": True})
+        status, body = self.works.answer_adjust_every({"look": {"name": "Poster", "stack": {"steps": [{"op": "addon:soft-light:posterise", "levels": 3}]}}})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        job = next(entry for entry in self.works.answer_jobs()[1]["jobs"] if entry["id"] == body["job"]["id"])
+        self.assertEqual(job["state"], "failed")
+        self.assertIn("Posterise (of an add-on) failed: 'inside'", job["error"])
+        # Kept by hand, the same words.
+        self.assertEqual(self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"],
+                                                        "stack": {"steps": [{"op": "addon:soft-light:posterise", "levels": 3}]}}),
+                         (400, {"error": "Posterise (of an add-on) failed: 'inside'"}))
+
+    def test_code_that_fails_or_gives_back_the_wrong_thing_is_said(self):
+        status, done = self.added(self.addon(code="raise ValueError('broken on purpose')\n"))
+        self.assertEqual(status, 200)
+        self.assertIn("could not be loaded: broken on purpose", done["addons"][0]["failed"])
+        self.assertEqual(self.works.adjust_addons_table(), [])
+        status, done = self.added(self.addon(code="x = 1\n"))
+        self.assertIn("has no apply(image, settings, ctx)", done["addons"][0]["failed"])
+        image = np.zeros((2, 2, 3), dtype=np.float32)
+        for code, words in (("def apply(image, settings, ctx):\n    raise KeyError('inside')\n", "Posterise (of an add-on) failed: 'inside'"),
+                            ("def apply(image, settings, ctx):\n    return image[:1]\n", "gave back no picture of the same size"),
+                            ("def apply(image, settings, ctx):\n    return None\n", "gave back no picture of the same size")):
+            self.added(self.addon(code=code))
+            stack = self.adjust.clean_stack({"steps": [{"op": "addon:soft-light:posterise", "levels": 2}]})
+            with self.assertRaises(self.adjust.Refused) as raised:
+                self.adjust.apply(image, stack, {"seed": 0, "full": (2, 2), "scale": 1.0})
+            self.assertIn(words, str(raised.exception))
+        # The add-on's code is given a copy: it cannot change the picture behind the stack's back.
+        self.added(self.addon(code="def apply(image, settings, ctx):\n    image[:] = 1\n    return image * 0\n"))
+        stack = self.adjust.clean_stack({"steps": [{"op": "addon:soft-light:posterise", "levels": 2}]})
+        self.assertEqual(float(self.adjust.apply(image, stack, {"seed": 0, "full": (2, 2), "scale": 1.0}).max()), 0.0)
+        self.assertEqual(float(image.max()), 0.0)
 
 
 if __name__ == "__main__":
