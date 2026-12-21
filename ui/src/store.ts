@@ -55,6 +55,7 @@ import type {
 import { t } from '@/lib/i18n'
 import { play } from '@/lib/sounds'
 import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
+import { everyStation, movedPin, withPin, type KnownStation, type StationRow } from '@/lib/addonStations'
 
 interface State {
   options: Options | null
@@ -86,6 +87,11 @@ interface State {
   station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings' | AddonStation['key']
   /** The stations of the add-ons that are on and trusted, in the rail after the app's own. */
   addonStations: AddonStation[]
+  /** Every station of every add-on installed, with why it cannot be opened (lib/addonStations.ts). */
+  allStations: KnownStation[]
+  /** Pin a station of an add-on to the rail, or not; move a pin up or down. Kept in the setup. */
+  pinStation: (row: Pick<StationRow, 'addon' | 'name' | 'label' | 'addonName'>, on: boolean) => Promise<void>
+  movePin: (key: string, step: -1 | 1) => Promise<void>
   /** Counts up when the station of an add-on on the page is to load its page again. */
   stationReloads: number
   /** Load its page again: the station of an add-on on the page. */
@@ -575,7 +581,7 @@ export const useStore = create<State>((set, get) => {
   const readStations = async () => {
     try {
       const { addons } = await api.addons()
-      set({ addonStations: stationsOf(addons) })
+      set({ addonStations: stationsOf(addons), allStations: everyStation(addons) })
     } catch {
       // The rail keeps what it had; the Add-ons station says what is wrong.
     }
@@ -784,6 +790,17 @@ ${one.name}`, one])) } }))
     fixing: null,
     fixTool: 'anatomy',
     addonStations: [],
+    allStations: [],
+    pinStation: async (row, on) => {
+      set({ error: '' })
+      await get().setSetup(withPin(get().options?.setup, row, on))
+      if (get().error) set({ error: t('Could not save the pin. Try again.') })
+    },
+    movePin: async (key, step) => {
+      set({ error: '' })
+      await get().setSetup(movedPin(get().options?.setup, key, step))
+      if (get().error) set({ error: t('Could not save the order. Try again.') })
+    },
     stationReloads: 0,
     reloadStation: () => set({ stationReloads: get().stationReloads + 1 }),
     loadLibraryAgain: () => loadLibrary(),
