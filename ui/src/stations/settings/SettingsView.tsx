@@ -7,6 +7,8 @@ import { Select, Switch } from '@/components/ui/controls'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { FIX_TOOLS, TOOL_GROUPS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
+import { PinButton, StationSign, UNAVAILABLE_WORDS } from '@/components/AddonFolder'
+import { folderRows } from '@/lib/addonStations'
 import { DISABLED } from '@/components/Shell'
 import { FIXED, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, moved, pinned, usual, withColumns, type Arranged, type Group, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -160,7 +162,55 @@ function StationsSection() {
           />
         )}
       </Labeled>
+      <AddonStationsPart />
     </div>
+  )
+}
+
+/** The stations of add-ons: each pinned to the rail or not, the pinned ones in their order. */
+function AddonStationsPart() {
+  const all = useStore((state) => state.allStations)
+  const pins = useStore((state) => state.options?.setup?.addonPins)
+  const station = useStore((state) => state.station)
+  const movePin = useStore((state) => state.movePin)
+  const rows = folderRows(all, pins ?? [], station)
+  // In the pins' order, those that cannot be opened among them; then the others by name.
+  const pinnedRows = (pins ?? []).map((pin) => [...rows.pinned, ...rows.unavailable].find((row) => row.addon === pin.addon && row.name === pin.name)!).filter(Boolean)
+  const listed = [...pinnedRows, ...rows.other]
+  return (
+    <section className="flex flex-col gap-2" data-part-group="addon-stations">
+      <h3 className="text-sm font-medium">{t('Add-on stations')}</h3>
+      <p className="-mt-1 text-xs text-muted-foreground">{t('Pin the stations you use often. Move pinned stations up or down to change their order in the rail.')}</p>
+      {listed.length === 0 ? (
+        <p className="rounded-[6px] border bg-card px-3 py-2 text-xs text-muted-foreground">{t('No add-on stations yet.')}</p>
+      ) : (
+        <ul className="divide-y rounded-[6px] border bg-card">
+          {listed.map((row, index) => (
+            <li key={row.key} className="flex items-center gap-3 px-3 py-2" data-station={row.key}>
+              <PinButton row={row} size="bar" />
+              <StationSign icon={row.icon} className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className={cn('block text-sm', row.unavailable && 'text-muted-foreground')}>{row.label}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {t('From {0}', row.addonName)}
+                  {row.unavailable && ` · ${UNAVAILABLE_WORDS[row.unavailable]}`}
+                </span>
+              </span>
+              {row.pinned && (
+                <span className="flex shrink-0">
+                  <button type="button" className={ARROW} aria-label={t('Move {0} up', row.label)} disabled={index === 0} onClick={() => void movePin(row.key, -1)}>
+                    <ChevronUp className="size-4" aria-hidden />
+                  </button>
+                  <button type="button" className={ARROW} aria-label={t('Move {0} down', row.label)} disabled={index === pinnedRows.length - 1} onClick={() => void movePin(row.key, 1)}>
+                    <ChevronDown className="size-4" aria-hidden />
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

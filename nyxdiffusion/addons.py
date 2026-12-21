@@ -223,7 +223,11 @@ def read_option(path, folder):
                       "fast": {"default": false}, "mode": {"default": "a", "choices": ["a", "b"]}}}
 
     "node" names a node of ComfyUI's core (comfy_extras), whose settings these are; or "code"
-    names a .py beside it with patch(model, settings, ctx) -> model. Returns {"name", "label",
+    names a .py beside it with patch(model, settings, ctx) -> model.
+
+    A node of the pass has a "place" of PASS (the words before they are encoded, the encoded
+    words, the latent before sampling and after it, the picture as soon as it is decoded) and
+    is code alone: its .py has a function of that place's name (PASS_SHAPES). Returns {"name", "label",
     "node" or "code" (the .py's path), "models", "place", "settings": {key: (default, lowest,
     highest)}, "labels"}. Raises Refused."""
     where = "sampling/" + os.path.basename(path)
@@ -242,13 +246,15 @@ def read_option(path, folder):
     place = given.get("place", "guidance")
     if models not in ("unet", "dit", "any"):
         raise Refused("%s: \"models\" is unet, dit or any." % where)
-    if place not in ("model", "guidance"):
-        raise Refused("%s: \"place\" is model or guidance." % where)
+    if place not in ("model", "guidance") + PASS:
+        raise Refused("%s: \"place\" is model, guidance, %s." % (where, ", ".join(PASS)))
     option = {"name": name, "label": label, "models": models, "place": place,
               "description": _text(given.get("description"), 200), "use": _text(given.get("use"), 200)}  # type: Dict[str, Any]
     node, code = given.get("node"), given.get("code")
     if (node is None) == (code is None):
         raise Refused("%s names either a \"node\" of ComfyUI's core or its \"code\", one of them." % where)
+    if node is not None and place in PASS:
+        raise Refused("%s: a node of the pass (\"place\": %s) is the add-on's own \"code\", not a node of ComfyUI's core." % (where, place))
     if node is not None:
         parts = node.split(".") if isinstance(node, str) else []
         if len(parts) != 2 or not CORE_MODULE.match(parts[0]) or not CORE_CLASS.match(parts[1]):
@@ -462,6 +468,17 @@ def node_fits(option, inputs):
 
 _CODE = {}  # type: Dict[str, Tuple[str, Any]]
 
+# The places of the pass an add-on's code may step into, in the order the pass reaches them,
+# and what each function of that name is given and gives back.
+PASS = ("prompt", "conditioning", "start", "end", "picture")
+PASS_SHAPES = {
+    "prompt": "prompt(words, settings, ctx) -> words",
+    "conditioning": "conditioning(encoded, settings, ctx) -> encoded",
+    "start": "start(latent, settings, ctx) -> latent",
+    "end": "end(latent, settings, ctx) -> latent",
+    "picture": "picture(image, settings, ctx) -> image",
+}
+
 
 def load_code(path, addon_id, wanted="patch"):
     # type: (str, str, str) -> Callable[..., Any]
@@ -484,8 +501,8 @@ def load_code(path, addon_id, wanted="patch"):
         _CODE[path] = cached
     found = getattr(cached[1], wanted, None)
     if not callable(found):
-        shape = {"patch": "patch(model, settings, ctx)", "apply": "apply(image, settings, ctx)"}.get(
-            wanted, "run(image, mask, settings, ctx)")
+        shapes = dict(PASS_SHAPES, patch="patch(model, settings, ctx)", apply="apply(image, settings, ctx)")
+        shape = shapes.get(wanted, "run(image, mask, settings, ctx)")
         raise Refused("%s/%s has no %s." % (os.path.basename(os.path.dirname(path)), os.path.basename(path), shape))
     return found
 
