@@ -17,7 +17,7 @@ import { ChipList } from '@/stations/compose/LoraChips'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
-import { onLabels } from '@/lib/sampling'
+import { onLabels, predictionWords } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
@@ -348,6 +348,76 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
   )
 }
 
+/** What the model in the form is: its family ('' a checkpoint) and the shift it has of its own,
+ * where a request can set one (options.sampledAs). */
+function useSampledAs() {
+  const model = useStore((state) => state.request?.model || state.options?.model || '')
+  const options = useStore((state) => state.options)
+  const family = options?.modelDefaults?.[model]?.family ?? ''
+  return { family, own: options?.sampledAs?.shifts[family], prediction: !family && !!options?.sampledAs?.prediction }
+}
+
+/** The shift of a flow model that takes one: empty is the model's own, shown in the field. */
+function ShiftField() {
+  const value = useStore((state) => state.request?.shift)
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('shift')
+  const { own } = useSampledAs()
+  if (own === undefined) return null
+  const label = t('Shift (empty: the model’s)')
+  return (
+    <Labeled label={label} describe={{ name: t('Shift'), value: value === undefined ? String(own) : String(value), entry }}>
+      {(id) => (
+        <input
+          id={id}
+          type="number"
+          className={FIELD}
+          value={value ?? ''}
+          placeholder={String(own)}
+          min={0.01}
+          max={20}
+          step={0.25}
+          onChange={(event) => {
+            const parsed = Number(event.target.value)
+            if (event.target.value === '') setRequest({ shift: undefined })
+            else if (!Number.isNaN(parsed) && parsed > 0) setRequest({ shift: parsed })
+          }}
+        />
+      )}
+    </Labeled>
+  )
+}
+
+const FROM_FILE = 'file'
+/** What an SD 1.x or SDXL checkpoint was trained to predict, where its file does not say. */
+function PredictionField() {
+  const value = useStore((state) => state.request?.prediction)
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('prediction')
+  const { prediction } = useSampledAs()
+  if (!prediction) return null
+  const items = [
+    { value: FROM_FILE, label: t('As its file says') },
+    { value: 'eps', label: 'eps' },
+    { value: 'v', label: 'v-pred' },
+    { value: 'vz', label: t('v-pred, zero terminal SNR') },
+  ]
+  const now = items.find((item) => item.value === (value ?? FROM_FILE))
+  return (
+    <Labeled label={t('Prediction')} describe={{ name: t('Prediction'), value: String(now?.label ?? ''), entry }}>
+      {(id) => (
+        <Select
+          id={id}
+          className="h-8 bg-background px-2"
+          value={value ?? FROM_FILE}
+          items={items}
+          onValueChange={(choice) => setRequest({ prediction: choice === FROM_FILE ? undefined : (choice as SheetRequest['prediction']) })}
+        />
+      )}
+    </Labeled>
+  )
+}
+
 const OWN_VAE = t('The model’s own')
 
 /** The VAE the pictures are made with: the checkpoint's own, or a file of the host's. */
@@ -514,6 +584,8 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     height: <NumberField name="height" label={t('Height')} step={8} field="size" />,
     steps: <NumberField name="steps" label={t('Steps')} field="steps" />,
     cfg: <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />,
+    shift: <ShiftField />,
+    prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
     scheduler: <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />,
     seed: <NumberField name="seed" label={t('Seed (-1: random)')} field="seed" />,
@@ -653,6 +725,8 @@ export function RequestStrip() {
     t('{0} {0|step|steps}', request.steps),
     `CFG ${request.cfg}`,
     request.clipSkip ? t('clip skip {0}', request.clipSkip) : '',
+    request.shift ? t('shift {0}', request.shift) : '',
+    request.prediction ? predictionWords(request.prediction) : '',
     request.vae ? `VAE ${shortModel(request.vae)}` : '',
     request.transparent && options.transparent ? 'transparent' : '',
     request.seamless === 'across' ? t('360° panorama') : request.seamless ? t('seamless') : '',

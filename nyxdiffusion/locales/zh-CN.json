@@ -4451,6 +4451,18 @@
   "Fix tool": "修复工具",
   "Extract": "提取",
   "It has a page of its own ({0}), but its manifest does not say so (\"permissions\": [\"code\"]).": "它有自己的页面（{0}），但清单中没有声明（\"permissions\": [\"code\"]）。",
-  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "在任何模型上约快三分之一；场景不变，细节会变化。nyx_nai，25 步，Euler a：快 36%（DeepCache 为 23%）。Anima，30 步：快 38%（EasyCache 为 50%，但对图片的改变是它的两倍）。窗口增长越大越快，但改变也越多。仅限 ComfyUI。"
+  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "在任何模型上约快三分之一；场景不变，细节会变化。nyx_nai，25 步，Euler a：快 36%（DeepCache 为 23%）。Anima，30 步：快 38%（EasyCache 为 50%，但对图片的改变是它的两倍）。窗口增长越大越快，但改变也越多。仅限 ComfyUI。",
+  "Anima and Z-Image": "Anima 和 Z-Image",
+  "As its file says": "按文件所示",
+  "Higher spends more steps on composition and less on fine detail; lower the reverse. Most pictures need the model's own; try a little higher for large sizes.": "调高：更多步数用于构图，细节更少；调低则相反。多数图片用模型自带的值即可；大尺寸可稍微调高。",
+  "How long a flow model (Anima, Z-Image) stays on the large shapes before the details; empty uses the model's own.": "flow 模型（Anima、Z-Image）在处理细节之前停留在大形状上的时间；留空则使用模型自带的值。",
+  "Leave it to the file. A v-pred checkpoint whose file does not say so draws grey or burnt pictures: set v-pred, with zero terminal SNR if its page asks for it. Set on an ordinary checkpoint, it ruins the picture.": "保持文件所示即可。文件未注明的 v-pred 大模型会画出灰色或烧焦的图片：选择 v-pred，若其页面要求则选带 zero terminal SNR 的。用在普通大模型上会毁掉图片。",
+  "Prediction": "预测类型",
+  "SD 1.5 and SDXL checkpoints whose file does not say": "文件未注明的 SD 1.5 和 SDXL 大模型",
+  "Shift": "Shift",
+  "Shift (empty: the model’s)": "Shift（留空：模型自带）",
+  "shift {0}": "shift {0}",
+  "v-pred, zero terminal SNR": "v-pred，zero terminal SNR",
+  "What the checkpoint was trained to predict, when its file does not say.": "大模型训练时预测的内容，用于文件未注明时。"
  }
 }

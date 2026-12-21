@@ -40,6 +40,17 @@ class RequestTest(unittest.TestCase):
         for given in ("V", "v_prediction", "", None, 1, True):
             self.assertNotIn("prediction", self.works.clean({"prediction": given}), given)
 
+    def test_the_page_is_told_what_the_engine_takes(self):
+        answer = self.works.answer_options()
+        options = answer[1] if isinstance(answer, tuple) else answer
+        self.assertEqual(options["sampledAs"], {"shifts": {}, "prediction": True})
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0}, "prediction": True})
+        host.sample_settings()["shifts"]["anima"] = 9  # a copy: the engine's own is not changed
+        self.assertEqual(comfy.SHIFTS["anima"], 3.0)
+        from nyxdiffusion.host import Host
+        self.assertEqual(Host.sample_settings(host), {"shifts": {}, "prediction": False})
+
     def test_a_recipe_keeps_them(self):
         made = recipes.clean({"kind": recipes.MARK, "name": "r", "request": {"prompt": "a", "shift": 4.5, "prediction": "vz"}})
         self.assertEqual((made["request"]["shift"], made["request"]["prediction"]), (4.5, "vz"))

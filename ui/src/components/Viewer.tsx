@@ -22,6 +22,7 @@ import { PanoramaView } from '@/components/PanoramaView'
 import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
 import { t } from '@/lib/i18n'
+import { predictionWords } from '@/lib/sampling'
 
 interface Lens {
   zoom: number
@@ -341,6 +342,8 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
     params.steps ? t('{0} {0|step|steps}', params.steps) : '',
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
     params.clipSkip ? t('clip skip {0}', params.clipSkip) : '',
+    params.shift ? t('shift {0}', params.shift) : '',
+    params.prediction ? predictionWords(params.prediction) : '',
     params.vae ? `VAE ${modelName(params.vae)}` : '',
     named('sampler'),
     named('scheduler'),
