@@ -20,9 +20,10 @@ import { useStore } from '@/stations/text/store'
 import type { Effect, Search } from '@/stations/text/types'
 import { Button } from '@/components/ui/button'
 import { DISABLED } from '@/components/Shell'
-import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip } from '@/components/ui/controls'
+import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip, TEXTAREA } from '@/components/ui/controls'
 import { fontFamilyOf } from '@/stations/text/fonts'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -762,7 +763,7 @@ function ModelPass() {
         </>
       )}
       <Field label={t('Words')} hint={t('Taken from the image when it carries them. Empty works too.')}>
-        <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder={t('Empty works too')} />
+        <WordsField className={TEXTAREA} value={prompt} onChange={(text) => setPrompt(text)} rows={3} placeholder={t('Empty works too')} />
       </Field>
       <SwitchField
         label={t('Leave out words that ask for text')}
@@ -771,7 +772,7 @@ function ModelPass() {
         onChange={(cleanPrompt) => setModel({ cleanPrompt })}
       />
       <Field label={t('Negative')}>
-        <Textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2} />
+        <WordsField className={TEXTAREA} value={negative} onChange={(text) => setNegative(text)} rows={2} />
       </Field>
       <Hinted hint={{ name: t('Sampler'), value: model.sampler, entry: samplerWords?.[model.sampler] }}>
       <Field label={t('Sampler')}>

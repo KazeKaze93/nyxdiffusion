@@ -10,6 +10,7 @@ import { SliderField, Switch } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore, type Sides } from '@/store'
 import { t } from '@/lib/i18n'
@@ -438,14 +439,14 @@ export function ExtendStation() {
         <div className="flex flex-col gap-1">
           <Labeled label={t('What the whole frame should show')}>
             {(id) => (
-              <textarea
+              <WordsField
                 id={id}
                 rows={3}
                 className={AREA}
                 value={prompt}
                 spellCheck={false}
                 placeholder={t('Empty: the picture’s own words')}
-                onChange={(event) => setPrompt(event.target.value)}
+                onChange={(text) => setPrompt(text)}
               />
             )}
           </Labeled>

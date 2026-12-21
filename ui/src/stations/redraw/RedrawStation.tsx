@@ -10,6 +10,7 @@ import { cardTitle, tokensOf } from '@/lib/tokens'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -236,7 +237,7 @@ export function RedrawStation() {
         <Labeled label={t('What the picture should show')} hint={t('The words of the whole picture: change the light, the colours, or the scene')}>
           {(id) => (
             <div className="flex flex-col gap-1">
-              <textarea id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(event) => setPrompt(event.target.value)} />
+              <WordsField id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(text) => setPrompt(text)} />
               {token && <p className="text-xs leading-snug text-destructive">{t('Redraw does not draw cards: write the card’s words in place of')}{' '}{token}.</p>}
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-[11px] text-muted-foreground">
                 <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own words.')}</span>

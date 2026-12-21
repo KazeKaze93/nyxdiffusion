@@ -192,3 +192,30 @@ test('remark 23: variants start at 1, step and type up to 64, and each tool keep
   expect((await sent).postDataJSON().count).toBe(3)
   await settled(request)
 })
+
+test('remark 24: tags are offered in the prompt fields of the Fix tools, as in Compose', async ({ page, request }) => {
+  await makeSheet(request, 'a lighthouse', 1)
+  await settled(request)
+  const id = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript(`localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  const offered = page.getByRole('listbox', { name: 'Tags to put in' })
+  for (const name of ['Repaint', 'Redraw', 'Extend', 'Text']) {
+    await page.getByRole('button', { name, exact: true }).first().click()
+    const field = page.locator('aside textarea[aria-autocomplete="list"]').first()
+    await field.fill('1girl, ')
+    await field.pressSequentially('red')
+    await expect(offered.getByRole('option').first(), name).toHaveText(/^red hair/)
+    await page.keyboard.press('Enter')
+    await expect(field, name).toHaveValue('1girl, red hair, ')
+    await field.fill('')
+  }
+  // Change takes sentences: nothing offered until Ctrl+Space.
+  await page.getByRole('button', { name: 'Change', exact: true }).first().click()
+  const change = page.getByLabel('What to change')
+  await change.fill('Make it night. Give her red')
+  await expect(offered).toHaveCount(0)
+  await page.keyboard.press('Control+Space')
+  await expect(offered.getByRole('option').first()).toHaveText(/^red hair/)
+})

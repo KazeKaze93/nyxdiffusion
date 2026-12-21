@@ -12,6 +12,7 @@ import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { AddonField, FixAddonTool, Stroke } from '@/types'
@@ -302,7 +303,7 @@ export function AddonToolStation() {
         )}
         {tool.words && (
           <Labeled label={t('Words')} hint={t('What the tool is told to draw or do')}>
-            {(id) => <textarea id={id} rows={3} className={AREA} value={words} spellCheck={false} onChange={(event) => setWords(event.target.value)} />}
+            {(id) => <WordsField id={id} rows={3} className={AREA} value={words} spellCheck={false} onChange={(text) => setWords(text)} />}
           </Labeled>
         )}
         {tool.fields.map((field) => (

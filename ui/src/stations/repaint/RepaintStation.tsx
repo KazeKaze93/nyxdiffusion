@@ -11,6 +11,7 @@ import { Slider, Switch, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { Finds, ReferenceCard, Stroke } from '@/types'
@@ -620,14 +621,14 @@ export function RepaintStation() {
           }
         >
           {(id) => (
-            <textarea
+            <WordsField
               id={id}
               rows={take || faceMode ? 2 : 4}
               className={AREA}
               value={prompt}
               spellCheck={false}
               placeholder={take ? t('optional: a wooden floor') : faceMode ? t('optional: smiling') : t('e.g. {0}', t('an open hand, five fingers'))}
-              onChange={(event) => setPrompt(event.target.value)}
+              onChange={(text) => setPrompt(text)}
             />
           )}
         </Labeled>

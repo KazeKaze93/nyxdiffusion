@@ -4,8 +4,9 @@ import { Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
-import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
+import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { POSES, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
@@ -280,13 +281,13 @@ function RunSection() {
   return (
     <Section title={t('Model pass')}>
       <Field label={t('Words')}>
-        <Textarea value={prompts.prompt} onChange={(e) => setPrompts({ prompt: e.target.value })} rows={3} />
+        <WordsField className={TEXTAREA} value={prompts.prompt} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
       <Field label={t('Background')} hint={t('Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.')}>
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
       <Field label={t('Negative')}>
-        <Textarea value={prompts.negative} onChange={(e) => setPrompts({ negative: e.target.value })} rows={2} />
+        <WordsField className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
       </Field>
       <div className="grid grid-cols-1 gap-3">
         <Field label={t('Seed')} hint={t('-1: a random one; the variants take the seeds after it.')}>
