@@ -119,13 +119,22 @@ fn where_of(style_grid: Option<&Path>) -> Option<Where> {
     let (imports, samples) = (data.join("imports"), data.join("samples"));
     Some(Where {
         folders: vec![data.join("thumbnails")],
-        roots: vec![("data".into(), data.clone()), ("imports".into(), imports.clone()), ("samples".into(), samples.clone())],
+        // Packs copied from a WebUI's Style Grid lie beside the ComfyUI ones, their thumbnails
+        // named as there: webui/ for the WebUI's own folder, styles/ for the extension's.
+        roots: vec![
+            ("data".into(), data.clone()),
+            ("webui".into(), data.clone()),
+            ("styles".into(), data.clone()),
+            ("imports".into(), imports.clone()),
+            ("samples".into(), samples.clone()),
+        ],
         bases: vec![data, imports, samples],
     })
 }
 
 /// `StyleGrid.suffixes`: what Style Grid puts after "<name>::" for a pack, in the order it
-/// looks. Empty for no path.
+/// looks: one source id for every prefix whose folder is the pack's, then the relative path.
+/// Empty for no path.
 fn suffixes(path: &str, at: &Where) -> Vec<String> {
     if path.is_empty() {
         return Vec::new();
@@ -135,7 +144,7 @@ fn suffixes(path: &str, at: &Where) -> Vec<String> {
     let parent = whole.parent().map(Path::to_path_buf).unwrap_or_default();
     let base = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let mut found = Vec::new();
-    if let Some((prefix, _)) = at.roots.iter().find(|(_, folder)| same_spelling(folder) == same_spelling(&parent)) {
+    for (prefix, _) in at.roots.iter().filter(|(_, folder)| same_spelling(folder) == same_spelling(&parent)) {
         found.push(format!("{prefix}/{base}"));
     }
     let made = at.bases.iter().filter_map(|folder| relative(&whole, folder)).find(|made| !made.starts_with(".."));
@@ -577,5 +586,28 @@ mod tests {
         assert_eq!(relative(Path::new("C:/a/c.csv"), Path::new("C:/a/b")), Some("../c.csv".into()));
         assert_eq!(relative(Path::new("C:/a"), Path::new("C:/a")), Some(".".into()));
         assert_eq!(relative(Path::new("C:/a/c.csv"), Path::new("D:/a")), None);
+    }
+
+    #[test]
+    fn a_webui_pack_in_the_copy_finds_its_thumbnail_by_the_webuis_key() {
+        let data = std::env::temp_dir().join(format!("nyxd-grid-webui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(data.join("thumbnails")).unwrap();
+        let pack = data.join("styles_a.csv");
+        std::fs::write(&pack, "name,prompt\n").unwrap();
+        let at = where_of(Some(&data)).unwrap();
+        let path = pack.to_string_lossy().into_owned();
+        assert_eq!(&suffixes(&path, &at)[..3], ["data/styles_a.csv", "webui/styles_a.csv", "styles/styles_a.csv"]);
+        // The WebUI root's packs (webui/) and the extension's own (styles/), each as Style Grid names them there.
+        for (card, key) in [("Root", "webui"), ("Own", "styles")] {
+            std::fs::write(data.join("thumbnails").join(format!("{}.webp", md5_hex(&format!("{card}::{key}/styles_a.csv")))), "").unwrap();
+        }
+        let grid = StyleGrid::default();
+        let mut known = HashMap::new();
+        for card in ["Root", "Own"] {
+            assert!(grid.find(Some(&at), card, &path, &mut known).is_some(), "{card}");
+        }
+        assert!(grid.find(Some(&at), "Missing", &path, &mut known).is_none());
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

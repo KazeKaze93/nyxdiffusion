@@ -8,6 +8,35 @@ pub fn is_comfyui(folder: &Path) -> bool {
     folder.join("main.py").is_file() && folder.join("comfy").is_dir()
 }
 
+/// A WebUI of the A1111 family (A1111, Forge, reForge): its launch script and its modules.
+pub fn is_webui(folder: &Path) -> bool {
+    folder.join("webui.py").is_file() && folder.join("modules").is_dir()
+}
+
+/// The Style Grid extension of a WebUI, whatever folder it was cloned into: the one in
+/// extensions/ with its script, the first by name when there are several.
+pub fn webui_style_grid(webui: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(webui.join("extensions"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|folder| folder.join("scripts").join("style_grid.py").is_file())
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// What a folder offered to copy from is: "comfyui", "webui" (a WebUI with Style Grid), or None.
+pub fn source_kind(folder: &Path) -> Option<&'static str> {
+    if is_comfyui(folder) {
+        Some("comfyui")
+    } else if is_webui(folder) && webui_style_grid(folder).is_some() {
+        Some("webui")
+    } else {
+        None
+    }
+}
+
 /// How a folder of models is laid out: "stability-matrix" (StableDiffusion, Lora, ...) or
 /// "comfyui" (checkpoints, loras, diffusion_models, ...); None when it is neither.
 pub fn model_layout(folder: &Path) -> Option<&'static str> {
@@ -77,6 +106,40 @@ pub fn comfyui_folders(code: &Path) -> Vec<String> {
     }
     found
 }
+
+/// WebUIs with Style Grid: Stability Matrix's packages, then those beside the app or a few
+/// levels up under their usual folder names.
+pub fn webui_folders(code: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    if let Some(library) = stability_matrix() {
+        if let Ok(entries) = std::fs::read_dir(library.join("Packages")) {
+            let mut folders: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+            folders.sort();
+            for folder in folders {
+                if source_kind(&folder) == Some("webui") {
+                    push(&mut found, folder);
+                }
+            }
+        }
+    }
+    let mut folder = code.to_path_buf();
+    for _ in 0..4 {
+        match folder.parent() {
+            Some(parent) => folder = parent.to_path_buf(),
+            None => break,
+        }
+        for name in WEBUI_NAMES {
+            let candidate = folder.join(name);
+            if source_kind(&candidate) == Some("webui") {
+                push(&mut found, candidate);
+            }
+        }
+    }
+    found
+}
+
+/// The folder names WebUIs are usually cloned or unpacked into.
+const WEBUI_NAMES: [&str; 5] = ["stable-diffusion-webui", "stable-diffusion-webui-forge", "stable-diffusion-webui-reForge", "reforge", "webui"];
 
 /// Folders of models: Stability Matrix's shared one, then the models/ of each ComfyUI found.
 pub fn model_folders(comfyui: &[String]) -> Vec<String> {
@@ -208,6 +271,47 @@ pub fn copy_from_comfyui(comfyui: &Path, to: &ToolFolders) -> Result<usize, Stri
     Ok(copied)
 }
 
+/// Copy from a WebUI the Style Grid's packs and thumbnails: the packs in the WebUI's own folder
+/// (beside styles.csv) and in the extension's styles/, and the thumbnails of its data folder
+/// (<WebUI>/style_grid, or the extension's data/ of an older Style Grid or a WebUI without a data
+/// path). Nothing there is changed, and no file NyxDiffusion has already is replaced. Returns how
+/// many files were copied.
+pub fn copy_from_webui(webui: &Path, to: &ToolFolders) -> Result<usize, String> {
+    let Some(extension) = webui_style_grid(webui) else {
+        return Ok(0);
+    };
+    let mut copied = 0;
+    std::fs::create_dir_all(&to.style_grid).map_err(|error| format!("{}: {error}", to.style_grid.display()))?;
+    for folder in [webui.to_path_buf(), extension.join("styles")] {
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let is_pack = name.to_string_lossy().to_lowercase().ends_with(".csv");
+            let into = to.style_grid.join(&name);
+            if is_pack && entry.file_type().is_ok_and(|kind| kind.is_file()) && !into.exists() {
+                std::fs::copy(entry.path(), &into).map_err(|error| format!("{}: {error}", entry.path().display()))?;
+                copied += 1;
+            }
+        }
+    }
+    for data in [webui.join("style_grid"), extension.join("data")] {
+        copied += copy_missing(&data.join("thumbnails"), &to.style_grid.join("thumbnails"))?;
+    }
+    Ok(copied)
+}
+
+/// Copy from a folder offered on the first start, by what it is (source_kind).
+pub fn copy_from_source(source: &Path, to: &ToolFolders) -> Result<usize, String> {
+    match source_kind(source) {
+        Some("comfyui") => copy_from_comfyui(source, to),
+        Some("webui") => copy_from_webui(source, to),
+        _ => Err(NOT_A_SOURCE.into()),
+    }
+}
+
+/// Said when a folder to copy from is neither.
+pub const NOT_A_SOURCE: &str = "That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.";
+
 /// Whether a library folder already holds a library: its database (library.db), or the
 /// index.json a library was kept in before (the engine moves that into the database).
 pub fn has_library(folder: &Path) -> bool {
@@ -223,6 +327,76 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    /// A WebUI with Style Grid cloned as `extension`, a pack beside its styles.csv, one in the
+    /// extension's styles/ and thumbnails in the extension's data/ and the WebUI's style_grid/.
+    fn webui(root: &Path, extension: &str) -> PathBuf {
+        let webui = root.join("reforge");
+        std::fs::create_dir_all(webui.join("modules")).unwrap();
+        std::fs::write(webui.join("webui.py"), "").unwrap();
+        let grid = webui.join("extensions").join(extension);
+        std::fs::create_dir_all(grid.join("scripts")).unwrap();
+        std::fs::write(grid.join("scripts").join("style_grid.py"), "").unwrap();
+        std::fs::create_dir_all(grid.join("styles")).unwrap();
+        std::fs::create_dir_all(grid.join("samples")).unwrap();
+        std::fs::create_dir_all(grid.join("data").join("thumbnails")).unwrap();
+        std::fs::create_dir_all(webui.join("style_grid").join("thumbnails")).unwrap();
+        std::fs::write(webui.join("styles_root.csv"), "root").unwrap();
+        std::fs::write(webui.join("params.txt"), "not a pack").unwrap();
+        std::fs::write(grid.join("styles").join("styles_own.csv"), "own").unwrap();
+        std::fs::write(grid.join("samples").join("styles_demo.csv"), "demo").unwrap();
+        std::fs::write(grid.join("data").join("thumbnails").join("aa.webp"), "").unwrap();
+        std::fs::write(webui.join("style_grid").join("thumbnails").join("bb.webp"), "").unwrap();
+        std::fs::write(grid.join("data").join("favorites.json"), "{}").unwrap();
+        webui
+    }
+
+    fn folders_in(root: &Path) -> ToolFolders {
+        ToolFolders {
+            preprocessors: root.join("Engine").join("preprocessors"),
+            textfix: root.join("Engine").join("textfix"),
+            style_grid: root.join("Library").join("style_grid"),
+            model_paths: root.join("Engine").join("extra_model_paths.yaml"),
+        }
+    }
+
+    #[test]
+    fn a_webui_with_style_grid_is_a_source_and_one_without_is_not() {
+        let root = scratch("webui-kind");
+        let webui = webui(&root, "style-grid-renamed");
+        assert_eq!(source_kind(&webui), Some("webui"), "the extension is told by its script, not its folder's name");
+        assert_eq!(webui_style_grid(&webui), Some(webui.join("extensions").join("style-grid-renamed")));
+        std::fs::remove_file(webui.join("extensions").join("style-grid-renamed").join("scripts").join("style_grid.py")).unwrap();
+        assert_eq!(source_kind(&webui), None, "a WebUI without Style Grid has nothing to give");
+        std::fs::create_dir_all(webui.join("comfy")).unwrap();
+        std::fs::write(webui.join("main.py"), "").unwrap();
+        assert_eq!(source_kind(&webui), Some("comfyui"));
+        assert_eq!(source_kind(&root.join("nowhere")), None);
+        assert_eq!(copy_from_source(&root.join("nowhere"), &folders_in(&root)), Err(NOT_A_SOURCE.to_string()));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_webuis_packs_and_thumbnails_are_copied_once_without_replacing() {
+        let root = scratch("webui-copy");
+        let webui = webui(&root, "sd-webui-style-organizer");
+        let to = folders_in(&root);
+        std::fs::create_dir_all(&to.style_grid).unwrap();
+        std::fs::write(to.style_grid.join("styles_own.csv"), "mine").unwrap();
+        // styles_root.csv, aa.webp and bb.webp; styles_own.csv is there already.
+        assert_eq!(copy_from_source(&webui, &to).unwrap(), 3);
+        assert_eq!(std::fs::read_to_string(to.style_grid.join("styles_root.csv")).unwrap(), "root");
+        assert_eq!(std::fs::read_to_string(to.style_grid.join("styles_own.csv")).unwrap(), "mine", "a file there already is kept");
+        assert!(to.style_grid.join("thumbnails").join("aa.webp").is_file(), "an older Style Grid's data/");
+        assert!(to.style_grid.join("thumbnails").join("bb.webp").is_file(), "the WebUI's style_grid/");
+        for left in ["params.txt", "styles_demo.csv", "favorites.json"] {
+            assert!(!to.style_grid.join(left).exists(), "{left} is not a pack of the WebUI");
+        }
+        assert!(!to.preprocessors.exists() && !to.model_paths.exists(), "a WebUI gives no tool models");
+        assert!(webui.join("styles_root.csv").is_file(), "nothing is moved");
+        assert_eq!(copy_from_source(&webui, &to).unwrap(), 0, "a second time copies nothing");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
