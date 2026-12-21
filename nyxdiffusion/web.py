@@ -4375,7 +4375,10 @@ class Works(object):
                     item["module"], item["kind"] = option["node"]
                 else:
                     try:
-                        item["patch"] = addons_load_code(option["code"], addon_id)
+                        if option["place"] in sampling.PASS:
+                            item["run"] = addons_load_code(option["code"], addon_id, option["place"])
+                        else:
+                            item["patch"] = addons_load_code(option["code"], addon_id)
                     except Exception as error:
                         problems.append("Its code sampling/%s could not be loaded: %s" % (os.path.basename(option["code"]), error))
                         continue

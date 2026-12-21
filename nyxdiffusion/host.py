@@ -871,7 +871,19 @@ class FakeHost(Host):
                 params["seed"] = int(request["seed"]) + index
             else:
                 params["subseed"] = int(request["subseed"]) + index
+            # The nodes of the pass add-ons bring that work without a model: the words, and the
+            # picture as soon as it is made. The words they give are written along the bottom.
+            from . import sampling
+
+            ctx = {"seed": int(params["seed"]), "seeds": [int(params["seed"])], "width": int(params["width"]),
+                   "height": int(params["height"]), "steps": request.get("steps") or 25, "cfg": request.get("cfg"),
+                   "checkpoint": params["model"], "family": None}
+            words = sampling.run_pass("prompt", request.get("sampling"), {"prompt": request.get("prompt", ""),
+                                                                          "negative": request.get("negative", "")}, ctx)
             image = self._drawn_for(params)
+            if words["prompt"] != request.get("prompt", ""):
+                ImageDraw.Draw(image).text((8, image.height - 20), words["prompt"][:80], fill=(255, 255, 255))
+            image = sampling.run_pass("picture", request.get("sampling"), image, dict(ctx, index=0))
             if request.get("early"):
                 # Shown "half-way": blurred, with the seed to carry it on from.
                 image = image.filter(ImageFilter.GaussianBlur(6))

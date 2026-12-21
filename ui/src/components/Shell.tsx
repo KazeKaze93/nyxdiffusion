@@ -13,7 +13,7 @@ import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
-import { AddonStationMenu, useAddonStation } from '@/stations/addonstation/AddonStationView'
+import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
 import { useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
@@ -128,7 +128,7 @@ export function TopBar() {
   const added = options?.fixAddons?.find((entry) => entry.tool === fixTool)
   // A tool of an add-on is named as the add-on names it, its line its description.
   const tool = station !== 'fix' ? undefined : added ? { label: added.label, hint: added.description || t('From the add-on “{0}”.', added.addon) } : FIX_TOOLS[fixTool as ToolId]
-  const addonStation = useAddonStation()
+  const addonStation = useStationRow()
   const fromAddon = station.startsWith('station:')
   // A station of an add-on is named as its add-on names it; gone, by the word "Add-on".
   const own = fromAddon ? { label: addonStation?.label ?? t('Add-on'), hint: addonStation?.description ?? '' } : STATIONS[station as Exclude<typeof station, `station:${string}`>]

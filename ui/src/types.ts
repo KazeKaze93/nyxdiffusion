@@ -527,6 +527,15 @@ export interface Setup {
   places: Partial<Record<string, { order: string[]; hidden: string[]; columns?: 1 | 2 }>>
   /** The station the page opens on; none: the one it was left on. */
   start?: string
+  /** The stations of add-ons pinned to the rail beside their folder, in their order. */
+  addonPins?: AddonPin[]
+}
+/** A station of an add-on pinned to the rail: its add-on's id, its name, and the words it had. */
+export interface AddonPin {
+  addon: string
+  name: string
+  label: string
+  from: string
 }
 /** A setup kept by name; "addon": the add-on it comes with. */
 export interface SavedSetup extends Setup {
