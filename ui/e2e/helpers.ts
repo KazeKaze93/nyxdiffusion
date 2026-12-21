@@ -1,3 +1,5 @@
+import { crc32 } from 'node:zlib'
+
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 /** The button of a station in the rail. */
@@ -50,4 +52,43 @@ export async function choose(page: Page, field: import('@playwright/test').Locat
   await field.click()
   await page.getByRole('option', typeof option === 'string' ? { name: option, exact: true } : { name: option }).click()
   await expect(page.getByRole('listbox')).toHaveCount(0)
+}
+
+/** A .zip, stored, of {name: text}. */
+export function zipOf(files: Record<string, string>) {
+  const parts: Buffer[] = []
+  const central: Buffer[] = []
+  let offset = 0
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text, 'utf8')
+    const fileName = Buffer.from(name, 'utf8')
+    const crc = crc32(data)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    local.writeUInt16LE(fileName.length, 26)
+    parts.push(local, fileName, data)
+    const entry = Buffer.alloc(46)
+    entry.writeUInt32LE(0x02014b50, 0)
+    entry.writeUInt16LE(20, 4)
+    entry.writeUInt16LE(20, 6)
+    entry.writeUInt32LE(crc, 16)
+    entry.writeUInt32LE(data.length, 20)
+    entry.writeUInt32LE(data.length, 24)
+    entry.writeUInt16LE(fileName.length, 28)
+    entry.writeUInt32LE(offset, 42)
+    central.push(entry, fileName)
+    offset += local.length + fileName.length + data.length
+  }
+  const size = central.reduce((sum, part) => sum + part.length, 0)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(Object.keys(files).length, 8)
+  end.writeUInt16LE(Object.keys(files).length, 10)
+  end.writeUInt32LE(size, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...parts, ...central, end])
 }

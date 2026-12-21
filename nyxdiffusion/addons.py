@@ -15,6 +15,8 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
     locales/  .json, translations of the page (nyxdiffusion.locales): texts only
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
               whose manifest has "permissions": ["code"]
+    adjust/   .json, steps of Adjust (see read_step); .py, their code, under the same
+              permission
 
 and beside the manifest a cover picture, a readme and a licence. Nothing else is taken: a
 file of any other kind anywhere in it, or a link, and the add-on is refused. So "no code" is
@@ -52,6 +54,7 @@ KINDS = {
     "recipes": (".json",),
     "setups": (".json",),
     "sampling": (".json", ".py"),
+    "adjust": (".json", ".py"),
     "wildcards": (".txt",),
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
     "themes": (".json", ".wav", ".ogg", ".mp3", ".flac"),  # a theme and the sounds it brings
@@ -241,10 +244,17 @@ def read_option(path, folder):
         if not os.path.isfile(os.path.join(folder, "sampling", code)):
             raise Refused("%s: its code %s is not there." % (where, code))
         option["code"] = os.path.join(folder, "sampling", code)
-    settings = given.get("settings", {})
+    option["settings"], option["labels"] = read_settings(given.get("settings", {}), where)
+    return option
+
+
+def read_settings(settings, where):
+    # type: (Any, str) -> Tuple[Dict[str, Any], Dict[str, str]]
+    """The settings of an option or a step: {key: (default, lowest, highest)} (a choice:
+    (default, choices, None); true or false: (default, None, None)) and {key: label}."""
     if not isinstance(settings, dict) or len(settings) > MAX_SETTINGS:
         raise Refused("%s: \"settings\" is an object of at most %d settings." % (where, MAX_SETTINGS))
-    option["settings"], option["labels"] = {}, {}
+    found, labels = {}, {}  # type: Dict[str, Any], Dict[str, str]
     for key, spec in settings.items():
         if not SETTING.match(key) or not isinstance(spec, dict) or "default" not in spec:
             raise Refused("%s: the setting %s needs a name of small letters, digits and _, and a default." % (where, _text(key, 40)))
@@ -262,22 +272,60 @@ def read_option(path, folder):
             limits = (default, spec["min"], spec["max"]) if whole else (float(default), float(spec["min"]), float(spec["max"]))
         else:
             raise Refused("%s: the setting %s is a number with min <= default <= max, a true or false, or a choice." % (where, key))
-        option["settings"][key] = limits
-        option["labels"][key] = _text(spec.get("label"), 40) or key.replace("_", " ").capitalize()
-    return option
+        found[key] = limits
+        labels[key] = _text(spec.get("label"), 40) or key.replace("_", " ").capitalize()
+    return found, labels
+
+
+def read_step(path, folder):
+    # type: (str, str) -> Dict[str, Any]
+    """A step of Adjust from an add-on, its .json in adjust/:
+
+        {"name": "posterise", "label": "Posterise", "code": "posterise.py",
+         "description": "what it does, one line",
+         "settings": {"levels": {"default": 0, "min": 0, "max": 16, "label": "Levels"}}}
+
+    The settings are as a sampling option's (read_settings); at their defaults the step must
+    change nothing, as Adjust's own steps do at neutral, and it is skipped there. "code" names
+    a .py beside it with apply(image, settings, ctx) -> image: float32 RGB, 0..1, H x W x 3,
+    the same size back; ctx holds "seed", "full" (the picture's full size) and "scale" (of the
+    copy worked on). Returns {"name", "label", "description", "code" (the .py's path),
+    "settings", "labels"}. Raises Refused."""
+    where = "adjust/" + os.path.basename(path)
+    try:
+        with io.open(path, encoding="utf-8-sig") as handle:
+            given = json.load(handle)
+    except (IOError, OSError, ValueError):
+        raise Refused("%s is not JSON that can be read." % where)
+    if not isinstance(given, dict):
+        raise Refused("%s is not a JSON object." % where)
+    name = given.get("name")
+    if not isinstance(name, str) or not OPTION.match(name):
+        raise Refused("%s: its name must be 1 to 40 small Latin letters, digits and dashes." % where)
+    code = given.get("code")
+    if not isinstance(code, str) or os.path.basename(code) != code or not code.endswith(CODE):
+        raise Refused("%s: \"code\" is the name of a .py beside it." % where)
+    if not os.path.isfile(os.path.join(folder, "adjust", code)):
+        raise Refused("%s: its code %s is not there." % (where, code))
+    settings, labels = read_settings(given.get("settings", {}), where)
+    return {"name": name, "label": _text(given.get("label"), 40) or name, "description": _text(given.get("description"), 200),
+            "code": os.path.join(folder, "adjust", code), "settings": settings, "labels": labels}
 
 
 def code_hash(folder):
     # type: (str) -> str
-    """A hash of an add-on's code files, names and contents: what trusting it trusts."""
+    """A hash of an add-on's code files, names and contents: what trusting it trusts. The
+    sampling code by its name alone, as before steps of Adjust came, so an add-on trusted then
+    is trusted still; Adjust's code by adjust/ and its name."""
     digest = hashlib.sha256()
-    place = os.path.join(folder, "sampling")
-    for name in sorted(os.listdir(place)) if os.path.isdir(place) else []:
-        if name.lower().endswith(CODE):
-            digest.update(name.encode("utf-8") + b"\0")
-            with open(os.path.join(place, name), "rb") as handle:
-                digest.update(handle.read())
-            digest.update(b"\0")
+    for kind, prefix in (("sampling", ""), ("adjust", "adjust/")):
+        place = os.path.join(folder, kind)
+        for name in sorted(os.listdir(place)) if os.path.isdir(place) else []:
+            if name.lower().endswith(CODE):
+                digest.update((prefix + name).encode("utf-8") + b"\0")
+                with open(os.path.join(place, name), "rb") as handle:
+                    digest.update(handle.read())
+                digest.update(b"\0")
     return digest.hexdigest()
 
 
@@ -318,10 +366,11 @@ def node_fits(option, inputs):
 _CODE = {}  # type: Dict[str, Tuple[str, Any]]
 
 
-def load_code(path, addon_id):
-    # type: (str, str) -> Callable[..., Any]
-    """The patch() of an add-on's .py, the file run once while it stays the same. The caller has
-    made sure it is trusted. Raises what the code raises, or Refused when there is no patch()."""
+def load_code(path, addon_id, wanted="patch"):
+    # type: (str, str, str) -> Callable[..., Any]
+    """The function `wanted` (patch() of sampling, apply() of Adjust) of an add-on's .py, the
+    file run once while it stays the same. The caller has made sure it is trusted. Raises what
+    the code raises, or Refused when there is no such function."""
     import importlib.util
 
     with open(path, "rb") as handle:
@@ -329,16 +378,18 @@ def load_code(path, addon_id):
     cached = _CODE.get(path)
     if cached is None or cached[0] != digest:
         stem = re.sub(r"[^a-z0-9_]", "_", os.path.splitext(os.path.basename(path))[0].lower())
-        name = "nyxaddon_%s_%s" % (addon_id.replace("-", "_"), stem)
+        kind = os.path.basename(os.path.dirname(path))
+        name = "nyxaddon_%s_%s_%s" % (addon_id.replace("-", "_"), kind, stem)
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)  # type: ignore[union-attr]
         cached = (digest, module)
         _CODE[path] = cached
-    patch = getattr(cached[1], "patch", None)
-    if not callable(patch):
-        raise Refused("sampling/%s has no patch(model, settings, ctx)." % os.path.basename(path))
-    return patch
+    found = getattr(cached[1], wanted, None)
+    if not callable(found):
+        shape = "patch(model, settings, ctx)" if wanted == "patch" else "apply(image, settings, ctx)"
+        raise Refused("%s/%s has no %s." % (os.path.basename(os.path.dirname(path)), os.path.basename(path), shape))
+    return found
 
 
 def check(folder):
@@ -384,14 +435,18 @@ def check(folder):
     for path in found["recipes"]:
         if read_recipe(path) is None:
             raise Refused("recipes/%s is not a recipe." % os.path.basename(path))
-    code = [path for path in found["sampling"] if path.lower().endswith(CODE)]
-    if code and not manifest["code"]:
-        raise Refused("It has code (sampling/%s), but its manifest does not say so (\"permissions\": [\"code\"])."
-                      % os.path.basename(code[0]))
+    for kind in ("sampling", "adjust"):
+        code = [path for path in found[kind] if path.lower().endswith(CODE)]
+        if code and not manifest["code"]:
+            raise Refused("It has code (%s/%s), but its manifest does not say so (\"permissions\": [\"code\"])."
+                          % (kind, os.path.basename(code[0])))
     options = [read_option(path, folder) for path in found["sampling"] if not path.lower().endswith(CODE)]
     names = [option["name"] for option in options]
     if len(set(names)) != len(names):
         raise Refused("Two of its sampling options have one name.")
+    steps = [read_step(path, folder) for path in found["adjust"] if not path.lower().endswith(CODE)]
+    if len(set(step["name"] for step in steps)) != len(steps):
+        raise Refused("Two of its steps of Adjust have one name.")
     templates = 0
     for path in found["mockups"]:
         if path.lower().endswith(".json"):
@@ -412,7 +467,7 @@ def check(folder):
             raise Refused("locales/%s is not a translation: it has no code or no text." % os.path.basename(path))
     return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(theme_files), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
-                                    "sampling": len(options), "mockups": templates, "setups": len(found["setups"])})
+                                    "sampling": len(options), "adjust": len(steps), "mockups": templates, "setups": len(found["setups"])})
 
 
 def read_recipe(path):
@@ -591,6 +646,27 @@ class Addons(object):
                 entry["options"] = [read_option(os.path.join(place, name), folder) for name in sorted(os.listdir(place))
                                     if name.lower().endswith(".json") and not _linked(os.path.join(place, name))]
                 entry["trusted"] = entry["code"] and self.trusted(addon_id)
+            except Refused as error:
+                entry["error"] = str(error)
+            found.append(entry)
+        return found
+
+    def adjust(self):
+        # type: () -> List[Dict[str, Any]]
+        """The steps of Adjust of the add-ons that are on: {"addon" (id), "label" (its name),
+        "steps" (read_step each), "trusted"} per add-on; "error" instead when they cannot be
+        read. Every step is code, so it runs only when "trusted"."""
+        found = []
+        for addon_id in self.on():
+            folder = os.path.join(self.folder, addon_id)
+            place = os.path.join(folder, "adjust")
+            if not os.path.isdir(place) or _linked(place):
+                continue
+            entry = {"addon": addon_id, "label": self._name(addon_id), "steps": [], "trusted": False}  # type: Dict[str, Any]
+            try:
+                entry["steps"] = [read_step(os.path.join(place, name), folder) for name in sorted(os.listdir(place))
+                                  if name.lower().endswith(".json") and not _linked(os.path.join(place, name))]
+                entry["trusted"] = read_manifest(folder)["code"] and self.trusted(addon_id)
             except Refused as error:
                 entry["error"] = str(error)
             found.append(entry)

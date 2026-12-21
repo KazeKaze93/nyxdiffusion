@@ -43,8 +43,12 @@ The canonical order (slot, step, the iteration that builds it):
     72  vignette                                               18
     80  aberration     chromatic aberration                    19
     81  grain                                                  18
-    90  dither         not a step: render's last stage, from   19
+    90  steps of add-ons (addon:<id>:<name>), in the order the stack has them: set_added()
+        dither         not a step: render's last stage, from   19
                        the picture's seed
+
+A step of an add-on that is not here (its add-on off, gone or not trusted) is left out of the
+stack when it is checked, not refused: a look made with it still puts on the rest.
 
 numpy, scipy, OpenCV and Pillow only. Nothing of a host.
 """
@@ -1352,6 +1356,69 @@ def _apply_parts(image, parts, ctx):
     return out
 
 
+# ------------------------------------------------------------ steps of add-ons
+
+ADDED_SLOT = 90
+ADDED_PREFIX = "addon:"
+
+
+def _clean_added(title, settings, labels):
+    # type: (str, Dict[str, Any], Dict[str, str]) -> Callable[[Dict[str, Any]], Dict[str, Any]]
+    def clean(given):
+        _only(given, tuple(settings), title)
+        out = {}
+        for key, (default, low, high) in settings.items():
+            label = labels.get(key, key)
+            if key not in given:
+                out[key] = default
+            elif isinstance(default, bool):
+                if not isinstance(given[key], bool):
+                    raise Refused("%s is on or off." % label)
+                out[key] = given[key]
+            elif isinstance(default, str):
+                if given[key] not in low:
+                    raise Refused("%s is one of %s." % (label, ", ".join(low)))
+                out[key] = given[key]
+            else:
+                out[key] = _number(given, key, label, low, high, default, whole=isinstance(default, int))
+        return out
+    return clean
+
+
+def _apply_added(title, code):
+    # type: (str, Callable[..., Any]) -> Callable[..., np.ndarray]
+    def apply_it(image, settings, ctx):
+        try:
+            made = code(image.copy(), dict(settings), dict(ctx))
+        except Exception as error:
+            raise Refused("%s (of an add-on) failed: %s" % (title, error))
+        made = np.asarray(made) if made is not None else None
+        if made is None or made.shape != image.shape:
+            raise Refused("%s (of an add-on) gave back no picture of the same size." % title)
+        return np.nan_to_num(made.astype(np.float32, copy=False))
+    return apply_it
+
+
+def set_added(steps):
+    # type: (Dict[str, Dict[str, Any]]) -> None
+    """The steps of the add-ons that are on, as the engine loaded them: {"<id>:<name>": {"label",
+    "settings" (read_settings), "labels", "apply" (the add-on's own)}}; those set before go."""
+    for name in [name for name in OPS if name.startswith(ADDED_PREFIX)]:
+        del OPS[name]
+    for key, step in steps.items():
+        defaults = dict((field, limits[0]) for field, limits in step["settings"].items())
+        register(ADDED_PREFIX + key, ADDED_SLOT, step["label"], tuple(step["settings"]),
+                 _clean_added(step["label"], step["settings"], step["labels"]),
+                 _apply_added(step["label"], step["apply"]),
+                 lambda settings, defaults=defaults: all(settings.get(key) == value for key, value in defaults.items()))
+
+
+def added_steps(stack):
+    # type: (Dict[str, Any]) -> List[Dict[str, Any]]
+    """The steps of add-ons in a checked stack that are on and change something."""
+    return [step for step in stack["steps"] if step["op"].startswith(ADDED_PREFIX) and step["on"] and not step_neutral(step)]
+
+
 # ------------------------------------------------------------ the stack
 
 def empty():
@@ -1386,6 +1453,8 @@ def clean_stack(given):
         step = _dict(step, "A step")
         name = step.get("op")
         op = OPS.get(name) if isinstance(name, str) else None
+        if op is None and isinstance(name, str) and name.startswith(ADDED_PREFIX):
+            continue  # its add-on is not here: the rest of the stack still holds
         if op is None:
             raise Refused('Adjust has no step called "%s".' % name)
         if name in seen:
@@ -1396,6 +1465,9 @@ def clean_stack(given):
             raise Refused("A step is on or off.")
         settings = op.clean(dict((key, value) for key, value in step.items() if key not in ("op", "on")))
         clean_steps.append(dict(settings, op=name, on=on))
+    # The steps of add-ons come after every step of Adjust's own, in the order they were given.
+    clean_steps = ([step for step in clean_steps if not step["op"].startswith(ADDED_PREFIX)]
+                   + [step for step in clean_steps if step["op"].startswith(ADDED_PREFIX)])
     return {"v": VERSION, "steps": clean_steps, "parts": [_clean_part(part) for part in parts]}
 
 

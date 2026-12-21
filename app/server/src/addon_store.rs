@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::addons::{linked, text, API, ID, MANIFEST, MAX_MANIFEST, STATE};
 use crate::py;
 
-const KINDS: [(&str, &[&str]); 11] = [
+const KINDS: [(&str, &[&str]); 12] = [
     ("cards", &[".csv"]),
     ("luts", &[".cube"]),
     ("fonts", &[".ttf", ".otf", ".ttc"]),
@@ -24,6 +24,7 @@ const KINDS: [(&str, &[&str]); 11] = [
     ("recipes", &[".json"]),
     ("setups", &[".json"]),
     ("sampling", &[".json", ".py"]),
+    ("adjust", &[".json", ".py"]),
     ("wildcards", &[".txt"]),
     ("mockups", &[".json", ".png", ".jpg", ".jpeg", ".webp"]),
     ("themes", &[".json", ".wav", ".ogg", ".mp3", ".flac"]), // a theme and the sounds it brings
@@ -258,17 +259,25 @@ fn read_option(path: &Path, folder: &Path) -> Result<String, Said> {
             return refused(format!("{place}: its code {code} is not there."));
         }
     }
+    read_settings(given.get("settings"), &place)?;
+    Ok(name)
+}
+
+/// `read_settings`: the settings of a sampling option or a step of Adjust, with their labels.
+fn read_settings(given: Option<&Value>, place: &str) -> Result<Vec<(String, String, crate::adjust::Setting)>, Said> {
+    use crate::adjust::Setting;
     let empty = json!({});
-    let settings = given.get("settings").unwrap_or(&empty);
+    let settings = given.unwrap_or(&empty);
     let Some(settings) = settings.as_object().filter(|settings| settings.len() <= MAX_SETTINGS) else {
         return refused(format!("{place}: \"settings\" is an object of at most {MAX_SETTINGS} settings."));
     };
+    let mut found = Vec::new();
     for (key, spec) in settings {
         let Some(spec) = spec.as_object().filter(|spec| py::matches(setting_name(), key) && spec.contains_key("default")) else {
             return refused(format!("{place}: the setting {} needs a name of small letters, digits and _, and a default.", text(Some(&json!(key)), 40)));
         };
-        match &spec["default"] {
-            Value::Bool(_) => {}
+        let setting = match &spec["default"] {
+            Value::Bool(on) => Setting::Flag(*on),
             Value::String(default) => {
                 let fits = match spec.get("choices") {
                     Some(Value::Array(choices)) => {
@@ -282,37 +291,79 @@ fn read_option(path: &Path, folder: &Path) -> Result<String, Said> {
                 if !fits {
                     return refused(format!("{place}: the setting {key} is a choice: its choices must hold its default."));
                 }
+                let choices = spec["choices"].as_array().map(|choices| choices.iter().filter_map(|one| one.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                Setting::Choice(default.clone(), choices)
             }
             default => {
-                let fits = match (number(Some(default)), number(spec.get("min")), number(spec.get("max"))) {
-                    (Some(value), Some(low), Some(high)) => low <= value && value <= high,
-                    _ => false,
+                let (low, high) = match (number(Some(default)), number(spec.get("min")), number(spec.get("max"))) {
+                    (Some(value), Some(low), Some(high)) if low <= value && value <= high => (low, high),
+                    _ => {
+                        return refused(format!(
+                            "{place}: the setting {key} is a number with min <= default <= max, a true or false, or a choice."
+                        ))
+                    }
                 };
-                if !fits {
-                    return refused(format!(
-                        "{place}: the setting {key} is a number with min <= default <= max, a true or false, or a choice."
-                    ));
-                }
+                let integer = |value: Option<&Value>| value.is_some_and(|value| value.is_i64() || value.is_u64());
+                let whole = integer(Some(default)) && integer(spec.get("min")) && integer(spec.get("max"));
+                let default = if whole { default.clone() } else { json!(number(Some(default)).unwrap_or(0.0)) };
+                Setting::Number { default, low, high, whole }
             }
-        }
+        };
+        let label = match text(spec.get("label"), 40) {
+            given if !given.is_empty() => given,
+            _ => {
+                let plain = key.replace('_', " ");
+                let mut letters = plain.chars();
+                letters.next().map(|first| first.to_uppercase().chain(letters.flat_map(char::to_lowercase)).collect()).unwrap_or_default()
+            }
+        };
+        found.push((key.clone(), label, setting));
     }
-    Ok(name)
+    Ok(found)
 }
 
-/// `code_hash`: a hash of an add-on's code files, names and contents.
+/// `read_step`: a step of Adjust from an add-on's adjust/<name>.json, as the server holds it
+/// (`op` is `addon:<id>:<name>`), or why it is refused.
+pub fn read_step(path: &Path, folder: &Path, id: &str) -> Result<crate::adjust::AddedStep, Said> {
+    let place = format!("adjust/{}", base(path));
+    let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
+    let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
+    let name = match given.get("name") {
+        Some(Value::String(name)) if py::matches(option_name(), name) => name.clone(),
+        _ => return refused(format!("{place}: its name must be 1 to 40 small Latin letters, digits and dashes.")),
+    };
+    let code = given.get("code").and_then(Value::as_str).unwrap_or("");
+    if given.get("code").and_then(Value::as_str).is_none() || not_a_bare_name(code) || !code.ends_with(CODE) {
+        return refused(format!("{place}: \"code\" is the name of a .py beside it."));
+    }
+    if !folder.join("adjust").join(code).is_file() {
+        return refused(format!("{place}: its code {code} is not there."));
+    }
+    let settings = read_settings(given.get("settings"), &place)?;
+    let label = match text(given.get("label"), 40) {
+        label if !label.is_empty() => label,
+        _ => name.clone(),
+    };
+    Ok(crate::adjust::AddedStep { op: format!("{}{id}:{name}", crate::adjust::ADDED_PREFIX), label, settings })
+}
+
+/// `code_hash`: a hash of an add-on's code files, names and contents. The sampling code by its
+/// name alone, as before steps of Adjust came; Adjust's code by adjust/ and its name.
 pub fn code_hash(folder: &Path) -> String {
     let mut digest = Sha256::new();
-    let place = folder.join("sampling");
-    let mut names: Vec<String> = std::fs::read_dir(&place)
-        .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect())
-        .unwrap_or_default();
-    names.sort();
-    for name in names {
-        if name.to_lowercase().ends_with(CODE) {
-            digest.update(name.as_bytes());
-            digest.update(b"\0");
-            digest.update(std::fs::read(place.join(&name)).unwrap_or_default());
-            digest.update(b"\0");
+    for (kind, prefix) in [("sampling", ""), ("adjust", "adjust/")] {
+        let place = folder.join(kind);
+        let mut names: Vec<String> = std::fs::read_dir(&place)
+            .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        names.sort();
+        for name in names {
+            if name.to_lowercase().ends_with(CODE) {
+                digest.update(format!("{prefix}{name}").as_bytes());
+                digest.update(b"\0");
+                digest.update(std::fs::read(place.join(&name)).unwrap_or_default());
+                digest.update(b"\0");
+            }
         }
     }
     digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
@@ -488,13 +539,15 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
             return refused(format!("recipes/{} is not a recipe.", base(path)));
         }
     }
-    let code_files: Vec<&PathBuf> = found["sampling"].iter().filter(|path| base(path).to_lowercase().ends_with(CODE)).collect();
-    if let Some(first) = code_files.first() {
-        if manifest.get("code") != Some(&json!(true)) {
-            return refused(format!(
-                "It has code (sampling/{}), but its manifest does not say so (\"permissions\": [\"code\"]).",
-                base(first)
-            ));
+    for kind in ["sampling", "adjust"] {
+        let code_files: Vec<&PathBuf> = found[kind].iter().filter(|path| base(path).to_lowercase().ends_with(CODE)).collect();
+        if let Some(first) = code_files.first() {
+            if manifest.get("code") != Some(&json!(true)) {
+                return refused(format!(
+                    "It has code ({kind}/{}), but its manifest does not say so (\"permissions\": [\"code\"]).",
+                    base(first)
+                ));
+            }
         }
     }
     let mut names = Vec::new();
@@ -504,6 +557,14 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     let unique: std::collections::HashSet<&String> = names.iter().collect();
     if unique.len() != names.len() {
         return refused("Two of its sampling options have one name.");
+    }
+    let id = manifest.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut steps = Vec::new();
+    for path in found["adjust"].iter().filter(|path| !base(path).to_lowercase().ends_with(CODE)) {
+        steps.push(read_step(path, folder, &id)?.op);
+    }
+    if steps.iter().collect::<std::collections::HashSet<_>>().len() != steps.len() {
+        return refused("Two of its steps of Adjust have one name.");
     }
     let mut templates = 0;
     for path in found["mockups"].iter().filter(|path| base(path).to_lowercase().ends_with(".json")) {
@@ -530,7 +591,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     manifest.insert(
         "contents".into(),
         json!({"locales": count("locales"), "themes": theme_files.len(), "packs": count("cards"), "cards": cards, "luts": count("luts"),
-               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "mockups": templates,
+               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "adjust": steps.len(), "mockups": templates,
                "setups": count("setups")}),
     );
     Ok(manifest)
@@ -689,6 +750,32 @@ impl Store {
 
     fn trusted(&self, id: &str) -> bool {
         self.state()["trusted"].get(id).and_then(Value::as_str) == Some(code_hash(&self.folder.join(id)).as_str())
+    }
+
+    /// The steps of Adjust of the add-ons that are on and whose code is trusted as it is now
+    /// (`Addons.adjust` in addons.py); an add-on whose steps cannot be read gives none.
+    pub fn adjust_steps(&self) -> Vec<crate::adjust::AddedStep> {
+        let mut found = Vec::new();
+        for id in self.on() {
+            let folder = self.folder.join(&id);
+            let place = folder.join("adjust");
+            if !place.is_dir() || linked(&place) || !self.trusted(&id) || read_manifest(&folder).ok().and_then(|manifest| manifest.get("code").cloned()) != Some(json!(true)) {
+                continue;
+            }
+            let mut names: Vec<String> = std::fs::read_dir(&place)
+                .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            names.sort();
+            let read: Result<Vec<_>, Said> = names
+                .iter()
+                .filter(|name| name.to_lowercase().ends_with(".json") && !linked(&place.join(name)))
+                .map(|name| read_step(&place.join(name), &folder, &id))
+                .collect();
+            if let Ok(steps) = read {
+                found.extend(steps);
+            }
+        }
+        found
     }
 
     /// `list`: every add-on here with what is in it and whether it is on; one that cannot be
