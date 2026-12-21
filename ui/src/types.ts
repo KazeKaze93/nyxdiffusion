@@ -542,7 +542,30 @@ export interface AdjustAddonStep {
   description: string
   /** The add-on's name. */
   addon: string
-  fields: { key: string; label: string; kind: 'number' | 'bool' | 'choice'; default: number | boolean | string; min?: number; max?: number; whole?: boolean; choices?: string[] }[]
+  fields: AddonField[]
+}
+
+/** A setting of a step or a tool an add-on brings. */
+export type AddonField = { key: string; label: string; kind: 'number' | 'bool' | 'choice'; default: number | boolean | string; min?: number; max?: number; whole?: boolean; choices?: string[] }
+
+/** A tool of Fix an add-on brings (add-ons, stage 4), as the engine says of it. */
+export interface FixAddonTool {
+  /** `addon:<add-on id>:<name>`: its place in Fix, and what POST /fix/addon is told. */
+  tool: `addon:${string}`
+  label: string
+  description: string
+  /** The add-on's name. */
+  addon: string
+  /** One of a few signs (brush, wand, sparkles, palette, scissors, layers, sun, droplet, grid,
+   * shapes), or '' for the sign of an add-on. */
+  icon: string
+  /** It takes a spot painted with the brush. */
+  mask: boolean
+  /** It takes words. */
+  words: boolean
+  /** It runs a pass of the model. */
+  model: boolean
+  fields: AddonField[]
 }
 
 export interface Options {
@@ -641,6 +664,8 @@ export interface Options {
   sampling?: SamplingOption[]
   /** The steps of Adjust the add-ons that are on bring (add-ons, stage 3). */
   adjustAddons?: AdjustAddonStep[]
+  /** The tools of Fix the add-ons that are on bring (add-ons, stage 4). */
+  fixAddons?: FixAddonTool[]
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -970,7 +995,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'video_smooth' | 'portrait' | 'audio' | 'mesh'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'video_smooth' | 'portrait' | 'audio' | 'mesh' | 'addon_tool'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */
@@ -1268,7 +1293,7 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; adjust?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; adjust?: number; fix?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
   /** It runs code of its own in the engine (its sampling options, its steps of Adjust). */
   code: boolean
   /** Its code, as it is now, was trusted. */

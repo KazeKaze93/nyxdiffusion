@@ -1688,7 +1688,6 @@
   "It has a file an add-on may not have: {0}. Add-ons hold data only: packs, LUTs, fonts, looks and recipes in their folders.": "它包含附加组件不允许有的文件：{0}。附加组件只能包含数据：放在各自文件夹中的卡包、LUT、字体、色调方案和配方。",
   "It has a file outside its own folder ({0}).": "它有文件位于自身文件夹之外（{0}）。",
   "It has a link in it ({0}): links are not taken.": "它包含链接（{0}）：不接受链接。",
-  "It has code ({0}/{1}), but its manifest does not say so (\"permissions\": [\"code\"]).": "它包含代码（{0}/{1}），但清单中没有声明（\"permissions\": [\"code\"]）。",
   "It has no picture yet": "还没有图片",
   "It is {0}, not for the model of the next sheet.": "它是 {0} 的，不适合下一组的模型。",
   "It is made for a newer NyxDiffusion (add-on api {0}; this one has {1}).": "此附加组件适用于更高版本的 NyxDiffusion（附加组件 API {0}，当前为 {1}）。",
@@ -4389,8 +4388,23 @@
   "Two of its steps of Adjust have one name.": "它有两个调整步骤同名。",
   "step of Adjust": "调整步骤",
   "steps of Adjust": "调整步骤",
+  "{0} · {1} {1|variant|variants}": "{0} · {1} 个变体",
+  "{0} has variants you have not kept": "“{0}”有尚未保留的变体",
+  "Add-on": "附加组件",
+  "changed": "修改",
+  "Clear the spot": "清除涂抹",
+  "It runs the model: the engine must be running.": "它会运行模型：引擎必须在运行。",
+  "Paint over the spot the tool should work on": "涂抹工具要处理的地方",
+  "This tool’s add-on is not on any more.": "此工具的附加组件已不再开启。",
+  "Tool of an add-on": "附加组件的工具",
+  "Two of its tools of Fix have one name.": "它有两个修复工具同名。",
+  "What the tool is told to draw or do": "告诉工具要画什么或做什么",
+  "tool of Fix": "修复工具",
+  "tools of Fix": "修复工具",
+  "It has code ({0}/{1}), but its manifest does not say so (\"permissions\": [\"code\"]).": "它包含代码（{0}/{1}），但清单中没有声明（\"permissions\": [\"code\"]）。",
   "A step of an add-on is not here any more: switch the add-on on again.": "附加组件的某个步骤已不存在：请重新启用该附加组件。",
   "The picture for the steps of add-ons could not be read.": "无法读取附加组件步骤所用的图片。",
-  "The steps of add-ons could not be read.": "无法读取附加组件的步骤。"
+  "The steps of add-ons could not be read.": "无法读取附加组件的步骤。",
+  "That tool of an add-on is not here any more: switch the add-on on again.": "该附加组件的工具已不存在：请重新启用该附加组件。"
  }
 }
