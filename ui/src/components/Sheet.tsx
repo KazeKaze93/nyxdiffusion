@@ -21,6 +21,7 @@ import { onLabels, predictionWords } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { batchBlock, clearable, hiddenInUse, requestBlock, sendable, useStore, type TileSize } from '@/store'
 import { REQUEST_GRID, arranged, columnsOf } from '@/lib/layout'
 import type { Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
@@ -521,7 +522,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         <Labeled label={t('Words')} aside={<ClearButton />}>
           {(id) => (
             <TagDrop>
-              <textarea
+              <WordsField
                 id={id}
                 rows={6}
                 autoFocus
@@ -529,7 +530,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
                 value={request.prompt}
                 spellCheck={false}
                 placeholder={t('What the pictures should show')}
-                onChange={(event) => setRequest({ prompt: event.target.value })}
+                onChange={(text) => setRequest({ prompt: text })}
                 // A LoRA tag typed or pasted here becomes a chip when the field is left.
                 onBlur={() => useStore.getState().takeTags()}
                 onKeyDown={onKey}
@@ -561,13 +562,13 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     negative: (
       <Labeled label={t('Negative')}>
         {(id) => (
-          <textarea
+          <WordsField
             id={id}
             rows={3}
             className={AREA}
             value={request.negative}
             spellCheck={false}
-            onChange={(event) => setRequest({ negative: event.target.value })}
+            onChange={(text) => setRequest({ negative: text })}
             onKeyDown={onKey}
           />
         )}

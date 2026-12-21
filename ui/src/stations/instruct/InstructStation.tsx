@@ -4,10 +4,11 @@ import { FittedPicture } from '@/components/FittedPicture'
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Field, Select, Textarea } from '@/components/ui/controls'
+import { Field, Select, TEXTAREA } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
@@ -202,13 +203,13 @@ export function InstructStation() {
       </div>
       <aside aria-label={t('Change')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
         <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
-          <Textarea
+          <WordsField className={TEXTAREA}
             aria-label={t('What to change')}
             rows={4}
             value={words}
             spellCheck={false}
             placeholder={t('e.g. {0}', t('make it night, with the street lamps on'))}
-            onChange={(event) => setWords(event.target.value)}
+            onChange={(text) => setWords(text)}
           />
         </Field>
         <div className="flex flex-wrap gap-1">

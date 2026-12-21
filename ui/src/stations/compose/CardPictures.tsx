@@ -9,6 +9,7 @@ import { pictureFrom, shortModel } from '@/components/CardMark'
 import { counted, DISABLED, roughly } from '@/components/Shell'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
+import { WordsField } from '@/components/WordsField'
 import { useStore } from '@/store'
 import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
 import { t } from '@/lib/i18n'
@@ -486,7 +487,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 </div>
               )}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Base words · each card is added to these alone')}<textarea rows={2} className={AREA} value={base} maxLength={2000} onChange={(event) => setBase(event.target.value)} />
+                {t('Base words · each card is added to these alone')}<WordsField rows={2} className={AREA} value={base} maxLength={2000} onChange={(text) => setBase(text)} />
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {t('Held back')}<input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
