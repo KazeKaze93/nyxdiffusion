@@ -781,6 +781,8 @@ export interface Picture {
     enlarged?: { from: string; scale: number; model: string }
     /** A film with frames put between its frames: from which film, how many times, slowed or not, with which model. */
     smoothed?: { from: string; times: number; slow: boolean; model: string }
+    /** A film made by Fix's Face: the picture (and its version) whose face moves as the film's does. */
+    portrait?: { picture: string; source: string; film: string; strength: number }
   }
   picked: boolean
   rejected: boolean
@@ -955,7 +957,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'video_smooth' | 'audio' | 'mesh'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'video_smooth' | 'portrait' | 'audio' | 'mesh'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

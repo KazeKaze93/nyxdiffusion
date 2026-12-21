@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -1251,6 +1251,8 @@ class Works(object):
             return self._run_video_upscale(job)
         if job.kind == "video_smooth":
             return self._run_video_smooth(job)
+        if job.kind == "portrait":
+            return self._run_portrait(job)
         if job.kind == "audio":
             return self._run_audio(job)
         if job.kind == "mesh":
@@ -3539,6 +3541,75 @@ class Works(object):
         job.pictures.append(added["id"])
         job.done += 1
 
+    # ------------------------------------------------------------ Fix's Face (nyxdiffusion.portrait)
+
+    def answer_portrait_state(self, _query=None):
+        """Whether a face can be moved here: {"missing": what is still needed, in words, or ""}."""
+        return 200, {"missing": self.host.portrait_missing()}
+
+    def answer_portrait(self, body):
+        """The face of a picture moved as the face of a film moves: body is {"id", "source",
+        "film", "strength", "sound"} (portrait.clean). Kept as a film on a sheet of its own; the
+        Video station shows it."""
+        request = portrait.clean(body)
+        if self.library.get(request["source"]) is None or not self.library.path(request["source"]):
+            return 404, {"error": "That picture is not in the library."}
+        if self.library.get(request["film"]) is None or self.library.video_path(request["film"]) is None:
+            return 404, {"error": "Choose a film of a face."}
+        missing = self.host.portrait_missing()
+        if missing:
+            return 400, {"error": missing}
+        request.update(sheet=uuid.uuid4().hex, label="Moving the face")
+        return 200, {"job": self.queue.submit("portrait", request, 1), "sheet": request["sheet"]}
+
+    def answer_portrait_film(self, data, query):
+        """A film from outside (the body; query["name"], its file's name) kept as a film of the
+        library on a sheet of its own, to move faces by: its first portrait.MOST_SECONDS."""
+        if not data:
+            return 400, {"error": "That file is empty."}
+        name = str((query or {}).get("name") or "")[:200]
+        source = os.path.join(self.library.images, "%s.taking" % uuid.uuid4().hex)
+        made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+        try:
+            with open(source, "wb") as kept:
+                kept.write(data)
+            try:
+                about = video.taken_in(source, made, portrait.MOST_SECONDS)
+            except ValueError as error:
+                return 400, {"error": str(error)}
+            words = os.path.splitext(os.path.basename(name))[0]
+            params = {"prompt": words, "imported": name, "width": about["cover"].width, "height": about["cover"].height}
+            film = self.library.add_video(made, about.pop("cover"), params, uuid.uuid4().hex, about)
+        finally:
+            for path in (source, made):
+                if os.path.exists(path):
+                    os.remove(path)
+        return 200, {"film": film}
+
+    def _run_portrait(self, job):
+        # type: (Job) -> None
+        request = job.request
+        picture = self.library.path(request["source"])
+        film = self.library.video_path(request["film"])
+        if not picture or film is None:
+            raise RuntimeError("That picture or film is not in the library.")
+        made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+        try:
+            done = self.host.portrait_video(request, picture, film, made, lambda: job.stop)
+            if done is None or job.stop:
+                return
+            params = {"prompt": "", "width": done["cover"].width, "height": done["cover"].height,
+                      "portrait": {"picture": request["id"], "source": request["source"], "film": request["film"],
+                                   "strength": request["strength"]}}
+            about = {"frames": done["frames"], "fps": done["fps"], "sound": bool(done.get("sound")),
+                     "seconds": video.seconds_of(done["frames"], done["fps"])}
+            added = self.library.add_video(made, done["cover"], params, request["sheet"], about)
+        finally:
+            if os.path.exists(made):
+                os.remove(made)
+        job.pictures.append(added["id"])
+        job.done += 1
+
     def video_file(self, picture_id):
         """(file, type, caching) of a film of the library, for its player; None when there is none.
         Both servers answer a Range header from a file, so the player can seek."""
@@ -4621,6 +4692,9 @@ def routes(works, tools):
         ("POST", "/video/sound", "json", works.answer_video_sound),
         ("POST", "/video/upscale", "json", works.answer_video_upscale),
         ("POST", "/video/smooth", "json", works.answer_video_smooth),
+        ("GET", "/portrait", "json", works.answer_portrait_state),
+        ("POST", "/portrait", "json", works.answer_portrait),
+        ("POST", "/portrait/film", "bytes", works.answer_portrait_film),
         ("POST", "/audio", "json", works.answer_audio),
         ("POST", "/mesh", "json", works.answer_mesh),
     ]

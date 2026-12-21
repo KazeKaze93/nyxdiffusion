@@ -568,6 +568,12 @@ export const api = {
   videoSound: (id: string, sound: string) => post<{ film: Picture }>('/video/sound', { id, sound }),
   enlargeVideo: (id: string, scale: number) => post<{ job: Job; sheet: string }>('/video/upscale', { id, scale }),
   smoothVideo: (id: string, times: number, slow: boolean) => post<{ job: Job; sheet: string }>('/video/smooth', { id, times, slow }),
+  /** Fix's Face: what it still needs here ("" when it can run), a film of a face from outside, a run. */
+  portraitState: () => get<{ missing: string }>('/portrait'),
+  addPortraitFilm: (file: Blob, name: string) =>
+    fetch(`${BASE}/portrait/film?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ film: Picture }>(response)),
+  makePortrait: (body: { id: string; source: string; film: string; strength: number; sound: boolean }) =>
+    post<{ job: Job; sheet: string }>('/portrait', body),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
   /** A sound file of one's own (or a film's sound) kept as a sound of the library, on a sheet of its own. */
   addSound: (file: Blob, name: string) =>
