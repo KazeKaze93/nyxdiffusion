@@ -46,8 +46,11 @@ pub struct View {
     /// Whether it has looked at least once in this run.
     pub checked: bool,
     pub found: Option<Found>,
-    /// Why the last look or install failed, in the updater's words.
+    /// Why the last look or install failed, in the updater's words: shown only under Details.
     pub error: String,
+    /// What kind of failure that was, for the page to say in plain words (`Trouble::code`);
+    /// empty when nothing failed.
+    pub trouble: String,
     pub installing: bool,
     /// Bytes of the installer downloaded, and of how many when the server says.
     pub done: u64,
@@ -70,6 +73,7 @@ impl Updates {
                 checked: false,
                 found: None,
                 error: String::new(),
+                trouble: String::new(),
                 installing: false,
                 done: 0,
                 total: None,
@@ -90,6 +94,53 @@ impl Updates {
 
     pub fn set_auto(&self, auto: bool) -> View {
         self.change(|view| view.auto = auto)
+    }
+}
+
+/// Why the updater failed, as the page says it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Trouble {
+    /// GitHub could not be reached: no connection, a proxy, a time-out.
+    Offline,
+    /// The release answered but could not be read (a broken `latest.json`, no build for this system).
+    Unreadable,
+    /// The installer's signature is not the author's: nothing was installed.
+    Signature,
+    /// Anything else (disk, the installer itself).
+    Other,
+}
+
+impl Trouble {
+    pub fn code(self) -> &'static str {
+        match self {
+            Trouble::Offline => "offline",
+            Trouble::Unreadable => "unreadable",
+            Trouble::Signature => "signature",
+            Trouble::Other => "other",
+        }
+    }
+}
+
+/// How a look for a new version ended, from the updater's answer: `Ok(None)` also when no release
+/// is published yet (GitHub answers 404, the updater calls it ReleaseNotFound): that is not a
+/// failure, there is simply nothing newer.
+pub fn looked<T>(answer: Result<Option<T>, tauri_plugin_updater::Error>) -> Result<Option<T>, (Trouble, String)> {
+    use tauri_plugin_updater::Error as E;
+    match answer {
+        Ok(found) => Ok(found),
+        Err(E::ReleaseNotFound) => Ok(None),
+        Err(error) => Err((trouble_of(&error), error.to_string())),
+    }
+}
+
+/// The kind of an updater error.
+pub fn trouble_of(error: &tauri_plugin_updater::Error) -> Trouble {
+    use tauri_plugin_updater::Error as E;
+    match error {
+        E::Reqwest(_) | E::Network(_) => Trouble::Offline,
+        E::Serialization(_) | E::Semver(_) | E::TargetNotFound(_) | E::TargetsNotFound(_) | E::UrlParse(_) => Trouble::Unreadable,
+        E::Minisign(_) | E::Base64(_) | E::SignatureUtf8(_) => Trouble::Signature,
+        _ => Trouble::Other,
     }
 }
 
@@ -136,14 +187,15 @@ pub async fn check(app: &AppHandle) -> View {
     updates.change(|view| {
         view.checking = true;
         view.error.clear();
+        view.trouble.clear();
     });
     let address = endpoint(std::env::var(ENDPOINT_VARIABLE).ok().as_deref());
     let asked = match app.updater_builder().endpoints(vec![address]) {
         Ok(builder) => match builder.build() {
-            Ok(updater) => updater.check().await.map_err(|error| error.to_string()),
-            Err(error) => Err(error.to_string()),
+            Ok(updater) => looked(updater.check().await),
+            Err(error) => Err((trouble_of(&error), error.to_string())),
         },
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err((trouble_of(&error), error.to_string())),
     };
     let (seen, update) = match asked {
         Ok(Some(update)) => (Ok(Some(found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string())))), Some(update)),
@@ -156,7 +208,10 @@ pub async fn check(app: &AppHandle) -> View {
         view.checked = true;
         match seen {
             Ok(found) => view.found = found,
-            Err(error) => view.error = error,
+            Err((trouble, error)) => {
+                view.trouble = trouble.code().into();
+                view.error = error;
+            }
         }
     })
 }
@@ -167,7 +222,10 @@ pub async fn check(app: &AppHandle) -> View {
 pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
     let updates = app.state::<Updates>();
     let Some(update) = updates.update.lock().unwrap().clone() else {
-        return updates.change(|view| view.error = "There is no new version to install: check for updates first.".into());
+        return updates.change(|view| {
+            view.trouble = Trouble::Other.code().into();
+            view.error = "There is no new version to install: check for updates first.".into();
+        });
     };
     if updates.view().installing {
         return updates.view();
@@ -177,6 +235,7 @@ pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
         view.done = 0;
         view.total = None;
         view.error.clear();
+        view.trouble.clear();
     });
     let handle = app.clone();
     let mut done = 0u64;
@@ -195,17 +254,18 @@ pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
     let result = match downloaded {
         Ok(bytes) => {
             before();
-            update.install(bytes).map_err(|error| error.to_string())
+            update.install(bytes).map_err(|error| (trouble_of(&error), error.to_string()))
         }
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err((trouble_of(&error), error.to_string())),
     };
     match result {
         Ok(()) => {
             // Where the installer does not end the app itself, it starts again here.
             app.restart();
         }
-        Err(error) => updates.change(|view| {
+        Err((trouble, error)) => updates.change(|view| {
             view.installing = false;
+            view.trouble = trouble.code().into();
             view.error = error;
         }),
     }
@@ -247,6 +307,29 @@ mod tests {
         assert!(cut.ends_with('…'));
         let exact = "a".repeat(NOTES_LONGEST);
         assert_eq!(found("1", Some(&exact), None).notes, exact);
+    }
+
+    #[test]
+    fn no_release_yet_is_nothing_newer_not_a_failure() {
+        use tauri_plugin_updater::Error as E;
+        assert_eq!(looked::<u8>(Err(E::ReleaseNotFound)), Ok(None));
+        assert_eq!(looked(Ok(Some(3u8))), Ok(Some(3)));
+        assert_eq!(looked::<u8>(Ok(None)), Ok(None));
+        let (trouble, said) = looked::<u8>(Err(E::Network("refused".into()))).unwrap_err();
+        assert_eq!((trouble, said.as_str()), (Trouble::Offline, "`refused`"));
+    }
+
+    #[test]
+    fn the_kinds_of_failure() {
+        use tauri_plugin_updater::Error as E;
+        let broken: serde_json::Error = serde_json::from_str::<u8>("x").unwrap_err();
+        assert_eq!(trouble_of(&E::Serialization(broken)), Trouble::Unreadable);
+        assert_eq!(trouble_of(&E::TargetNotFound("windows-x86_64".into())), Trouble::Unreadable);
+        assert_eq!(trouble_of(&E::SignatureUtf8("sig".into())), Trouble::Signature);
+        assert_eq!(trouble_of(&E::EmptyEndpoints), Trouble::Other);
+        assert_eq!(trouble_of(&E::Network("down".into())), Trouble::Offline);
+        let codes = [Trouble::Offline, Trouble::Unreadable, Trouble::Signature, Trouble::Other].map(Trouble::code);
+        assert_eq!(codes, ["offline", "unreadable", "signature", "other"]);
     }
 
     #[test]

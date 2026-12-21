@@ -16,6 +16,8 @@ export type UpdateView = {
   checked: boolean
   found: { version: string; notes: string; date: string } | null
   error: string
+  /** What kind of failure `error` is: offline, unreadable, signature, other; empty when none. */
+  trouble: string
   installing: boolean
   done: number
   total: number | null
@@ -32,6 +34,39 @@ export function desktopInvoke(): Invoke | undefined {
 export function downloaded(done: number, total: number | null) {
   const mb = (bytes: number) => (bytes / 1048576).toFixed(1)
   return total ? t('{0} of {1} MB', mb(done), mb(total)) : t('{0} MB', mb(done))
+}
+
+/** A failure in plain words; the updater's own words go under Details. */
+export function troubleSaid(trouble: string, installing: boolean) {
+  if (trouble === 'offline') return t('Could not reach GitHub. Check the connection and try again.')
+  if (trouble === 'unreadable') return t('The new version’s description could not be read. Try again later.')
+  if (trouble === 'signature') return t('The download is not signed by the author, so nothing was installed.')
+  return installing ? t('Could not install the new version.') : t('Could not check for a new version.')
+}
+
+/** What went wrong, with the updater's words folded under Details and a way to copy them. */
+function Trouble({ view, again }: { view: UpdateView; again: () => void }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div role="alert" className="flex flex-col gap-1.5">
+      <p className="text-xs text-destructive">{troubleSaid(view.trouble, view.trouble !== '' && !!view.found)}</p>
+      <div className="flex items-center gap-3">
+        <Button variant="outline" className="h-8 w-fit" onClick={again}>{t('Try again')}</Button>
+      </div>
+      <details className="text-xs text-muted-foreground">
+        <summary className="w-fit cursor-pointer select-none">{t('Details of the error')}</summary>
+        <div className="mt-1 flex items-start gap-2">
+          <code className="min-w-0 flex-1 break-words rounded bg-sunken px-2 py-1">{view.error}</code>
+          <Button
+            variant="outline"
+            className="h-7 w-fit shrink-0 px-2 text-xs"
+            onClick={() => void navigator.clipboard?.writeText(view.error).then(() => setCopied(true), () => undefined)}
+          >
+            {copied ? t('Copied') : t('Copy')}</Button>
+        </div>
+      </details>
+    </div>
+  )
 }
 
 export function UpdatesSection() {
@@ -77,7 +112,7 @@ export function UpdatesSection() {
     <div className="flex flex-col gap-5">
       <section className="flex max-w-md flex-col gap-2">
         <h3 className="text-sm font-medium">{t('Updates')}</h3>
-        <p className="text-xs">{t('This is NyxDiffusion {0}.', view.current)}</p>
+        <p className="text-xs">{t('Current version: {0}', view.current)}</p>
         {!view.can ? (
           <p className="text-xs text-muted-foreground">{t('This build cannot update itself: it was made without the key that new versions are checked by.')}</p>
         ) : (
@@ -100,7 +135,7 @@ export function UpdatesSection() {
                         : ''}
               </span>
             </div>
-            {view.error && <p className="text-xs text-destructive">{t('Could not update: {0}', view.error)}</p>}
+            {view.error && !view.checking && !view.installing && <Trouble view={view} again={() => void call(view.found ? 'update_install' : 'update_check')} />}
             {problem && <p className="text-xs text-destructive">{problem}</p>}
           </>
         )}
