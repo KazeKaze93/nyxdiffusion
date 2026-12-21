@@ -91,7 +91,7 @@ Not covered there: the shell's window and tray, the work of the real models, and
 
 ## Adding a model family
 
-A family is one entry of `FAMILIES` in `nyxdiffusion/comfy.py`: the tensors that tell it (`tell`), the words its text encoder and VAE files are found by, the CLIP type, the settings its form starts with, and its schedule when it has one of its own. `told_by()` reads only the header of the file. Add a test with a made-up header beside the ones in `tests/test_core.py`, and try a sheet, finishing and a repaint with a real model before listing the family in the README.
+A family is one entry of `FAMILIES` in `nyxdiffusion/comfy.py`: the tensors that tell it (`tell`), the words its text encoder and VAE files are found by, the CLIP type, the settings its form starts with, and its schedule when it has one of its own. Optional keys: `lacks`, tensors whose presence says it is another family (Ming-Image is Z-Image's tensors without `cap_pad_token`); `named`, settings for a file by a word in its name (`turbo`); `flux_shift`, the max and base shift of a flow shifted by the picture's size (ModelSamplingFlux). Families are tried in the order of `FAMILIES`, so one told by fewer tensors goes after the one it could be taken for. A family that changes pictures as words say goes into `EDIT_FAMILIES`, one that takes parts of the frame into `REGION_FAMILIES`, one with a shift of its own into `SHIFTS`. `told_by()` reads only the header of the file. Add a test with a made-up header beside the ones in `tests/test_core.py`, and try a sheet, finishing and a repaint with a real model before listing the family in the README.
 
 ## Adding a video family
 
