@@ -131,6 +131,28 @@ class CardPicturesTest(unittest.TestCase):
         self.assertEqual(os.path.basename(found.find("Lighting_Golden_Hour", path)), self.name_file)
         self.assertIsNone(found.find("Lighting_Candle", path))
 
+    def test_a_webui_pack_in_the_copy_finds_the_webuis_thumbnails(self):
+        # A pack copied from a WebUI's Style Grid lies in the copy's folder beside the ComfyUI
+        # ones; its thumbnails keep the names the WebUI gave them: webui/ for packs of the
+        # WebUI's own folder, styles/ for the extension's.
+        from unittest import mock
+        from nyxdiffusion import comfy
+        grid = tempfile.mkdtemp(prefix="nyxdiffusion-grid-webui-")
+        self.addCleanup(shutil.rmtree, grid, True)
+        os.makedirs(os.path.join(grid, "thumbnails"))
+        path = os.path.join(grid, "styles_a.csv")
+        io.open(path, "w", encoding="utf-8").write(u"name,prompt\n")
+        for card, prefix in (("Root", "webui"), ("Own", "styles"), ("Comfy", "data")):
+            stem = hashlib.md5(("%s::%s/styles_a.csv" % (card, prefix)).encode("utf-8")).hexdigest()
+            Image.new("RGB", (8, 8)).save(os.path.join(grid, "thumbnails", stem + ".webp"))
+        with mock.patch.object(comfy, "STYLE_GRID", grid):
+            info = comfy.ComfyHost.stylegrid(None)
+        self.assertEqual(StyleGrid.suffixes(path, info)[:3], ["data/styles_a.csv", "webui/styles_a.csv", "styles/styles_a.csv"])
+        found = StyleGrid(lambda: info)
+        for card in ("Root", "Own", "Comfy"):
+            self.assertIsNotNone(found.find(card, path), card)
+        self.assertIsNone(found.find("Missing", path))
+
     def test_undo_after_choose_takes_back_the_choice(self):
         card = ("demo.csv", "Lighting_Candle")
         shows = lambda: self.works.card_pictures.about(card[0], card[1], self.works.cards.path(card[0]))["picture"]  # noqa: E731
