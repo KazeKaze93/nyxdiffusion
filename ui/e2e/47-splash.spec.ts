@@ -73,18 +73,17 @@ for (let i = 0; i < 14; i++) INSTALL.push(`   Downloaded package-${i}`)
 const steps = (page: Page) => page.locator('#stages li:not([hidden])')
 
 test('a start without an install shows the steps of the engine itself, read from its lines', async ({ page }) => {
-  await withShell(page, { look: ['dark', 'system', 'list', 'moon'], configured: true, lines: ENGINE })
+  await withShell(page, { look: ['dark', 'system', 'list', 'spark'], configured: true, lines: ENGINE })
   await page.goto(SPLASH + '#start')
   await expect(steps(page)).toHaveText(['Waking the graphics card', 'Finding your models', 'Loading the tools', 'Opening the page'])
   await expect(page.locator('#stages li.done:not([hidden])')).toHaveText(['Waking the graphics card'])
   await expect(page.locator('#stages li.now')).toHaveText('Finding your models')
-  // The step at work has its line, and its share is not known: the moon runs to and fro on it.
+  // The step at work has its line, and its share is not known: the spark runs to and fro on it.
   const line = page.locator('#stages li.now .step-line')
   await expect(line).toBeVisible()
   await expect(line).toHaveClass(/roam/)
   await expect(line.locator('#figure')).toHaveClass(/roam/)
-  await expect(page.locator('#figure .moon-figure')).toBeVisible()
-  await expect(page.locator('#figure .spark-figure')).toBeHidden()
+  await expect(page.locator('#figure .spark-figure')).toBeVisible()
   // With a figure the running segment is hidden: the figure is what runs.
   await expect(line.locator('i')).toBeHidden()
   // Step 2 of 4, half done: 37.5% of the whole start.
@@ -128,7 +127,7 @@ test('the path shows the steps as parts, the done ones full, and the figure wher
 })
 
 test('the path of an install hides the names of its nine parts and counts the packages in the big name', async ({ page }) => {
-  await withShell(page, { look: ['light', 'system', 'path', 'moon'], configured: true, lines: INSTALL })
+  await withShell(page, { look: ['light', 'system', 'path', 'spark'], configured: true, lines: INSTALL })
   await page.goto(SPLASH + '#start')
   await expect(page.locator('#step-of')).toHaveText('Step 4 of 9')
   await expect(page.locator('#now-name')).toHaveText(/^Downloading the packages\s+14 of 37$/)
@@ -139,7 +138,7 @@ test('the path of an install hides the names of its nine parts and counts the pa
 })
 
 test('the ring fills with the whole start and carries the figure on its rim', async ({ page }) => {
-  await withShell(page, { look: ['dark', 'system', 'ring', 'moon'], configured: true, lines: ENGINE })
+  await withShell(page, { look: ['dark', 'system', 'ring', 'spark'], configured: true, lines: ENGINE })
   await page.goto(SPLASH + '#start')
   await expect(page.locator('.ring-box')).toBeVisible()
   await expect(page.locator('#stages')).toBeHidden()
@@ -224,18 +223,18 @@ test('the engine page tells the shell its theme, motion and the look of the star
   await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'system'))
   await page.getByRole('radio', { name: 'None' }).click()
   await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none'))
-  // The start: the list with a spark by default, then a ring with the moon of the sign.
+  // The start: the list with a spark by default, then a ring with no light.
   const start = page.getByRole('radiogroup', { name: 'The start' })
   await expect(start.getByRole('radio', { name: 'Steps in a list' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('radiogroup', { name: 'Along the line' }).getByRole('radio', { name: 'A spark' })).toHaveAttribute('aria-checked', 'true')
   await start.getByRole('radio', { name: 'A ring round the sign' }).click()
   await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none', 'ring'))
-  await page.getByRole('radiogroup', { name: 'Along the line' }).getByRole('radio', { name: 'The moon of the sign' }).click()
-  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none', 'ring', 'moon'))
+  await page.getByRole('radiogroup', { name: 'Along the line' }).getByRole('radio', { name: 'Nothing' }).click()
+  await expect.poll(async () => (await calls(page, 'set_look')).at(-1)?.[1]).toEqual(look('light', 'none', 'ring', 'none'))
   await expect(page.locator('html')).toHaveAttribute('data-splash', 'ring')
-  await expect(page.locator('html')).toHaveAttribute('data-figure', 'moon')
+  await expect(page.locator('html')).toHaveAttribute('data-figure', 'none')
   // Kept for the next load of the page, which puts them on <html> again (lib/splash.ts).
-  expect(await page.evaluate("[localStorage.getItem('nyxdiffusion.splash'), localStorage.getItem('nyxdiffusion.figure')]")).toEqual(['ring', 'moon'])
+  expect(await page.evaluate("[localStorage.getItem('nyxdiffusion.splash'), localStorage.getItem('nyxdiffusion.figure')]")).toEqual(['ring', 'none'])
   const told = (await calls(page, 'set_look')).length
   // The same look again tells nothing.
   await page.getByRole('radio', { name: 'None' }).click()
