@@ -173,7 +173,7 @@ export function LibraryView() {
             <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
               {found.total === 0
                 ? filtered
-                  ? t('No picture kept matches.')
+                  ? t('No saved picture matches.')
                   : t('The library is empty: make a sheet first.')
                 : t('{0} {0|picture|pictures}, the newest first.', found.total)}
               {found.gone > 0 && t(' {0} more matched, but were thrown away with their old sheets: only what was picked is kept for good.', found.gone)}
@@ -182,7 +182,7 @@ export function LibraryView() {
               <ExportDialog
                 ids={found.pictures.map(shown)}
                 label={t('Export the {0} shown…', found.pictures.length)}
-                hint={t('The pictures shown here, each as its newest version: as PNG, JPEG or WebP, with a watermark, into a zip or a folder')}
+                hint={t('Export the newest version of each picture shown as PNG, JPEG or WebP, with a watermark, to a zip or folder')}
                 row="h-8 shrink-0 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
               />
             )}

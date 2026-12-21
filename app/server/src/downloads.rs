@@ -290,10 +290,10 @@ impl Downloads {
         let url = text_or(file.get("url"));
         let (scheme, place) = scheme_and_place(&url);
         if !on_web(&scheme) || place != civitai.host {
-            return refuse("The file is not on Civitai's own host.".into());
+            return refuse("The file is not on Civitai's own server.".into());
         }
         let roots: Vec<String> = models::folders_of(facts, &kind).into_iter().filter(|folder| Path::new(folder).is_dir()).collect();
-        let Some(root) = roots.first() else { return refuse(format!("The host has no folder for {kind}.")) };
+        let Some(root) = roots.first() else { return refuse(format!("The engine has no folder for {kind}.")) };
         let mut folder = PathBuf::from(root);
         for part in subfolder.replace('\\', "/").split('/') {
             if !part.trim_matches(|c| c == ' ' || c == '.').is_empty() {
@@ -486,10 +486,10 @@ impl Downloads {
         let kept = async {
             let (found, written) = came.await?;
             if !sha.is_empty() && found != sha {
-                return Err(Ended::Failed(format!("The file that came is not the one {said} lists (its sha256 differs); it is not kept.")));
+                return Err(Ended::Failed(format!("The downloaded file differs from the one {said} lists (its sha256 differs); it was not saved.")));
             }
             if sha.is_empty() && size.is_some_and(|size| size != written) {
-                return Err(Ended::Failed(format!("The file that came is not the size {said} lists; it is not kept.")));
+                return Err(Ended::Failed(format!("The download is not the size {said} lists; it was not saved.")));
             }
             if target.exists() {
                 return Err(Ended::Failed(format!("{name} appeared while it was downloading; NyxDiffusion does not write over a file.")));

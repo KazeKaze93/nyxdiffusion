@@ -132,7 +132,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
           element.currentTime = 0
         }
       }}
-      aria-label={film.params.edit ? t('Edited film') : t('Film of seed {0}', String(film.params.seed ?? ''))}
+      aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
       className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
       style={{ aspectRatio: `${film.width} / ${film.height}` }}
     >
@@ -201,8 +201,8 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
       <div className="flex flex-col gap-1.5">
         <span className="text-xs text-muted-foreground">{t('Loop')}</span>
         <ToggleGroup value={settings.how} onValueChange={(how) => setSettings({ how })}
-          items={[{ value: 'blend', label: t('Blend'), hint: t('The end blended into the start, where the film comes round best') },
-            { value: 'bounce', label: t('Back and forth'), hint: t('The film played forward, then backward') }]} />
+          items={[{ value: 'blend', label: t('Blend'), hint: t('The end blends into the start where the video loops best') },
+            { value: 'bounce', label: t('Back and forth'), hint: t('Video played forward, then backward') }]} />
       </div>
       {settings.how === 'blend' && (
         <>
@@ -210,12 +210,12 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
             <SliderField label={t('Blend')} value={settings.blend} min={0.2} max={2} step={0.1} format={(value) => `${value.toFixed(1)} s`}
               onChange={(blend) => setSettings({ blend: Math.round(blend * 10) / 10 })} />
           </div>
-          <SwitchField label={t('Find the best end')} hint={t('Cut the film where its last frames look most like its first; off, its own end is kept')}
+          <SwitchField label={t('Find the best end')} hint={t('Trim the video where the end frames best match the start. Off keeps the original end.')}
             checked={settings.trim} onChange={(trim) => setSettings({ trim })} />
         </>
       )}
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void make()}
-        title={t('A new film beside this one that plays round without a seam')}>
+        title={t('A new video beside this one that loops seamlessly')}>
         {busy ? t('Making the loop…') : t('Make a loop')}
       </Button>
       {error && <p role="alert" className="w-full text-xs text-destructive">{error}</p>}
@@ -280,7 +280,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">{film.params.edit ? t('Edited film') : t('Film of seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
+            <Dialog.Title className="flex-1 text-[15px] font-bold">{film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
             {film.finished && (
               <div role="group" aria-label={t('Which version')} className="flex gap-1">
                 {[
@@ -318,11 +318,11 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
             </Button>
             <Button size="sm" variant="outline" onClick={() => onFrame(showing, player.current?.currentTime ?? 0)}
               title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
-              {t('Take this frame to Fix')}
+              {t('Send this frame to Fix')}
             </Button>
             {onCarry && (
               <Button size="sm" variant="outline" onClick={() => onCarry(showing)}
-                title={t('A new film that starts on the last frame of this one, so the two follow on as one')}>
+                title={t('A new video starting from this one\'s last frame, so the two play continuously')}>
                 {t('Carry on from its end')}
               </Button>
             )}
@@ -332,7 +332,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
                   renderOption={(value) => `×${value}`} className="h-7 w-20 text-xs" onValueChange={(value) => setScale(Number(value))} />
                 <Button size="sm" variant="outline" onClick={() => onEnlarge(showing, scale)}
                   title={t('A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next', upscalers[0])}>
-                  {t('Enlarge the film')}
+                  {t('Enlarge video')}
                 </Button>
               </>
             )}
@@ -341,27 +341,27 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
                 <Select label={t('How many times as many frames')} value={String(times)} options={smoothSteps.map(String)}
                   renderOption={(value) => `×${value}`} className="h-7 w-20 text-xs" onValueChange={(value) => setTimes(Number(value))} />
                 <Button size="sm" variant="outline" onClick={() => onSmooth(showing, times, false)}
-                  title={t('A new film beside this one, as long and smoother: {0} draws the frames between its frames', smoothers[0])}>
+                  title={t('A new video, the same length but smoother: {0} adds frames between the original frames', smoothers[0])}>
                   {t('Make it smoother')}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => onSmooth(showing, times, true)}
-                  title={t('A new film beside this one, as many times slower and still smooth, without its sound: {0} draws the frames between its frames', smoothers[0])}>
+                  title={t('A new slow-motion video without sound: {0} adds frames to keep it smooth at the selected speed', smoothers[0])}>
                   {t('Slow motion')}
                 </Button>
               </>
             )}
             {chain > 1 && (
               <Button size="sm" variant="outline" onClick={() => onChain(showing)}
-                title={t('This film and the {0} it carries on, joined one after another into one film', chain - 1)}>
-                {t('Join with the films it carries on')}
+                title={t('This video and the {0} it continues, joined into one video', chain - 1)}>
+                {t('Join with preceding videos')}
               </Button>
             )}
             {sounds.length > 0 && (
               <>
-                <Select label={t('Sound for the film')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
+                <Select label={t('Video sound')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
                   className="h-7 w-56 text-xs" onValueChange={setSound} />
                 <Button size="sm" variant="outline" disabled={!sound} onClick={() => onSound(showing, sound)}
-                  title={t('A new film beside this one: the same pictures, with the sound of the Audio station in place of its own')}>
+                  title={t('A new video beside this one with the same frames and sound from Audio')}>
                   {t('Use this sound')}
                 </Button>
               </>
@@ -383,7 +383,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
             <a
               href={api.wallpaperUrl(showing)}
               download={`wallpaper-${film.params.seed ?? ''}.zip`}
-              title={t('A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.')}
+              title={t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.')}
               className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               {t('Save as a wallpaper')}
@@ -400,7 +400,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
             <a
               href={api.webmUrl(showing)}
               download={`film-${film.params.seed ?? ''}.webm`}
-              title={t('VP9 with Opus sound: smaller, for the web')}
+              title={t('VP9 with Opus audio: smaller files for the web')}
               className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               {t('Save as WebM')}
@@ -437,7 +437,7 @@ function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
       type="button"
       disabled={busy}
       onClick={() => void save()}
-      title={t('The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.')}
+      title={t('The first frame is cut into depth layers that move with the mouse. Unpack the zip into Wallpaper Engine\'s projects\\myprojects folder; it appears among your wallpapers.')}
       className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground"
     >
       {busy ? t('Making the scene…') : t('Save as a scene wallpaper')}
@@ -451,7 +451,7 @@ function FramePicker({ label, value, tray, onChange }: { label: string; value: s
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       {tray.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('Pick a picture in Pick to start a film on it.')}</p>
+        <p className="text-xs text-muted-foreground">{t('Pick a picture in Pick to start a video on it.')}</p>
       ) : (
         <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
           <button
@@ -499,7 +499,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       {films.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('Make or edit a film first: its motion is what the picture takes.')}</p>
+        <p className="text-xs text-muted-foreground">{t('Make or edit a video first. The picture\'s character will follow its motion.')}</p>
       ) : (
         <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
           {films.map((film) => (
@@ -507,7 +507,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
               key={film.id}
               type="button"
               aria-pressed={value === film.id}
-              aria-label={film.params.edit ? t('Edited film') : t('Film of seed {0}', String(film.params.seed ?? ''))}
+              aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
               onClick={() => onChange(value === film.id ? '' : film.id)}
               className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
                 value === film.id ? 'ring-2 ring-foreground' : 'opacity-80 hover:opacity-100')}
@@ -591,13 +591,13 @@ export function VideoStation() {
       {sheets.length > 0 && (
         <div className="flex justify-end px-4 pt-3">
           <Button size="sm" variant="outline" onClick={() => setEditing(true)}
-            title={t('Put films on a line: trim them, change their speed, join them, add music and titles, and make one film of them')}>
+            title={t('Put videos on a timeline: trim them, change speed, join them, add music and titles, and make one video')}>
             <Scissors />
-            {t('Edit films')}
+            {t('Edit video')}
           </Button>
         </div>
       )}
-    <main aria-label={t('Films')} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+    <main aria-label={t('Videos')} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
       {now && (
         <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
           <span className="flex-1">{jobLine(now, jobs)}</span>
@@ -605,21 +605,21 @@ export function VideoStation() {
         </div>
       )}
       {sheets.length === 0 ? (
-        <p className="mt-16 text-center text-sm text-muted-foreground">{t('The films you make come here, newest first.')}</p>
+        <p className="mt-16 text-center text-sm text-muted-foreground">{t('The videos you make appear here, newest first.')}</p>
       ) : (
         <div className="flex flex-col gap-6">
           {sheets.map((sheet) => (
-            <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
+            <section key={sheet.id} aria-label={t('Sheet of videos')} className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
                   {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
                     : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Warp, a tool of Fix')
                     : sheet.pictures[0]?.params.portrait ? t('Made from a still by Face, a tool of Fix')
-                    : sheet.pictures[0]?.params.edit ? t('Made in the film editor') : sheet.pictures[0]?.params.prompt}</p>
+                    : sheet.pictures[0]?.params.edit ? t('Made in the video editor') : sheet.pictures[0]?.params.prompt}</p>
                 {stretchesOf(sheet.pictures).length > 0 && (
                   <Button size="sm" variant="outline" disabled={joining} onClick={() => void join(stretchesOf(sheet.pictures))}
-                    title={t('Each film through keyframes is made as stretches from one picture to the next: join them into one film again')}>
-                    {t('Join the stretches')}
+                    title={t('Videos through keyframes are made as clips between pictures. Join the clips into one video.')}>
+                    {t('Join the clips')}
                   </Button>
                 )}
               </div>
@@ -685,7 +685,7 @@ export function VideoStation() {
     if (!found) return id
     const words = String(found.params.prompt ?? '')
     const short = words.length > 36 ? `${words.slice(0, 36)}…` : words
-    if (found.video) return short ? t('Film: {0}', short) : t('Edited film')
+    if (found.video) return short ? t('Video: {0}', short) : t('Edited video')
     if (found.params.imported) return t('File: {0}', short)
     return `${short} · ${t('seed')} ${found.params.seed ?? ''}`
   }
@@ -750,11 +750,11 @@ export function VideoStation() {
     // No model to make films with: the films kept (those Motion made from a still) are still here.
     return (
       <div className="flex min-h-0 flex-1">
-        <aside aria-label={t('The film to make')} className="flex w-80 shrink-0 flex-col gap-2 border-r bg-background p-4 text-sm text-muted-foreground">
+        <aside aria-label={t('Video to make')} className="flex w-80 shrink-0 flex-col gap-2 border-r bg-background p-4 text-sm text-muted-foreground">
           <Film className="size-6" aria-hidden />
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it, and open this station again.')}</p>
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
-          <p>{t('Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.')}</p>
+          <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
         </aside>
         {shown}
         {player}
@@ -793,7 +793,7 @@ export function VideoStation() {
   }
   return (
     <div className="flex min-h-0 flex-1">
-      <aside aria-label={t('The film to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
+      <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         {video.models.length > 1 && (
           <Field label={t('Model')}>
             <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
@@ -816,7 +816,7 @@ export function VideoStation() {
           }} />
         )}
         {family.talk && (
-          <Field label={t('Voice')} hint={t('A sound of the Audio station or a film with its sound: the picture speaks or sings it.')}>
+          <Field label={t('Voice')} hint={t('A sound from Audio or a video with sound: the person in the picture speaks or sings along.')}>
             <Select label={t('Voice')} value={form.voice || NO_VOICE} options={[NO_VOICE, ...voices.map((one) => one.id)]} renderOption={voiceName}
               onValueChange={(id) => setForm({ voice: id === NO_VOICE ? '' : id })} />
             <input ref={voiceFile} type="file" accept={SOUND_FILES} hidden aria-label={t('A voice file')} onChange={(event) => void takeVoice(event.target.files?.[0])} />
@@ -839,9 +839,9 @@ export function VideoStation() {
         {carried ? (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">{t('Start on')}</span>
-            <div role="group" aria-label={t('Carries on a film')} className="flex items-center gap-2">
+            <div role="group" aria-label={t('Continues a video')} className="flex items-center gap-2">
               <img src={api.imageUrl(after, 'thumb')} alt="" className="h-12 w-12 rounded-[5px] object-cover" />
-              <p className="min-w-0 flex-1 text-xs">{t('The last frame of a film: the new one carries it on')}</p>
+              <p className="min-w-0 flex-1 text-xs">{t('The last frame of a video: the new one continues from it')}</p>
               <button type="button" aria-label={t('Start on a picture instead')} onClick={() => setAfter('')}
                 className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                 <X className="size-3.5" />
@@ -851,7 +851,7 @@ export function VideoStation() {
         ) : family.firstFrame ? (
           <FramePicker label={family.motion ? t('The picture to move') : talking ? t('The picture that speaks') : t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
         ) : (
-          <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>
+          <p className="text-xs text-muted-foreground">{t('This model makes a video from words alone.')}</p>
         )}
         {family.lastFrame && <FramePicker label={t('End on')} value={form.last} tray={tray} onChange={(id) => setForm({ last: id })} />}
         {keyed && (
@@ -862,7 +862,7 @@ export function VideoStation() {
                   <FramePicker label={t('Pass through {0}', place + 1)} value={id} tray={tray}
                     onChange={(chosen) => setForm({ between: form.between.map((one, at) => (at === place ? chosen : one)) })} />
                 </div>
-                <button type="button" aria-label={t('Take out picture {0} to pass through', place + 1)}
+                <button type="button" aria-label={t('Remove pass-through picture {0}', place + 1)}
                   onClick={() => setForm({ between: form.between.filter((_, at) => at !== place) })}
                   className="mt-5 rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                   <X className="size-3.5" />
@@ -871,7 +871,7 @@ export function VideoStation() {
             ))}
             {form.between.length < video.between && (
               <Button size="sm" variant="outline" onClick={() => setForm({ between: [...form.between, ''] })}
-                title={t('Keyframes: the film passes through these pictures in order, made as one stretch from each to the next')}>
+                title={t('Keyframes: the video passes through these pictures in order, with a clip between each pair')}>
                 {t('Add a picture to pass through')}
               </Button>
             )}
@@ -885,27 +885,27 @@ export function VideoStation() {
           <SliderField label={between.length ? t('Length of each stretch') : t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
             format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
         )}
-        <SliderField label={t('Films')} value={form.count} min={1} max={video.most} step={1} format={(value) => String(value)}
+        <SliderField label={t('Videos')} value={form.count} min={1} max={video.most} step={1} format={(value) => String(value)}
           onChange={(count) => setForm({ count })} />
-        <Field label={t('Seed')} hint={t('-1: a new one each time; each film takes the next')}>
+        <Field label={t('Seed')} hint={t('-1: a new one each time; each video takes the next')}>
           <Input aria-label={t('Seed')} type="number" value={form.seed} onChange={(event) => setForm({ seed: Math.trunc(Number(event.target.value) || -1) })} />
         </Field>
         <SwitchField
           label={t('Fast drafts')}
-          hint={family.fast ? t('With {0}: a few steps each. Finish the film you like to make it again with all of them.', family.fast) : t('No fast LoRA for this model is on disk.')}
+          hint={family.fast ? t('With {0}: a few steps each. Finish the video you like to make it again with all of them.', family.fast) : t('No fast LoRA for this model is on disk.')}
           checked={form.fast && !!family.fast}
           disabled={!family.fast}
           onChange={(fast) => setForm({ fast })}
         />
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         {family.motion && (
-          <p className="text-xs text-muted-foreground">{t('The character of the picture moves as the people of the film move, its face and hands too; the film keeps its sound. No longer than the film.')}</p>
+          <p className="text-xs text-muted-foreground">{t('The character in the picture follows the people in the video, including face and hands. The result keeps the video\'s sound and is no longer than the source.')}</p>
         )}
         {talking && (
-          <p className="text-xs text-muted-foreground">{t('The picture speaks or sings the voice: lips, face and body move with it, {1} frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.', video.seconds[1], family.talkFps ?? 25)}</p>
+          <p className="text-xs text-muted-foreground">{t('The picture speaks or sings in the voice: lips, face and body move with it, {1} frames a second. The video lasts as long as the voice, up to {0} s, and keeps its sound.', video.seconds[1], family.talkFps ?? 25)}</p>
         )}
         <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
-          {t('Make {0} {0|film|films}', form.count)}
+          {t('Make {0} {0|video|videos}', form.count)}
         </Button>
         <p className="text-xs text-muted-foreground">
           {t('{0} frames a second{1}.', family.fps, family.sound ? t(', with sound') : '')}

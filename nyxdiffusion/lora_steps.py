@@ -35,7 +35,7 @@ def schedule_of(spec, steps):
     for part in spec.split(","):
         found = POINT.match(part)
         if found is None:
-            raise ValueError("A LoRA's weight over the steps is written WEIGHT@WHEN, as 0@0,1@0.5: %r is not." % part.strip())
+            raise ValueError("Write LoRA weight changes as WEIGHT@WHEN, e.g. 0@0,1@0.5. %r is invalid." % part.strip())
         weight, when = float(found.group(1)), float(found.group(2))
         if when > 1.0:
             # A step's number: step 1 is the first.
@@ -178,7 +178,7 @@ class OverSteps(object):
             sigma = float(timestep.flatten()[0]) if hasattr(timestep, "flatten") else float(timestep)
             share = self.share(sigma, options)
             if share is None:
-                raise RuntimeError("The step of the pass could not be told, so a LoRA's weight over the steps cannot be set.")
+                raise RuntimeError("The current step could not be detected, so a LoRA's weight over the steps cannot be set.")
             now = [weight_at(schedule, share) for _, schedule in self.loras]
             self.weights.append(now)
             handles = []

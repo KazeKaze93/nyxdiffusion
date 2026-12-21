@@ -240,7 +240,7 @@ function Framing({ picture }: { picture: Picture }) {
       useStore.setState({ error: said(error) })
     }
   }
-  useUnkept(t('Frame has changes you have not kept'), canKeep ? JSON.stringify(frame) : '')
+  useUnkept(t('Frame has unsaved changes'), canKeep ? JSON.stringify(frame) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: result ? `${result.width} × ${result.height}` : sizeOf(picture),

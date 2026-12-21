@@ -296,7 +296,7 @@ class CivitaiTest(unittest.TestCase):
 
             with self.assertRaises(ValueError) as caught:
                 civitai.Downloads(Odd(base=self.base), lambda: {"loras": [self.loras]}).add(12)
-            self.assertEqual(str(caught.exception), "The file is not on Civitai's own host.", url)
+            self.assertEqual(str(caught.exception), "The file is not on Civitai's own server.", url)
 
     def test_installed_models_by_hash(self):
         found = civitai.lookup_installed(self.client, [{"file": "style/Look.safetensors", "kind": "loras", "sha256": SHA},

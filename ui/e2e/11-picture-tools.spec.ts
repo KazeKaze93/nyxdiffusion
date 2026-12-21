@@ -70,7 +70,7 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
   await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')
   await expect(field).toHaveValue(drawn)
-  await expect(panel(page)).toContainText('Its cards as drawn for it: light → Torchlight.')
+  await expect(panel(page)).toContainText('Cards picked for it: light → Torchlight.')
   await expect(panel(page)).not.toContainText('Starts as the picture’s own words.')
 
   const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
@@ -124,7 +124,7 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   await sentence(page).click()
   await page.getByRole('button', { name: 'Finish a folder…' }).click()
   const popover = page.getByRole('dialog', { name: 'Finish a folder' })
-  const path = popover.getByLabel('Folder on the host’s machine')
+  const path = popover.getByLabel('Folder on the engine\'s computer')
   const go = popover.getByRole('button', { name: 'Finish the folder' })
   await expect(go).toBeDisabled()
 
@@ -136,7 +136,7 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   // 7. The folder: one sheet of two, the text file named as skipped.
   await path.fill(folder)
   await go.click()
-  await expect(notice(page)).toContainText('2 pictures went in as one sheet on Pick.')
+  await expect(notice(page)).toContainText('2 pictures added as one sheet in Pick.')
   await expect(notice(page)).toContainText('1 skipped: notes.webp.')
   await settled(request)
   const made = (await sheets(request)).filter((sheet) => !before.includes(sheet.id))
@@ -179,7 +179,7 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
   const tile = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name: 'Dragon', exact: true }) })
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()
-  await expect(tile.getByRole('button', { name: 'Favourite: take the mark off' })).toBeVisible()
+  await expect(tile.getByRole('button', { name: 'Remove from favourites' })).toBeVisible()
   await expect(page.getByText('None yet. Click a card to put it into the request')).toBeVisible()
 
   await page.reload()
@@ -195,7 +195,7 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   const nav = page.getByRole('navigation', { name: 'Packs of cards' })
   await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
   await words(page).fill('a knight')
-  const chip = page.getByRole('button', { name: 'One of these per picture' }).and(page.getByTitle('Each picture of the sheet draws one card of LIGHT'))
+  const chip = page.getByRole('button', { name: 'One per picture' }).and(page.getByTitle('Each picture of the sheet draws one card of LIGHT'))
   await chip.click()
   await expect(words(page)).toHaveValue('a knight, {sg:light}')
   const lines = page.getByRole('list', { name: 'The tokens in your words' })
@@ -205,7 +205,7 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   await expect(words(page)).toHaveValue('a knight')
 
   await words(page).fill('a knight, {sg:lightin}')
-  await expect(lines).toContainText('No pack has the category lightin: it is left out.')
+  await expect(lines).toContainText('No pack contains category lightin. Skipped.')
 
   // Variants and wildcard lists: what each draws, and where a missing list goes.
   await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}')

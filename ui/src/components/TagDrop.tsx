@@ -53,7 +53,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
       {children}
       {dragging && !tagger && (
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {t('No tagger on disk: a picture dropped here is read, as anywhere on the page. Put a WD tagger’s folder (model.onnx and selected_tags.csv) into a Taggers folder beside the models to read its tags.')}</p>
+          {t('No tagger on disk. A picture dropped here is imported normally. To read its tags, put a WD tagger folder (model.onnx and selected_tags.csv) in Taggers beside the models.')}</p>
       )}
       {shown &&
         inView &&
@@ -79,7 +79,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
               style={place}
             >
               <Tag className="pointer-events-none size-4 shrink-0" aria-hidden />
-              <span className="pointer-events-none">{t('Take its tags into the words')}</span>
+              <span className="pointer-events-none">{t('Add its tags to the words')}</span>
             </div>
           ),
           document.body,

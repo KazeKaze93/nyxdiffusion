@@ -77,7 +77,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
   useClosing(open, () => setOpen(false), inside)
   const [off, setOff] = useState<Set<string>>(new Set())
   const [line, setLine] = useState('')
-  const lineTarget = useHintTarget({ name: t('Line'), value: line || fileLine || 'not set', entry: lineEntry })
+  const lineTarget = useHintTarget({ name: t('Family'), value: line || fileLine || 'not set', entry: lineEntry })
   if (!request) return null
   const name = shortName(model)
   const boxes = boxesOf(request, finish)
@@ -129,10 +129,10 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
             </label>
           ))}
           <label className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
-            <span className="shrink-0">{t('Line')}</span>
+            <span className="shrink-0">{t('Family')}</span>
             <Select
               small
-              label={t('The line {0} belongs to', name)}
+              label={t('Model family of {0}', name)}
               className="flex-1 text-foreground"
               value={line}
               onValueChange={setLine}
@@ -193,7 +193,7 @@ function SecondModel() {
   const mode = request.switch ? 'switch' : request.mix ? 'mix' : 'none'
   const second = request.switch?.model ?? request.mix?.model ?? ''
   // With no other checkpoint of the same kind there is nothing to choose.
-  const none = choices.length ? '' : t('The host has no other checkpoint of this kind to use as the second.')
+  const none = choices.length ? '' : t('The engine has no other checkpoint of this kind to use as the second.')
   const goOnWhy = none || goOn
   const mixWhy = none || mixNo
   const why = mode !== 'switch' && goOnWhy ? goOnWhy : mode !== 'mix' && mixWhy ? mixWhy : ''

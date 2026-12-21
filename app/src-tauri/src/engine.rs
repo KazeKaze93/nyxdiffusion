@@ -482,7 +482,7 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     let tries = engine.inner.lock().unwrap().tries;
     let Some((tries, pause)) = again(tries, ready.elapsed()) else {
         places.note(&format!("{how} Not started again after {} tries.", PAUSES.len()));
-        return fail(&app, run, &format!("The engine stopped {} times in a row, so it is not started again. The lines above say why.", PAUSES.len() + 1));
+        return fail(&app, run, &format!("The engine stopped {} times in a row, so it will not restart. See the messages above for details.", PAUSES.len() + 1));
     };
     engine.worker.clear();
     places.note(&format!("{how} Started again in {} s, try {tries}.", pause.as_secs()));

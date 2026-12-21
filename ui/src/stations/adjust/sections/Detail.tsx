@@ -15,7 +15,7 @@ export function Detail() {
       <StepSlider op="sharpen" field="amount" label={t('Sharpen')} min={0} max={150} />
       <StepSlider op="sharpen" field="radius" label={t('Radius')} min={0.5} max={3} step={0.1} format={(value) => `${value.toFixed(1)} px`} />
       <StepSlider op="sharpen" field="edges" label={t('Edges only')} min={0} max={100} />
-      <Muted>{t('Edges only keeps flat areas, skin and sky, from getting grainy.')}</Muted>
+      <Muted>{t('Edges only keeps flat areas such as skin and sky from getting grainy.')}</Muted>
       <StepSlider op="clarity" field="amount" label={t('Clarity')} min={-100} max={100} />
       <StepSlider op="fine_detail" field="amount" label={t('Fine detail')} min={-100} max={100} />
     </>

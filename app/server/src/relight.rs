@@ -12,8 +12,8 @@ use crate::pictures::{self, Pixels};
 pub const START: Light = Light { from: 135.0, height: 35.0, colour: [255, 214, 160], strength: 60.0, ambient: 50.0, relief: 50.0, more: [None; MORE] };
 /// How many lights Light takes beside the first.
 pub const MORE: usize = 2;
-pub const NO_MORE: &str = "Light takes at most three lights.";
-pub const NO_OTHER: &str = "Each other light is a set of numbers.";
+pub const NO_MORE: &str = "Relight supports up to three lights.";
+pub const NO_OTHER: &str = "Each extra light is a set of numbers.";
 pub const NO_LIGHT: &str = "The light is a set of numbers.";
 pub const NO_FROM: &str = "The light comes from 0 to 360 degrees.";
 pub const NO_HEIGHT: &str = "The light stands 5 to 90 degrees high.";
@@ -240,7 +240,7 @@ fn widest(values: &[f32], w: usize, h: usize, step: usize, reach: usize) -> Vec<
 pub const MOST_STROKES: usize = 64;
 pub const MOST_POINTS: usize = 4000;
 pub const NO_PAINTED: &str = "The painted light is a list of strokes.";
-pub const NO_STROKE: &str = "A stroke of painted light is points from 0 to 1, a size of 0.01 to 0.5 and a colour.";
+pub const NO_STROKE: &str = "A painted light stroke has coordinates from 0 to 1, a size from 0.01 to 0.5 and a colour.";
 pub const TOO_MUCH: &str = "The painted light has too many strokes.";
 /// How much a painted stroke brightens what is under it at its middle (its own light), and how
 /// much light it lays on black.

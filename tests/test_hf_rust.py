@@ -26,7 +26,7 @@ SHA = hashlib.sha256(CONTENT).hexdigest()
 SMALL = b'{"tiny": true}' * 10
 REV = "0123456789abcdef0123456789abcdef01234567"
 TOKEN = "hf_" + "a1B2" * 9
-GATED = "This model is gated: ask for access on its page on Hugging Face, then give NyxDiffusion your token."
+GATED = "This model needs access: request it on its Hugging Face page, then give NyxDiffusion your token."
 
 
 def listing(**more):
@@ -135,7 +135,7 @@ class HubTest(CivitaiRig):
         self.assertIn("pipeline_tag=text-to-image", Stand.seen[0][1])
 
     def test_a_search_refused_on_its_face_asks_nothing(self):
-        for query, why in [("filter=nsfw", "That is not a filter the search has."), ("sort=random", "That is not an order the search has."),
+        for query, why in [("filter=nsfw", "That search filter is not available."), ("sort=random", "That sort order is not available."),
                            ("cursor=a%26b%3Dc", "That page cannot be asked for."), ("cursor=" + "a" * 1001, "That page cannot be asked for.")]:
             self.assertEqual(self.ask("GET", "/hf/search?" + query), (400, {"error": why}), query)
         self.assertEqual(Stand.seen, [])
@@ -200,14 +200,14 @@ class HubTest(CivitaiRig):
         os.remove(os.path.join(self.loras, "look-diffusion_pytorch_model.safetensors"))
         self.script(small_answer=(200, {}, SMALL + b"!"))
         job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "vae/diffusion_pytorch_model.safetensors", "kind": "loras"}))
-        self.assertEqual((job["state"], job["error"]), ("failed", "The file that came is not the size Hugging Face lists; it is not kept."))
+        self.assertEqual((job["state"], job["error"]), ("failed", "The download is not the size Hugging Face lists; it was not saved."))
         self.assertEqual(self.on_disk(self.loras), {}, "nothing left, no .part")
 
     def test_a_file_that_is_not_the_one_listed_is_not_kept(self):
         self.script(file_answer=(200, {}, CONTENT[:-1] + b"x"))
         job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
         self.assertEqual((job["state"], job["error"]),
-                         ("failed", "The file that came is not the one Hugging Face lists (its sha256 differs); it is not kept."))
+                         ("failed", "The downloaded file differs from the one Hugging Face lists (its sha256 differs); it was not saved."))
         self.assertEqual(self.on_disk(self.loras), {})
 
     def test_a_break_is_gone_on_from(self):
@@ -254,14 +254,14 @@ class HubTest(CivitaiRig):
                              ({"kind": None}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders or VAEs.")),
                              ({"path": "README.md"}, (400, "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin).")),
                              ({"path": "model-00001-of-00002.safetensors"},
-                              (400, "This file is one part of a model split in several; NyxDiffusion takes models in one file."))]:
+                              (400, "This file is one part of a split model; NyxDiffusion requires models in one file."))]:
             given = dict(body, **change)
             self.assertEqual(self.ask("POST", "/hf/download", given), (want[0], {"error": want[1]}), change)
         self.assertEqual(Stand.seen, [], "none of them asks the Hub")
         self.assertEqual(self.ask("POST", "/hf/download", dict(body, path="other.safetensors")),
                          (404, {"error": "Hugging Face's listing of this model has no such file."}))
-        self.assertEqual(self.ask("POST", "/hf/download", dict(body, kind="checkpoints")), (400, {"error": "The host has no folder for checkpoints."}))
-        self.assertEqual(self.ask("POST", "/hf/download", dict(body, kind="vae")), (400, {"error": "The host has no folder for vae."}))
+        self.assertEqual(self.ask("POST", "/hf/download", dict(body, kind="checkpoints")), (400, {"error": "The engine has no folder for checkpoints."}))
+        self.assertEqual(self.ask("POST", "/hf/download", dict(body, kind="vae")), (400, {"error": "The engine has no folder for vae."}))
         with open(os.path.join(self.loras, "look.safetensors"), "wb") as handle:
             handle.write(b"mine")
         self.assertEqual(self.ask("POST", "/hf/download", body),

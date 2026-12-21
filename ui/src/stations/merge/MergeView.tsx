@@ -125,19 +125,19 @@ function MixCard({ choices }: { choices: string[] }) {
       <div>
         <h2 className="text-sm font-bold">{t('Mix checkpoints')}</h2>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-          {t('Two or three checkpoints of one kind made into one. Try it on a sheet first: nothing is written until you save it.')}</p>
+          {t('Merge two or three checkpoints of the same kind. Try it on a sheet first: nothing is written until you save it.')}</p>
       </div>
       <ToggleGroup
         value={recipe.method}
         onValueChange={(method) => change({ method })}
         items={[
           { value: 'sum', label: t('Weighted sum'), hint: t('Some of the first and some of the second') },
-          { value: 'difference', label: t('Add difference'), hint: t('What the second learned beyond the third, added to the first') },
+          { value: 'difference', label: t('Add difference'), hint: t('What the second model learned beyond the third, added to the first') },
         ]}
       />
       <ModelChoice label={t('First checkpoint, the base')} value={recipe.a} choices={choices.filter((one) => one !== recipe.b && one !== recipe.c)} onChange={(a) => change({ a, blocks: {} })} />
       <ModelChoice
-        label={difference ? t('Second: the one whose training is taken') : t('Second checkpoint (none: only LoRAs baked in)')}
+        label={difference ? t('Second: the model to borrow training from') : t('Second checkpoint (none: only LoRAs baked in)')}
         value={recipe.b}
         choices={choices.filter((one) => one !== recipe.a && one !== recipe.c)}
         onChange={(b) => change({ b })}
@@ -145,7 +145,7 @@ function MixCard({ choices }: { choices: string[] }) {
       {difference && (
         <ModelChoice
           label={t('Third: what the second was trained from')}
-          hint={t('Its weights are taken away from the second\'s, so only what the second learned is added')}
+          hint={t('Subtracts its weights from the second model\'s, adding only the second model\'s learned difference')}
           value={recipe.c}
           choices={choices.filter((one) => one !== recipe.a && one !== recipe.b)}
           onChange={(c) => change({ c })}
@@ -228,7 +228,7 @@ function MixCard({ choices }: { choices: string[] }) {
         recipe.a && <p className="text-xs text-muted-foreground">{t('This checkpoint is mixed as a whole: its blocks cannot be told apart.')}</p>
       )}
       <SliderField
-        label={difference ? t('The text encoder\'s difference') : t('Share of the second\'s text encoder')}
+        label={difference ? t('The text encoder\'s difference') : t('Second text encoder weight')}
         hint={t('How the words are read. 0 keeps the first checkpoint\'s text encoder as it is')}
         value={shareOf(recipe.clip)}
         min={0}
@@ -254,7 +254,7 @@ function MixCard({ choices }: { choices: string[] }) {
               </div>
               <button
                 type="button"
-                aria-label={t('Take {0} out', one.name)}
+                aria-label={t('Remove {0}', one.name)}
                 className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
                 onClick={() => change({ loras: recipe.loras.filter((_, at) => at !== index) })}
               >
@@ -280,7 +280,7 @@ function MixCard({ choices }: { choices: string[] }) {
         <Button className="h-9" variant="outline" disabled={!ready} onClick={() => void useStore.getState().trySheet(recipe)}>
           {t('Try on a sheet')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('A sheet of the request on Compose, made on this merge. Its pictures remember the merge, so finishing them uses it too.')}</p>
+          {t('A sheet from the Compose request, made with this merge. Its pictures use the same merge when finished.')}</p>
         <Field label={t('Save as a checkpoint')}>
           <div className="flex gap-2">
             <Input
@@ -322,7 +322,7 @@ function ExtractCard({ choices }: { choices: string[] }) {
   const take = async () => {
     try {
       const answer = await api.mergeExtract(tuned, base, chosenRank, loraName.trim() || fallback)
-      useStore.setState({ error: '', notice: t('Taking out {0}: it takes a few minutes.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
+      useStore.setState({ error: '', notice: t('Extracting {0}: it takes a few minutes.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
       void useStore.getState().reloadOptions()
     } catch (error) {
       useStore.setState({ error: said(error), notice: '' })
@@ -330,22 +330,22 @@ function ExtractCard({ choices }: { choices: string[] }) {
   }
 
   return (
-    <section aria-label={t('Take a LoRA out')} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <section aria-label={t('Extract a LoRA')} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div>
-        <h2 className="text-sm font-bold">{t('Take a LoRA out')}</h2>
+        <h2 className="text-sm font-bold">{t('Extract a LoRA')}</h2>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-          {t('What a checkpoint learned beyond the one it was trained from, as a LoRA you can put on other checkpoints of that kind.')}</p>
+          {t('What a checkpoint learned beyond its starting model, extracted as a LoRA you can use with compatible checkpoints.')}</p>
       </div>
       <ModelChoice label={t('The checkpoint that was trained')} value={tuned} choices={choices.filter((one) => one !== base)} onChange={(value) => set({ tuned: value })} />
       <ModelChoice label={t('The checkpoint it was trained from')} value={base} choices={choices.filter((one) => one !== tuned)} onChange={(value) => set({ base: value })} />
-      <Field label={t('Rank')} hint={t('How much of the difference the LoRA can hold: higher is closer and larger')}>
+      <Field label={t('Rank')} hint={t('How much difference the LoRA retains: higher is closer and makes a larger file')}>
         <ToggleGroup value={String(chosenRank)} onValueChange={(value) => set({ rank: Number(value) })} items={ranks.map((value) => ({ value: String(value), label: String(value) }))} />
       </Field>
       <Field label={t('Its name')}>
         <div className="flex gap-2">
           <Input aria-label={t('The LoRA\'s name')} placeholder={fallback || t('Its name')} value={loraName} onChange={(event) => set({ loraName: event.target.value })} className="h-9" />
           <Button className="h-9 shrink-0" disabled={!tuned || !base || busy} onClick={() => void take()}>
-            {busy ? t('Taking out…') : t('Take out')}
+            {busy ? t('Extracting…') : t('Extract')}
           </Button>
         </div>
       </Field>

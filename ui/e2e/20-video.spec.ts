@@ -12,8 +12,8 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
-  const form = page.getByRole('complementary', { name: 'The film to make' })
-  const make = form.getByRole('button', { name: 'Make 2 films' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  const make = form.getByRole('button', { name: 'Make 2 videos' })
   await expect(make).toBeDisabled()
   await form.getByLabel('What happens').fill('circles drift across the frame')
   await expect(form.getByRole('switch', { name: 'Fast drafts' })).toBeChecked()
@@ -40,7 +40,7 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
 
   // A frame taken out: a picture of its own, in work, open in Fix.
   const before = (await (await request.get('/nyxdiffusion/library')).json()).tray.length
-  await player.getByRole('button', { name: 'Take this frame to Fix' }).click()
+  await player.getByRole('button', { name: 'Send this frame to Fix' }).click()
   await expect(current(page)).toHaveText('Fix')
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   expect(tray.length).toBe(before + 1)
@@ -71,7 +71,7 @@ test('a film made into a seamless loop, and saved as a GIF', async ({ page, requ
   let asked: unknown = null
   page.on('request', (sent) => { if (sent.url().endsWith('/video/loop')) asked = sent.postDataJSON() })
   await maker.getByRole('button', { name: 'Make a loop' }).click()
-  await expect(maker.getByRole('alert')).toHaveText('This film is too short to loop with a blend that long.')
+  await expect(maker.getByRole('alert')).toHaveText('This video is too short to loop with a blend that long.')
   expect(asked).toMatchObject({ loop: { how: 'blend', blend: 0.5, trim: true } })
 
   // Back and forth: no blend to set; a new film beside it, opened, with no loop to make of it.

@@ -74,12 +74,12 @@ def why_not(request):
     if request.get("merge"):
         return "Not on a merge that is not saved yet."
     if request.get("switch"):
-        return "Not when going on with a second checkpoint."
+        return "Not when continuing with a second checkpoint."
     other = [name for name in (request.get("sampling") or {}) if name not in WITH_TURBO]
     if other:
         from . import sampling
 
-        return "Not with the sampling option %s: it changes the model's inside." % sampling._label(other[0])
+        return "Not with sampling option %s: it changes the model internally." % sampling._label(other[0])
     return None
 
 
@@ -144,7 +144,7 @@ class Turbo(object):
         if wanted is None:
             import torch
 
-            raise RuntimeError("Turbo has no TensorRT for torch %s here." % torch.__version__)
+            raise RuntimeError("No TensorRT for torch %s is available here." % torch.__version__)
         fresh = self.site() + ".new"
         shutil.rmtree(fresh, ignore_errors=True)
         os.makedirs(self.folder, exist_ok=True)
@@ -180,7 +180,7 @@ class Turbo(object):
             return
         if code != 0:
             shutil.rmtree(fresh, ignore_errors=True)
-            raise RuntimeError("Installing turbo stopped (%s). Its lines are in the engine's log." % code)
+            raise RuntimeError("Turbo installation stopped (%s). See the engine log for details." % code)
         shutil.rmtree(scratch, ignore_errors=True)
         shutil.rmtree(self.site(), ignore_errors=True)
         os.rename(fresh, self.site())
@@ -270,7 +270,7 @@ class Turbo(object):
         try:
             extra = sdxl_extra(patcher.model.diffusion_model)
             if not extra:
-                raise RuntimeError("Turbo is made for SDXL checkpoints.")
+                raise RuntimeError("Turbo works with SDXL checkpoints.")
             dtype = patcher.model.get_dtype()
             device = mm.get_torch_device()
             # ComfyUI puts LoRAs on the weights as they are used (its dynamic VRAM), which an

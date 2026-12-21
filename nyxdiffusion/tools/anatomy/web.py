@@ -422,7 +422,7 @@ class Host(object):
         """One masked inpaint: RGB uint8 in and out, `area` a bool mask. `guide`: a
         passes.Guide to follow with a ControlNet, or None. `model["levels"]`, when not None,
         is the strength map: repaint each pixel as strongly as it says (passes.soft_mask)."""
-        raise RuntimeError("The model pass is not available in this host.")
+        raise RuntimeError("The model pass is not available on this engine.")
 
     def samplers(self):
         return []
@@ -548,7 +548,7 @@ def answer_run(body, host):
     if not host.can_inpaint():
         return 400, {"error": "The model pass is not available here."}
     if session.run is not None and not session.run.done:
-        return 409, {"error": "A run is already going on for this image."}
+        return 409, {"error": "This image is already being processed."}
     job = clean_job(body.get("job"))
     model = clean_model(body.get("model"))
     with session.lock:

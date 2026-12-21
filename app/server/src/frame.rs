@@ -25,8 +25,8 @@ const ANGLE: &str = "Straighten turns by −45° to 45°.";
 const TURNS: &str = "Turn by quarter turns: 0 to 3.";
 const FLIP: &str = "A flip is on or off.";
 const CROP: &str = "That crop is not inside the picture.";
-const RATIO: &str = "That is not a ratio the frame can take.";
-pub const NOTHING: &str = "Nothing is changed yet.";
+const RATIO: &str = "That aspect ratio is not available.";
+pub const NOTHING: &str = "Nothing has changed yet.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
@@ -61,7 +61,7 @@ pub fn clean(given: Option<&Value>, with_crop: bool) -> Result<Frame, String> {
     let given = match given {
         None | Some(Value::Null) => &empty,
         Some(Value::Object(given)) => given,
-        Some(_) => return Err("A frame is an object.".into()),
+        Some(_) => return Err("Frame must be an object.".into()),
     };
     let flip = |key: &str| match given.get(key) {
         None | Some(Value::Null) => Ok(false),

@@ -53,19 +53,19 @@ def why_not(request, samplers=SAMPLERS):
         return ""
     words = "%s %s" % (request.get("prompt") or "", request.get("negative") or "")
     if DRAWN.search(words):
-        return "Words drawn for each picture (cards, variants, wildcard lists) make each picture a request of its own."
+        return "Words drawn for each picture (cards, variants, wildcard lists) give each picture its own request."
     if request.get("_references") or request.get("references"):
-        return "References are followed one picture at a time."
+        return "References work with one picture at a time."
     if request.get("_controls") or request.get("controls"):
         return "Guides are followed one picture at a time."
     if request.get("regions"):
-        return "Regions are made one picture at a time."
+        return "Regions work with one picture at a time."
     if request.get("turbo"):
         return "Turbo's engine is built for one picture at a time."
     if request.get("transparent"):
         return "Transparent pictures are made one at a time."
     if request.get("sampler") not in samplers:
-        return "This sampler is made one picture at a time."
+        return "This sampler works with one picture at a time."
     return ""
 
 

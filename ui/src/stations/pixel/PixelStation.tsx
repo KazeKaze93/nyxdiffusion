@@ -119,7 +119,7 @@ function Pixelating({ picture }: { picture: Picture }) {
       useStore.setState({ error: said(error) })
     }
   }
-  useUnkept(t('Pixel art has changes you have not kept'), canKeep ? JSON.stringify(settings) : '')
+  useUnkept(t('Pixel art has unsaved changes'), canKeep ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: result ? `${result.width} × ${result.height}` : sizeOf(picture),
@@ -130,7 +130,7 @@ function Pixelating({ picture }: { picture: Picture }) {
   })
 
   const palettes: { value: PixelPalette; label: string; hint: string }[] = [
-    { value: 'own', label: t('Its own'), hint: t('The colours the picture has most of') },
+    { value: 'own', label: t('Its own'), hint: t('Most common colours in the picture') },
     { value: 'pico8', label: 'PICO-8', hint: t('The sixteen colours of the PICO-8 fantasy console') },
     { value: 'gameboy', label: 'Game Boy', hint: t('The four greens of the first Game Boy') },
     { value: 'grey', label: t('Greys'), hint: t('Greys from black to white') },
@@ -215,7 +215,7 @@ function Pixelating({ picture }: { picture: Picture }) {
           onPointerUp={() => setComparing(false)}
           onPointerLeave={() => setComparing(false)}
         >
-          {t('Hold to see the picture')}</button>
+          {t('Hold to see original')}</button>
       </aside>
     </div>
   )

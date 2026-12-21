@@ -73,7 +73,7 @@ test('a picture in work goes to Fix and to Letter from its panel', async ({ page
   await goTo(page, 'Pick')
   const thumb = page.locator('footer').getByRole('button', { name: /^Seed \d+, finished$/ }).first()
   await thumb.hover()
-  for (const name of ['Fix', 'Letter', 'Take out of work']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()
+  for (const name of ['Fix', 'Letter', 'Remove from tray']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()
 
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()
   await expect(current(page)).toHaveText('Fix')

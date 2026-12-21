@@ -358,7 +358,7 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
       {/* The right column: the model page. */}
       <aside aria-label={t('The model on Civitai')} className="scroll-thin flex w-[440px] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
         {selected === null ? (
-          <p className="text-xs text-muted-foreground">{t('Choose a model to read its page.')}</p>
+          <p className="text-xs text-muted-foreground">{t('Choose a model to open its page.')}</p>
         ) : (
           <ModelPage
             key={`${selected}-${chosenVersion ?? ''}`}

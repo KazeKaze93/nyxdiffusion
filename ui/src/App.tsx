@@ -165,7 +165,7 @@ export default function App() {
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
           <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">
-            <span className="text-sm font-semibold">{t('Drop here to add it as a sheet of one')}</span>
+            <span className="text-sm font-semibold">{t('Drop here to add a one-picture sheet')}</span>
           </div>
         )}
       </div>

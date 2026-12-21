@@ -87,7 +87,7 @@ function StarButton({ entry, onStar, className }: { entry: ModelEntry; onStar: (
     <button
       type="button"
       aria-pressed={on}
-      aria-label={on ? t('Take {0} out of the favourites', entry.name) : t('Star {0}', entry.name)}
+      aria-label={on ? t('Remove {0} from favourites', entry.name) : t('Star {0}', entry.name)}
       onClick={(event) => {
         event.stopPropagation()
         onStar()
@@ -243,7 +243,7 @@ function Detail({
         <>
           {words.length ? (
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('Trigger words: the ticked ones go into the words with it')}</span>
+              <span className="text-xs text-muted-foreground">{t('Trigger words: selected ones are added to your words')}</span>
               <TriggerChips
                 words={words}
                 ticked={ticked}
@@ -285,10 +285,10 @@ function Detail({
         <>
           <p className="text-xs leading-snug text-muted-foreground">{ownLine ? t('Its own settings: {0}.', ownLine) : t('No settings of its own.')}</p>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0">{t('Line')}</span>
+            <span className="shrink-0">{t('Family')}</span>
             <Select
               small
-              label={t('The line {0} belongs to', entry.name)}
+              label={t('Model family of {0}', entry.name)}
               className="flex-1 text-foreground"
               value={own?.line ?? ''}
               items={[{ value: '', label: entry.line ? t('From its files: {0}', entry.line) : t('Not set') }, ...LINES.map((line) => ({ value: line, label: line }))]}
@@ -300,7 +300,7 @@ function Detail({
                   .keepOwnSettings(
                     hostName || entry.file,
                     Object.keys(defaults).length ? defaults : null,
-                    line ? t('{0} is of the {1} line.', entry.name, line) : t('{0} has no line set.', entry.name),
+                    line ? t('{0} is in the {1} family.', entry.name, line) : t('{0} has no family set.', entry.name),
                   )
               }}
             />
@@ -312,7 +312,7 @@ function Detail({
           tag ? (
             <>
               <Check className="size-4" aria-hidden />
-              {t('In the request · take it out')}</>
+              {t('In the request · remove')}</>
           ) : (
             <>
               <Plus className="size-4" aria-hidden />
@@ -412,7 +412,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       if (name) pickModel(name)
       else
         useStore.setState({
-          error: t('The host does not list that checkpoint as one it can load.'),
+          error: t('The engine does not list that checkpoint as one it can load.'),
         })
     } else {
       const word = embeddingWord(entry)
@@ -496,7 +496,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         </div>
         {kind === 'loras' && !family && !against.line && model && (
           <p className="mx-4 mt-2 shrink-0 text-xs text-muted-foreground">
-            {loaded} {' '}{t('has no line set.')}{' '}
+            {loaded} {' '}{t('has no family set.')}{' '}
             <button
               type="button"
               className="text-foreground underline-offset-2 hover:underline"
@@ -506,14 +506,14 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               }}
             >
               {t('Set it')}</button>{' '}
-            {t('to hide LoRAs made for other bases.')}</p>
+            {t('to hide LoRAs for other families.')}</p>
         )}
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
           {found === null ? (
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {query ? t('Nothing matches “{0}”.', query) : favourites ? t('No {0} are starred.', names.many) : t('No {0} in the host’s folders.', names.many)}
+              {query ? t('Nothing matches “{0}”.', query) : favourites ? t('No {0} are starred.', names.many) : t('No {0} in the engine\'s folders.', names.many)}
             </p>
           ) : (
             <>

@@ -95,7 +95,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
                   )}
                 </div>
                 {part.share === null ? (
-                  <p className="text-xs text-muted-foreground">{t('Cannot be told: none of its words are ones the tagger knows.')}</p>
+                  <p className="text-xs text-muted-foreground">{t('Cannot tell: the tagger recognises none of its words.')}</p>
                 ) : (
                   <>
                     {part.figures === 0 && check.by === 'faces' && <p className="text-xs text-muted-foreground">{t('No face was found in this part.')}</p>}
@@ -113,7 +113,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
             )
           })}
           <p className="text-xs text-muted-foreground">
-            {check.by === 'faces' ? t('Read below the {0} {0|face|faces} found.', faces) : t('No faces found: each part of the frame was read.')} {' '}{t('Words the parts share, and the whole frame’s words, are not counted.')}</p>
+            {check.by === 'faces' ? t('Read below the {0} {0|face|faces} found.', faces) : t('No faces found after checking every part of the frame.')} {' '}{t('Words the parts share, and the whole frame’s words, are not counted.')}</p>
         </>
       )}
     </section>

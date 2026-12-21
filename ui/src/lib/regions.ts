@@ -14,7 +14,7 @@ export const FLOOR = 10
 export const DIT = new Set(['anima', 'zimage', 'flux2klein'])
 export const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein') }
 export const familyName = (family: string) => FAMILY_NAMES[family] ?? family
-/** Families whose pictures `How firmly each part holds` breaks: not used with them (comfy._joint_regional). */
+/** Families whose pictures `Part strength` breaks: not used with them (comfy._joint_regional). */
 export const NO_STRENGTH = new Set(['anima'])
 
 /** A part's colour, by its place (0 is part 1). */
@@ -155,7 +155,7 @@ export function regionsBlock(request: SheetRequest | null, family: string): stri
   }
   const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family, request.sampling))
   if (wrong >= 0) return t('Part {0} cannot be made: see under its words.', wrong + 1)
-  if (request.refs.some((pick) => pick.kind !== 'pose')) return t('Regions go with a Pose reference only.')
+  if (request.refs.some((pick) => pick.kind !== 'pose')) return t('Regions work only with a Pose reference.')
   return ''
 }
 
@@ -198,7 +198,7 @@ export function checkMark(check: RegionCheck | undefined): CheckMark | null {
     return { tone: 'quiet', icon: 'check', text, short: `${told.length}/${told.length}`, sentence: '' }
   }
   if (failing.length > 1) {
-    const text = t('{0} parts do not hold', failing.length)
+    const text = t('{0} parts failed', failing.length)
     return { tone: 'bad', icon: 'alert', text, short: t('{0} {0|part|parts}', failing.length), sentence: `${text}.` }
   }
   const { part, index } = failing[0]

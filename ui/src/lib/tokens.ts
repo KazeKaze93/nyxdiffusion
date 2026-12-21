@@ -63,12 +63,12 @@ export function sliceOf(names: string[], category: string, spec: string): string
 /** What a token draws, in one line under the words. `count` is how many cards it draws from,
  * null when the page could not work it out; `known` whether any pack has its category. */
 export function tokenLine(token: Token, known: boolean, count: number | null, shown: string): string {
-  if (!known) return t('No pack has the category {0}: it is left out.', token.category)
-  if (count === 0) return t('{0} no card of {1} matches: it is left out.', token.text, shown)
+  if (!known) return t('No pack contains category {0}. Skipped.', token.category)
+  if (count === 0) return t('{0} No card in {1} matches. Skipped.', token.text, shown)
   if (count === null) return t('{0} one card of {1} per picture.', token.text, shown)
   const cards = t('one of {0} {0|card|cards} per picture', count)
   if (token.spec) return `${token.text} ${cards}.`
-  return token.kind === 'sgd' ? t('{0} {1}, none twice before all have come.', token.text, cards) : t('{0} {1}, drawn anew for each.', token.text, cards)
+  return token.kind === 'sgd' ? t('{0} {1}, no repeats until all have been used.', token.text, cards) : t('{0} {1}, drawn anew for each.', token.text, cards)
 }
 
 /** A variant, {a|b}, or a wildcard list, __name__, at the top of the words, as
@@ -165,7 +165,7 @@ export function listSize(name: string, lists: Record<string, number>): number | 
  * page has not had them. */
 export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): string {
   const missing = (name: string) =>
-    t('No wildcard list {0}: {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder')
+    t('Wildcard list {0} is missing. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder')
   if (variant.kind === 'list') {
     const size = lists ? listSize(variant.name, lists) : null
     if (lists && size === null) return missing(variant.name)

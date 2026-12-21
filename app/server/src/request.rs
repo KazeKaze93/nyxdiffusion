@@ -685,7 +685,7 @@ pub fn clean_merge(given: &Value, models: &[Value], loras: Option<&[Value]>) -> 
     let method = match given.get("method") {
         None => "sum",
         Some(Value::String(method)) if METHODS.contains(&method.as_str()) => method.as_str(),
-        _ => return Err("A merge is a weighted sum or an added difference.".into()),
+        _ => return Err("A merge uses a weighted sum or adds a model difference.".into()),
     };
     let asked_loras = if truthy(given.get("loras")) { given.get("loras") } else { None };
     let lora_count = match asked_loras {
@@ -716,9 +716,9 @@ pub fn clean_merge(given: &Value, models: &[Value], loras: Option<&[Value]>) -> 
         return Err("Choose different checkpoints.".into());
     }
     let blocks = if truthy(given.get("blocks")) { &given["blocks"] } else { &Value::Object(Map::new()) };
-    let Value::Object(blocks) = blocks else { return Err("The shares of the blocks could not be read.".into()) };
+    let Value::Object(blocks) = blocks else { return Err("The block weights could not be read.".into()) };
     if blocks.len() > 40 {
-        return Err("The shares of the blocks could not be read.".into());
+        return Err("The block weights could not be read.".into());
     }
     let mut kept = Map::new();
     for (block, value) in blocks {

@@ -36,7 +36,7 @@ const EDGE: f32 = 0.02;
 const PREVIEW_SIDE: u32 = 512;
 /// The name of the preview inside the package.
 pub const PREVIEW: &str = "preview.jpg";
-pub const NO_DEPTH: &str = "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none.";
+pub const NO_DEPTH: &str = "Depth is unavailable: no depth reader is installed on this computer. The video wallpaper doesn't need one.";
 
 /// One layer of the scene: its file name (no extension), its pixels (RGBA) and its parallax depth.
 pub struct Layer {

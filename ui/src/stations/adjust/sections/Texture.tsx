@@ -71,7 +71,7 @@ export function Texture() {
       <StepSlider op="grain" field="size" label={t('Size')} min={0.5} max={3} step={0.1} format={(value) => value.toFixed(1)} />
       <StepSlider op="grain" field="colour" label={t('Colour')} min={0} max={100} />
       <Muted>{t('The grain follows the picture’s own seed: it is the same at each Keep.')}</Muted>
-      <Muted>{t('Every Keep is dithered to 8 bits, so smooth skies do not band.')}</Muted>
+      <Muted>{t('Each saved picture is dithered to 8 bits to prevent bands in smooth skies.')}</Muted>
     </>
   )
 }

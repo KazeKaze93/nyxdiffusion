@@ -254,7 +254,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   onValueChange={(format) => change({ format })}
                   items={[
                     { value: 'png', label: 'PNG', hint: t('No loss, the largest files; keeps transparency') },
-                    { value: 'jpeg', label: 'JPEG', hint: t('Small files for the web; transparency goes on white') },
+                    { value: 'jpeg', label: 'JPEG', hint: t('Small files for the web; transparent areas turn white') },
                     { value: 'webp', label: 'WebP', hint: t('Smaller than JPEG at the same look; keeps transparency') },
                   ]}
                 />
@@ -282,7 +282,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       onClick={() => change({ words: keep })}
                       className={cn('h-8 flex-1 rounded-md border text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60', choices.words === keep ? 'border-primary bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground')}
                     >
-                      {keep ? t('Keep them') : t('Take them off')}</button>
+                      {keep ? t('Keep them') : t('Remove them')}</button>
                   ))}
                 </div>
               </section>

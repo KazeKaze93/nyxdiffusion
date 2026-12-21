@@ -16,7 +16,7 @@ test('a Wan film from one picture to another', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
-  const form = page.getByRole('complementary', { name: 'The film to make' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
   const pick = async (name: string) => {
     await form.getByRole('combobox', { name: 'Model' }).click()
     await page.getByRole('option', { name, exact: true }).click()
@@ -33,7 +33,7 @@ test('a Wan film from one picture to another', async ({ page, request }) => {
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 film' }).click()
+  await form.getByRole('button', { name: 'Make 1 video' }).click()
   const body = (await asking).postDataJSON()
   expect([body.model, body.first, body.last]).toEqual(['fake-wan-flf2v.safetensors', ids[0], ids[1]])
   const { sheet } = await (await making).json()

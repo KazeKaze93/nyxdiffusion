@@ -237,7 +237,7 @@ def _refused(code):
     if code == 404:
         return LookupError("Civitai has no such thing.")
     if code == 429:
-        return RuntimeError("Civitai asks for fewer requests just now: try again in a minute.")
+        return RuntimeError("Civitai is limiting requests. Try again in a minute.")
     return RuntimeError("Civitai answered %s." % code)
 
 
@@ -408,10 +408,10 @@ class Downloads(object):
         except ValueError:
             where = None
         if where is None or where.scheme not in ("http", "https") or where.netloc != self.client.host:
-            raise ValueError("The file is not on Civitai's own host.")
+            raise ValueError("The file is not on Civitai's own server.")
         roots = [folder for folder in (self.folders() or {}).get(kind) or [] if os.path.isdir(folder)]
         if not roots:
-            raise ValueError("The host has no folder for %s." % kind)
+            raise ValueError("The engine has no folder for %s." % kind)
         folder = roots[0]
         parts = [safe_name(part) for part in str(subfolder or "").replace("\\", "/").split("/") if part.strip(" .")]
         if parts:
@@ -508,7 +508,7 @@ class Downloads(object):
                         # closes before the length it said.
                         raise RuntimeError(UNREACHABLE % "the download broke off")
             if file["sha256"] and digest.hexdigest() != file["sha256"]:
-                raise ValueError("The file that came is not the one Civitai lists (its sha256 differs); it is not kept.")
+                raise ValueError("The downloaded file differs from the one Civitai lists (its sha256 differs); it was not saved.")
             if os.path.exists(target):
                 raise FileExistsError("%s appeared while it was downloading; NyxDiffusion does not write over a file." % job["file"])
             try:

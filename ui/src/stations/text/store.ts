@@ -334,7 +334,7 @@ export const useStore = create<State>((set, get) => {
       try {
         const answer = await api.pick(session.session, x, y, reach, extend)
         if (!answer.recipe || !answer.selection) {
-          set({ status: { text: t('No text found there. Click right on a letter, or widen the search area.'), tone: 'warning' } })
+          set({ status: { text: t('No text found there. Click directly on a letter or widen the search area.'), tone: 'warning' } })
           return
         }
         const shape = answer.selection
@@ -474,7 +474,7 @@ export const useStore = create<State>((set, get) => {
         const done =
           count > 1
             ? t('{0} variants. Pick the one whose letters came out right, under the image.', count)
-            : t('Blended in. Save it, send it on, or use it as the image to go on.')
+            : t('Blended in. Save it, send it on or use it as the starting picture.')
         set((state) => ({
           resultVersion: answer.version,
           view: state.view === 'compare' ? 'compare' : 'result',
@@ -551,7 +551,7 @@ export const useStore = create<State>((set, get) => {
       const item = get().items.find((entry) => entry.key === key)
       if (!item || !item.recipe.shape) return
       const { shape: _shape, ...recipe } = item.recipe
-      await remake(key, recipe, t('The place for the new text is the one the letters gave again.'))
+      await remake(key, recipe, t('The new text uses the area detected from the old letters.'))
     },
 
     addStroke: async (key, stroke) => {
@@ -681,7 +681,7 @@ export const useStore = create<State>((set, get) => {
           set({ models: state })
         }
         if (state.download.error) throw new Error(t('The download failed: {0}', state.download.error))
-        set({ status: { text: t('The detector is here. Find text looks with it now.'), tone: 'success' } })
+        set({ status: { text: t('The detector is installed. Find text with it now.'), tone: 'success' } })
         if (get().session) await get().findAgain()
       } catch (error) {
         fail(error)
@@ -733,7 +733,7 @@ export const useStore = create<State>((set, get) => {
           matches: { key, fonts },
           status: fonts.length
             ? { text: t('Closest to the old letters: {0}. Pick one of the five below the font list.', fonts[0].name), tone: 'info' }
-            : { text: t('The old letters are too few or too blurred to tell their font.'), tone: 'warning' },
+            : { text: t('Too few or too blurry letters to identify the original font.'), tone: 'warning' },
         })
       } catch (error) {
         fail(error)
