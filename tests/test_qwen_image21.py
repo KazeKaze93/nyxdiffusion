@@ -59,7 +59,7 @@ class RefusedTest(unittest.TestCase):
     def test_parts_of_the_frame(self):
         with self.assertRaises(RuntimeError) as raised:
             self.host._regional("model", "p", "n", {"model": NAME, "regions": {"parts": [{}]}}, 1024, 1024)
-        self.assertIn("not on Qwen-Image 2.1", str(raised.exception))
+        self.assertIn("not on %s" % NAME, str(raised.exception))
         self.assertEqual(self.host._regional("m", "p", "n", {"model": NAME}, 1024, 1024), ("m", "p", "n"))
 
     def test_skip_layer_guidance(self):
