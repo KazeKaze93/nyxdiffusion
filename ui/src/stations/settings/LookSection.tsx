@@ -105,11 +105,13 @@ function ThemeChoice() {
       <h3 className="text-md font-semibold">{t('Theme')}</h3>
       <div role="radiogroup" aria-label={t('Theme')} className="flex max-w-md flex-col gap-0.5">
         {BUILT_IN.map(([id, label]) => row(id, label))}
-        {themes.length > 0 && <span aria-hidden className="mx-2.5 my-1 h-px bg-divider" />}
+        <span aria-hidden className="mx-2.5 my-1 h-px bg-divider" />
         {themes.map((theme) => row(`own:${theme.id}`, theme.name, theme))}
       </div>
+      {/* Own themes are listed only once there are some: say so, or nothing shows they exist. */}
+      {themes.length === 0 && <p data-no-own-theme className="max-w-md px-2.5 text-sm text-muted-foreground">{t('No theme of your own yet.')}</p>}
       <p className="max-w-md text-xs text-muted-foreground">
-        {t('A theme of your own is a .json file of colours')}{folder ? ` in ${folder}` : ''}{t(', or in an add-on’s themes folder.')}</p>
+        {t('A theme of your own is a .json file of colours in {0}, or in an add-on’s themes folder. It shows here under the others.', folder || 'themes')}</p>
     </section>
   )
 }

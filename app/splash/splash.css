@@ -1,13 +1,57 @@
-/* The app's own start page. Colours are the page's dark theme (ui/src/index.css). */
+/* The app's own page: setup, the engine starting, why it stopped, the log, a report. Its tokens
+ * are the page's own (ui/src/index.css), dark by default; <html data-theme="light"> and
+ * data-motion follow what the engine's page had last (the shell keeps it in look.txt). */
 :root {
-  --background: hsl(222 18% 9%);
-  --card: hsl(222 16% 12%);
-  --input: hsl(222 12% 24%);
-  --foreground: hsl(220 14% 92%);
-  --muted: hsl(220 9% 62%);
-  --primary: hsl(24 95% 53%);
-  --destructive: hsl(0 72% 62%);
+  --background: 224 16% 7.5%;
+  --foreground: 220 16% 93%;
+  --sunken: 224 17% 6.5%;
+  --card: 224 13% 10.5%;
+  --raised: 224 12% 14%;
+  --muted-foreground: 222 10% 64%;
+  --accent: 224 11% 19%;
+  --primary: 24 95% 56%;
+  --primary-foreground: 224 45% 7%;
+  --ring: 24 95% 60%;
+  --border: 224 10% 18%;
+  --input: 224 8% 42%;
+  --destructive: 0 75% 62%;
+  --success: 152 55% 52%;
+  --disabled: 224 10% 16%;
+  --disabled-foreground: 222 8% 46%;
+  --shadow: 225 40% 2%;
+  --highlight: 0 0% 100%;
+  --elevation-1: 0 1px 0 hsl(var(--highlight) / 0.045) inset, 0 1px 2px hsl(var(--shadow) / 0.5);
+  --elevation-2: 0 1px 0 hsl(var(--highlight) / 0.06) inset, 0 6px 16px -4px hsl(var(--shadow) / 0.6), 0 1px 3px hsl(var(--shadow) / 0.4);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, monospace;
+  --duration-quick: 140ms;
+  --duration-base: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --background: 220 16% 96%;
+  --foreground: 224 22% 12%;
+  --sunken: 220 16% 94%;
+  --card: 0 0% 100%;
+  --raised: 0 0% 100%;
+  --muted-foreground: 220 10% 38%;
+  --accent: 220 14% 89%;
+  --primary: 22 92% 50%;
+  --primary-foreground: 224 45% 7%;
+  --ring: 22 92% 50%;
+  --border: 220 13% 87%;
+  --input: 220 10% 58%;
+  --destructive: 0 72% 46%;
+  --success: 152 60% 32%;
+  --disabled: 220 12% 91%;
+  --disabled-foreground: 220 8% 56%;
+  --shadow: 224 30% 20%;
+  --elevation-1: 0 1px 0 hsl(var(--highlight) / 0.7) inset, 0 1px 2px hsl(var(--shadow) / 0.08);
+  --elevation-2: 0 1px 0 hsl(var(--highlight) / 0.7) inset, 0 4px 12px -2px hsl(var(--shadow) / 0.14), 0 1px 3px hsl(var(--shadow) / 0.08);
+  color-scheme: light;
 }
 
 * {
@@ -22,9 +66,9 @@ html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--background);
-  color: var(--foreground);
-  font: 14px/1.45 'Segoe UI', system-ui, sans-serif;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font: 13px/1.5 var(--font-sans);
 }
 
 main {
@@ -37,41 +81,50 @@ header {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
 .mark {
   width: 28px;
   height: 28px;
-  fill: var(--foreground);
+  fill: hsl(var(--foreground));
 }
 
 .mark .moon {
-  fill: var(--primary);
+  fill: hsl(var(--primary));
 }
 
 h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font: 600 20px/1.2 var(--font-display);
   letter-spacing: -0.01em;
 }
 
 h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 600;
+  margin: 0 0 6px;
+  font: 600 16px/1.3 var(--font-display);
 }
 
+/* Every step is one card on the ground, lifted by its shadow, not by a colour. */
 section {
-  background: var(--card);
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
   border-radius: 10px;
   padding: 20px 22px;
+  box-shadow: var(--elevation-2);
+  animation: rise var(--duration-base) var(--ease-out);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .lead {
   margin: 0 0 18px;
-  color: var(--muted);
+  color: hsl(var(--muted-foreground));
 }
 
 .field {
@@ -83,7 +136,6 @@ section {
   display: block;
   margin-bottom: 6px;
   font-weight: 600;
-  font-size: 13px;
 }
 
 .choice {
@@ -93,23 +145,41 @@ section {
   margin: 4px 0;
 }
 
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: hsl(var(--primary));
+}
+
 .row {
   display: flex;
   gap: 8px;
   margin-top: 6px;
 }
 
+select,
+input[type='text'],
+textarea {
+  border: 1px solid hsl(var(--input));
+  border-radius: 6px;
+  background: hsl(var(--sunken));
+  color: hsl(var(--foreground));
+  font: inherit;
+}
+
 select {
   flex: 1;
   min-width: 0;
   height: 32px;
-  border: 1px solid var(--input);
-  border-radius: 6px;
-  background: var(--background);
-  color: var(--foreground);
   padding: 0 8px;
-  font: inherit;
-  font-size: 13px;
+}
+
+input[type='text'],
+textarea {
+  width: 100%;
+  padding: 7px 8px;
+  resize: vertical;
 }
 
 button {
@@ -117,43 +187,54 @@ button {
   border-radius: 6px;
   padding: 0 14px;
   font: inherit;
-  font-size: 13px;
   cursor: pointer;
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out);
 }
 
 button.primary {
   border: 0;
-  background: var(--primary);
-  color: #fff;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
   font-weight: 600;
+  box-shadow: var(--elevation-1);
 }
 
-button.primary:disabled {
-  background: var(--input);
-  color: var(--muted);
-  cursor: default;
+button.primary:hover:not(:disabled) {
+  background: hsl(var(--primary) / 0.9);
 }
 
 button.quiet {
-  border: 1px solid var(--input);
-  background: transparent;
-  color: var(--foreground);
+  border: 1px solid hsl(var(--input));
+  background: hsl(var(--raised));
+  color: hsl(var(--foreground));
 }
 
-button:hover:not(:disabled) {
-  filter: brightness(1.1);
+button.quiet:hover:not(:disabled) {
+  background: hsl(var(--accent));
+}
+
+button:disabled {
+  border-color: transparent;
+  background: hsl(var(--disabled));
+  color: hsl(var(--disabled-foreground));
+  box-shadow: none;
+  cursor: default;
 }
 
 button:focus-visible,
 select:focus-visible,
-input:focus-visible {
-  outline: 2px solid hsl(24 95% 53% / 0.6);
+input:focus-visible,
+textarea:focus-visible,
+pre:focus-visible {
+  outline: 2px solid hsl(var(--ring) / 0.6);
   outline-offset: 1px;
 }
 
 .hint {
   margin: 6px 0 0;
-  color: var(--muted);
+  color: hsl(var(--muted-foreground));
   font-size: 12px;
 }
 
@@ -164,28 +245,32 @@ input:focus-visible {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 18px;
 }
 
 .error {
-  color: var(--destructive);
   margin: 0;
+  color: hsl(var(--destructive));
 }
 
 .line {
   position: relative;
-  height: 2px;
+  height: 4px;
   margin: 18px 0 12px;
   overflow: hidden;
-  background: var(--input);
+  border-radius: 2px;
+  background: hsl(var(--sunken));
+  box-shadow: 0 0 0 1px hsl(var(--border)) inset;
 }
 
 .line span {
   position: absolute;
   inset: 0 auto 0 0;
   width: 30%;
-  background: var(--primary);
+  border-radius: 2px;
+  background: hsl(var(--primary));
   animation: run 1.4s ease-in-out infinite;
 }
 
@@ -198,14 +283,20 @@ input:focus-visible {
   }
 }
 
+.line.known span {
+  animation: none;
+  left: 0;
+  transition: width 0.4s var(--ease-out);
+}
+
 .last {
   margin: 0;
   min-height: 1.4em;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--muted);
-  font: 12px/1.4 Consolas, 'Cascadia Mono', monospace;
+  color: hsl(var(--muted-foreground));
+  font: 12px/1.4 var(--font-mono);
 }
 
 pre {
@@ -213,35 +304,18 @@ pre {
   margin: 0;
   overflow: auto;
   padding: 10px 12px;
+  border: 1px solid hsl(var(--border));
   border-radius: 6px;
-  background: var(--background);
-  color: var(--muted);
-  font: 12px/1.4 Consolas, 'Cascadia Mono', monospace;
+  background: hsl(var(--sunken));
+  color: hsl(var(--muted-foreground));
+  font: 12px/1.4 var(--font-mono);
   white-space: pre-wrap;
   word-break: break-all;
 }
 
 .quiet-text {
-  color: var(--muted);
+  color: hsl(var(--muted-foreground));
   font-weight: 400;
-}
-
-input[type='text'],
-textarea {
-  width: 100%;
-  border: 1px solid var(--input);
-  border-radius: 6px;
-  background: var(--background);
-  color: var(--foreground);
-  padding: 7px 8px;
-  font: inherit;
-  font-size: 13px;
-  resize: vertical;
-}
-
-textarea:focus-visible {
-  outline: 2px solid hsl(24 95% 53% / 0.6);
-  outline-offset: 1px;
 }
 
 button.small {
@@ -250,15 +324,15 @@ button.small {
   font-size: 12px;
 }
 
-/* The install's steps: done ones muted with a tick, the one at work bright. */
+/* The install's steps: done ones muted with a tick, the one at work bright. Never by colour
+ * alone: each has its own sign. */
 .stages {
   list-style: none;
   margin: 14px 0 0;
   padding: 0;
   display: grid;
   gap: 4px;
-  font-size: 13px;
-  color: var(--muted);
+  color: hsl(var(--muted-foreground));
 }
 
 .stages li::before {
@@ -271,34 +345,58 @@ button.small {
 
 .stages li.done::before {
   content: '✓';
-  color: var(--primary);
+  color: hsl(var(--success));
 }
 
 .stages li.now {
-  color: var(--foreground);
+  color: hsl(var(--foreground));
   font-weight: 600;
 }
 
 .stages li.now::before {
   content: '›';
-  color: var(--primary);
+  color: hsl(var(--primary));
 }
 
 .stages .count {
   font-weight: 400;
-  color: var(--muted);
+  color: hsl(var(--muted-foreground));
 }
 
-.line.known span {
-  animation: none;
-  left: 0;
-  transition: width 0.4s ease;
+/* A failure: one card with the sign, the title, the cause in plain words, what can be done,
+ * and the details (the log) under it, open at first. */
+#failed {
+  border-color: hsl(var(--destructive) / 0.45);
+}
+
+#failed h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#failed h2::before {
+  content: '!';
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  background: hsl(var(--destructive) / 0.15);
+  color: hsl(var(--destructive));
+  font: 700 13px/1 var(--font-sans);
+}
+
+#failed .lead {
+  color: hsl(var(--foreground));
 }
 
 /* The log: under the start or the failure in the main window, the whole window in its own. */
 .console-box {
   margin-top: 12px;
   padding: 10px 12px 12px;
+  box-shadow: var(--elevation-1);
 }
 
 .console-box .bar {
@@ -309,8 +407,7 @@ button.small {
 }
 
 .console-box .label {
-  font-weight: 600;
-  font-size: 13px;
+  margin: 0;
 }
 
 .spacer {
@@ -353,4 +450,26 @@ body.wide .console-box pre {
 
 body.wide #report {
   overflow: auto;
+}
+
+/* Motion as the page has it: less keeps short moves, none (and the system's reduce motion when
+ * the page follows the system) stops all of it. */
+:root[data-motion='less'] section {
+  animation: none;
+}
+
+:root[data-motion='none'] *,
+:root[data-motion='none'] *::before,
+:root[data-motion='none'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='less']) *,
+  :root:not([data-motion='less']) *::before,
+  :root:not([data-motion='less']) *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

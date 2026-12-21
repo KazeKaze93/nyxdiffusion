@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-motion="system">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -66,11 +66,12 @@
         </div>
       </section>
 
-      <section id="failed" hidden>
+      <section id="failed" role="alert" hidden>
         <h2 id="failed-title">The engine stopped</h2>
         <p class="lead" id="failed-message"></p>
         <div class="actions">
           <button type="button" class="primary" id="again" data-t>Start again</button>
+          <button type="button" class="quiet" id="failed-details" aria-expanded="true" aria-controls="console-box" data-t>Hide the details</button>
           <button type="button" class="quiet" id="to-setup" data-t>Settings</button>
           <button type="button" class="quiet" data-report data-t>Report a problem</button>
         </div>

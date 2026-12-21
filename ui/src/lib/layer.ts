@@ -45,4 +45,16 @@ export function reportToApp() {
   }
   tell()
   useStore.subscribe(tell)
+  // The theme and motion too, so the app's own page (setup, start, failure) looks the same next time.
+  let look = ''
+  const tellLook = () => {
+    const root = document.documentElement
+    const now = { theme: root.classList.contains('dark') ? 'dark' : 'light', motion: root.dataset.motion || 'system' }
+    const key = `${now.theme} ${now.motion}`
+    if (key === look) return
+    look = key
+    desktop?.('set_look', now).catch(() => undefined)
+  }
+  tellLook()
+  new MutationObserver(tellLook).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-motion'] })
 }
