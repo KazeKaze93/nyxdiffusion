@@ -1,10 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "engine-page",
-  "description": "The page the engine serves on this machine: it may only say whether work would be lost, which language it is in, and look for and install a signed new version of the app.",
+  "description": "The page the engine serves on this machine: it may only say whether work would be lost, which language and look it is in, and look for and install a signed new version of the app.",
   "windows": ["main"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
   },
-  "permissions": ["allow-page-state", "allow-set-language", "allow-update-state", "allow-update-check", "allow-update-install", "allow-update-auto"]
+  "permissions": ["allow-page-state", "allow-set-language", "allow-set-look", "allow-update-state", "allow-update-check", "allow-update-install", "allow-update-auto"]
 }

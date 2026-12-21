@@ -17,6 +17,7 @@
     "allow-open-issue",
     "allow-report-fits",
     "allow-copy-text",
-    "allow-words"
+    "allow-words",
+    "allow-look"
   ]
 }

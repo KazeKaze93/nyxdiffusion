@@ -54,8 +54,9 @@
     ;['setup', 'start', 'failed', 'report'].forEach(function (name) {
       $(name).hidden = name !== step
     })
-    // The log goes under the start (when asked for) and the failure, and fills the log window.
-    $('console-box').hidden = !(step === 'log' || step === 'failed' || (step === 'start' && detailsOpen))
+    // The log goes under the start (when asked for) and the failure (open at first, it says
+    // why), and fills the log window.
+    $('console-box').hidden = !(step === 'log' || (step === 'failed' && failedOpen) || (step === 'start' && detailsOpen))
   }
 
   function fill(select, values, chosen) {
@@ -268,8 +269,20 @@
     }, 1000)
   }
 
+  // A failure's details: open when it comes, closed by the user for this failure only.
+  var failedOpen = true
+  function setFailedDetails(open) {
+    failedOpen = open
+    $('failed-details').textContent = open ? T('Hide the details') : T('Show the details')
+    $('failed-details').setAttribute('aria-expanded', String(open))
+    if (!$('failed').hidden) $('console-box').hidden = !open
+    if (open) toEnd()
+  }
+
   function failed(status) {
+    failedOpen = true
     show('failed')
+    setFailedDetails(true)
     var installing = /^Installing NyxDiffusion's Python/.test(status.message || '')
     $('failed-title').textContent = installing ? T('Installing Python stopped') : T('The engine stopped')
     $('failed-message').textContent = T(status.message || 'The engine stopped.')
@@ -326,6 +339,9 @@
     pickInto($('models-root'))
   })
   $('again').addEventListener('click', start)
+  $('failed-details').addEventListener('click', function () {
+    setFailedDetails(!failedOpen)
+  })
   $('to-setup').addEventListener('click', function () {
     invoke('setup_info').then(setup)
   })
@@ -364,6 +380,11 @@
     if (next === 'report') openReport()
     else if (next === 'log') show('log')
   })
+  // The look of the engine's page last time: its theme and how much it moves.
+  invoke('look').then(function (look) {
+    document.documentElement.dataset.theme = look[0]
+    document.documentElement.dataset.motion = look[1]
+  }, function () {})
   invoke('words')
     .then(learn, function () {})
     .then(function () {

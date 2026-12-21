@@ -413,7 +413,6 @@
   "-\nFreeU\nPAG": "-\nFreeU\nPAG",
   "-1: a random one; the variants take the seeds after it.": "-1：随机；各个变体使用其后的种子。",
   ", and open this station again. The text on the right works without them.": " 旁边，然后重新打开这个页面。右边的文字不靠卡包也能用。",
-  ", or in an add-on’s themes folder.": "，也可以放在附加组件的 themes 文件夹中。",
   ", the made ones made again": " 张，已有图片的也重新生成",
   ": above 1.5x the panel looks soft. Zoom out or use a larger image.": "：超过 1.5x 时分格会显得模糊。请缩小或使用更大的图像。",
   ": its pictures are made whole at once.": "：它的图片会一次整张生成。",
@@ -716,7 +715,6 @@
   "A step list found from the shape of the sampling path (GITS): good pictures in 10 to 20 steps.": "根据采样路径形状得出的步数表（GITS）：10 到 20 步即可出好图。",
   "A symbol drawn in the area: a heart, a star, a drop and the like.": "在该区域画上符号：爱心、星星、水滴之类。",
   "A text shorter than the old one is spread towards the old width: spacing first, then wider letters": "比原文短的文字会向原宽度拉开：先加大间距，再加宽字形",
-  "A theme of your own is a .json file of colours": "自己的主题是一个颜色 .json 文件",
   "A tiled finish cannot go with a LoRA in a region.": "分块精修不能和区域 LoRA 一起使用。",
   "A tiled finish cannot go with a pose kept in finishing: turn one of them off.": "分块精修不能和精修中保留姿势一起使用：请关闭其中一个。",
   "A tiled finish cannot go with HyperTile, which tiles the attention itself.": "分块精修不能和 HyperTile 一起使用，HyperTile 本身就会对注意力分块。",
@@ -1810,7 +1808,7 @@
   "left shoulder": "左肩",
   "left wrist": "左手腕",
   "left)": "个）",
-  "Less": "收起",
+  "Less": "减少",
   "Letter": "文字",
   "Letter edges are torn": "字母边缘破损",
   "Letter every new image while it is generated": "生成时给每张新图像加文字",
@@ -4331,12 +4329,14 @@
   "{0} × {1}": "{0} × {1}",
   "Back to the whole picture": "回到整张图片",
   "Larger": "放大",
-  "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "“跟随系统”遵循系统的减少动态效果设置。Less 保留短暂的动效，并停止自行运动的部分；None 停止一切动效。",
+  "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "“跟随系统”遵循系统的减少动态效果设置。“减少”保留短暂的动效，并停止自行运动的部分；“无”停止一切动效。",
   "The picture fits the canvas": "图片适应画布",
   "The picture is {0} × {1} pixels, shown at {2}%": "图片为 {0} × {1} 像素，以 {2}% 显示",
   "Find by itself": "自动查找",
   "Remove all cards": "移除所有卡片",
   "Or hold the \\ key": "或按住 \\ 键",
-  "Mark the face to change: Find by itself › Faces, a click on it, or the brush.": "标出要换的脸：自动查找 › 脸部、点击它，或用画笔。"
+  "Mark the face to change: Find by itself › Faces, a click on it, or the brush.": "标出要换的脸：自动查找 › 脸部、点击它，或用画笔。",
+  "No theme of your own yet.": "还没有自己的主题。",
+  "A theme of your own is a .json file of colours in {0}, or in an add-on’s themes folder. It shows here under the others.": "自己的主题是 {0} 中的一个颜色 .json 文件，也可以放在附加组件的 themes 文件夹中。它会显示在这里，排在其他主题下面。"
  }
 }
