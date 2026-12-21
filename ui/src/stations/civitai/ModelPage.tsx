@@ -3,12 +3,13 @@ import { ChevronRight, Download, ExternalLink } from 'lucide-react'
 
 import { api } from '@/api'
 import { Select } from '@/components/ui/controls'
-import { KIND_OF, isVideo, settingsRows, shortCount, shortSize } from '@/lib/civitai'
+import { EXAMPLE_WIDTH, KIND_OF, settingsRows, sized, shortCount, shortSize } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiFile, CivitaiModel, CivitaiVersion, ModelEntry, ModelKind } from '@/types'
 
 import { BORDERED, QUIET_LINK } from './CivitaiStation'
+import { useHoverClip } from './HoverClip'
 import { t } from '@/lib/i18n'
 
 /* The right column of the Civitai station (handoff 15d §3.3, §3.4): a model's page, its
@@ -117,21 +118,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
           <span className="text-xs text-muted-foreground">{t('Examples')}</span>
           <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
             {pictures.map((picture, at) => (
-              <button
-                key={`${picture.url}-${at}`}
-                type="button"
-                aria-label={t('Example {0}', at + 1)}
-                aria-pressed={at === example}
-                onClick={() => setExample(at)}
-                className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-              >
-                {isVideo(picture.url) ? (
-                  <span className="flex h-full w-full items-center justify-center text-[11px] text-muted-foreground">{t('a video')}</span>
-                ) : (
-                  <img src={picture.url} alt="" loading="lazy" className="h-full w-full object-cover" />
-                )}
-                {at === example && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-foreground" />}
-              </button>
+              <Example key={`${picture.url}-${at}`} url={picture.url} at={at} chosen={at === example} onChoose={() => setExample(at)} />
             ))}
           </div>
           <div className="rounded-lg border bg-background p-2.5">
@@ -314,5 +301,24 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       )}
       {problem && <p className="text-xs text-destructive">{problem}</p>}
     </div>
+  )
+}
+
+/** One of the examples: its small copy; a video plays under the mouse. */
+function Example({ url, at, chosen, onChoose }: { url: string; at: number; chosen: boolean; onChoose: () => void }) {
+  const motion = useHoverClip(url, EXAMPLE_WIDTH)
+  return (
+    <button
+      type="button"
+      aria-label={t('Example {0}', at + 1)}
+      aria-pressed={chosen}
+      onClick={onChoose}
+      {...motion.handlers}
+      className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      <img src={sized(url, EXAMPLE_WIDTH)} alt="" width={128} height={164} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+      {motion.video}
+      {chosen && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-foreground" />}
+    </button>
   )
 }
