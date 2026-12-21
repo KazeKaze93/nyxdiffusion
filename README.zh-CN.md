@@ -10,7 +10,7 @@
 
 它是一个 Windows 桌面应用，带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
 
-它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.2 klein 和 Qwen-Image 2.1。
+它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.2 klein、Qwen-Image 2.1 和 Ming-Image。
 
 ![一页八张草稿，选中了三张，其中一张已精修并修正，另一张加了文字](docs/images/hero.jpg)
 
@@ -91,7 +91,7 @@
 | 驱动 | NVIDIA 580 分支或更新的驱动 |
 | 内存 | 16 GB；较大的模型最好 32 GB |
 | 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
-| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.2 klein 4B 与 9B 和 Qwen-Image 2.1，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
+| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1 和 Ming-Image，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于精修后细修局部。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
@@ -170,10 +170,11 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
 
   | 系列 | 文本编码器（`text_encoders`） | VAE（`vae`） | 表单初始值 |
   |---|---|---|---|
-  | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 步，CFG 4.5，`euler`，`simple` |
+  | Anima（Base、Aesthetic、Turbo） | `qwen_3_06b...` | `qwen_image_vae...` | 30 步，CFG 4.5，`euler`，`simple`；文件名含 `turbo` 时：10 步，CFG 1 |
   | Z-Image | `qwen_3_4b...` | `ae` | 25 步，CFG 4，`res_multistep`，`simple`；文件名含 `turbo` 时：8 步，CFG 1 |
   | FLUX.2 klein 4B 与 9B | 4B 用 `qwen_3_4b...`，9B 用 `qwen_3_8b...`（按文件头区分） | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 步，CFG 1，`euler`，`simple`；文件名含 `turbo` 时：8 步 |
+  | Ming-Image（Design） | `ling_mini...` | `ming_image_vae...` | 12 步，CFG 1，`euler`，`simple`；按图片尺寸偏移流，与其模板一致 |
 
   全部为 1024 × 1024。FLUX.2 有自己的调度，由图片尺寸决定，所以不使用表单里的调度器。
 - **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。GGUF 模型在磁盘和内存中更小，但不更快。
