@@ -69,8 +69,8 @@
 | **Adjust** | 色阶、曲线、白平衡、色彩范围、LUT、渐变映射、锐化、光效、景深、颗粒、网点和线稿，可以用画笔、渐变或亮度划出局部。可保存为预设（look），套用到所有在制的图或一个文件夹上。 |
 | **前后对比** | 任何一个版本都可以与最新版本并排，或在一条可拖动的分割线两侧对比。 |
 | **加文字** | 对话气泡、旁白框和拟声词，不经过模型直接绘制（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)），还能用多张图拼成漫画页。只给需要的图用，不是每张图都要经过的步骤。 |
-| **视频** | 由文字或图片生成短影片：带声音的 MiniMax H3、Wan 2.1（由文字、由图片、从首帧图到尾帧图、会说话的图片）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video。先出快速草稿，再完成喜欢的那段；任意一帧都能取出为单独的图片。影片可以放大（SeedVR2）、补帧变流畅或变慢、做成循环，在影片编辑器里配上音乐和字幕拼在一起，保存为 MP4、GIF 或 WebM，或做成 Wallpaper Engine 壁纸。 |
-| **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5 和 ACE Music V1 Flash，带歌词或纯音乐；可把声音放到影片下。 |
+| **视频** | 由文字或图片生成短视频：带声音的 MiniMax H3、Wan 2.1（由文字、由图片、从首帧图到尾帧图、会说话的图片）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video。先出快速草稿，再完成喜欢的那段；任意一帧都能取出为单独的图片。视频可以放大（SeedVR2）、补帧变流畅或变慢、做成循环，在视频编辑器里配上音乐和字幕拼在一起，保存为 MP4、GIF 或 WebM，或做成 Wallpaper Engine 壁纸。 |
+| **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5 和 ACE Music V1 Flash，带歌词或纯音乐；可把声音放到视频下。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1（形状）和 TRELLIS.2（带贴图），在可旋转的查看器中显示，用它自带的灯光或 Poly Haven 的 HDRI 照明，保存为 `.glb`。 |
 | **带坐标轴的草稿页** | 同一个种子，每次只改一样东西：三套服装乘三种光线，而不是九个随机种子。 |
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
@@ -372,11 +372,11 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Relight** | NyxDiffusion 自带：在转盘上设光源（方向、高度、颜色、强度、环境光），不经过模型立即显示在图上，并保存为一个版本。随后 `Finish` 把这道光做得真实可信，给出多个变体：用编辑模型，保留图片只加上光；或用 IC-Light，在这道光下重新画出图片（有自己的阴影和光斑，SD 1.5 的画风）。在 16 GB 显卡上 IC-Light 一个变体约 7 秒。 `Add a light` 可再加最多两个光源，各有自己的方向、颜色和强度（暖色主光加冷色轮廓光）：编辑模型会收到全部光源的描述，klein 9B 用 9–21 秒把人物左侧照成橙色、右侧照成蓝色；IC-Light 只跟随第一个光源，其余几乎看不出。 `Paint light` 可用当前所设光源的颜色在图上手绘光：预览在那里发光，编辑模型会收到手绘光晕的描述（klein 9B，15 秒），IC-Light 以它为起点（可能围绕光重画整个场景）。 使用 IC-Light 的 `fbc` 文件时，则在 `Background` 中从托盘选一张图片：人物被抠出放到那张图上，并按它的光照被照亮（6–9 秒）。 |
 | **Adjust** | NyxDiffusion 自带：不经过模型的色彩和色调调整。见 [Adjust](#adjust)。 |
 | **Frame** | 裁切、拉直、旋转和翻转，不用模型；`Fit the subject` 把网站需要的比例的裁切框放到人物或脸上。 |
-| **Motion** | 从静图做循环短片，不用模型：镜头按深度在图上移动（`Push in`、`Orbit`、`Sway`），整张图不按深度缩放或平移，或者用 `Painted` 只让笔刷涂过的部分动起来，向前流动（水、云、烟）或摇摆（树叶、头发、布料）。任何一种运动都可以加上：`A part that moves`（先抠出，再摇摆、脉动、抖动或旋转）、`Particles`（雪、雨、花瓣、火星或灰尘，在人物前面或后面）、`Light and water`（波纹、焦散、光束、反光、闪粉）以及 `Eyes`：涂过的眼睛由模型重画一次，画成闭眼和看向一旁，每种各选一个变体，影片里不时眨眼、看向一旁。2 到 12 秒，每秒 24 或 30 帧；`Keep` 把它作为 MP4 放进 Video 工作站，图片本身不变。深度由引导的深度读取器算一次并保存。 |
+| **Motion** | 从静图做循环短片，不用模型：镜头按深度在图上移动（`Push in`、`Orbit`、`Sway`），整张图不按深度缩放或平移，或者用 `Painted` 只让笔刷涂过的部分动起来，向前流动（水、云、烟）或摇摆（树叶、头发、布料）。任何一种运动都可以加上：`A part that moves`（先抠出，再摇摆、脉动、抖动或旋转）、`Particles`（雪、雨、花瓣、火星或灰尘，在人物前面或后面）、`Light and water`（波纹、焦散、光束、反光、闪粉）以及 `Eyes`：涂过的眼睛由模型重画一次，画成闭眼和看向一旁，每种各选一个变体，视频里不时眨眼、看向一旁。2 到 12 秒，每秒 24 或 30 帧；`Keep` 把它作为 MP4 放进 Video 工作站，图片本身不变。深度由引导的深度读取器算一次并保存。 |
 | **Warp** | 在抠出的部分上放图钉：拖动它们手动改姿势，或用多个姿势做循环短片。不用模型。 |
 | **Pixel art** | 大像素和少量颜色，像老游戏那样，不用模型：像素大小（1 到 32）、图片自身的颜色（2 到 64 种）、PICO-8 的十六色、Game Boy 的四种绿色或灰度，以及让渐变平滑的抖动。可按图片原大保留，或每块一个像素，用于游戏或精灵编辑器。 |
 | **Colour** | 用 DDColor（Apache-2.0）为黑白照片上色：模型在 512 × 512 下猜出皮肤、天空、树叶等颜色，照片按原尺寸保留自身的明暗。`Strength` 从 0（照片原样）到 150%（比模型给出的更鲜艳）；模型只运行一次，强度只做混合。把 Hugging Face 上 piddnad/DDColor-models 的 `ddcolor_modelscope.pth`（通用，0.9 GB）或 `ddcolor_artistic.pth` / `ddcolor_paper_tiny.pth` 放进模型的 `colorization` 文件夹（Stability Matrix：`Colorization`）。在 16 GB 显卡上一张照片在显卡上用 0.06 秒，加上预览约 0.5 秒。 |
-| **Face** | 用图片生成影片，让其中的面部像另一段影片里的面部一样动：表情、眼睛、嘴和头部转动（LivePortrait，MIT）。引导影片可以是 Video 工作站的影片，也可以是你自己的（`A film of your own…`：取前一分钟）；一张看着镜头的脸效果最好。`Expressions` 从 25% 到 200%；影片有声音时会一并带上。面部由细化链的人脸检测器找到（ultralytics bbox 文件夹中的 `face_yolov8m.pt`），它也认得手绘的脸。把 Hugging Face 上 Kijai/LivePortrait_safetensors 的六个文件（`.safetensors` 格式的 `appearance_feature_extractor`、`motion_extractor`、`warping_module`、`spade_generator`、`stitching_retargeting_module`，以及 `landmark.onnx`；0.7 GB）放进模型的 `liveportrait` 文件夹（Stability Matrix：`LivePortrait`）。生成的影片放在 Video 工作站的单独一页上。在 16 GB 显卡上，1344 × 1728 图片的一帧约用 0.3 秒、约 7 GB。 |
+| **Face** | 用图片生成视频，让其中的面部像另一段视频里的面部一样动：表情、眼睛、嘴和头部转动（LivePortrait，MIT）。引导视频可以是 Video 工作站的视频，也可以是你自己的（`A film of your own…`：取前一分钟）；一张看着镜头的脸效果最好。`Expressions` 从 25% 到 200%；视频有声音时会一并带上。面部由细化链的人脸检测器找到（ultralytics bbox 文件夹中的 `face_yolov8m.pt`），它也认得手绘的脸。把 Hugging Face 上 Kijai/LivePortrait_safetensors 的六个文件（`.safetensors` 格式的 `appearance_feature_extractor`、`motion_extractor`、`warping_module`、`spade_generator`、`stitching_retargeting_module`，以及 `landmark.onnx`；0.7 GB）放进模型的 `liveportrait` 文件夹（Stability Matrix：`LivePortrait`）。生成的视频放在 Video 工作站的单独一页上。在 16 GB 显卡上，1344 × 1728 图片的一帧约用 0.3 秒、约 7 GB。 |
 
 ![Repaint：涂抹的区域、那里应该画什么，以及四个可选变体](docs/images/fix-repaint.jpg)
 
@@ -461,7 +461,7 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 
 ## Video
 
-Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。它始终在左侧栏中：Motion 和 Warp 不用模型做出的影片也会放到这里；磁盘上没有视频模型时，它自己不生成影片。
+Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短视频，做法与 ComfyUI 为该模型提供的官方模板相同。它始终在左侧栏中：Motion 和 Warp 不用模型做出的视频也会放到这里；磁盘上没有视频模型时，它自己不生成视频。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
@@ -469,24 +469,24 @@ Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始�
 | Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6 |
 | Wan 2.1 图生视频（14B，480p 或 720p） | `diffusion_models` 中的 `wan2.1_i2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 由首帧图片生成；每秒 16 帧；20 步，CFG 5，配合 lightx2v 的 i2v LoRA（文件名含 `lightx2v` 和 `i2v`）为 6 步、CFG 1；带 `Voice` 的用法见下文 |
 | Wan 2.1 FLF2V（14B，720p） | `diffusion_models` 中的 `wan2.1_flf2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 从首帧图片到尾帧图片，也可经过关键帧；每秒 16 帧；20 步，CFG 3 |
-| Wan Animate 2（14B，蒸馏版） | `diffusion_models` 中元数据写明 `animate2` 的 Wan 2.1 图生视频文件 | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 让图片里的角色照着Video 工作站中一段影片里的人那样动（`Motion from`），包括脸和手；帧率与那段影片相同，不超过它的长度，保留它的声音；10 步，CFG 1 |
+| Wan Animate 2（14B，蒸馏版） | `diffusion_models` 中元数据写明 `animate2` 的 Wan 2.1 图生视频文件 | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 让图片里的角色照着Video 工作站中一段视频里的人那样动（`Motion from`），包括脸和手；帧率与那段视频相同，不超过它的长度，保留它的声音；10 步，CFG 1 |
 | Wan 2.2 5B | `diffusion_models` 中的 `wan2.2_ti2v_5B...` | `umt5_xxl...`；`wan2.2_vae` | 由文字或首帧图片生成；每秒 24 帧；20 步，CFG 5 |
-| Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，影片与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
+| Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，视频与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
 | LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
 
 - 系列由文件头判断，而不是文件名；旁边的文件按名称中的片段查找。不会下载任何东西。
-- 表单：画面内容（场景、什么在动、镜头，H3 还包括声音）、起始图片，以及 H3 和 FLF2V 的结尾图片（从工作中的图片里选）、Animate 2 取动作的影片（`Motion from`）、尺寸、1 到 15 秒的时长（向上取整到模型接受的帧数）、影片数量、种子，以及磁盘上有快速 LoRA 时的 `Fast drafts`。用 MiniMax H3 和 FLF2V 时，从一张图片开始、在一张图片结束的影片还可以再经过最多四张图片（`Add a picture to pass through`）：从每张到下一张各生成一段，种子相同，再在影片编辑器里把这些段连起来。
-- 影片有自己的影片组，最新的在前；指针停在影片上时无声播放。Pick、托盘和 Library 中没有影片。保留最新的 12 组影片，与图片组分开计算。
-- 播放器带声音播放影片，并可逐帧前后移动。`Finish` 用同一种子和全部步数、不用快速 LoRA 重新生成影片，并放在草稿旁边（用 `Draft` 和 `Finished` 切换）。`Take this frame to Fix` 把当前帧做成单独的图片，选中并在 Fix 中打开。`Save the file` 保存 `.mp4`，`Save as GIF` 保存无声的循环 GIF，长边最多 480 像素，`Save as WebM` 保存带 Opus 声音的 VP9，体积更小，适合网页。
-- `Carry on from its end` 从最后一帧开始做一段新影片，任何能从图片开始的模型都可以；`Join with the films it carries on` 把这一串连成一段影片。
-- `Make a loop` 在旁边做一段能无缝循环播放的影片：`Blend` 把结尾融进开头（0.2 到 2 秒），`Find the best end` 先在最后几帧最像开头几帧的地方截断；`Back and forth` 先正放再倒放。
-- `Save as a wallpaper` 保存一个给 Wallpaper Engine 用的 `.zip`：一个文件夹，包含影片、它的 `project.json` 和一段循环预览。`Save as a scene wallpaper` 把影片第一帧按深度切成随鼠标移动的图层。解压到 Wallpaper Engine 的 `projects\myprojects` 文件夹后，两者都会出现在壁纸中。
-- `Enlarge the film`（×1.5 到 ×4，最长边不超过 3840）按 ComfyUI 自带的 blueprint 运行 SeedVR2 3B 或 7B，保留声音：旁边生成一段新影片。SeedVR2 文件放在 `diffusion_models`，由文件头识别；它的 VAE（文件名含 `seedvr2`）放在 `vae`。
-- `Edit films` 打开影片编辑器，不用模型：工作站的影片排在一条时间线上（最多 50 段），每段可以裁剪（`From`、`Until`）、加速或减速、移动，与下一段之间直接切换或交叉淡化，最长 2 秒；音乐取自 Audio 工作站的声音，可调音量并在结尾淡出，影片原声可保留或去掉；最多 10 条字幕，每条最多 3 行，在一段时间内显示于顶部、中间或底部；画面比例（`16:9 wide`、`1:1 square`、`9:16 Shorts, Reels`），裁切填满或加黑边。`Make the film` 把结果保存为工作站的一段新影片；可存为 MP4（H.264，AAC 声音）、WebM 或 GIF。
-- `Voice` 配合 Wan 2.1 图生视频（14B），让图片说出或唱出 Audio 中的声音或影片的声音：InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）带动嘴唇、脸和身体，每秒 25 帧，影片与声音一样长。`Second voice` 让图中两个人依次说话：第一个人在 `Who speaks first` 选定的那一半，第二个人在另一半；需要旁边有 `wan2.1_infiniteTalk_multi`，影片与两个声音加起来一样长。影片声音无法写入的采样率会转为 48 kHz。`A voice from a file…` 可以用你自己的声音文件作为声音。在 16 GB 显卡上，两人对话的八秒影片用了 8 分钟。使用 Wan 2.2 S2V 及其快速 LoRA，640×640 下 3 秒用了 83 秒，7.5 秒用了 135 秒。
-- 播放器中的 `Make it smoother` 用 RIFE 或 FILM 在影片的帧之间补帧（×2、×3 或 ×4），做法与 ComfyUI 自带的 blueprint 相同：旁边生成一部新影片，时长不变，帧率提高同样倍数，保留声音。`Slow motion` 保持帧率，让影片变长同样倍数，没有声音。模型放在 `frame_interpolation`（Stability Matrix 中为 `FrameInterpolation`），例如 Hugging Face 上 Comfy-Org 的 `rife_v4.26` 和 `film_net_fp16`；输出最多 1500 帧。在 16 GB 显卡上，两秒影片用 RIFE 约 3 秒、用 FILM 约 6 秒；六秒影片补成四倍帧，用 FILM 需 19 秒。
+- 表单：画面内容（场景、什么在动、镜头，H3 还包括声音）、起始图片，以及 H3 和 FLF2V 的结尾图片（从工作中的图片里选）、Animate 2 取动作的视频（`Motion from`）、尺寸、1 到 15 秒的时长（向上取整到模型接受的帧数）、视频数量、种子，以及磁盘上有快速 LoRA 时的 `Fast drafts`。用 MiniMax H3 和 FLF2V 时，从一张图片开始、在一张图片结束的视频还可以再经过最多四张图片（`Add a picture to pass through`）：从每张到下一张各生成一段，种子相同，再在视频编辑器里把这些段连起来。
+- 视频有自己的视频组，最新的在前；指针停在视频上时无声播放。Pick、托盘和 Library 中没有视频。保留最新的 12 组视频，与图片组分开计算。
+- 播放器带声音播放视频，并可逐帧前后移动。`Finish` 用同一种子和全部步数、不用快速 LoRA 重新生成视频，并放在草稿旁边（用 `Draft` 和 `Finished` 切换）。`Take this frame to Fix` 把当前帧做成单独的图片，选中并在 Fix 中打开。`Save the file` 保存 `.mp4`，`Save as GIF` 保存无声的循环 GIF，长边最多 480 像素，`Save as WebM` 保存带 Opus 声音的 VP9，体积更小，适合网页。
+- `Carry on from its end` 从最后一帧开始做一段新视频，任何能从图片开始的模型都可以；`Join with the films it carries on` 把这一串连成一段视频。
+- `Make a loop` 在旁边做一段能无缝循环播放的视频：`Blend` 把结尾融进开头（0.2 到 2 秒），`Find the best end` 先在最后几帧最像开头几帧的地方截断；`Back and forth` 先正放再倒放。
+- `Save as a wallpaper` 保存一个给 Wallpaper Engine 用的 `.zip`：一个文件夹，包含视频、它的 `project.json` 和一段循环预览。`Save as a scene wallpaper` 把视频第一帧按深度切成随鼠标移动的图层。解压到 Wallpaper Engine 的 `projects\myprojects` 文件夹后，两者都会出现在壁纸中。
+- `Enlarge the film`（×1.5 到 ×4，最长边不超过 3840）按 ComfyUI 自带的 blueprint 运行 SeedVR2 3B 或 7B，保留声音：旁边生成一段新视频。SeedVR2 文件放在 `diffusion_models`，由文件头识别；它的 VAE（文件名含 `seedvr2`）放在 `vae`。
+- `Edit films` 打开视频编辑器，不用模型：工作站的视频排在一条时间线上（最多 50 段），每段可以裁剪（`From`、`Until`）、加速或减速、移动，与下一段之间直接切换或交叉淡化，最长 2 秒；音乐取自 Audio 工作站的声音，可调音量并在结尾淡出，视频原声可保留或去掉；最多 10 条字幕，每条最多 3 行，在一段时间内显示于顶部、中间或底部；画面比例（`16:9 wide`、`1:1 square`、`9:16 Shorts, Reels`），裁切填满或加黑边。`Make the film` 把结果保存为工作站的一段新视频；可存为 MP4（H.264，AAC 声音）、WebM 或 GIF。
+- `Voice` 配合 Wan 2.1 图生视频（14B），让图片说出或唱出 Audio 中的声音或视频的声音：InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）带动嘴唇、脸和身体，每秒 25 帧，视频与声音一样长。`Second voice` 让图中两个人依次说话：第一个人在 `Who speaks first` 选定的那一半，第二个人在另一半；需要旁边有 `wan2.1_infiniteTalk_multi`，视频与两个声音加起来一样长。视频声音无法写入的采样率会转为 48 kHz。`A voice from a file…` 可以用你自己的声音文件作为声音。在 16 GB 显卡上，两人对话的八秒视频用了 8 分钟。使用 Wan 2.2 S2V 及其快速 LoRA，640×640 下 3 秒用了 83 秒，7.5 秒用了 135 秒。
+- 播放器中的 `Make it smoother` 用 RIFE 或 FILM 在视频的帧之间补帧（×2、×3 或 ×4），做法与 ComfyUI 自带的 blueprint 相同：旁边生成一段新视频，时长不变，帧率提高同样倍数，保留声音。`Slow motion` 保持帧率，让视频变长同样倍数，没有声音。模型放在 `frame_interpolation`（Stability Matrix 中为 `FrameInterpolation`），例如 Hugging Face 上 Comfy-Org 的 `rife_v4.26` 和 `film_net_fp16`；输出最多 1500 帧。在 16 GB 显卡上，两秒视频用 RIFE 约 3 秒、用 FILM 约 6 秒；六秒视频补成四倍帧，用 FILM 需 19 秒。
 - 工作中图片上的 `Animate` 会打开 Video，并以这张图片作为开头。
-- 在 16 GB 显卡上以 864×480 实测：带声音的 MiniMax H3（两段 3 秒草稿约 70 秒，然后完成其中一段）；Wan 2.1 1.3B，2 秒用时 67 秒；Wan 2.2 5B，2 秒用时 37 秒；LTX-Video 2B，3 秒用时 21 秒；Wan 2.2 和 LTX-Video 以另一段影片的一帧为起点生成。
+- 在 16 GB 显卡上以 864×480 实测：带声音的 MiniMax H3（两段 3 秒草稿约 70 秒，然后完成其中一段）；Wan 2.1 1.3B，2 秒用时 67 秒；Wan 2.2 5B，2 秒用时 37 秒；LTX-Video 2B，3 秒用时 21 秒；Wan 2.2 和 LTX-Video 以另一段视频的一帧为起点生成。
 
 ## Audio
 
@@ -499,9 +499,9 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 | ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
 
 - 表单：声音应该是什么样、歌词（留空为纯音乐）、长度、数量、种子；ACE-Step 还有速度、调性、拍号和语言。
-- 声音按行列出，带播放器和波形图，最新的在上；`Save the file` 保存 `.flac`。保留最新的 12 页声音，与图片和影片分开。
-- `Add a sound file` 导入你自己的声音：应用的 ffmpeg 能读的任何文件（一首歌、手机录的语音、影片的声音），最大 256 MB，保存为 `.flac`，在单独的一页上带波形图。
-- 在 Video 工作站的播放器里，`Use this sound` 把声音放到影片下：旁边会出现一段新影片，声音在影片结束处截断。
+- 声音按行列出，带播放器和波形图，最新的在上；`Save the file` 保存 `.flac`。保留最新的 12 页声音，与图片和视频分开。
+- `Add a sound file` 导入你自己的声音：应用的 ffmpeg 能读的任何文件（一首歌、手机录的语音、视频的声音），最大 256 MB，保存为 `.flac`，在单独的一页上带波形图。
+- 在 Video 工作站的播放器里，`Use this sound` 把声音放到视频下：旁边会出现一段新视频，声音在视频结束处截断。
 - 在 16 GB 显卡上实测：Stable Audio，10 秒雨声用时 10 秒；ACE-Step 1.5，40 秒的歌曲用时 13 秒；ACE Music V1 Flash，40 秒的歌曲用时 34 秒，30 秒的纯音乐用时 14 秒。
 
 ## 3D
