@@ -272,7 +272,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
   - 用于 v-pred 模型和高 CFG：CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG（一次只用一个）；
   - UNet：Deep Shrink、HyperTile、FreeU；
   - 文字：Cutoff（颜色留在它所写的东西上），用于 SD 1.5 和 SDXL；
-  - 速度：Skip late CFG；DeepCache、EasyCache 和 LazyCache。
+  - 速度：Skip late CFG；DeepCache、EasyCache、LazyCache 和 Spectrum（根据前面的步骤预测后续步骤：在 SDXL 和 Anima 上约快三分之一，场景不变）。
 
   模型或请求无法接受的选项（扩散 Transformer 上的 FreeU、SAG 和 PAG，与分区同用时的 SAG 和 PAG）不会提供。附加组件可以带来更多。
 - **Clip skip** 和替代大模型自带 VAE 的 **VAE**，两者都记录在图片的文本里。

@@ -270,7 +270,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
   - for v-pred models and a high CFG: CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG (one at a time);
   - the UNet: Deep Shrink, HyperTile, FreeU;
   - words: Cutoff (colours kept on what they are written for) on SD 1.5 and SDXL;
-  - speed: Skip late CFG; DeepCache, EasyCache and LazyCache.
+  - speed: Skip late CFG; DeepCache, EasyCache, LazyCache and Spectrum (steps forecast from the ones before: about a third faster on SDXL and Anima, the same scene).
 
   What the model or the request cannot take (FreeU, SAG and PAG on a diffusion transformer, SAG and PAG with regions) is not offered. An add-on can bring more.
 - **Clip skip** and a **VAE** in place of the checkpoint's own, both kept in the picture's text.

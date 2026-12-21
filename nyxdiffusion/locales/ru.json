@@ -4450,6 +4450,7 @@
   "This tool's add-on is disabled.": "Дополнение этого инструмента больше не включено.",
   "Fix tool": "инструмент Fix",
   "Extract": "Извлечь",
-  "It has a page of its own ({0}), but its manifest does not say so (\"permissions\": [\"code\"]).": "В нём есть своя страница ({0}), но в манифесте это не указано (\"permissions\": [\"code\"])."
+  "It has a page of its own ({0}), but its manifest does not say so (\"permissions\": [\"code\"]).": "В нём есть своя страница ({0}), но в манифесте это не указано (\"permissions\": [\"code\"]).",
+  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "Примерно на треть быстрее на любой модели; сцена остаётся, мелкие детали меняются. nyx_nai, 25 шагов, Euler a: на 36% быстрее (DeepCache — 23%). Anima, 30 шагов: на 38% быстрее (EasyCache — 50%, но меняет картинку вдвое сильнее). Больший рост окна быстрее, но меняет больше. Только ComfyUI."
  }
 }
