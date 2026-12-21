@@ -606,6 +606,8 @@ Settings › `Look` 中的 `Theme` 用来选择页面主题：`Like the system`�
 
 Settings › `Look` 中的 `Motion` 决定页面有多少动效：`Like the system`（跟随系统的减少动态效果设置）、`Less`（短暂动效，不会有自行运动的部分）或 `None`。选择保存在浏览器里。应用自己的页面（设置、启动引擎、出错）会沿用页面上次的主题和动效。
 
+设置 › `Look` 中的 `The start` 选择应用如何显示引擎启动，从下次启动起生效：`Steps in a list`（默认：完成的步骤带勾和用时，当前步骤有自己的进度条）、`A ring round the sign`（标志外的圆环逐渐填满，下方是当前步骤名）或 `A path of parts`（一排分段，每段一步）。步骤是引擎自己的（唤醒显卡、查找模型、加载工具、打开页面），安装时先显示安装的步骤。`Along the line` 在进度条上放一个带柔和拖尾的光点：`A spark`（默认）、`The moon of the sign` 或 `Nothing`。步骤进度未知时光点来回移动；动画为 `Less` 时静止不动。
+
 自己的主题是数据文件夹 `themes/` 中的一个 `.json` 文件（Settings › `Look` 会显示位置），或者放在已启用附加组件的 `themes/` 文件夹中：`{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`。`base` 是它所基于的内置主题；`tokens` 修改页面的部分颜色，每个值可以是十六进制颜色，或页面自己的写法（`142 69% 58%`：色相、饱和度、亮度）。名称取自 `ui/src/index.css`，去掉 `--`：`background`、`foreground`、`card`、`popover`、`primary`、`primary-foreground`、`secondary`、`muted`、`muted-foreground`、`accent`、`border`、`input`、`ring`、`destructive`、`warning`、`chosen`、`found`、`mask`、`region-1` 到 `region-4`、`cat-0` 到 `cat-29`、表面 `rail`、`sunken`、`raised`、`selected`、状态 `success`、`disabled`、`progress` 等。文件中的其他内容都会被忽略：主题设置颜色，也可以带来声音。磁盘上修改过的文件会在下次打开列表时重新读取。
 
 主题可以为页面的声音带来自己的文件：`"sounds": {"done": "chime.ogg", "failed": "low.wav", "pick": "tick.mp3", "keep": "pop.flac"}`，每个都是主题文件旁边的文件（`.wav`、`.ogg`、`.mp3` 或 `.flac`，不超过 2 MB）；主题没有带来的声音使用应用自己的声音。

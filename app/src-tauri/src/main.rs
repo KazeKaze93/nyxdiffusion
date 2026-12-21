@@ -337,26 +337,33 @@ fn set_language(app: AppHandle, state: tauri::State<AppState>, code: String) {
     renew_tray(&app);
 }
 
-/// The page's look as the app's own page takes it: `dark` or `light` (the system already asked)
-/// and the motion setting, `system`, `less` or `none`. Anything else is the default.
-fn look_of(text: &str) -> (String, String) {
+/// The page's look as the app's own page takes it: `dark` or `light` (the system already asked),
+/// the motion setting (`system`, `less` or `none`), how the start shows its steps (`list`,
+/// `ring` or `path`) and what runs along its line (`spark`, `moon` or `none`). Anything
+/// else is the default.
+fn look_of(text: &str) -> (String, String, String, String) {
     let mut words = text.split_whitespace();
     let theme = if words.next() == Some("light") { "light" } else { "dark" };
     let motion = words.next().filter(|motion| matches!(*motion, "less" | "none")).unwrap_or("system");
-    (theme.to_string(), motion.to_string())
+    let splash = words.next().filter(|splash| matches!(*splash, "ring" | "path")).unwrap_or("list");
+    let figure = words.next().filter(|figure| matches!(*figure, "moon" | "none")).unwrap_or("spark");
+    (theme.to_string(), motion.to_string(), splash.to_string(), figure.to_string())
 }
 
-/// From the engine's page: its theme and motion, kept so the app's own page (the setup, the
-/// start and a failure) looks the same at the next start.
+/// From the engine's page: its theme, motion and the start's own look, kept so the app's own
+/// page (the setup, the start and a failure) looks that way at the next start. A page from
+/// before the start's look says only the first two.
 #[tauri::command]
-fn set_look(state: tauri::State<AppState>, theme: String, motion: String) {
-    let (theme, motion) = look_of(&format!("{theme} {motion}"));
-    let _ = std::fs::write(state.places.root.join("look.txt"), format!("{theme} {motion}"));
+fn set_look(state: tauri::State<AppState>, theme: String, motion: String, splash: Option<String>, figure: Option<String>) {
+    let splash = splash.unwrap_or_default();
+    let figure = figure.unwrap_or_default();
+    let (theme, motion, splash, figure) = look_of(&format!("{theme} {motion} {splash} {figure}"));
+    let _ = std::fs::write(state.places.root.join("look.txt"), format!("{theme} {motion} {splash} {figure}"));
 }
 
 /// For the app's own page: the look the engine's page had last.
 #[tauri::command]
-fn look(state: tauri::State<AppState>) -> (String, String) {
+fn look(state: tauri::State<AppState>) -> (String, String, String, String) {
     look_of(&std::fs::read_to_string(state.places.root.join("look.txt")).unwrap_or_default())
 }
 
@@ -627,12 +634,21 @@ mod tests {
 
     #[test]
     fn the_look_is_read_with_defaults_for_anything_else() {
-        let pair = |theme: &str, motion: &str| (theme.to_string(), motion.to_string());
-        assert_eq!(look_of("light less"), pair("light", "less"));
-        assert_eq!(look_of("dark none\n"), pair("dark", "none"));
-        assert_eq!(look_of("light"), pair("light", "system"));
-        assert_eq!(look_of(""), pair("dark", "system"));
-        assert_eq!(look_of("purple fast"), pair("dark", "system"));
-        assert_eq!(look_of("LIGHT less"), pair("dark", "less"));
+        let all = |theme: &str, motion: &str, splash: &str, figure: &str| {
+            (theme.to_string(), motion.to_string(), splash.to_string(), figure.to_string())
+        };
+        assert_eq!(look_of("light less"), all("light", "less", "list", "spark"));
+        assert_eq!(look_of("dark none\n"), all("dark", "none", "list", "spark"));
+        assert_eq!(look_of("light"), all("light", "system", "list", "spark"));
+        assert_eq!(look_of(""), all("dark", "system", "list", "spark"));
+        assert_eq!(look_of("purple fast"), all("dark", "system", "list", "spark"));
+        assert_eq!(look_of("LIGHT less"), all("dark", "less", "list", "spark"));
+        assert_eq!(look_of("light less ring moon"), all("light", "less", "ring", "moon"));
+        assert_eq!(look_of("dark system path spark\n"), all("dark", "system", "path", "spark"));
+        assert_eq!(look_of("dark system list none"), all("dark", "system", "list", "none"));
+        assert_eq!(look_of("dark system wheel cat"), all("dark", "system", "list", "spark"));
+        assert_eq!(look_of("dark system RING Moon"), all("dark", "system", "list", "spark"));
+        // A figure of an earlier build falls back to the spark.
+        assert_eq!(look_of("dark system list owl"), all("dark", "system", "list", "spark"));
     }
 }
