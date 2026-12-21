@@ -90,7 +90,7 @@ class AdjustRoutesTest(unittest.TestCase):
     def test_keep_makes_a_new_version_and_adjusting_again_starts_from_what_it_was_made_from(self):
         picture = self.picked()
         self.assertEqual(self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": {"v": 1}})[1],
-                         {"error": "Nothing is changed yet."})
+                         {"error": "Nothing has changed yet."})
         status, body = self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": WARM})
         self.assertEqual(status, 200, body)
         first = body["picture"]
@@ -248,7 +248,7 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertEqual((status, body["deleted"]["id"], body["luts"]), (200, entry["id"], []))
         self.assertEqual(works.answer_lut_delete({"id": entry["id"]}), (404, {"error": "There is no such LUT."}))
         # Missing: Keep, every picture in work and the preview say which.
-        sentence = "The LUT “Warm” is not here: take its .cube file in again, or turn it off."
+        sentence = "The LUT “Warm” is not here: import its .cube file again, or turn it off."
         self.assertEqual(works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": stack}), (400, {"error": sentence}))
         self.assertEqual(works.answer_adjust_every({"look": {"name": "Dusk", "stack": stack}}), (400, {"error": sentence}))
         self.assertEqual(works.answer_adjust_preview({"source": picture["id"], "stack": stack}), (400, {"error": sentence}))
@@ -266,7 +266,7 @@ class AdjustRoutesTest(unittest.TestCase):
         fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxdiffusion-adjust-fresh-", dir=self.folder))
         fresh.recipes.save(dict(recipe, id=None))
         recipe_id = fresh.recipes.list()[0]["id"]
-        note = "Its look uses the LUT “Warm”, which is not here: take its .cube file in under Colour."
+        note = "Its look uses the missing LUT “Warm”. Import its .cube file under Colour."
         self.assertIn(note, fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
         # The same file taken in there has the same id: the note is gone.
         fresh.answer_lut_add(warm_cube(), "elsewhere.cube")
@@ -347,14 +347,14 @@ class AdjustRoutesTest(unittest.TestCase):
         folder = self.outside()
         look = {"name": "Warm dusk", "stack": WARM}
         status, body = self.works.answer_adjust_folder({web.CLIENT: "192.168.1.5", "folder": folder, "look": look})
-        self.assertEqual((status, body), (403, {"error": "A look can be put on a folder only from the machine the host runs on."}))
+        self.assertEqual((status, body), (403, {"error": "A look can be applied to a folder only on the computer running the engine."}))
         local = {web.CLIENT: "127.0.0.1", "folder": folder}
         self.assertEqual(self.works.answer_adjust_folder(dict(local, look={"name": "Plain", "stack": {"v": 1, "steps": []}})),
-                         (400, {"error": "Nothing is changed yet."}))
+                         (400, {"error": "Nothing has changed yet."}))
         self.assertEqual(self.works.answer_adjust_folder(local), (400, {"error": "Choose a look first."}))
         lut = {"name": "Dusk", "stack": {"v": 1, "steps": [{"op": "lut", "lut": "0123456789abcdef", "name": "Gone", "strength": 100}]}}
         self.assertEqual(self.works.answer_adjust_folder(dict(local, look=lut)),
-                         (400, {"error": "The LUT “Gone” is not here: take its .cube file in again, or turn it off."}))
+                         (400, {"error": "The LUT “Gone” is not here: import its .cube file again, or turn it off."}))
         self.assertEqual(self.works.answer_adjust_folder({web.CLIENT: "127.0.0.1", "folder": folder + "-nope", "look": look}),
                          (400, {"error": "There is no such folder."}))
         empty = os.path.join(self.folder, "empty")
@@ -404,7 +404,7 @@ class AdjustRoutesTest(unittest.TestCase):
     def test_finishing_a_folder_is_as_it_was(self):
         folder = self.outside()
         status, body = self.works.answer_finish_folder({web.CLIENT: "192.168.1.5", "folder": folder})
-        self.assertEqual((status, body), (403, {"error": "A folder can be finished only from the machine the host runs on."}))
+        self.assertEqual((status, body), (403, {"error": "A folder can be finished only on the computer running the engine."}))
         status, body = self.works.answer_finish_folder({web.CLIENT: "127.0.0.1", "folder": folder, "how": {"enlarge_only": True}})
         self.assertEqual((status, body["pictures"], body["skipped"]), (200, 3, ["broken.png"]), body)
         self.assertEqual(self.works.answer_library()[1]["sheets"][0]["id"], body["sheet"])

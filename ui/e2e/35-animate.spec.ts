@@ -31,14 +31,14 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
-  const form = page.getByRole('complementary', { name: 'The film to make' })
+  const form = page.getByRole('complementary', { name: 'Video to make' })
   await expect(form.getByRole('group', { name: 'Motion from' })).toHaveCount(0)
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-animate.safetensors', exact: true }).click()
   await form.getByLabel('What happens').fill('a red figure dances')
   await form.getByRole('slider').nth(1).focus() // Films: one
   await page.keyboard.press('Home')
-  const make = form.getByRole('button', { name: 'Make 1 film' })
+  const make = form.getByRole('button', { name: 'Make 1 video' })
   // Both the film and the picture are needed.
   await expect(make).toBeDisabled()
   await expect(form.getByRole('group', { name: 'Start on' })).toHaveCount(0)

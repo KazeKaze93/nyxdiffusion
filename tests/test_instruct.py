@@ -191,13 +191,13 @@ class InstructRouteTest(unittest.TestCase):
         self.done(works, works.answer_instruct(dict(asked, references=[room])))
         self.assertEqual((host.others, host.asked[-1][3]["references"]), ([((300, 200), (200, 200, 10))], [newer]))
         for references, answer in [
-            ([room, coat, "third"], (400, {"error": "Change reads at most 2 other pictures beside the picture."})),
+            ([room, coat, "third"], (400, {"error": "Change accepts up to 2 extra pictures."})),
             (["gone"], (404, {"error": "One of the other pictures is not in the library any more."})),
-            ([picture["id"]], (400, {"error": "The picture itself cannot be one of the other pictures."})),
+            ([picture["id"]], (400, {"error": "A picture cannot also be one of its own references."})),
         ]:
             self.assertEqual(works.answer_instruct(dict(asked, references=references)), answer, references)
         self.assertEqual(works.answer_instruct(dict(asked, references=[room], model="iclight_sd15_fc.safetensors")),
-                         (400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}))
+                         (400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone. Remove them or pick an edit model."}))
         # Gone after it was asked for: the job fails.
         host.delay = 0.3
         works.answer_sheet({"request": {"prompt": "busy", "count": 1, "seed": 1, "width": 64, "height": 64}})
@@ -264,7 +264,7 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(works.answer_instruct({"id": picture["id"], "words": "x", "model": fbc}),
                          (400, {"error": "This IC-Light lights the picture by a background: pick one other picture as the background."}))
         self.assertEqual(works.answer_instruct({"id": picture["id"], "words": "x", "model": "iclight_sd15_fc.safetensors", "references": [room]}),
-                         (400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}))
+                         (400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone. Remove them or pick an edit model."}))
         # A host with no figure model: all of the picture is the figure (no mask).
         host.backgrounds_off = True
         host.background_models = lambda: []
@@ -1016,7 +1016,7 @@ class ComfyRelightTest(unittest.TestCase):
         self.host.relight_models = lambda: []
         with self.assertRaises(RuntimeError) as raised:
             self.host.relight(Image.new("RGB", (64, 64)), Image.new("RGB", (64, 64)), "x", {"model": "ic.safetensors", "seed": 1})
-        self.assertEqual(str(raised.exception), "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.")
+        self.assertEqual(str(raised.exception), "That IC-Light file is no longer on disk, or no SD 1.5 checkpoint is available.")
         self.assertNotIn("parts", self.seen)
 
 

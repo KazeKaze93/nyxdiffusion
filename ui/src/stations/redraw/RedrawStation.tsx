@@ -42,7 +42,7 @@ const startWords = (picture: Picture | undefined) => (drewCards(picture) ? (pict
 function drawnLine(picture: Picture | undefined) {
   const drawn = picture?.params.drawn ?? []
   const named = drawn.slice(0, 3).map((card) => `${card.category} → ${cardTitle(card.name)}`)
-  return t('Its cards as drawn for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
+  return t('Cards picked for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
 }
 
 function Range({
@@ -153,13 +153,13 @@ export function RedrawStation() {
   }
 
   // Variants made and none kept yet: leaving the page asks first.
-  useUnkept(t('Redraw has variants you have not kept'), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('Redraw has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
+    keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -227,7 +227,7 @@ export function RedrawStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
           </div>
         )}
       </div>

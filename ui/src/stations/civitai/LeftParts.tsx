@@ -131,7 +131,7 @@ export function DownloadsPart() {
           ))}
         </ul>
       )}
-      <span className="text-[11px] text-muted-foreground">{t('Two at a time, in order. The list lives until the host restarts.')}</span>
+      <span className="text-[11px] text-muted-foreground">{t('Two at a time, in order. The list stays until the engine restarts.')}</span>
     </div>
   )
 }
@@ -192,7 +192,7 @@ export function UpdatesPart({
       <span className="text-[11px] text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
       {reading > 0 && !asking && (
         <span className="text-[11px] text-muted-foreground">
-          {t('{0} model files with no hash beside them are still being read. Press again in a little while to look for them too.', reading)}
+          {t('{0} model files are still being checked for hashes. Try again shortly to include them.', reading)}
         </span>
       )}
       {problem && <span className="text-xs text-destructive">{problem}</span>}
@@ -310,7 +310,7 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
           className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none"
         >
           {from === 'environment' ? (
-            <p className="leading-snug text-muted-foreground">{t('CIVITAI_API_KEY is set where the host runs; it wins over a kept key. Change it there.')}</p>
+            <p className="leading-snug text-muted-foreground">{t('CIVITAI_API_KEY is set in the engine\'s environment and overrides a saved key. Change it there.')}</p>
           ) : (
             <>
               <p className="leading-snug text-muted-foreground">{t('Search works without one. Some downloads and every draft post need it.')}</p>

@@ -150,13 +150,13 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
         active={showOriginal}
         disabled={!slot}
         onHold={setShowOriginal}
-        title={t('Hold to see the picture (C): it shows without the lettering while it is held')}
+        title={t('Hold to see the picture without lettering (C)')}
       >
         <Icon>
           <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
           <circle cx="8" cy="8" r="2" />
         </Icon>
-        {t('Hold to see the picture')}</Button>
+        {t('Hold to see original')}</Button>
     </header>
   )
 }
@@ -184,7 +184,7 @@ function StatusLine() {
           {pinned} {' '}{t('placed by hand ·')}{' '}
           <button
             type="button"
-            title={t('Hand everything placed by hand back to the automatic placement')}
+            title={t('Return all manually placed items to automatic placement')}
             onClick={() => useStore.getState().clearPins()}
             className="text-cl-accent-text hover:underline"
           >
@@ -208,7 +208,7 @@ export function LetterStation() {
   const ready = useStore((state) => state.options !== null)
   // Something lettered and not kept yet: leaving the page asks first.
   const own = useStore((state) => state.slots[state.source])
-  useUnkept(t('Letter has text you have not kept'), own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
+  useUnkept(t('Letter has unsaved text'), own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
 
   // Start: the editor's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {

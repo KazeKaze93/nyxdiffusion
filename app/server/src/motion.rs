@@ -232,23 +232,23 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
     };
     let strength = number(given, "strength", 50.0, 0.0, 100.0, "The strength is 0 to 100.")?;
     let focus = number(given, "focus", 70.0, 0.0, 100.0, "The focus is 0 to 100.")?;
-    let seconds = number(given, "seconds", 6.0, 2.0, 12.0, "A film from a still is 2 to 12 seconds long.")?;
+    let seconds = number(given, "seconds", 6.0, 2.0, 12.0, "A video from a still is 2 to 12 seconds long.")?;
     if seconds.fract() != 0.0 {
-        return Err("A film from a still is 2 to 12 seconds long.".into());
+        return Err("A video from a still is 2 to 12 seconds long.".into());
     }
-    let fps = number(given, "fps", 24.0, 24.0, 30.0, "A film from a still has 24 or 30 frames a second.")?;
+    let fps = number(given, "fps", 24.0, 24.0, 30.0, "A video from a still has 24 or 30 frames a second.")?;
     if fps != 24.0 && fps != 30.0 {
-        return Err("A film from a still has 24 or 30 frames a second.".into());
+        return Err("A video from a still has 24 or 30 frames a second.".into());
     }
-    let size = number(given, "size", 1080.0, 0.0, 1080.0, "The film's size is 720, 1080 or the picture's own.")?;
+    let size = number(given, "size", 1080.0, 0.0, 1080.0, "The video size is 720, 1080 or the picture's own.")?;
     if ![0.0, 720.0, 1080.0].contains(&size) {
-        return Err("The film's size is 720, 1080 or the picture's own.".into());
+        return Err("The video size is 720, 1080 or the picture's own.".into());
     }
     let overlay = match given.get("overlay") {
         None => Overlay::None,
         Some(value) => value.as_str().and_then(Overlay::parse).ok_or("The particles are one of none, snow, rain, petals, embers and dust.")?,
     };
-    let amount = number(given, "amount", 50.0, 0.0, 100.0, "How many particles is 0 to 100.")?;
+    let amount = number(given, "amount", 50.0, 0.0, 100.0, "Particle count must be 0 to 100.")?;
     let behind = match given.get("place").map(|value| value.as_str()) {
         None | Some(Some("front")) => false,
         Some(Some("behind")) => true,
@@ -263,7 +263,7 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         None => Part::None,
         Some(value) => value.as_str().and_then(Part::parse).ok_or("The part's move is one of none, sway, pulse, shake and spin.")?,
     };
-    let swing = number(given, "swing", 50.0, 0.0, 100.0, "How much the part moves is 0 to 100.")?;
+    let swing = number(given, "swing", 50.0, 0.0, 100.0, "Movement amount must be 0 to 100.")?;
     let switch = |key: &str, why: &str| match given.get(key) {
         None => Ok(false),
         Some(Value::Bool(on)) => Ok(*on),
@@ -1665,12 +1665,12 @@ mod tests {
             (json!({"strength": 101}), "The strength is 0 to 100."),
             (json!({"strength": "50"}), "The strength is 0 to 100."),
             (json!({"focus": -1}), "The focus is 0 to 100."),
-            (json!({"seconds": 1}), "A film from a still is 2 to 12 seconds long."),
-            (json!({"seconds": 13}), "A film from a still is 2 to 12 seconds long."),
-            (json!({"seconds": 2.5}), "A film from a still is 2 to 12 seconds long."),
-            (json!({"fps": 25}), "A film from a still has 24 or 30 frames a second."),
-            (json!({"size": 900}), "The film's size is 720, 1080 or the picture's own."),
-            (json!({"size": 1920}), "The film's size is 720, 1080 or the picture's own."),
+            (json!({"seconds": 1}), "A video from a still is 2 to 12 seconds long."),
+            (json!({"seconds": 13}), "A video from a still is 2 to 12 seconds long."),
+            (json!({"seconds": 2.5}), "A video from a still is 2 to 12 seconds long."),
+            (json!({"fps": 25}), "A video from a still has 24 or 30 frames a second."),
+            (json!({"size": 900}), "The video size is 720, 1080 or the picture's own."),
+            (json!({"size": 1920}), "The video size is 720, 1080 or the picture's own."),
         ] {
             assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
         }
@@ -1684,7 +1684,7 @@ mod tests {
         for (bad, why) in [
             (json!({"overlay": "hail"}), "The particles are one of none, snow, rain, petals, embers and dust."),
             (json!({"overlay": true}), "The particles are one of none, snow, rain, petals, embers and dust."),
-            (json!({"amount": -1}), "How many particles is 0 to 100."),
+            (json!({"amount": -1}), "Particle count must be 0 to 100."),
             (json!({"place": "middle"}), "The particles go in front or behind."),
             (json!({"place": 1}), "The particles go in front or behind."),
         ] {
@@ -1717,8 +1717,8 @@ mod tests {
         for (bad, why) in [
             (json!({"part": "hop"}), "The part's move is one of none, sway, pulse, shake and spin."),
             (json!({"part": null}), "The part's move is one of none, sway, pulse, shake and spin."),
-            (json!({"swing": 100.5}), "How much the part moves is 0 to 100."),
-            (json!({"swing": "a"}), "How much the part moves is 0 to 100."),
+            (json!({"swing": 100.5}), "Movement amount must be 0 to 100."),
+            (json!({"swing": "a"}), "Movement amount must be 0 to 100."),
         ] {
             assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
         }

@@ -59,7 +59,7 @@ def clean(value):
         return text.upper()
     parts = text.split(",")
     if len(parts) not in (12, 17, 20, 26):
-        raise ValueError("A LoRA's block weights are a preset (%s) or 12, 17, 20 or 26 numbers: %r is not." % (", ".join(sorted(PRESETS)), value))
+        raise ValueError("LoRA block weights must be a preset (%s) or 12, 17, 20 or 26 numbers. %r is invalid." % (", ".join(sorted(PRESETS)), value))
     for part in parts:
         try:
             number = float(part)

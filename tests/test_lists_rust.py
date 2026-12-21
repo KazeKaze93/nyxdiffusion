@@ -330,7 +330,7 @@ class FoldersTest(Both):
         on 127.0.0.1 only, and its guard refuses another host or another page's origin."""
         self.start()
         self.assertEqual(self.works.answer_open_folder({web.CLIENT: "192.168.1.20"}),
-                         (403, {"error": "The folder can be opened only on the machine the host runs on."}))
+                         (403, {"error": "The folder can be opened only on the machine running the engine."}))
         self.assertEqual(self.works.answer_addons_folder({web.CLIENT: ""})[0], 403)
         refused = {"error": "Only this computer's own page may use NyxDiffusion."}
         for path in ("/folder/open", "/addons/folder"):

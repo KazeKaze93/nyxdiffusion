@@ -115,7 +115,7 @@ class OpenverseTest(CivitaiRig):
         for answer, said in ((ok({"results": "no"}), (502, {"error": "Openverse's answer could not be read."})),
                              (ok([1]), (502, {"error": "Openverse's answer could not be read."})),
                              ((200, {}, b"<html>"), (502, {"error": "Openverse's answer could not be read."})),
-                             ((429, {}, b""), (502, {"error": "Openverse asks for fewer requests just now: try again in a minute."})),
+                             ((429, {}, b""), (502, {"error": "Openverse is limiting requests. Try again in a minute."})),
                              ((503, {}, b""), (502, {"error": "Openverse answered 503."}))):
             Stand.script[("GET", "/v1/images/")] = answer
             self.assertEqual(self.ask("GET", "/openverse/search?q=sea"), said, answer)

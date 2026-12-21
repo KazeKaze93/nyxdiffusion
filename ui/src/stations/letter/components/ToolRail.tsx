@@ -75,7 +75,7 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
     value: 'eraser',
     name: t('Eraser'),
     key: 'E',
-    does: t('rub out what was painted'),
+    does: t('erase what was painted'),
     icon: (
       <>
         <path d="M2.8 10.2l6.4-6.4 4 4-6.4 6.4H4.6z" />

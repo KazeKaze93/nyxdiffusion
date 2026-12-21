@@ -395,12 +395,12 @@ class ExportTest(unittest.TestCase):
         odd = BASE["ids"]["odd"]
         for ids in ([], None, "x", [odd, 3], [odd] * 2001):
             self.assertEqual(said({"ids": ids, "settings": {"words": False}, "to": "download"}), (400, {"error": "Export 1 to 2000 pictures."}), str(ids)[:40])
-        self.assertEqual(said({"ids": [odd], "settings": {"words": False}, "to": "mail"}), (400, {"error": "Export to a download or to a folder."}))
+        self.assertEqual(said({"ids": [odd], "settings": {"words": False}, "to": "mail"}), (400, {"error": "Download the export or save it to a folder."}))
         self.assertEqual(said({"ids": [odd, "0" * 32], "settings": {"words": False}, "to": "download"}), (404, {"error": "That picture is not in the library."}))
         for settings, error in (
-            (None, "Export settings are an object."), ({}, "Say whether the generation settings go with the pictures."),
+            (None, "Export settings must be an object."), ({}, "Say whether the generation settings go with the pictures."),
             ({"words": False, "format": "tiff"}, "Export as PNG, JPEG or WebP."), ({"words": False, "quality": 101}, "Quality is a whole number from 60 to 100."),
-            ({"words": False, "long_side": 100}, "The long side is a whole number from 512 to 8192, or as made."),
+            ({"words": False, "long_side": 100}, "The long side is a whole number from 512 to 8192, or the original size."),
             ({"words": False, "mark": {"kind": "text", "text": "x", "font": "No Such Font"}}, "That font is not on this computer."),
             ({"words": False, "mark": {"kind": "picture", "picture": "gone"}}, "That watermark picture is not kept here."),
             ({"words": False, "mark": {"kind": "text", "text": "", "font": "Bangers"}}, "The watermark's text is 1 to 200 characters on one line."),

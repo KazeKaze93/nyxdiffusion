@@ -468,7 +468,7 @@ fn refused(site: &Site, status: StatusCode) -> Trouble {
         401 => Trouble::Remote(site.locked.clone()),
         403 if site.locked_403 => Trouble::Remote(site.locked.clone()),
         404 => Trouble::Missing(format!("{name} has no such thing.")),
-        429 => Trouble::Remote(format!("{name} asks for fewer requests just now: try again in a minute.")),
+        429 => Trouble::Remote(format!("{name} is limiting requests. Try again in a minute.")),
         code => Trouble::Remote(format!("{name} answered {code}.")),
     }
 }

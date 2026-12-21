@@ -249,8 +249,8 @@ def part_named(files, words):
 
 
 # An Anima model follows a pose by the outline of the figure in the picture (_posed_anima).
-POSE_SET_ON_ANIMA = ("A pose set by hand has no outline for an Anima model to follow: use the picture it was set on, "
-                     "or a model of another family.")
+POSE_SET_ON_ANIMA = ("A hand-set pose has no outline for Anima to follow. Use the picture it was set on or a model "
+                     "from another family.")
 
 
 def seen_clearly(frames, points=6, sure=0.3):
@@ -853,7 +853,7 @@ def _part_sampler(name, at=None, state=None):
                 self.kept = {"answers": kept, "at": int(at), "steps": total}
                 return last["denoised"]
             if given[0] < len(answers):
-                raise RuntimeError("This picture cannot be carried on from where it stopped: make it again.")
+                raise RuntimeError("This picture cannot resume from where it stopped: make it again.")
             return scaling.inverse_noise_scaling(sigmas[-1], out)
 
     return Part(base.sampler_function, base.extra_options, base.inpaint_options)
@@ -1223,7 +1223,7 @@ class ComfyHost(Host):
 
         name = str(how.get("model") or "")
         if name not in self.relight_models():
-            raise RuntimeError("That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.")
+            raise RuntimeError("That IC-Light file is no longer on disk, or no SD 1.5 checkpoint is available.")
         bases = self._sd15_checkpoints()
         base = how.get("checkpoint") if how.get("checkpoint") in bases else bases[0]
         text = ", ".join(one for one in (split_loras(str(how.get("prompt") or ""))[0].strip(), words.strip(), ICLIGHT["positive"]) if one)
@@ -2019,8 +2019,9 @@ class ComfyHost(Host):
             raise RuntimeError("There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the "
                                "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
         if not patch_name:
-            raise RuntimeError("There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
-                               "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
+            raise RuntimeError("No model is installed to make a video speak: put InfiniteTalk "
+                               "(wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder "
+                               "in audio_encoders.")
         cached = getattr(self, "_talk", None)
         if cached is None or cached[0] != patch_name:
             heard_name = part_named(_files("audio_encoders"), parts["audio_encoder"])
@@ -2118,7 +2119,7 @@ class ComfyHost(Host):
         if request.get("fast") and parts.get("fast_sampling"):
             parts = dict(parts, **parts["fast_sampling"])
         if not voice:
-            raise RuntimeError("Wan S2V moves the picture to a voice: choose a voice.")
+            raise RuntimeError("Wan S2V animates the picture to match a voice: choose a voice.")
         heard_name = self.video_talk(family)
         if not heard_name:
             raise RuntimeError("Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.")
@@ -2432,7 +2433,7 @@ class ComfyHost(Host):
             return ("Moving a face needs LivePortrait's files in the liveportrait folder of the models (%s), from %s on "
                     "Hugging Face: %s." % (folder or "models/liveportrait", portrait.WHERE, ", ".join(absent)))
         if not detail.available() or self._face_detector() is None:
-            return "Moving a face needs a face detector: put face_yolov8m.pt into the ultralytics bbox folder of the models."
+            return "Animating a face needs a face detector: put face_yolov8m.pt in the models' ultralytics bbox folder."
         return ""
 
     def portrait_video(self, request, picture, film, path, stopped):
@@ -3018,7 +3019,7 @@ class ComfyHost(Host):
 
         for name in names:
             if self.family(name):
-                raise RuntimeError("Merging works with checkpoints of the A1111 family's kind (SD 1.5, SDXL and the like), not with %s." % name)
+                raise RuntimeError("Merging works with A1111-family checkpoints (SD 1.5, SDXL and the like), not with %s." % name)
         paths = [folder_paths.get_full_path("checkpoints", name) or name for name in names]
         for other in paths[1:]:
             why = mixing.problem(paths[0], other)
@@ -3156,7 +3157,7 @@ class ComfyHost(Host):
                 made[named + ".lora_down.weight"] = down
                 made[named + ".alpha"] = torch.tensor(float(down.shape[0]))
             if not made:
-                raise RuntimeError("The two checkpoints are the same: there is no difference to take out.")
+                raise RuntimeError("The two checkpoints are the same: there is no difference to extract.")
             meta = {"ss_network_module": "networks.lora", "ss_network_dim": str(rank), "ss_network_alpha": str(rank),
                     "nyxdiffusion.extracted": json.dumps({"tuned": tuned, "base": base, "rank": rank})}
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -3171,7 +3172,7 @@ class ComfyHost(Host):
 
         made = self._on_queue(work, stopped)
         if made is None:
-            raise RuntimeError("Taking the LoRA out was stopped before it was saved.")
+            raise RuntimeError("LoRA extraction was stopped before saving.")
         return made
 
     def _for_pass(self, params):
@@ -3644,7 +3645,7 @@ class ComfyHost(Host):
         parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None \
             and request["sampler"] in EARLY_SAMPLERS and not set(sampling.REMEMBERING) & set(request.get("sampling") or {})
         if resume is not None and not parts:
-            raise RuntimeError("This picture cannot be carried on from where it stopped: make it again.")
+            raise RuntimeError("This picture cannot resume from where it stopped: make it again.")
         held = {}
 
         def chosen(sigmas):
@@ -3684,7 +3685,7 @@ class ComfyHost(Host):
             return torch.cat([sigmas[:-2], sigmas[-1:]]) if discard and len(sigmas) > 2 else sigmas
 
         if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
-            raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind and the usual schedules.")
+            raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints and the usual schedules.")
         if family and FAMILIES[family].get("sigmas") == "flux2":
             # FLUX.2 has a schedule of its own, set by the size of the picture: what the
             # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
@@ -3935,8 +3936,8 @@ class ComfyHost(Host):
             skeleton, found = made["result"][:2] if isinstance(made, dict) else made[:2]
             if seen_clearly(found):
                 return skeleton
-        raise RuntimeError("No person was found in the reference picture, so there is no pose to follow. "
-                           "Use a picture where the figure is large and whole, or take the pose reference out.")
+        raise RuntimeError("No person was detected in the reference picture. Use a picture with a large, fully visible "
+                           "figure or remove the pose reference.")
 
     def pose_points(self, image, resolution):
         return self._run(lambda: self._pose_points(image, resolution))
@@ -3947,7 +3948,7 @@ class ComfyHost(Host):
         taken for one figure when that finds nobody clearly."""
         node = (_node_mappings() or {}).get(POSE_NODE)
         if node is None:
-            raise RuntimeError("ComfyUI can read no pose: it needs the DWPose node of comfyui_controlnet_aux.")
+            raise RuntimeError("ComfyUI cannot read a pose. It needs the DWPose node from comfyui_controlnet_aux.")
         pixels = self._fitted(image, image.width, image.height)
         found = []
         for finder in (POSE_FILES["bbox_detector"], "None"):
@@ -3968,7 +3969,7 @@ class ComfyHost(Host):
         name = self._pose_model()
         if reference.get("pose") is not None:
             if name is None:
-                raise RuntimeError("ComfyUI can follow no pose any more: it needs a ControlNet model with openpose in its name.")
+                raise RuntimeError("ComfyUI can no longer follow a pose. It needs a ControlNet model with openpose in its name.")
             import numpy as np
             import torch
 
@@ -3980,8 +3981,8 @@ class ComfyHost(Host):
                 0.0, 1.0, vae=vae)[:2]
         node = (_node_mappings() or {}).get(POSE_NODE)
         if node is None or name is None:
-            raise RuntimeError("ComfyUI can follow no pose any more: it needs the DWPose node of comfyui_controlnet_aux "
-                               "and a ControlNet model with openpose in its name.")
+            raise RuntimeError("ComfyUI can no longer follow a pose. It needs the DWPose node of "
+                               "comfyui_controlnet_aux and a ControlNet model with openpose in its name.")
         skeleton = self._skeleton(node, reference, width, height)
         return nodes.ControlNetApplyAdvanced().apply_controlnet(
             positive, negative, self._control(name, "skeleton"), skeleton, float(reference["weight"]), 0.0, 1.0, vae=vae)[:2]
@@ -4005,7 +4006,7 @@ class ComfyHost(Host):
             raise RuntimeError(POSE_SET_ON_ANIMA)
         name = self._anima_control()
         if name is None:
-            raise RuntimeError("An Anima model can follow no pose any more: it needs Anima's control patch "
+            raise RuntimeError("Anima can no longer follow a pose. It needs the Anima control patch "
                                "(anima-lllite-any...) in ComfyUI's model_patches folder.")
         picture = (self._fitted(reference["image"], width, height)[0].numpy() * 255.0).clip(0, 255).astype(np.uint8)
         edges = cv2.Canny(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), 43, 115)
@@ -4029,10 +4030,10 @@ class ComfyHost(Host):
 
         found = self._anima_adapter()
         if found is None:
-            raise RuntimeError("An Anima model can follow nobody from a picture any more: it needs Anima's IP-Adapter "
-                               "in the ipadapter folder and its picture reader, %s, in clip_vision." % ANIMA_READER)
+            raise RuntimeError("Anima can no longer follow a person in a picture. It needs Anima's IP-Adapter in "
+                               "ipadapter and the image encoder %s in clip_vision." % ANIMA_READER)
         if len(looks) > 1:
-            raise RuntimeError("An Anima model follows the one in a single reference picture: leave one of the %d in the request." % len(looks))
+            raise RuntimeError("Anima follows a person in one reference picture. Keep one of the %d references in the request." % len(looks))
         from .tools.animaip import nodes as taken
 
         name, reader = found
@@ -4118,7 +4119,7 @@ class ComfyHost(Host):
                 and self.family(self._checkpoint_for(request.get("model"))) in (None, "anima", "zimage"):
             if regions:
                 raise RuntimeError("A negative weight in the words (NegPiP) does not work together with regions yet: "
-                                   "take the regions off or write the tag without a negative weight.")
+                                   "remove the regions or write the tag without a negative weight.")
             if "perpneg" in (request.get("sampling") or {}):
                 raise RuntimeError("A negative weight in the words (NegPiP) and Perp-Neg both work on the negative words: "
                                    "turn Perp-Neg off.")
@@ -4253,7 +4254,7 @@ class ComfyHost(Host):
         from . import controls
 
         if units and self.family(self._checkpoint):
-            raise RuntimeError("ControlNet units work with checkpoints of the A1111 family's kind (SDXL and the like), not with %s."
+            raise RuntimeError("ControlNet units work with A1111-family checkpoints (such as SDXL), not with %s."
                                % self._checkpoint)
         for unit in units or []:
             if unit["mode"] != "balanced":
@@ -4281,7 +4282,7 @@ class ComfyHost(Host):
 
         name = switch["model"]
         if self.family(name):
-            raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind, not with %s." % name)
+            raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints, not with %s." % name)
         kept = getattr(self, "_switch_to", None)
         if kept is None or kept[0] != name:
             self._switch_to = None  # let go of the other one first
@@ -4325,7 +4326,7 @@ class ComfyHost(Host):
 
         name = mix["model"]
         if self.family(name):
-            raise RuntimeError("Mixing works with checkpoints of the A1111 family's kind (SDXL and the like), not with %s." % name)
+            raise RuntimeError("Mixing works with A1111-family checkpoints (SDXL and the like), not with %s." % name)
         mixed_with = getattr(self, "_mixed_with", None)
         if mixed_with is None or mixed_with[0] != name:
             self._mixed_with = None  # let go of the other one first
@@ -4359,7 +4360,7 @@ class ComfyHost(Host):
         can = [way["kind"] for way in self.references(name)] if references else []
         cannot = [one["kind"] for one in references if one["kind"] not in can]
         if cannot:
-            raise RuntimeError("With the model %s a reference cannot be followed for its %s: take it out of the request." % (name, cannot[0]))
+            raise RuntimeError("The model %s cannot use a reference for %s: remove it from the request." % (name, cannot[0]))
         if request.get("regions") and any(one["kind"] != "pose" for one in references):
             # A character reference works through the same attention the regions take over.
             raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
@@ -4564,7 +4565,7 @@ class ComfyHost(Host):
         if wanted is None:
             import torch
 
-            return {"can": False, "why": "Turbo has no TensorRT for torch %s here." % torch.__version__}
+            return {"can": False, "why": "No TensorRT for torch %s is available here." % torch.__version__}
         return {"can": True, "installed": self._turbo.installed(), "download": wanted["download"], "disk": wanted["disk"],
                 "engines": [{"checkpoint": one.get("checkpoint", ""), "loras": one.get("loras", []), "width": one.get("width"),
                              "height": one.get("height"), "bytes": one["bytes"]} for one in self._turbo.kept()]}
@@ -4574,7 +4575,7 @@ class ComfyHost(Host):
         from . import lora_steps, turbo
 
         if not self.can_turbo():
-            return None, "Turbo is in NyxDiffusion's own engine only."
+            return None, "Turbo works only in NyxDiffusion's engine."
         if not self._turbo.installed():
             return None, "Turbo is not installed."
         why = turbo.why_not(request)
@@ -4582,7 +4583,7 @@ class ComfyHost(Host):
             return None, why
         name = self._checkpoint_for(request.get("model"))
         if self.family(name):
-            return None, "Turbo is made for SDXL checkpoints."
+            return None, "Turbo works with SDXL checkpoints."
         prompt, over = lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))
         if over:
             return None, "Not with a LoRA whose weight changes over the steps."
@@ -4632,7 +4633,7 @@ class ComfyHost(Host):
 
     def install_turbo(self, say, stopped):
         if not self.can_turbo():
-            raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
+            raise RuntimeError("Turbo works only in NyxDiffusion's engine.")
         self._turbo.install(say, stopped)
 
     def build_turbo(self, request, stopped):
@@ -4774,7 +4775,7 @@ class ComfyHost(Host):
                                        seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
                                        denoise=float(how["denoise"]), last_text=True)
                 if tiles is not None and not tiles.seen:
-                    raise RuntimeError("The tiled finish did not take part in the pass.")
+                    raise RuntimeError("The finishing pass did not use tiles.")
                 return self._picture(vae, samples)
 
         return self._run(work), ""
@@ -4806,7 +4807,7 @@ class ComfyHost(Host):
         looks = how.get("looks") or None
         if looks:
             if self.family(self._checkpoint_for(params.get("model"))):
-                raise RuntimeError("A face is put on with SD 1.5 and SDXL checkpoints only.")
+                raise RuntimeError("Face replacement works with SD 1.5 and SDXL checkpoints only.")
             sheet = None  # turbo's engine does not take the reference beside the picture
 
         def work():

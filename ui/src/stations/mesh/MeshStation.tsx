@@ -214,7 +214,7 @@ export function MeshStation() {
               onValueChange={(one) => setForm({ refine: Number(one) })} />
           </Field>
         )}
-        <Field label={t('Faces')} hint={t('Fewer: a lighter file for games and the web; all: every detail read.')}>
+        <Field label={t('Faces')} hint={t('Fewer faces: a smaller file for games and the web. All faces: every detail.')}>
           <Select label={t('Faces')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
             onValueChange={(one) => setForm({ faces: Number(one) })} />
         </Field>

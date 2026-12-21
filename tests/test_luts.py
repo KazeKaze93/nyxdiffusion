@@ -139,9 +139,9 @@ class RefusalsTest(unittest.TestCase):
         lines = good.split("\r\n")
         bad_at = lines.index("1.000000 0.000000 0.000000")
         lines[bad_at] = "0.1 0.2 abc"
-        self.refused("\r\n".join(lines).encode(), "Line %d of the LUT is not three numbers." % (bad_at + 1))
+        self.refused("\r\n".join(lines).encode(), "LUT line %d must contain three numbers." % (bad_at + 1))
         lines[bad_at] = "0.1 0.2 nan"
-        self.refused("\r\n".join(lines).encode(), "Line %d of the LUT is not three numbers." % (bad_at + 1))
+        self.refused("\r\n".join(lines).encode(), "LUT line %d must contain three numbers." % (bad_at + 1))
         short = "\r\n".join(good.rstrip("\r\n").split("\r\n")[:-1]) + "\r\n"
         self.refused(short.encode(), "The LUT has 7 rows of colour where its size needs 8.")
 

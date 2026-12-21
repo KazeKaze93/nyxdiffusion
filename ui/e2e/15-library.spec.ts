@@ -95,5 +95,5 @@ test('the filters are one kind of button: in use it turns blue with an ×; dates
   await page.getByRole('button', { name: longName(lastYear), exact: true }).click()
   await page.getByRole('button', { name: longName(new Date(lastYear.getFullYear(), lastYear.getMonth(), 2)), exact: true }).click()
   await page.keyboard.press('Escape')
-  await expect(page.getByText('No picture kept matches.')).toBeVisible()
+  await expect(page.getByText('No saved picture matches.')).toBeVisible()
 })

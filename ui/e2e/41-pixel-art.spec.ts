@@ -34,7 +34,7 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   await expect(shown).toHaveCount(0)
   await page.keyboard.up('\\')
   await expect(shown).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Hold to see the picture' })).toHaveAttribute('title', 'Or hold the \\ key')
+  await expect(page.getByRole('button', { name: 'Hold to see original' })).toHaveAttribute('title', 'Or hold the \\ key')
   expect(await shown.evaluate((image) => [(image as unknown as Natural).naturalWidth, (image as unknown as Natural).naturalHeight])).toEqual([64, 96])
 
   // One pixel each: the small picture's size.
@@ -58,7 +58,7 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   const coarse = await request.post('/nyxdiffusion/pixel/preview', { data: { id: picture.id, source: picture.id, pixel: { block: 64 } } })
   expect(coarse.status()).toBe(200)
   const wrong = await request.post('/nyxdiffusion/pixel/keep', { data: { id: picture.id, source: picture.id, pixel: { palette: 'nes' } } })
-  expect((await wrong.json()).error).toBe('That is not a palette pixel art can take.')
+  expect((await wrong.json()).error).toBe('Pixel art does not support that palette.')
 
   // A fixed palette hides the count of colours; Its own brings it back.
   await expect(panel(page).getByText('How many colours')).toBeVisible()

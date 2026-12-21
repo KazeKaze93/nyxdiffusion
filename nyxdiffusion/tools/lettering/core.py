@@ -38,7 +38,7 @@ SHRINK = 0.93        # the step down from one font size tried to the next
 NOT_A_COLOR = (-1, -1, -1)  # what parse_color returns for text that is no color, to tell it from a real one
 SHOWN_LETTERS = 8    # how many of a font's missing letters a warning names
 FONT_REPLACED = u"The font \"%s\" has no letters for %s, so \"%s\" was used for the %s."
-FONT_BOXES = u"The font \"%s\" has no letters for %s in the %s: they are drawn as empty boxes."
+FONT_BOXES = u"The font \"%s\" has no letters for %s in the %s: empty boxes appear instead."
 BREAKS_DROPPED = (u"Bubble %d: the line breaks typed with \"|\" do not fit, "
                   u"so its text was wrapped automatically.")
 

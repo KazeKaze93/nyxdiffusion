@@ -65,7 +65,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await page.getByRole('button', { name: 'Side by side' }).click()
 
   // Keeping apart shows its steps only above 0.
-  await expect(page.getByText('For how much of the steps')).toHaveCount(0)
+  await expect(page.getByText('Share of the steps')).toHaveCount(0)
   await words(page, 2).fill('blue hair, school uniform')
   await expect(page.getByRole('button', { name: /^Make a sheet of / })).toBeEnabled()
 
@@ -96,7 +96,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await expect(page.getByText('Regions · 2 parts')).toHaveCount(0)
 
   // × takes them off, Undo brings them back; Clear likewise.
-  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await expect(panel(page)).toContainText('Regions off')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(panel(page)).toContainText('Regions 2 of 4')
@@ -125,10 +125,10 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
   await expect(panel(page)).toContainText('Not with regions: a Pose reference only.')
 
   // Without regions, a Character reference stops `Split the frame`.
-  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await choose(page, kind, 'Character')
   await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
-  await expect(panel(page)).toContainText('Regions go with a Pose reference only. Take out the Character or Style reference first.')
+  await expect(panel(page)).toContainText('Regions work only with a Pose reference. Remove the Character or Style reference first.')
 })
 
 /** The library as the server gives it, with a check put on each picture of the newest sheet. */

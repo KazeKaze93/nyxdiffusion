@@ -157,8 +157,8 @@ export function Collage() {
           </div>
           <div className="flex min-h-0 gap-4">
             <div className="flex w-[200px] shrink-0 flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{t('Pictures in work: press one to lay it on')}</span>
-              <div role="group" aria-label={t('Pictures in work')} className="scroll-thin grid max-h-[46vh] grid-cols-2 gap-2 overflow-y-auto p-1">
+              <span className="text-xs text-muted-foreground">{t('Tray pictures: click one to place it')}</span>
+              <div role="group" aria-label={t('Tray pictures')} className="scroll-thin grid max-h-[46vh] grid-cols-2 gap-2 overflow-y-auto p-1">
                 {tray.map((picture) => (
                   <button
                     key={picture.id}
@@ -297,7 +297,7 @@ export function Collage() {
                         setChosen(null)
                       }}
                     >
-                      {t('Take off')}</button>
+                      {t('Remove')}</button>
                   </div>
                 </>
               ) : (
@@ -305,9 +305,9 @@ export function Collage() {
               )}
               <p className="mt-auto text-xs leading-snug text-muted-foreground">
                 {cutModel
-                  ? t('Backgrounds are taken away by {0}. ', cutModel)
+                  ? t('Backgrounds are removed by {0}. ', cutModel)
                   : t('Pictures go on whole: a background removal model (BiRefNet) takes their backgrounds away. ')}
-                {t('The collage becomes a picture in work and opens in Redraw: a strength of 0.3 to 0.5 makes the pieces one picture.')}</p>
+                {t('The collage goes into the tray and opens in Redraw: a strength of 0.3 to 0.5 blends the pieces into one picture.')}</p>
               <Button className={cn('h-9', DISABLED)} disabled={!pieces.length || busy} onClick={() => void make()}>
                 {busy ? t('Making it…') : t('Make it and redraw')}
               </Button>

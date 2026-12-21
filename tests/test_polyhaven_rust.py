@@ -145,7 +145,7 @@ class HdriTest(CivitaiRig):
         self.script(ASSETS, {"hdri": {"1k": {"hdr": {"size": len(HDR_1K) + 1, "url": self.place + "/dl/parking_1k.hdr"}}}})
         self.ask("POST", "/hdri/download", {"id": "parking"})
         (job,) = self.ended()
-        self.assertEqual((job["state"], job["error"]), ("failed", "The file that came is not the size Poly Haven lists; it is not kept."))
+        self.assertEqual((job["state"], job["error"]), ("failed", "The download is not the size Poly Haven lists; it was not saved."))
         self.assertEqual(os.listdir(self.hdri), [])
         self.assertEqual(self.ask("GET", "/hdri/list"), (200, {"hdris": []}))
 

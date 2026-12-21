@@ -90,7 +90,7 @@ pub fn clean(body: &Value) -> Result<Collage, String> {
         let x = number(piece.get("x"), -w, 2.0 * w);
         let y = number(piece.get("y"), -h, 2.0 * h);
         let size = number(piece.get("width"), 16.0, 4.0 * w.max(h));
-        let (Some(x), Some(y), Some(size)) = (x, y, size) else { return Err("A piece of the collage has no place.".into()) };
+        let (Some(x), Some(y), Some(size)) = (x, y, size) else { return Err("A collage item has no position.".into()) };
         made.push(Piece { id, x, y, width: size, cut: piece.get("cut") == Some(&Value::Bool(true)), flip: piece.get("flip") == Some(&Value::Bool(true)) });
     }
     Ok(Collage { width, height, background, pieces: made })
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(refused(json!({"width": true, "height": 512})), "The canvas needs a width and a height.");
         assert_eq!(refused(json!({"width": 512, "height": 512})), "Put a picture on the canvas first.");
         assert_eq!(refused(json!({"width": 512, "height": 512, "pieces": [{"id": ""}]})), "A piece of the collage is not a picture.");
-        assert_eq!(refused(json!({"width": 512, "height": 512, "pieces": [{"id": "a", "x": 1, "y": 1}]})), "A piece of the collage has no place.");
+        assert_eq!(refused(json!({"width": 512, "height": 512, "pieces": [{"id": "a", "x": 1, "y": 1}]})), "A collage item has no position.");
         let made = clean(&json!({"width": 300, "height": 5000, "background": {"colour": "#A0b0C0"}, "pieces": [{"id": "a", "x": -9999, "y": 1, "width": 1, "cut": 1}]})).unwrap();
         assert_eq!((made.width, made.height), (304, 2048));
         assert!(matches!(made.background, Background::Colour([160, 176, 192])));

@@ -119,13 +119,13 @@ export function InstructStation() {
     if (shown) await useStore.getState().promote(shown, 'changed')
   }
 
-  useUnkept(t('Change has variants you have not kept'), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('Change has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
+    keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -195,7 +195,7 @@ export function InstructStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
           </div>
         )}
       </div>
@@ -269,7 +269,7 @@ export function InstructStation() {
           onChange={setCount}
         />
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {t('The model draws the whole picture anew from it, at about a million pixels; what you did not ask to change should stay, but small details may shift.')}
+          {t('The model redraws the whole picture at about a million pixels. Areas you didn\'t ask to change should stay the same, but small details may shift.')}
         </p>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
@@ -289,7 +289,7 @@ export function InstructStation() {
           {!words.trim() && models.length > 0 && <p className="text-[11px] text-muted-foreground">{t('Write what to change.')}</p>}
           {views.length > 0 && models.length > 0 && (
             <Button variant="outline" className="h-9 w-full shrink-0" onClick={() => void makeSheet()} disabled={!source || !chosen || running}
-              title={t('The same character drawn from each side, one variant a side, then laid out side by side as one picture')}>
+              title={t('The same character from each side, one variant per side, laid out side by side as one picture')}>
               {t('Character sheet · {0} views', views.length)}
             </Button>
           )}

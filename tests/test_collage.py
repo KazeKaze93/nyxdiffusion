@@ -39,7 +39,7 @@ class CollageTest(unittest.TestCase):
                                         "pieces": [{"id": "a", "x": 0, "y": 0, "width": 50}]})["background"], {"colour": "#ffffff"})
         for body, why in (({"width": 512, "height": 512, "pieces": []}, "first"),
                           ({"height": 512, "pieces": [{"id": "a"}]}, "width"),
-                          ({"width": 512, "height": 512, "pieces": [{"id": "a", "x": 1}]}, "place"),
+                          ({"width": 512, "height": 512, "pieces": [{"id": "a", "x": 1}]}, "position"),
                           ({"width": 512, "height": 512, "pieces": [{"id": "a", "x": 1, "y": 1, "width": 9}] * 13}, "12")):
             with self.assertRaises(collage.Refused) as caught:
                 collage.clean(body)

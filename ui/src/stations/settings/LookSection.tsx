@@ -56,7 +56,7 @@ function LanguageChoice() {
         )}
       </div>
       <p className="max-w-md text-xs text-muted-foreground">
-        {t('A translation of your own is a .json file of texts in {0}, or in an add-on’s locales folder. A text it does not have stays in English.', folder || 'locales')}
+        {t('A custom translation is a .json file in {0}, or in an add-on\'s locales folder. Missing texts stay in English.', folder || 'locales')}
       </p>
     </section>
   )
@@ -144,7 +144,7 @@ function MotionChoice() {
         ))}
       </div>
       <p className="max-w-md text-xs text-muted-foreground">
-        {t('Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.')}</p>
+        {t('Like the system follows the system\'s reduced motion setting. Less keeps short transitions and stops automatic animation. None stops all motion.')}</p>
     </section>
   )
 }

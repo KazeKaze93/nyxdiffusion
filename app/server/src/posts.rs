@@ -247,7 +247,7 @@ impl Mcp {
         if !status.is_success() {
             // A redirect too: the request is not posted on elsewhere.
             return Err(Trouble::Remote(match status.as_u16() {
-                401 | 403 => "Civitai did not take the API key for posting (it needs one that may write media).".into(),
+                401 | 403 => "Civitai rejected the posting API key. A key with media write access is needed.".into(),
                 code => format!("Civitai's MCP server answered {code}."),
             }));
         }
@@ -344,7 +344,7 @@ pub async fn send(asked: Asked, shown: Value, sent: Vec<Vec<u8>>, token: &str, k
             _ => Value::String(py::strip(said.split('\n').next().unwrap_or_default()).to_string()),
         };
         if !truthy(Some(&uuid)) {
-            return Err(Trouble::Remote("Civitai gave no id for an uploaded picture.".into()));
+            return Err(Trouble::Remote("Civitai returned no ID for the uploaded picture.".into()));
         }
         images.push(json!({"uuid": uuid, "width": picture["width"], "height": picture["height"]}));
     }

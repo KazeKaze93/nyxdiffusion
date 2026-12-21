@@ -123,21 +123,21 @@ export function DraftPost() {
             </Dialog.Title>
             {step !== 'sent' && <span className="text-xs text-muted-foreground">{step === 'write' ? t('1 · choose and write') : t('2 · look, then make it')}</span>}
           </div>
-          <p className="text-xs text-muted-foreground">{t('Nothing is published from here: the draft waits on Civitai until you publish it there.')}</p>
+          <p className="text-xs text-muted-foreground">{t('Nothing is published here. The draft stays on Civitai until you publish it there.')}</p>
 
           {step === 'write' && (
             <div className="flex min-h-0 gap-4">
               <div className="flex w-[344px] shrink-0 flex-col gap-2">
                 <div className="flex items-center gap-3 text-xs">
                   <span className="flex-1 text-muted-foreground">
-                    {ids.length >= MOST ? t('{0} of {1} chosen: the most a post takes', MOST, MOST) : t('Pictures in work · {0} of {1} chosen', ids.length, MOST)}
+                    {ids.length >= MOST ? t('{0} of {1} chosen: post limit reached', MOST, MOST) : t('Tray pictures · {0} of {1} chosen', ids.length, MOST)}
                   </span>
                   <button type="button" className={QUIET} onClick={() => setIds(tray.slice(0, MOST).map((picture) => picture.id))}>
                     {t('All')}</button>
                   <button type="button" className={QUIET} onClick={() => setIds([])}>
                     {t('None')}</button>
                 </div>
-                <div role="group" aria-label={t('Pictures in work')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
+                <div role="group" aria-label={t('Tray pictures')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
                   {tray.map((picture) => {
                     const ticked = ids.includes(picture.id)
                     const full = !ticked && ids.length >= MOST
@@ -192,7 +192,7 @@ export function DraftPost() {
                     {tags.map((tag) => (
                       <span key={tag} className="flex h-6 items-center gap-1 rounded bg-secondary pl-2 pr-1">
                         {tag}
-                        <button type="button" aria-label={t('Take {0} out', tag)} onClick={() => setTags(tags.filter((one) => one !== tag))} className="rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                        <button type="button" aria-label={t('Remove {0}', tag)} onClick={() => setTags(tags.filter((one) => one !== tag))} className="rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                           <X className="size-3" aria-hidden />
                         </button>
                       </span>
@@ -271,7 +271,7 @@ export function DraftPost() {
               <div className="h-0.5 overflow-hidden rounded bg-secondary">
                 <div className="nx-moving h-full w-1/3 bg-foreground" />
               </div>
-              <span className="text-[11px] text-muted-foreground">{t('Uploading the pictures one by one; nothing to stop midway.')}</span>
+              <span className="text-[11px] text-muted-foreground">{t('Uploading pictures one by one; the upload cannot be stopped.')}</span>
             </div>
           )}
 

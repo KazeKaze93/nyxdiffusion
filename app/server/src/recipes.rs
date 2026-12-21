@@ -334,7 +334,7 @@ impl Recipes {
         if !self.delete(&id) {
             if let Some(Value::String(label)) = self.get(&id).and_then(|recipe| recipe.get("addon").cloned()) {
                 if !label.is_empty() {
-                    return (400, json!({"error": format!("This recipe comes with the add-on “{label}”: switch the add-on off to take it away.")}));
+                    return (400, json!({"error": format!("This recipe comes with the add-on “{label}”: switch the add-on off to remove it.")}));
                 }
             }
             return (404, json!({"error": "There is no such recipe."}));

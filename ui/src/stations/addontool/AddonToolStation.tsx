@@ -142,13 +142,13 @@ export function AddonToolStation() {
     if (shown) await useStore.getState().promote(shown, t('changed'))
   }
 
-  useUnkept(t('{0} has variants you have not kept', tool?.label ?? ''), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
+    keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -185,7 +185,7 @@ export function AddonToolStation() {
   const painting = !!tool?.mask && !shown && !running
 
   if (!tool) {
-    return <p className="m-auto text-sm text-muted-foreground">{t('This tool’s add-on is not on any more.')}</p>
+    return <p className="m-auto text-sm text-muted-foreground">{t('This tool\'s add-on is disabled.')}</p>
   }
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
@@ -276,7 +276,7 @@ export function AddonToolStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              {t('Hold to see the picture')}</button>
+              {t('Hold to see original')}</button>
           </div>
         )}
       </div>

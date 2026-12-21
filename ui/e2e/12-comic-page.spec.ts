@@ -34,9 +34,9 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await button.click()
 
   // 1. The pictures in work, none ticked.
-  const pictures = dialog(page).getByRole('group', { name: 'Pictures in work' }).getByRole('checkbox')
+  const pictures = dialog(page).getByRole('group', { name: 'Tray pictures' }).getByRole('checkbox')
   await expect(pictures).toHaveCount((await library(page)).tray.filter((entry) => !entry.params.page).length)
-  await expect(dialog(page)).toContainText('Pictures in work · 0 chosen')
+  await expect(dialog(page)).toContainText('Tray pictures · 0 chosen')
   await expect(dialog(page)).toContainText('Choose pictures first.')
   await expect(dialog(page).getByRole('button', { name: 'Open in Letter' })).toBeDisabled()
 
@@ -53,7 +53,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(dialog(page)).toContainText('A page holds up to 4 pictures.')
   await expect(box(4)).toHaveAttribute('aria-checked', 'false')
   await box(3).click()
-  await expect(dialog(page)).toContainText('Pictures in work · 3 chosen')
+  await expect(dialog(page)).toContainText('Tray pictures · 3 chosen')
 
   // 3. The three-panel layouts, the first chosen; the preview numbers its panels.
   await expect(dialog(page)).toContainText('Panels · for 3 pictures')
@@ -68,7 +68,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
 
   // 5. No Save page; In work open, with the three numbered.
   await expect(header(page).getByRole('button', { name: 'Save page' })).toHaveCount(0)
-  await expect(page.getByText('In work: click to use, or drag onto a panel')).toBeVisible()
+  await expect(page.getByText('Tray: click to use, or drag onto a panel')).toBeVisible()
   await expect(badges(page)).toHaveCount(3)
   // The order of the panels is the order of the clicks: the second picture ticked last is panel 3.
   await expect(page.getByRole('button', { name: /./ }).filter({ has: page.getByLabel('In panel 3') })).toHaveCount(1)
@@ -98,7 +98,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   // Its line names it as a comic page, with no seed (handoff 17 §7).
   await expect(panel.locator('p').first()).toHaveText(/ · comic page$/)
   await expect(panel.locator('p').first()).not.toContainText('seed')
-  await expect(panel.getByRole('button', { name: 'Take out of work' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Remove from tray' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Fix', exact: true })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Letter', exact: true })).toHaveCount(0)
 
@@ -109,7 +109,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await pictures.nth(3).click()
   await pictures.nth(4).click()
   await expect(dialog(page)).toContainText('Panels · for 2 pictures')
-  await expect(dialog(page)).toContainText('Letter’s open page is replaced. Undo in Letter brings it back.')
+  await expect(dialog(page)).toContainText('This replaces the open page in Letter. Undo restores it.')
   await dialog(page).getByRole('button', { name: 'Open in Letter' }).click()
   await expect(page.locator('footer').getByText(/^A page of 2 pictures. Write on it, then Keep./)).toBeVisible({ timeout: 30_000 })
   await expect(keep).toBeEnabled({ timeout: 30_000 })

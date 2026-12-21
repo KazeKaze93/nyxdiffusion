@@ -247,7 +247,7 @@ class Gguf(object):
                 shutil.rmtree(one, ignore_errors=True)
         self._loader = None
         if not self.installed():
-            raise RuntimeError("The GGUF loader was installed but does not load: its lines are in the engine's log.")
+            raise RuntimeError("The GGUF loader was installed but does not load: see the engine's log for details.")
 
     def _install_package(self, target, scratch, say, stopped):
         if self.uv and os.path.isfile(self.uv):
@@ -271,7 +271,7 @@ class Gguf(object):
                 say(text)
         code = process.wait()
         if code != 0 and not stopped():
-            raise RuntimeError("Installing the gguf package stopped (%s). Its lines are in the engine's log." % code)
+            raise RuntimeError("Installation of gguf stopped (%s). See the engine log for details." % code)
 
     @staticmethod
     def _unpack(data, target):

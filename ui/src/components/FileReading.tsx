@@ -77,7 +77,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   const markOf = useCardMarks(read.cards)
   const [more, setMore] = useState(false)
   const [raw, setRaw] = useState(false)
-  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Its words were not read: {0}.', read.comfy?.why || 'its graph could not be read') : ''
+  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Could not read its words: {0}.', read.comfy?.why || 'its graph could not be read') : ''
 
   if (read.format === 'none') {
     return <p className="text-[13px] leading-snug">{t('This file does not say how it was made. Its text was taken off, or it was never written.')}</p>
@@ -98,7 +98,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
       const gone = read.cards.filter((card) => !card.here)
       return gone.map((card) => (
         <p key={`${card.source}\n${card.name}`} className="text-xs text-muted-foreground">
-          {card.title} {' '}{t('is not in your packs: Use its settings writes its words into the words instead, as a recipe does.')}</p>
+          {card.title} {' '}{t('is missing from your packs. Use its settings adds the card\'s text directly to the words, as a recipe does.')}</p>
       ))
     }
     return null
@@ -171,7 +171,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
           <button type="button" className="flex items-baseline gap-2 self-start text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setMore(!more)}>
             {more ? <ChevronLeft className="size-3.5 -rotate-90 self-center" aria-hidden /> : <ChevronRight className="size-3.5 self-center" aria-hidden />}
             <span className="text-[13px] font-medium">{t('Also in the file ·')}{' '}{read.other.length}</span>
-            <span className="text-xs text-muted-foreground">{t('not part of the request: read, not taken')}</span>
+            <span className="text-xs text-muted-foreground">{t('not part of the request: read but not applied')}</span>
           </button>
           {more && (
             <>
@@ -222,7 +222,7 @@ export function FileReading() {
   // What Use its settings takes, and what stays.
   const stays: string[] = []
   if (found && found.settings.model && !found.host.model.here) stays.push(t('the loaded model stays'))
-  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push(t('your cards are cleared: its words hold them'))
+  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push(t('your cards are cleared: their words are included'))
   const what = [takes.map((line) => line.said).join(', '), ...stays].filter(Boolean).join(' · ')
 
   const onKey = (event: KeyboardEvent) => {
@@ -322,7 +322,7 @@ export function FileReading() {
             <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void reference()}>
               {t('Use as a reference')}</Button>
             {options?.tagger && (
-              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, t('Took its tags into your own words.'))}>
+              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, t('Added its tags to your own words.'))}>
                 {t('Take its tags')}</Button>
             )}
             {!!options?.captioners?.length && (

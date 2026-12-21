@@ -117,22 +117,22 @@ pub fn read_manifest(folder: &Path) -> Result<Map<String, Value>, Said> {
     if std::fs::metadata(&path).map_or(0, |meta| meta.len()) > MAX_MANIFEST {
         return refused(format!("Its {MANIFEST} is too big."));
     }
-    let Some(given) = json_file(&path) else { return refused(format!("Its {MANIFEST} is not JSON that can be read.")) };
+    let Some(given) = json_file(&path) else { return refused(format!("Its {MANIFEST} is invalid JSON.")) };
     let Value::Object(given) = given else { return refused(format!("Its {MANIFEST} is not a JSON object.")) };
     let id = match given.get("id") {
         Some(Value::String(id)) if py::matches(&ID, id) => id.clone(),
-        _ => return refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit."),
+        _ => return refused("Its ID must be 2 to 63 lowercase Latin letters, digits and dashes, starting with a letter or digit."),
     };
     let api = match given.get("api") {
         Some(Value::Number(number)) if number.is_i64() => number.as_i64().unwrap_or_default(),
         // Past i64 but within u64: newer, named as given (Python keeps every digit).
         Some(Value::Number(number)) if number.is_u64() => {
-            return refused(format!("It is made for a newer NyxDiffusion (add-on api {number}; this one has {API})."));
+            return refused(format!("It needs a newer NyxDiffusion (add-on API {number}; this version has {API})."));
         }
-        _ => return refused(format!("Its manifest does not say which api it is made for (\"api\": {API}).")),
+        _ => return refused(format!("Its manifest does not specify the API version (\"api\": {API}).")),
     };
     if api > API {
-        return refused(format!("It is made for a newer NyxDiffusion (add-on api {api}; this one has {API})."));
+        return refused(format!("It needs a newer NyxDiffusion (add-on API {api}; this version has {API})."));
     }
     let name = text(given.get("name"), 80);
     if name.is_empty() {
@@ -144,7 +144,7 @@ pub fn read_manifest(folder: &Path) -> Result<Map<String, Value>, Said> {
     };
     if let Some(unknown) = permissions.iter().find(|one| one.as_str() != Some("code")) {
         let shown = text(Some(&json!(py::py_str(unknown))), 40);
-        return refused(format!("Its manifest asks for a permission this NyxDiffusion does not know: {shown}."));
+        return refused(format!("Its manifest requests an unsupported permission: {shown}."));
     }
     let version = text(given.get("version"), 40);
     Ok(json!({"id": id, "name": name, "version": if version.is_empty() { "0".to_string() } else { version },
@@ -196,17 +196,17 @@ fn walk(top: &Path, root: &Path, found: &mut Found, count: &mut usize, size: &mu
     }
     for path in &folders {
         if linked(path) {
-            return refused(format!("It has a link in it ({}): links are not taken.", base(path)));
+            return refused(format!("It contains a link ({}). Links are not imported.", base(path)));
         }
     }
     for path in &names {
         let relative = path.strip_prefix(top).map(|rest| rest.to_string_lossy().replace('\\', "/")).unwrap_or_default();
         if linked(path) {
-            return refused(format!("It has a link in it ({relative}): links are not taken."));
+            return refused(format!("It contains a link ({relative}). Links are not imported."));
         }
         if !allowed(&relative) {
             return refused(format!(
-                "It has a file an add-on may not have: {relative}. Add-ons hold data only: packs, LUTs, fonts, looks and recipes in their folders."
+                "It contains a file not allowed in an add-on: {relative}. Add-ons store packs, LUTs, fonts, looks and recipes in their own folders."
             ));
         }
         *count += 1;
@@ -593,7 +593,7 @@ pub fn read_template(path: &Path) -> Result<Template, String> {
         return Err(format!("A corner of {name} is outside its picture."));
     }
     if area(&corners) < 64.0 * 64.0 {
-        return Err(format!("The place of {name} is too small, or its corners are not in order."));
+        return Err(format!("The area of {name} is too small, or its corners are out of order."));
     }
     let light = given.get("light").cloned().unwrap_or(json!(1.0));
     let Some(light) = number(Some(&light)).filter(|light| (0.0..=1.0).contains(light)) else {
@@ -714,7 +714,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     }
     let unique: std::collections::HashSet<&String> = names.iter().collect();
     if unique.len() != names.len() {
-        return refused("Two of its sampling options have one name.");
+        return refused("Two of its sampling options have the same name.");
     }
     let id = manifest.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut steps = Vec::new();
@@ -722,14 +722,14 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
         steps.push(read_step(path, folder, &id)?.op);
     }
     if steps.iter().collect::<std::collections::HashSet<_>>().len() != steps.len() {
-        return refused("Two of its steps of Adjust have one name.");
+        return refused("Two of its Adjust steps have the same name.");
     }
     let mut tools = Vec::new();
     for path in found["fix"].iter().filter(|path| !base(path).to_lowercase().ends_with(CODE)) {
         tools.push(read_tool(path, folder)?);
     }
     if tools.iter().collect::<std::collections::HashSet<_>>().len() != tools.len() {
-        return refused("Two of its tools of Fix have one name.");
+        return refused("Two of its Fix tools have the same name.");
     }
     let mut stations = Vec::new();
     for path in &found["stations"] {
@@ -801,7 +801,7 @@ fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
             return refused(format!("It has a file outside its own folder ({shown})."));
         }
         if (attributes >> 16) & 0o170000 == 0o120000 {
-            return refused(format!("It has a link in it ({shown}): links are not taken."));
+            return refused(format!("It contains a link ({shown}). Links are not imported."));
         }
         names.push(name);
     }
@@ -829,7 +829,7 @@ fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
         let mut limited = std::io::Read::take(&mut file, declared + 1);
         let written = std::io::copy(&mut limited, &mut out).or_else(|_| refused(BROKEN))?;
         if written > declared {
-            return refused(format!("It is not what its own listing says it is ({shown})."));
+            return refused(format!("It does not match its own listing ({shown})."));
         }
     }
     Ok(root)
@@ -967,7 +967,7 @@ impl Store {
                     _ => {
                         let about = match check(&folder).and_then(|about| match about.get("id").and_then(Value::as_str) {
                             Some(said) if said == id => Ok(about),
-                            said => refused(format!("Its folder is {id}, but its manifest says its id is {}.", said.unwrap_or(""))),
+                            said => refused(format!("Its folder is {id}, but its manifest lists ID {}.", said.unwrap_or(""))),
                         }) {
                             Ok(mut about) => {
                                 about.insert("problem".into(), json!(""));
@@ -1034,7 +1034,7 @@ impl Store {
             let about = check(&folder)?;
             let said = about.get("id").and_then(Value::as_str).unwrap_or("");
             if said != id {
-                return refused(format!("Its folder is {id}, but its manifest says its id is {said}."));
+                return refused(format!("Its folder is {id}, but its manifest lists ID {said}."));
             }
             let hash = code_hash(&folder);
             if about.get("code") == Some(&json!(true)) && state["trusted"].get(id).and_then(Value::as_str) != Some(hash.as_str()) {
@@ -1091,16 +1091,16 @@ impl Store {
             }
             staged.remove(token)
         };
-        let Some((root, about)) = staged else { return refused("That add-on is not waiting any more: add it again.") };
+        let Some((root, about)) = staged else { return refused("That add-on is no longer pending: add it again.") };
         let id = about.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         let target = self.folder.join(&id);
         let place = root.parent().map(Path::to_path_buf).unwrap_or_default();
         let moved = (|| {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
-                return refused("The add-on that is there now is in use: switch it off, restart the app and add it again.");
+                return refused("The existing add-on is in use: switch it off, restart the app and add it again.");
             }
-            std::fs::rename(&root, &target).or_else(|_| refused("The add-on could not be moved in."))?;
+            std::fs::rename(&root, &target).or_else(|_| refused("The add-on could not be installed."))?;
             let mut state = self.state();
             let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
             on.push(json!(id));

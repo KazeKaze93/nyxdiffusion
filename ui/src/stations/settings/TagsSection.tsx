@@ -83,7 +83,7 @@ export function TagsSection() {
       <section className="flex max-w-md flex-col gap-2">
         <h3 className="text-sm font-medium">{t('Danbooru’s tags')}</h3>
         <p className="text-xs text-muted-foreground">
-          {t('The most used tags on Danbooru with their aliases, fetched again into danbooru.csv. About one page a second, as Danbooru asks: a few minutes. The old list stays until the new one has fully come.')}</p>
+          {t('Download the most used Danbooru tags and their aliases into danbooru.csv. About one page a second, as Danbooru asks: a few minutes. The old list stays until the new one is complete.')}</p>
         <Labeled label={t('How many tags')}>
           {(id) => (
             <Select
@@ -118,7 +118,7 @@ export function TagsSection() {
           </span>
         </div>
         {problem && <p className="text-xs text-destructive">{problem}</p>}
-        {updated && <p className="text-[11px] text-muted-foreground">{t('danbooru.csv written {0}', updated)}</p>}
+        {updated && <p className="text-[11px] text-muted-foreground">{t('danbooru.csv written to {0}', updated)}</p>}
       </section>
     </div>
   )

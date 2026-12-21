@@ -238,7 +238,7 @@ def read_template(path):
     if any(not (0 <= x <= size[0] and 0 <= y <= size[1]) for x, y in corners):
         raise Refused("A corner of %s is outside its picture." % base)
     if _area(corners) < 64 * 64:
-        raise Refused("The place of %s is too small, or its corners are not in order." % base)
+        raise Refused("The area of %s is too small, or its corners are out of order." % base)
     light = given.get("light", 1.0)
     if isinstance(light, bool) or not isinstance(light, (int, float)) or not 0 <= light <= 1:
         raise Refused("\"light\" of %s is from 0 to 1." % base)
@@ -361,7 +361,7 @@ def _solve(rows, values):
     for column in range(size):
         pivot = max(range(column, size), key=lambda index: abs(matrix[index][column]))
         if abs(matrix[pivot][column]) < 1e-12:
-            raise Refused("The corners of the template do not make a place.")
+            raise Refused("The template corners do not form an area.")
         matrix[column], matrix[pivot] = matrix[pivot], matrix[column]
         for row in range(size):
             if row != column:

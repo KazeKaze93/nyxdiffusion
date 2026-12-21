@@ -100,7 +100,7 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, onDr
         <Button size="icon-sm" variant="ghost" disabled={index === count - 1} onClick={() => onMove(index + 1)} aria-label={t('Move later')} title={t('Move later')}>
           <ArrowRight />
         </Button>
-        <Button size="icon-sm" variant="ghost" onClick={onRemove} aria-label={t('Take off the line')} title={t('Take off the line')}>
+        <Button size="icon-sm" variant="ghost" onClick={onRemove} aria-label={t('Remove clip')} title={t('Remove clip')}>
           <X />
         </Button>
       </div>
@@ -109,7 +109,7 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, onDr
         onChange={(from) => onChange({ from: Math.min(tenths(from), tenths(clip.to - 0.1)) })} />
       <SliderField label={t('End')} value={clip.to} min={0} max={seconds} step={0.1} format={(value) => t('{0} s', value.toFixed(1))}
         onChange={(to) => onChange({ to: Math.max(Math.min(seconds, tenths(to)), tenths(clip.from + 0.1)) })} />
-      <SliderField label={t('Speed')} hint={t('Below 1 slows the clip down, above 1 speeds it up; its sound goes with it')}
+      <SliderField label={t('Speed')} hint={t('Below 1 slows the clip down, above 1 speeds it up. Its sound follows the speed.')}
         value={clip.speed} min={0.25} max={4} step={0.25} format={(value) => `${value}×`} onChange={(speed) => onChange({ speed })} />
     </li>
   )
@@ -254,21 +254,21 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
 
   const picker = [...sources.values()]
   return (
-    <main aria-label={t('Film editor')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <main aria-label={t('Video editor')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[15px] font-bold">{t('Edit films')}</h2>
-        <Button size="sm" variant="outline" onClick={onClose}>{t('Back to the films')}</Button>
+        <h2 className="flex-1 text-[15px] font-bold">{t('Edit video')}</h2>
+        <Button size="sm" variant="outline" onClick={onClose}>{t('Back to videos')}</Button>
       </div>
 
-      <section aria-label={t('Films to add')} className="flex flex-col gap-2">
-        <p className="text-xs text-muted-foreground">{t('Click a film to add it to the end of the line.')}</p>
+      <section aria-label={t('Videos to add')} className="flex flex-col gap-2">
+        <p className="text-xs text-muted-foreground">{t('Click a video to add it to the end of the timeline.')}</p>
         {picker.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t('There are no films yet.')}</p>
+          <p className="text-xs text-muted-foreground">{t('There are no videos yet.')}</p>
         ) : (
           <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
             {picker.map((source) => (
               <button key={source.id} type="button" data-add={source.id} onClick={() => add(source)} disabled={edit.clips.length >= MOST_CLIPS}
-                aria-label={t('Add to the line')} title={t('Add to the line')}
+                aria-label={t('Add to timeline')} title={t('Add to timeline')}
                 className="relative h-16 shrink-0 overflow-hidden rounded-[5px] border outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
                 style={{ aspectRatio: `${source.width || 16} / ${source.height || 9}` }}>
                 <img src={api.imageUrl(source.id, 'thumb')} alt="" className="size-full object-cover" />
@@ -279,13 +279,13 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
         )}
       </section>
 
-      <section aria-label={t('The line')} className="flex flex-col gap-2">
+      <section aria-label={t('Timeline')} className="flex flex-col gap-2">
         <div className="flex items-center gap-2 text-xs">
           <span className="flex-1 text-muted-foreground">
-            {edit.clips.length === 0 ? t('The line is empty.') : t('{0} {0|clip|clips} · {1} s', edit.clips.length, total.toFixed(1))}
+            {edit.clips.length === 0 ? t('The timeline is empty.') : t('{0} {0|clip|clips} · {1} s', edit.clips.length, total.toFixed(1))}
           </span>
           {edit.clips.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setEdit((was) => ({ ...was, clips: [], titles: [] }))}>{t('Clear the line')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setEdit((was) => ({ ...was, clips: [], titles: [] }))}>{t('Clear timeline')}</Button>
           )}
         </div>
         {edit.clips.length > 0 && (
@@ -306,7 +306,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-label={t('Sound')} className="flex flex-col gap-3 rounded-md border p-3">
           <span className="text-xs font-medium">{t('Sound')}</span>
-          <SwitchField label={t("Keep the films' own sound")} checked={edit.sound} onChange={(sound) => setEdit((was) => ({ ...was, sound }))} />
+          <SwitchField label={t("Keep original video sound")} checked={edit.sound} onChange={(sound) => setEdit((was) => ({ ...was, sound }))} />
           <Select label={t('Music')} value={edit.music?.id ?? NO_MUSIC} options={[NO_MUSIC, ...sounds.map((one) => one.id)]} renderOption={soundName}
             onValueChange={(id) => setEdit((was) => ({ ...was, music: id === NO_MUSIC ? null : { volume: 1, fade: 2, ...was.music, id } }))} />
           {sounds.length === 0 && <p className="text-[11px] text-muted-foreground">{t('Music comes from the sounds of the Audio station.')}</p>}
@@ -355,8 +355,8 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
           {busy === 'preview' ? t('Making the preview…') : t('Preview')}
         </Button>
         <Button disabled={edit.clips.length === 0 || busy !== ''} onClick={() => void make()}
-          title={t('The film at its full size, kept as a new film of the Video station')}>
-          {busy === 'make' ? t('Making the film…') : t('Make the film')}
+          title={t('The full-size video, saved as a new video in the Video station')}>
+          {busy === 'make' ? t('Making the video…') : t('Make video')}
         </Button>
         {error && <p role="alert" className="w-full text-xs text-destructive">{error}</p>}
       </div>
@@ -370,13 +370,13 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
             </section>
           )}
           {made && (
-            <section aria-label={t('The film made')} className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('Kept among the films')}</span>
+            <section aria-label={t('Output video')} className="flex flex-col gap-1.5">
+              <span className="text-xs text-muted-foreground">{t('Kept with the videos')}</span>
               <video src={api.videoUrl(made.id)} controls playsInline className="max-h-[50vh] w-full rounded-md bg-black object-contain" />
               <div className="flex flex-wrap gap-1">
                 {[
                   [api.videoUrl(made.id), 'mp4', t('Save as MP4'), t('H.264 with AAC sound: plays everywhere')],
-                  [api.webmUrl(made.id), 'webm', t('Save as WebM'), t('VP9 with Opus sound: smaller, for the web')],
+                  [api.webmUrl(made.id), 'webm', t('Save as WebM'), t('VP9 with Opus audio: smaller files for the web')],
                   [api.gifUrl(made.id), 'gif', t('Save as GIF'), t('A looping GIF without sound, 480 pixels at most on its long side')],
                 ].map(([href, ending, label, hint]) => (
                   <a key={ending} href={href} download={`film-edit.${ending}`} title={hint}

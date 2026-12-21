@@ -8,7 +8,7 @@ import { current, open, settled, sheets } from './helpers'
 // the Video station on a sheet of its own.
 test.describe.configure({ mode: 'serial' })
 
-const panel = (page: Page) => page.locator('aside').filter({ hasText: 'Film of a face' })
+const panel = (page: Page) => page.locator('aside').filter({ hasText: 'Face video' })
 
 test('Face: a film of one\'s own leads, the film made goes to Video', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
@@ -33,20 +33,20 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   // The server's own refusals.
   expect(await (await request.get('/nyxdiffusion/portrait')).json()).toEqual({ missing: '' })
   const noFilm = await request.post('/nyxdiffusion/portrait', { data: { id: picture.id, source: picture.id } })
-  expect([noFilm.status(), (await noFilm.json()).error]).toEqual([404, 'Choose a film of a face.'])
+  expect([noFilm.status(), (await noFilm.json()).error]).toEqual([404, 'Choose a face video.'])
   const still = await request.post('/nyxdiffusion/portrait/film?name=still.png', { data: Buffer.from('not a film') })
-  expect([still.status(), (await still.json()).error]).toEqual([400, 'That file is not a film that can be read.'])
+  expect([still.status(), (await still.json()).error]).toEqual([400, 'That file is not a readable video.'])
 
   await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await open(page)
   await expect(current(page)).toHaveText('Fix')
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Face', exact: true }).click()
 
-  const make = panel(page).getByRole('button', { name: 'Make the film' })
+  const make = panel(page).getByRole('button', { name: 'Make video' })
   await expect(make).toBeDisabled()
   await expect(page.getByRole('img', { name: 'The picture' })).toBeVisible()
   // The library's films are offered, the films Face made are not.
-  await panel(page).getByRole('combobox', { name: 'Film of a face' }).click()
+  await panel(page).getByRole('combobox', { name: 'Face video' }).click()
   await expect(page.getByRole('option', { name: /a head turning/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
@@ -54,9 +54,9 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   const taking = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/portrait/film') && answer.request().method() === 'POST')
   await panel(page).locator('[data-face-file]').setInputFiles({ name: 'my face.mp4', mimeType: 'video/mp4', buffer: bytes })
   expect((await taking).ok()).toBe(true)
-  await expect(panel(page).getByRole('combobox', { name: 'Film of a face' })).toContainText('my face')
-  await expect(panel(page).getByLabel('The film that leads')).toBeVisible()
-  await expect(panel(page).getByRole('switch', { name: 'The film\'s sound' })).toHaveCount(0)
+  await expect(panel(page).getByRole('combobox', { name: 'Face video' })).toContainText('my face')
+  await expect(panel(page).getByLabel('Source video')).toBeVisible()
+  await expect(panel(page).getByRole('switch', { name: 'Video sound' })).toHaveCount(0)
 
   // Expressions at 150%: asked for as 1.5.
   const slider = panel(page).getByRole('slider')
@@ -73,7 +73,7 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   const playing = page.locator('[data-face-made]')
   await expect(playing).toBeVisible()
   const id = await playing.getAttribute('data-face-made')
-  await expect(panel(page)).toContainText('Kept in the Video station, on a sheet of its own.')
+  await expect(panel(page)).toContainText('Kept in Video on its own sheet.')
   const kept = (await (await request.get('/nyxdiffusion/videos')).json()).sheets
     .flatMap((sheet: { pictures: { id: string; width: number; height: number; params: { portrait?: { picture: string; strength: number } } }[] }) => sheet.pictures)
     .find((one: { id: string }) => one.id === id)
