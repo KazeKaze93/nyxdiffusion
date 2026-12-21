@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
+import { arrive } from '@/lib/motion'
 import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
@@ -105,8 +106,8 @@ export function ProgressLine({ className }: { className?: string }) {
   if (!job) return null
   const share = Math.round(job.progress * 100)
   return (
-    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className={cn('pointer-events-none absolute inset-x-0 h-0.5', className)}>
-      <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${share}%` }} />
+    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className={cn('pointer-events-none absolute inset-x-0 h-0.5 overflow-hidden', className)}>
+      <div className="nx-fill h-full bg-primary" style={{ transform: `scaleX(${share / 100})` }} />
     </div>
   )
 }
@@ -205,7 +206,8 @@ export function Message() {
       role={wrong ? 'alert' : 'status'}
       className={cn(
         'absolute bottom-2 left-1/2 z-40 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-[13px] leading-snug shadow-lg',
-        wrong ? 'border-destructive' : 'border-input',
+        // A notice fades in; an error is there at once, to be read.
+        wrong ? 'border-destructive' : 'nx-show border-input',
       )}
     >
       <p className="min-w-0">
@@ -652,7 +654,12 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             inFix && 'ring-2 ring-foreground',
           )}
         >
-          <img src={api.imageUrl(shown, 'thumb', shown === picture.id && picture.early)} alt="" className="h-full w-full object-cover" />
+          <img
+            src={api.imageUrl(shown, 'thumb', shown === picture.id && picture.early)}
+            alt=""
+            onLoad={(event) => arrive(event.currentTarget, `tray:${shown}`)}
+            className="h-full w-full object-cover"
+          />
           {lettered && (
             <span
               title={t('Lettered')}
@@ -795,29 +802,108 @@ const PANEL_BUTTON =
  * it is one line. They stand in groups by how far along the path they have come, in its
  * order; a lettered picture carries a mark. How pictures are finished is not shown inside the tools of Fix and Letter, and the
  * tray is lower there. */
+/** How many pictures of each group stand in a row this wide; the rest of a group is behind its
+ * `+N`, which takes a picture's place. Round by round, one more picture to each group while it
+ * fits, so no group is left with only its `+N` while another shows all of its pictures. */
+export function trayFit(counts: number[], labels: number[], width: number | null, thumb: number, gap: number): number[] {
+  if (width === null) return counts
+  const between = 6
+  let room = width - 8 - labels.reduce((sum, label) => sum + label, 0) - counts.length * gap - Math.max(0, counts.length - 1) * (1 + 2 * gap)
+  const cost = (shown: number, count: number) => {
+    const items = shown + (shown < count ? 1 : 0)
+    return items ? items * thumb + (items - 1) * between : 0
+  }
+  const shown = counts.map(() => 0)
+  room -= counts.reduce((sum, count) => sum + cost(0, count), 0)
+  for (let grew = true; grew; ) {
+    grew = false
+    counts.forEach((count, index) => {
+      if (shown[index] >= count) return
+      const more = cost(shown[index] + 1, count) - cost(shown[index], count)
+      if (more <= room) {
+        room -= more
+        shown[index] += 1
+        grew = true
+      }
+    })
+  }
+  return shown
+}
+
+/** The rest of a group, behind its `+N`: all its pictures in one panel above the tray. */
+function TrayMore({ label, pictures, hidden, small, open, setOpen }: { label: string; pictures: Picture[]; hidden: number; small: boolean; open: string | null; setOpen: (id: string | null) => void }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <Popover.Root open={shown} onOpenChange={setShown}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label={t('All {0} pictures of {1}', pictures.length, label)}
+          className={cn(
+            'flex shrink-0 items-center justify-center rounded-md border border-input bg-raised text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground',
+            small ? 'h-9 w-7' : 'h-11 w-[34px]',
+            shown && 'bg-accent text-foreground',
+          )}
+        >
+          +{hidden}</button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          data-tray-panel
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          aria-label={label}
+          className="z-40 flex max-h-[min(360px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-16px))] flex-col gap-2 overflow-y-auto rounded-lg border bg-card p-2.5 shadow-lg outline-none"
+        >
+          <p className="text-xs text-muted-foreground">
+            {label}<span className="ml-1 tabular-nums text-foreground">{pictures.length}</span>
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {pictures.map((picture) => (
+              <TrayItem key={picture.id} picture={picture} small={small} open={open === picture.id} setOpen={setOpen} />
+            ))}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
 export function Tray() {
   const tray = useStore((state) => state.tray)
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
   const [open, setOpen] = useState<string | null>(null)
-  const [cut, setCut] = useState({ left: false, right: false })
-  const row = useRef<HTMLDivElement>(null)
+  const room = useRef<HTMLDivElement>(null)
+  const labels = useRef<(HTMLSpanElement | null)[]>([])
+  const [width, setWidth] = useState<number | null>(null)
+  const [labelWidths, setLabelWidths] = useState<number[]>([])
   const waiting = tray.filter((picture) => !picture.final).length
-  // Where the groups are cut by the edge of their room, the edge fades: there is more that way.
-  const measure = () => {
-    const element = row.current
-    if (!element) return
-    const next = { left: element.scrollLeft > 1, right: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 }
-    setCut((was) => (was.left === next.left && was.right === next.right ? was : next))
-  }
+  const groups = STATES.map((state) => ({ state, pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
+  // The room of the groups and the width of their names, measured once per change: what fits is
+  // worked out from them, never by laying out a long row to see where it is cut.
   useLayoutEffect(() => {
-    measure()
-    const element = row.current
+    const element = room.current
     if (!element) return
-    const watch = new ResizeObserver(measure)
+    const read = () => setWidth((was) => (was === element.clientWidth ? was : element.clientWidth))
+    read()
+    const watch = new ResizeObserver(read)
     watch.observe(element)
     return () => watch.disconnect()
+  }, [tray.length > 0])
+  useLayoutEffect(() => {
+    const next = groups.map((_, index) => labels.current[index]?.offsetWidth ?? 0)
+    setLabelWidths((was) => (was.length === next.length && was.every((value, index) => value === next[index]) ? was : next))
   })
-  const groups = STATES.map((state) => ({ state, pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
+  const gap = inTool ? 10 : 14
+  const fit = trayFit(
+    groups.map((group) => group.pictures.length),
+    groups.map((_, index) => labelWidths[index] ?? 0),
+    labelWidths.length === groups.length ? width : null,
+    inTool ? 28 : 34,
+    gap,
+  )
   return (
     <footer
       className="relative flex shrink-0 items-center gap-3 border-t bg-card px-4"
@@ -830,37 +916,28 @@ export function Tray() {
         <span className="truncate text-xs text-muted-foreground">{t('Pick pictures on a sheet: they stay here, also after a restart.')}</span>
       ) : (
         <>
-          <div className="relative min-w-[120px] flex-1 self-stretch">
-            <div
-              ref={row}
-              onScroll={measure}
-              // The wheel moves the groups sideways: the tray has no room for a scrollbar. A
-              // panel that is open closes, since its picture moves away from under the pointer.
-              // (Not on every scroll: the keyboard reaching a picture scrolls it into view.)
-              onWheel={(event) => {
-                if (!row.current || !event.deltaY) return
-                row.current.scrollLeft += event.deltaY
-                setOpen(null)
-              }}
-              className={cn('flex h-full items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', inTool ? 'gap-2.5' : 'gap-3.5')}
-            >
+          <div ref={room} className="relative min-w-[120px] flex-1 self-stretch overflow-hidden">
+            <div className={cn('flex h-full items-center px-1', inTool ? 'gap-2.5' : 'gap-3.5')}>
               {groups.map((group, index) => [
                 index > 0 && <span key={`${group.state}-line`} aria-hidden className={cn('w-px shrink-0 bg-border', inTool ? 'h-[22px]' : 'h-7')} />,
                 <div key={group.state} role="group" aria-label={STATE_WORDS[group.state]} className={cn('flex shrink-0 items-center', inTool ? 'gap-2.5' : 'gap-3.5')}>
-                  <span className="shrink-0 text-xs text-muted-foreground">
+                  <span ref={(element) => void (labels.current[index] = element)} className="shrink-0 text-xs text-muted-foreground">
                     {STATE_WORDS[group.state]}
                     <span className="ml-1 tabular-nums text-foreground">{group.pictures.length}</span>
                   </span>
+                  {/* The newest of the group stand in the row (the one just taken in is seen); the
+                      older ones are behind +N, at its head. */}
                   <div className="flex shrink-0 gap-1.5">
-                    {group.pictures.map((picture) => (
+                    {fit[index] < group.pictures.length && (
+                      <TrayMore label={STATE_WORDS[group.state]} pictures={group.pictures} hidden={group.pictures.length - fit[index]} small={inTool} open={open} setOpen={setOpen} />
+                    )}
+                    {group.pictures.slice(group.pictures.length - fit[index]).map((picture) => (
                       <TrayItem key={picture.id} picture={picture} small={inTool} open={open === picture.id} setOpen={setOpen} />
                     ))}
                   </div>
                 </div>,
               ])}
             </div>
-            {cut.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent" />}
-            {cut.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent" />}
           </div>
           {!inTool && <WithThese />}
           {!inTool && <Finishing waiting={waiting} />}

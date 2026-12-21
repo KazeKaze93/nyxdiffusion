@@ -67,8 +67,10 @@ export default {
         xl: ['var(--text-xl)', 'var(--leading-xl)'],
       },
       boxShadow: { 'elevation-1': 'var(--elevation-1)', 'elevation-2': 'var(--elevation-2)', 'elevation-3': 'var(--elevation-3)' },
-      transitionDuration: { instant: 'var(--duration-instant)', quick: 'var(--duration-quick)', base: 'var(--duration-base)', slow: 'var(--duration-slow)' },
-      transitionTimingFunction: { out: 'var(--ease-out)', 'in-out': 'var(--ease-in-out)', spring: 'var(--ease-spring)' },
+      // DEFAULT: a bare `transition-colors` (hover fills, borders) takes the instant token, so Less
+      // and None stop it with the rest.
+      transitionDuration: { DEFAULT: 'var(--duration-instant)', instant: 'var(--duration-instant)', quick: 'var(--duration-quick)', base: 'var(--duration-base)', slow: 'var(--duration-slow)' },
+      transitionTimingFunction: { DEFAULT: 'var(--ease-out)', out: 'var(--ease-out)', 'in-out': 'var(--ease-in-out)', spring: 'var(--ease-spring)' },
     },
   },
   plugins: [],

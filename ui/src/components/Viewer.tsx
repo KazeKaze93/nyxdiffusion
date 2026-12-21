@@ -10,6 +10,7 @@ import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { SplitView } from '@/components/SplitView'
 import { useClosing } from '@/lib/closing'
+import { alreadySeen, arrive } from '@/lib/motion'
 import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/paintmap'
 import { detailsOn, finishingSentence, plainWhy } from '@/lib/loras'
 import { layoutOf } from '@/lib/regions'
@@ -87,7 +88,12 @@ function Pane({
         alt=""
         draggable={false}
         data-viewed={id}
-        onLoad={(event) => onSize?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+        onLoad={(event) => {
+          onSize?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+          // The next or the previous picture: a short fade at the fitted view, none under a zoom.
+          if (lens.zoom === 1 && lens.x === 0 && lens.y === 0) arrive(event.currentTarget, `view:${id}`, 'instant', 0.85)
+          else alreadySeen(`view:${id}`)
+        }}
         className="max-h-full max-w-full select-none"
         style={{ transform, transformOrigin: 'center' }}
       />
@@ -826,7 +832,7 @@ export function Viewer() {
             <div
               role="dialog"
               aria-label={t('How it was made')}
-              className="scroll-thin absolute bottom-full right-2 z-10 mb-2 flex max-h-[calc(100vh-80px)] w-[320px] flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
+              className="nx-rise scroll-thin absolute bottom-full right-2 z-10 mb-2 flex max-h-[calc(100vh-80px)] w-[320px] flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
             >
               <RegionsSection picture={draft} onPoint={setPointing} />
               <Made picture={draft} sheet={sheet} finished={finishedVersion} />
@@ -929,7 +935,7 @@ export function Viewer() {
   )
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('Picture, large')} className="absolute inset-0 z-30 flex flex-col bg-canvas">
+    <div role="dialog" aria-modal="true" aria-label={t('Picture, large')} className="nx-enter absolute inset-0 z-30 flex flex-col bg-canvas">
       {stage}
       <div data-panel className={cn('relative flex shrink-0 text-[13px]', paired ? 'h-10 bg-card' : 'h-16 bg-canvas')}>
         {before ? (

@@ -209,12 +209,12 @@
     var bar = $('bar')
     if (now < 0) {
       bar.className = 'line'
-      bar.firstElementChild.style.width = ''
+      bar.firstElementChild.style.transform = ''
       return
     }
     var part = now === 3 && downloading ? downloaded / downloading : 0
     bar.className = 'line known'
-    bar.firstElementChild.style.width = Math.round(((now + part) / STAGES.length) * 100) + '%'
+    bar.firstElementChild.style.transform = 'scaleX(' + ((now + part) / STAGES.length).toFixed(3) + ')'
   }
 
   function setDetails(open) {

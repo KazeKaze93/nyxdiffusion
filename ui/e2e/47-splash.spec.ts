@@ -55,8 +55,10 @@ test('the start page takes the look of the engine page: light, and still with le
   // Dark text on the orange: the page's primary-foreground, not white.
   const card = await styleOf(page.locator('#start'), 'backgroundColor')
   expect(card).toBe('rgb(255, 255, 255)')
-  // A step's card does not rise in with less motion.
-  expect(await styleOf(page.locator('#start'), 'animationName')).toBe('none')
+  // With less motion a step's card only fades in, shorter, and the running segment stands.
+  expect(await styleOf(page.locator('#start'), 'animationName')).toBe('fade')
+  expect(await styleOf(page.locator('#start'), 'animationDuration')).toBe('0.12s')
+  expect(await styleOf(page.locator('#start .line span'), 'animationName')).toBe('none')
 })
 
 test('a shell that cannot say the look leaves the start page dark', async ({ page }) => {

@@ -274,19 +274,22 @@ pre:focus-visible {
   animation: run 1.4s ease-in-out infinite;
 }
 
+/* Work whose share is not known: a segment runs along the line (moved, never resized). */
 @keyframes run {
   from {
-    left: -30%;
+    transform: translateX(-100%);
   }
   to {
-    left: 100%;
+    transform: translateX(334%);
   }
 }
 
+/* A known share: the whole line's fill, scaled from the left. */
 .line.known span {
   animation: none;
-  left: 0;
-  transition: width 0.4s var(--ease-out);
+  width: 100%;
+  transform-origin: left;
+  transition: transform var(--duration-quick) var(--ease-out);
 }
 
 .last {
@@ -454,7 +457,23 @@ body.wide #report {
 
 /* Motion as the page has it: less keeps short moves, none (and the system's reduce motion when
  * the page follows the system) stops all of it. */
+:root[data-motion='less'] {
+  --duration-quick: 80ms;
+  --duration-base: 120ms;
+}
+
+/* Less: a step's card only fades, shorter; nothing loops on its own, the running segment stands. */
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
 :root[data-motion='less'] section {
+  animation-name: fade;
+}
+
+:root[data-motion='less'] .line span {
   animation: none;
 }
 
