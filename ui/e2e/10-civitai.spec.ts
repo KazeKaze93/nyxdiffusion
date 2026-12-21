@@ -91,6 +91,36 @@ test('criterion 1: Civitai in the top bar; LoRAs on; the filters go to the searc
   await expect(side.getByRole('button', { name: 'Download' })).toBeVisible()
 })
 
+test('remark 37: tiles and examples load a small copy from Civitai, a video a still frame, never the original', async ({ page }) => {
+  const base = 'https://image.civitai.com/key/0a1b'
+  const asked: URLSearchParams[] = []
+  await civitai(page, asked)
+  await page.route('**/nyxdiffusion/civitai/search?*', (route: Route) =>
+    route.fulfill({ json: { items: [{ ...ITEM, picture: `${base}/original=true/1.jpeg` }, { ...ITEM, id: 8, name: 'Moving Look', picture: `${base}/original=true/2.mp4` }], next: null } }),
+  )
+  const version = MODEL.versions[0]
+  await page.route('**/nyxdiffusion/civitai/model?*', (route: Route) =>
+    route.fulfill({ json: { ...MODEL, versions: [{ ...version, pictures: [{ ...version.pictures[0], url: `${base}/width=450/3.png` }, { ...version.pictures[0], url: `${base}/4.webm` }] }] } }),
+  )
+  const loaded: string[] = []
+  // One white pixel for every picture asked of Civitai; nothing leaves the machine.
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64')
+  await page.route('https://image.civitai.com/**', (route: Route) => {
+    loaded.push(route.request().url())
+    return route.fulfill({ contentType: 'image/png', body: pixel })
+  })
+  await open(page)
+  await goTo(page, 'Civitai')
+  await expect(page.getByRole('option', { name: 'Watercolor Look' }).locator('img')).toHaveAttribute('src', `${base}/width=320/1.jpeg`)
+  await expect(page.getByRole('option', { name: 'Moving Look' }).locator('img')).toHaveAttribute('src', `${base}/anim=false,transcode=true,width=320/2.mp4`)
+  await page.getByRole('option', { name: 'Watercolor Look' }).click()
+  const side = page.getByRole('complementary', { name: 'The model on Civitai' })
+  await expect(side.getByRole('button', { name: 'Example 1' }).locator('img')).toHaveAttribute('src', `${base}/width=256/3.png`)
+  await expect(side.getByRole('button', { name: 'Example 2' }).locator('img')).toHaveAttribute('src', `${base}/anim=false,transcode=true,width=256/4.webm`)
+  await expect.poll(() => loaded.length).toBeGreaterThanOrEqual(4)
+  expect(loaded.filter((url) => url.includes('original=true'))).toEqual([])
+})
+
 test('criterion 11: Use these settings fills Compose, takes cards out, and Undo puts it all back', async ({ page }) => {
   await civitai(page, [])
   await open(page)

@@ -18,7 +18,8 @@ import {
   shortCount,
   storedFilters,
   tileTag,
-  isVideo,
+  sized,
+  TILE_WIDTH,
   type Filters,
   type Kind,
 } from '@/lib/civitai'
@@ -377,7 +378,7 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
 /** A result: its picture, name, type and base, creator and downloads; a tag from the index. */
 function Tile({ item, tag, selected, onSelect }: { item: CivitaiItem; tag: string; selected: boolean; onSelect: () => void }) {
   const [broken, setBroken] = useState(false)
-  const picture = item.picture && !isVideo(item.picture) && !broken
+  const picture = item.picture && !broken
   return (
     <div
       role="option"
@@ -389,7 +390,7 @@ function Tile({ item, tag, selected, onSelect }: { item: CivitaiItem; tag: strin
     >
       <div className="relative h-[204px] w-40 overflow-hidden rounded-md bg-secondary">
         {picture ? (
-          <img src={item.picture} alt="" loading="lazy" onError={() => setBroken(true)} className="h-full w-full object-cover" />
+          <img src={sized(item.picture, TILE_WIDTH)} alt="" width={160} height={204} loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover" />
         ) : (
           <span className="flex h-full w-full items-center justify-center text-3xl font-semibold text-muted-foreground">
             {item.name.slice(0, 1).toUpperCase()}

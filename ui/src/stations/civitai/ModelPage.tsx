@@ -3,7 +3,7 @@ import { ChevronRight, Download, ExternalLink } from 'lucide-react'
 
 import { api } from '@/api'
 import { Select } from '@/components/ui/controls'
-import { KIND_OF, isVideo, settingsRows, shortCount, shortSize } from '@/lib/civitai'
+import { EXAMPLE_WIDTH, KIND_OF, settingsRows, sized, shortCount, shortSize } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiFile, CivitaiModel, CivitaiVersion, ModelEntry, ModelKind } from '@/types'
@@ -125,11 +125,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 onClick={() => setExample(at)}
                 className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
-                {isVideo(picture.url) ? (
-                  <span className="flex h-full w-full items-center justify-center text-[11px] text-muted-foreground">{t('a video')}</span>
-                ) : (
-                  <img src={picture.url} alt="" loading="lazy" className="h-full w-full object-cover" />
-                )}
+<img src={sized(picture.url, EXAMPLE_WIDTH)} alt="" width={128} height={164} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 {at === example && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-foreground" />}
               </button>
             ))}
