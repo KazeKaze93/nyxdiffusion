@@ -125,8 +125,8 @@ class StyleGrid(object):
     def suffixes(path, info):
         # type: (str, Dict[str, Any]) -> List[str]
         """What Style Grid puts after "<name>::" for a pack, in the order it looks: the source
-        id ("styles/demo.csv"), then the older path relative to a styles folder (or the file's
-        name). Empty for no path: then only the name is the key."""
+        ids ("styles/demo.csv"; one for every prefix whose folder is the pack's), then the older
+        path relative to a styles folder (or the file's name). Empty for no path: then only the name is the key."""
         if not path:
             return []
         found = []
@@ -138,8 +138,9 @@ class StyleGrid(object):
             except (IndexError, TypeError):
                 continue
             if folder and _same(folder, parent):
+                # One folder can stand for several of Style Grid's: the copy of its data folder
+                # holds the packs of a ComfyUI (data/) and of a WebUI (webui/, styles/).
                 found.append("%s/%s" % (prefix, base))
-                break
         relative = None
         for folder in info.get("bases") or []:
             try:

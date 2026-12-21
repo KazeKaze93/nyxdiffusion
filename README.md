@@ -101,7 +101,7 @@ NyxDiffusion is a program of its own, in its own window. It brings its own copy 
 On the first start it asks a few things, each filled in with what it finds on the machine:
 
 1. The folder of models. It may be laid out as Stability Matrix's shared models (`StableDiffusion`, `Lora`, ...) or as ComfyUI's `models` folder (`checkpoints`, `loras`, `diffusion_models`, ...): the layout is told from the folder.
-2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). NyxDiffusion then does not need that ComfyUI again.
+2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at first; `Add a folder…` adds one it did not find. NyxDiffusion then does not need them again.
 3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
 Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded; NVIDIA graphics cards only for now. A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
@@ -146,7 +146,7 @@ A card is one style of a pack; a pack is a styles CSV file of the A1111 family (
 - With a TIPO model on disk, `Write it out` under the words has it write short words out: more tags after tags, the sentences carried on after sentences. Your words stay as they are, Undo takes it back, and each press writes them anew. TIPO's first family is taken (KBlueLeaf's TIPO-100M, TIPO-200M, TIPO-500M and their fine-tunes, from Hugging Face: `config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json`), put into a `TIPO` or `PromptExpansion` folder beside the model folders; it runs on the CPU in a few seconds. Mind each model's license: TIPO-100M is Apache-2.0, the others are under the Kohaku License.
 - A picture carries the whole prompt in its PNG text, so it can be opened anywhere. A second text of its own, `nyxdiffusion`, keeps your own words and the cards it was made with apart, so another NyxDiffusion names them.
 
-Where packs are found: `Library/style_grid`, the copy of the ComfyUI Style Grid's packs and thumbnails made on the first start; then `Library/styles`, for packs put in by hand.
+Where packs are found: `Library/style_grid`, the copy of the Style Grid's packs and thumbnails (of ComfyUI, A1111, Forge or reForge) made on the first start; then `Library/styles`, for packs put in by hand.
 
 Packs are only read. The pack in the screenshots is a small demonstration pack, not one that comes with NyxDiffusion.
 
@@ -634,7 +634,7 @@ A translation of your own is a `.json` file in `locales/` of the data folder (Se
 | Pictures, their index, the last settings, recipes, reference cards, looks, the layout of the page and kept setups | `Library` beside the program, the data folder (on Linux in `~/.local/share/NyxDiffusion`) |
 | The cards' pictures, chosen or made | `card_pictures/` of the data folder |
 | Your own packs of cards | `Library/styles` |
-| The copy of the ComfyUI Style Grid's packs and thumbnails | `Library/style_grid` |
+| The copy of the Style Grid's packs and thumbnails, of ComfyUI or a WebUI | `Library/style_grid` |
 | The engine: its Python, the core's files, the preprocessors' models, the text tool's models | `Engine`, with `Engine/preprocessors` and `Engine/textfix` |
 | Other folders of models, from the copied `extra_model_paths.yaml` of a ComfyUI | `Engine/extra_model_paths.yaml` |
 | The logs of the window and the engine | `Logs` |

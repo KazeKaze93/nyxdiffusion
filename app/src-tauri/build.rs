@@ -5,6 +5,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "setup_info",
             "save_setup",
+            "source_kind",
             "start_engine",
             "engine_status",
             "engine_lines",
