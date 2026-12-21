@@ -487,6 +487,7 @@
   "about {0} at the last measured speed": "",
   "About 1.5 s more than Lanczos; clean lines after the pass.": "",
   "About 13 s more than Lanczos, with no difference to see after the pass at 0.4.": "",
+  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "",
   "About a third faster with a full pass every 2nd step, faster every 3rd. Character and style stay; framing and details change. Best for sheets, where you pick the result. ComfyUI only.": "",
   "Above 0 the picture fades as through mist, its blacks lifting; below 0 the mist it has is taken away.": "",
   "Above about 2 it can draw multiple panels and extra people.": "",

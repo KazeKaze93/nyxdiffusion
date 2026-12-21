@@ -26,6 +26,9 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
   steps cost half (NyxDiffusion's own, on ComfyUI);
 - deepcache: DeepCache, between two whole passes of the UNet only its outer blocks are worked
   out, the deeper part's result taken from the last whole pass (NyxDiffusion's own, on ComfyUI);
+- spectrum: Spectrum, the model's output of a step forecast from the ones before it (a curve of
+  Chebyshev polynomials fitted to them, mixed with the last change carried on) in place of a
+  pass of the model, between passes worked out (NyxDiffusion's own, on ComfyUI);
 - discardsigma: reForge's Discard penultimate sigma, the schedule made for one step more and its
   last step but one left out (done by the host where it works out the schedule, on ComfyUI).
 - cutoff: Cutoff, each colour word kept on the thing it is written for; on the encoding of the
@@ -125,6 +128,18 @@ OPTIONS = {
     # Euler a: depth 3, a whole pass every 2nd step, 33% faster; every 3rd, 43%. The same character
     # and look, the framing and the small things not the same (12 to 22 of 255 on average).
     "deepcache": (None, "DeepCache", {"every": (2, 2, 5), "depth": (3, 1, 6)}, True),
+    # NyxDiffusion's own (spectrum_patch below), after the Spectrum paper (Han et al., 2026) as
+    # reForge took it in (8ac119fb, from Forge Neo and ruwwww's ComfyUI node): weight is how far
+    # the forecast follows the fitted curve (0: the last change carried on), degree the curve's,
+    # ridge its regularisation; window the passes forecast in a row plus one, growing by growth
+    # after each pass worked out; warmup the first steps always worked out, stop the share of
+    # the steps after which every step is. The defaults are ruwwww's (better than reForge's 0.25,
+    # 6, 0.5, growth 0 on both models measured). Measured 2026-12-21, 3 seeds, against no cache:
+    # nyx_nai, 25 steps, Euler a, 30% faster, 13 of 255 apart on average (DeepCache: 23%, 14;
+    # LazyCache 18%, 7; EasyCache 1%); Anima, 30 steps, 34% faster, 7 apart (EasyCache: 50%, 14).
+    "spectrum": (None, "Spectrum", {"weight": (0.3, 0.0, 1.0), "degree": (3, 1, 8), "ridge": (0.1, 0.0, 2.0),
+                                    "window": (2, 2, 10), "growth": (0.25, 0.0, 2.0), "warmup": (6, 0, 20),
+                                    "stop": (0.9, 0.0, 1.0)}, False),
     # Cutoff (nyxdiffusion.prompt_syntax, after hnmr293's sd-webui-cutoff): not on the model but
     # on the encoding of the words, for CLIP text encoders, so SD 1.x and SDXL. The extension's
     # weight, its limits and default; "strong" is its "Cutoff strongly".
@@ -135,7 +150,7 @@ OPTIONS = {
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
-ORDER = ["deepcache", "easycache", "lazycache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
+ORDER = ["deepcache", "easycache", "lazycache", "spectrum", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
          "discardsigma", "cutoff"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
@@ -146,10 +161,13 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache", "cutoff")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache", "spectrum", "cutoff")
 
 # Step caches: one at a time, as each keeps its own idea of the last step worked out.
-CACHES = ("deepcache", "easycache", "lazycache")
+CACHES = ("deepcache", "easycache", "lazycache", "spectrum")
+# Caches that keep the steps before: a picture carried on from where it stopped would start
+# without them, so a sheet with one is made whole at once (comfy.py).
+REMEMBERING = ("deepcache", "spectrum")
 
 # Options for some families alone: NAG works on the attention of FLUX's blocks (ComfyUI's
 # attention output patches, which Anima and Z-Image do not read, and which on a UNet reach
@@ -305,7 +323,7 @@ LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag":
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
           "discardsigma": "Discard penultimate sigma", "nag": "NAG",
           "detail": "Detail Daemon", "rescalecfg": "CFG Rescale", "dynthres": "Dynamic Thresholding", "autocfg": "AutomaticCFG",
-          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache", "cutoff": "Cutoff"}
+          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache", "spectrum": "Spectrum", "cutoff": "Cutoff"}
 
 # Options that put the CFG together in a way of their own (a sampler CFG function): one at a
 # time, as each replaces the others'.
@@ -650,6 +668,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
         if name == "deepcache":
             model = deep_cache_patch(model, options[name]["every"], options[name]["depth"], helpers)
             continue
+        if name == "spectrum":
+            model = spectrum_patch(model, options[name])
+            continue
         if name in CFG_FIXES:
             model = CFG_FIXES[name](model, options[name])
             continue
@@ -760,6 +781,112 @@ def deep_cache_patch(model, every, depth, helpers):
 
     patched.set_model_output_block_patch(keep)
     patched.add_wrapper_with_key(helpers["diffusion_wrapper"], "nyxdiffusion_deepcache", forward)
+    return patched
+
+
+def step_at(sigma, sigmas):
+    # type: (float, List[float]) -> float
+    """Where `sigma` is in the schedule `sigmas` (falling), counted in steps: 2.0 at its third
+    sigma, 2.5 halfway to the fourth (a second-order sampler's call between two steps)."""
+    steps = len(sigmas) - 1
+    for i in range(steps):
+        high, low = sigmas[i], sigmas[i + 1]
+        if sigma >= high:
+            return float(i)
+        if sigma > low:
+            return i + (high - sigma) / (high - low)
+    return float(steps)
+
+
+def spectrum_forecast(times, outputs, at, degree, ridge, weight):
+    # type: (List[float], List[Any], float, int, float, float) -> Any
+    """The output at time `at` (-1..1) from the ones worked out at `times`: a ridge fit of
+    Chebyshev polynomials up to `degree` over all of them, mixed by `weight` with the last change
+    carried on in a straight line (the last output alone when there is one)."""
+    import torch
+
+    device = outputs[-1].device
+    flat = torch.stack([one.reshape(-1).float() for one in outputs])
+
+    def basis(points):
+        points = points.reshape(-1, 1)
+        rows = [torch.ones_like(points), points]
+        while len(rows) <= degree:
+            rows.append(2 * points * rows[-1] - rows[-2])
+        return torch.cat(rows[:degree + 1], dim=1)
+
+    design = basis(torch.tensor(times, dtype=torch.float32, device=device))
+    normal = design.T @ design + ridge * torch.eye(degree + 1, device=device)
+    try:
+        factor = torch.linalg.cholesky(normal)
+    except RuntimeError:  # not positive definite with no ridge and few points: nudged
+        factor = torch.linalg.cholesky(normal + 1e-5 * normal.diagonal().mean() * torch.eye(degree + 1, device=device))
+    fitted = (basis(torch.tensor([at], dtype=torch.float32, device=device)) @ torch.cholesky_solve(design.T @ flat, factor))[0]
+    last = flat[-1]
+    if len(outputs) > 1 and times[-1] != times[-2]:
+        last = last + (at - times[-1]) / (times[-1] - times[-2]) * (last - flat[-2])
+    return ((1.0 - weight) * last + weight * fitted).to(outputs[-1].dtype).reshape(outputs[-1].shape)
+
+
+def spectrum_patch(model, settings, counts=None):
+    # type: (Any, Dict[str, Any], Optional[Dict[str, int]]) -> Any
+    """Spectrum on a clone of the model, through a model function wrapper: inside the sampler's
+    schedule (sample_sigmas), a step after the warmup and before the stop whose window is not
+    yet used up gets the output spectrum_forecast gives from the last outputs worked out, not a
+    pass of the model. Kept apart for each batch of conditionings, size and schedule; a call
+    above the last one's sigma starts afresh (the next pass). `counts` gets "worked" and
+    "forecast" added up, for tests and the log."""
+    import torch
+
+    degree, keep = int(settings["degree"]), max(int(settings["degree"]) + 2, 8)
+    counts = counts if counts is not None else {}
+    counts.setdefault("worked", 0)
+    counts.setdefault("forecast", 0)
+    states = {}  # type: Dict[Any, Dict[str, Any]]
+    patched = model.clone()
+    before = patched.model_options.get("model_function_wrapper")
+
+    def wrapper(apply_model, args):
+        def worked():
+            counts["worked"] += 1
+            if before is not None:
+                return before(apply_model, args)
+            return apply_model(args["input"], args["timestep"], **args["c"])
+
+        x, sigma = args["input"], args["timestep"]
+        options = (args.get("c") or {}).get("transformer_options") or {}
+        listed = options.get("sample_sigmas")
+        if not isinstance(x, torch.Tensor) or not x.is_floating_point() or listed is None or len(listed) < 2:
+            return worked()
+        sigmas = [float(one) for one in listed]
+        steps = len(sigmas) - 1
+        now = float(sigma.reshape(-1)[0]) if isinstance(sigma, torch.Tensor) else float(sigma)
+        step = step_at(now, sigmas)
+        key = (tuple(args.get("cond_or_uncond") or ()), tuple(options.get("uuids") or ()), tuple(x.shape), x.dtype, str(x.device), steps)
+        state = states.get(key)
+        if state is None or now >= state["sigma"]:
+            state = states[key] = {"times": [], "outputs": [], "window": float(settings["window"]), "run": 0}
+            while len(states) > 8:
+                states.pop(next(iter(states)))
+        state["sigma"] = now
+        time = step / steps * 2.0 - 1.0
+        if (step < int(settings["warmup"]) or step >= steps * float(settings["stop"]) or not state["outputs"]
+                or state["run"] + 1 >= int(state["window"])):
+            output = worked()
+            if not isinstance(output, torch.Tensor) or output.shape != x.shape:
+                return output
+            state["times"].append(time)
+            state["outputs"].append(output.detach())
+            del state["times"][:-keep], state["outputs"][:-keep]
+            if step >= int(settings["warmup"]):
+                state["window"] += float(settings["growth"])
+            state["run"] = 0
+            return output
+        counts["forecast"] += 1
+        state["run"] += 1
+        return spectrum_forecast(state["times"], state["outputs"], time, degree, float(settings["ridge"]), float(settings["weight"]))
+
+    patched.set_model_unet_function_wrapper(wrapper)
     return patched
 
 

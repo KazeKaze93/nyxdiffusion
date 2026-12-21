@@ -104,6 +104,8 @@ SAMPLING_SETTING_LABELS = {
     "skipcfg": {"share": "Share of the steps"},
     "latecfg": {"share": "Share of the steps"},
     "deepcache": {"every": "A whole pass every", "depth": "Blocks worked out"},
+    "spectrum": {"weight": "Follow the curve", "degree": "Curve degree", "ridge": "Smoothing", "window": "A pass every",
+                 "growth": "Window growth", "warmup": "First steps worked out", "stop": "Worked out after"},
     "discardsigma": {},
 }
 

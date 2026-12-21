@@ -4450,6 +4450,7 @@
   "This tool's add-on is disabled.": "此工具的附加组件已不再开启。",
   "Fix tool": "修复工具",
   "Extract": "提取",
-  "It has a page of its own ({0}), but its manifest does not say so (\"permissions\": [\"code\"]).": "它有自己的页面（{0}），但清单中没有声明（\"permissions\": [\"code\"]）。"
+  "It has a page of its own ({0}), but its manifest does not say so (\"permissions\": [\"code\"]).": "它有自己的页面（{0}），但清单中没有声明（\"permissions\": [\"code\"]）。",
+  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster (DeepCache 23%). Anima at 30 steps: 38% faster (EasyCache 50%, but it changes the picture twice as much). More window growth is faster but changes more. ComfyUI only.": "在任何模型上约快三分之一；场景不变，细节会变化。nyx_nai，25 步，Euler a：快 36%（DeepCache 为 23%）。Anima，30 步：快 38%（EasyCache 为 50%，但对图片的改变是它的两倍）。窗口增长越大越快，但改变也越多。仅限 ComfyUI。"
  }
 }
