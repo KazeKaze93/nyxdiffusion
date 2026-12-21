@@ -13,6 +13,7 @@ import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
+import { AddonStationMenu, useAddonStation } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
 import { useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
@@ -127,10 +128,14 @@ export function TopBar() {
   const added = options?.fixAddons?.find((entry) => entry.tool === fixTool)
   // A tool of an add-on is named as the add-on names it, its line its description.
   const tool = station !== 'fix' ? undefined : added ? { label: added.label, hint: added.description || t('From the add-on “{0}”.', added.addon) } : FIX_TOOLS[fixTool as ToolId]
-  const hint = tool?.hint ?? STATIONS[station].hint
+  const addonStation = useAddonStation()
+  const fromAddon = station.startsWith('station:')
+  // A station of an add-on is named as its add-on names it; gone, by the word "Add-on".
+  const own = fromAddon ? { label: addonStation?.label ?? t('Add-on'), hint: addonStation?.description ?? '' } : STATIONS[station as Exclude<typeof station, `station:${string}`>]
+  const hint = tool?.hint ?? own.hint
   return (
     <header className="relative flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b bg-card px-4">
-      <h1 className="shrink-0 text-md font-semibold">{STATIONS[station].label}</h1>
+      <h1 className="shrink-0 text-md font-semibold">{own.label}</h1>
       {tool && (
         <>
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-faint" />
@@ -140,7 +145,9 @@ export function TopBar() {
       <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground" title={hint}>
         {hint}
       </span>
-      {options && (
+      {fromAddon ? (
+        <AddonStationMenu />
+      ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
           {inTool ? (
             bar && (

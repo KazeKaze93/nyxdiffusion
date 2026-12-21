@@ -4401,6 +4401,26 @@
   "Two of its tools of Fix have one name.": "У двух его инструментов Fix одно имя.",
   "What the tool is told to draw or do": "Что инструмент должен нарисовать или сделать",
   "tool of Fix": "инструмент Fix",
-  "tools of Fix": "инструментов Fix"
+  "tools of Fix": "инструментов Fix",
+  "Add pictures to the library": "Добавлять картинки в библиотеку",
+  "Give the note’s text.": "Укажите текст заметки.",
+  "Give the picture as a Blob or an ArrayBuffer.": "Передайте картинку как Blob или ArrayBuffer.",
+  "It cannot reach your files, the network or the rest of the app.": "Доступа к вашим файлам, сети и остальному приложению у неё нет.",
+  "Load the page again": "Загрузить страницу заново",
+  "Nothing of the app: it only shows its page.": "Ничего из приложения: она только показывает свою страницу.",
+  "Read the picked pictures": "Читать отобранные картинки",
+  "See which pictures are picked": "Видеть, какие картинки отобраны",
+  "Show short notes": "Показывать короткие заметки",
+  "That picture is not picked.": "Эта картинка не отобрана.",
+  "That picture is too big.": "Эта картинка слишком большая.",
+  "The add-on this station comes from": "Дополнение, из которого эта станция",
+  "There is no “{0}” to ask for.": "Запроса «{0}» нет.",
+  "This station did not say it would ask for “{0}”.": "Эта станция не заявляла, что будет запрашивать «{0}».",
+  "This station’s add-on is not on any more.": "Дополнение этой станции больше не включено.",
+  "Two of its stations have one name.": "У двух его станций одно имя.",
+  "What it can do": "Что ей разрешено",
+  "station": "станция",
+  "stations": "станции",
+  "{0} (from the add-on “{1}”)": "{0} (из дополнения «{1}»)"
  }
 }

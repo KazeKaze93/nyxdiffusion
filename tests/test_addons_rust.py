@@ -719,6 +719,94 @@ class KeepTest(Both):
             if got:
                 self.cancel(got)
 
+    def test_stations_need_code_and_trust(self):
+        """Stage 5: stations, each a .json and its page in the folder of its name, under the code
+        permission and trusted with it; the server checks them as the engine does."""
+        self.start()
+        station = {"name": "contact-sheet", "label": "Contact sheet", "icon": "grid", "description": "Prints the picked.",
+                   "asks": ["picture.read", "pictures.picked", "notify"]}
+        page = "<!doctype html><script src=app.js></script>"
+        files = {MANIFEST: manifest("sheet-kit", name="Sheet kit", permissions=["code"]), "stations/contact-sheet.json": json.dumps(station),
+                 "stations/contact-sheet/index.html": page, "stations/contact-sheet/app.js": "1",
+                 "stations/contact-sheet/lib/deep/ok.css": "a{}", "stations/other.json": json.dumps(dict(station, name="other", page="start/main.htm", asks=[])),
+                 "stations/other/start/main.htm": page}
+        tokens = self.stage(zipped(files))
+        self.confirm(tokens)
+        self.confirm(tokens, trust=True)
+        self.listed()
+        for folder in (self.engine_folder, self.server_folder):
+            with io.open(os.path.join(folder, "addons", "sheet-kit", "stations", "contact-sheet", "app.js"), "a", encoding="utf-8") as handle:
+                handle.write("// changed\n")
+        self.switch({"id": "sheet-kit", "on": False})
+        self.switch({"id": "sheet-kit", "on": True})
+        self.switch({"id": "sheet-kit", "on": True, "trust": True})
+        self.listed()
+        coded = {"stations/s.json": json.dumps(dict(station, name="s")), "stations/s/index.html": page}
+        wrong = {
+            "without permission": dict(coded, **{MANIFEST: manifest("sly-page")}),
+            "only a page without permission": {MANIFEST: manifest("sly-file"), "stations/s/index.html": page},
+            "page not there": {MANIFEST: manifest("no-page", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s"))},
+            "page of another name": dict(coded, **{MANIFEST: manifest("named", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", page="x.html"))}),
+            "page out of its folder": dict(coded, **{MANIFEST: manifest("outer", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", page="../s.json"))}),
+            "page not html": dict(coded, **{MANIFEST: manifest("not-html", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", page="index.js")), "stations/s/index.js": "1"}),
+            "page a number": dict(coded, **{MANIFEST: manifest("page-num", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", page=5))}),
+            "page with a backslash": dict(coded, **{MANIFEST: manifest("slashed", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", page="a\\index.html"))}),
+            "page with an empty part": dict(coded, **{MANIFEST: manifest("emptied", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", page="a//index.html"))}),
+            "asks the unknown": dict(coded, **{MANIFEST: manifest("asker", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", asks=["files.read"]))}),
+            "asks a number": dict(coded, **{MANIFEST: manifest("asker-n", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", asks=[3]))}),
+            "asks not a list": dict(coded, **{MANIFEST: manifest("asker-s", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="s", asks="notify"))}),
+            "two of one name": dict(coded, **{MANIFEST: manifest("twice-st", permissions=["code"]), "stations/t.json": json.dumps(dict(station, name="s"))}),
+            "bad name": dict(coded, **{MANIFEST: manifest("bad-name", permissions=["code"]), "stations/s.json": json.dumps(dict(station, name="S S"))}),
+            "not an object": dict(coded, **{MANIFEST: manifest("listy", permissions=["code"]), "stations/s.json": "[]"}),
+            "not json": dict(coded, **{MANIFEST: manifest("broken", permissions=["code"]), "stations/s.json": "{"}),
+            "a page file of another kind": dict(coded, **{MANIFEST: manifest("exe", permissions=["code"]), "stations/s/run.exe": "x"}),
+            "too deep": dict(coded, **{MANIFEST: manifest("deep", permissions=["code"]), "stations/s/a/b/c/d/e/f/g.js": "1"}),
+            "unknown icon and doubled asks": dict(coded, **{MANIFEST: manifest("iconic", permissions=["code"]),
+                                                          "stations/s.json": json.dumps(dict(station, name="s", icon="rocket", asks=["notify", "notify"]))}),
+        }
+        for name, files in wrong.items():
+            got = self.stage(zipped(files), name)
+            if got:
+                self.cancel(got)
+
+    def test_a_stations_page_is_served_only_while_on_and_trusted(self):
+        """Stage 5: the server alone serves a station's page, file by file, kept in its folder,
+        with a policy that lets it reach nothing."""
+        self.start()
+        station = {"name": "board", "label": "Board", "asks": ["notify"]}
+        files = {MANIFEST: manifest("board-kit", permissions=["code"]), "stations/board.json": json.dumps(station),
+                 "stations/board/index.html": "<p>hi</p>", "stations/board/js/app.mjs": "export {}", "stations/board/a b.css": "p{}",
+                 "stations/board/pic.png": "png", "cards.csv": "x"}
+        del files["cards.csv"]
+        tokens = self.stage(zipped(files))
+        base = "/addons/board-kit/station/board/"
+        self.assertEqual(self.ask("GET", base + "index.html")[0], 404)  # not added yet
+        self.confirm(tokens, trust=True)
+        status, headers, data = self.ask("GET", base + "index.html")
+        self.assertEqual((status, data), (200, b"<p>hi</p>"))
+        self.assertEqual(headers["content-type"], "text/html; charset=utf-8")
+        self.assertIn("connect-src 'none'", headers["content-security-policy"])
+        self.assertEqual(headers["access-control-allow-origin"], "null")
+        self.assertEqual(headers["x-content-type-options"], "nosniff")
+        self.assertEqual(self.ask("GET", base + "js/app.mjs")[1]["content-type"], "text/javascript; charset=utf-8")
+        self.assertEqual(self.ask("GET", base + "a%20b.css")[0], 200)
+        self.assertEqual(self.ask("GET", base + "pic.png")[1]["content-type"], "image/png")
+        for path in (base + "nothing.html", base + "..%2Fboard.json", base + "js/..%2F..%2Fboard.json", base + "%2E%2E/board.json",
+                     base + "js%5Capp.mjs", base + "index.html%00", "/addons/board-kit/station/none/index.html",
+                     "/addons/BOARD-KIT/station/board/index.html", "/addons/board-kit/station/board%2F..%2F/index.html",
+                     "/addons/board-kit/station/board/", base + "C:index.html", "/addons/board-kit/station/../board.json"):
+            self.assertEqual(self.ask("GET", path)[0], 404, path)
+        self.switch({"id": "board-kit", "on": False})
+        self.assertEqual(self.ask("GET", base + "index.html")[0], 404)
+        self.switch({"id": "board-kit", "on": True})
+        self.assertEqual(self.ask("GET", base + "index.html")[0], 200)
+        for folder in (self.engine_folder, self.server_folder):
+            with io.open(os.path.join(folder, "addons", "board-kit", "stations", "board", "index.html"), "a", encoding="utf-8") as handle:
+                handle.write("<p>changed</p>")
+        self.assertEqual(self.ask("GET", base + "index.html")[0], 404)  # changed code is not trusted
+        self.switch({"id": "board-kit", "on": True, "trust": True})
+        self.assertEqual(self.ask("GET", base + "index.html")[2], b"<p>hi</p><p>changed</p>")
+
     def test_failed_says_what_the_engine_says(self):
         """An add-on whose sampling option names a node this ComfyUI has not: the engine says
         why it could not be loaded; the server lists the engine's words."""

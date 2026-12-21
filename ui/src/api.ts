@@ -509,6 +509,9 @@ export const api = {
   switchAddon: (id: string, on: boolean, trust = false) => post<{ addons: Addon[] }>('/addons/switch', { id, on, trust }),
   removeAddon: (id: string) => post<{ gone: boolean; addons: Addon[] }>('/addons/remove', { id }),
   openAddonsFolder: () => post<Record<string, never>>('/addons/folder', {}),
+  /** A file of a station's page, served only while its add-on is on and trusted. */
+  addonPageUrl: (id: string, name: string, path: string) =>
+    `${BASE}/addons/${encodeURIComponent(id)}/station/${encodeURIComponent(name)}/${path.split('/').map(encodeURIComponent).join('/')}`,
   addonCoverUrl: (id: string, version: string) => `${BASE}/addons/${encodeURIComponent(id)}/cover?v=${encodeURIComponent(version)}`,
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
