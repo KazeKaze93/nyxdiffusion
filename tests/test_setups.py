@@ -39,6 +39,22 @@ class SetupsTest(unittest.TestCase):
         self.assertIsNone(setups.clean({"kind": "nyxdiffusion-recipe"}))
         self.assertIsNone(setups.clean(["not", "a", "setup"]))
 
+    def test_pinned_stations_of_addons_are_kept_in_order_each_once(self):
+        given = {"kind": setups.MARK, "addonPins": [
+            {"addon": "sheet-kit", "name": "contact-sheet", "label": "  Contact sheet ", "from": "Sheet kit", "more": 1},
+            {"addon": "sheet-kit", "name": "contact-sheet", "label": "twice"},
+            {"addon": "board-kit", "name": "board"}, {"addon": "x", "name": "a"}, {"addon": "Big", "name": "a"},
+            {"addon": "ok-kit", "name": "a:b"}, {"addon": "ok-kit", "name": "long", "label": "L" * 50}, "board", None]}
+        self.assertEqual(setups.clean(given)["addonPins"], [
+            {"addon": "sheet-kit", "name": "contact-sheet", "label": "Contact sheet", "from": "Sheet kit"},
+            {"addon": "board-kit", "name": "board", "label": "", "from": ""},
+            {"addon": "ok-kit", "name": "long", "label": "L" * 40, "from": ""}])
+        many = [{"addon": "many-kit", "name": "s%d" % number} for number in range(50)]
+        self.assertEqual(len(setups.clean({"kind": setups.MARK, "addonPins": many})["addonPins"]), setups.MAX_PINS)
+        # None: no key at all, as a setup made before pins.
+        self.assertNotIn("addonPins", setups.clean({"kind": setups.MARK, "addonPins": []}))
+        self.assertNotIn("addonPins", setups.clean({"kind": setups.MARK, "addonPins": "sheet-kit"}))
+
     def test_a_later_version_is_read_as_far_as_it_is_understood(self):
         cleaned = setups.clean(setup(version=7, places={"stations": {"order": ["pick"], "hidden": [], "dock": "left"}}))
         self.assertEqual(cleaned["version"], setups.VERSION)

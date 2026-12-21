@@ -22,6 +22,42 @@ const MAX_NAME: usize = 80;
 const MAX_NOTE: usize = 600;
 const MAX_PARTS: usize = 120;
 const MAX_PLACES: usize = 16;
+const MAX_PINS: usize = 40;
+const MAX_PIN_LABEL: usize = 40;
+const MAX_PIN_FROM: usize = 80;
+
+/// `PIN_ADDON` and `PIN_NAME`: a pinned station of an add-on, its add-on's id and its name.
+fn pin_addon() -> &'static Regex {
+    static PIN: OnceLock<Regex> = OnceLock::new();
+    PIN.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{1,62}$").expect("a fixed pattern"))
+}
+
+fn pin_name() -> &'static Regex {
+    static PIN: OnceLock<Regex> = OnceLock::new();
+    PIN.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,39}$").expect("a fixed pattern"))
+}
+
+/// `_pins`: the pinned stations of add-ons, each once, in the order given.
+fn pins(value: Option<&Value>) -> Vec<Value> {
+    let mut found: Vec<Value> = Vec::new();
+    let Some(Value::Array(items)) = value else { return found };
+    for item in items {
+        let Some(pin) = item.as_object() else { continue };
+        let (Some(Value::String(addon)), Some(Value::String(name))) = (pin.get("addon"), pin.get("name")) else { continue };
+        if !py::matches(pin_addon(), addon) || !py::matches(pin_name(), name) {
+            continue;
+        }
+        if found.iter().any(|one| one["addon"] == json!(addon) && one["name"] == json!(name)) {
+            continue;
+        }
+        found.push(json!({"addon": addon, "name": name, "label": py::strip(&py::text(pin.get("label"), MAX_PIN_LABEL)),
+                          "from": py::strip(&py::text(pin.get("from"), MAX_PIN_FROM))}));
+        if found.len() >= MAX_PINS {
+            break;
+        }
+    }
+    found
+}
 
 fn part() -> &'static Regex {
     static PART: OnceLock<Regex> = OnceLock::new();
@@ -102,6 +138,10 @@ pub fn clean(given: &Value) -> Option<Map<String, Value>> {
         if py::matches(part(), start) {
             setup.insert("start".into(), json!(start));
         }
+    }
+    let pinned = pins(given.get("addonPins"));
+    if !pinned.is_empty() {
+        setup.insert("addonPins".into(), Value::Array(pinned));
     }
     Some(setup)
 }

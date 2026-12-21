@@ -191,7 +191,15 @@ class SameAnswersTest(Both):
         for body in [{"setup": setup("Set", 7, start="Bad", known=["a"] * 200 + ["b"], places=dict(("p%d" % n, {"columns": n % 3, "order": ["x", 1, "x"]}) for n in range(20)))},
                      {"setup": setup("columns", 8, places={"a": {"columns": True}, "b": {"columns": 2.0}, "c": {"columns": False}, "d": []})},
                      {"setup": {"kind": "other"}}, {"setup": "text"}, {"setup": [1]}, {"setup": dict(setup("odd", "yesterday", known="pick"), name=7, note=None)},
-                     {"setup": setup("\u001f\u00a0 Spaced\u3000 \t", True)}, {"setup": None}, {}]:
+                     {"setup": setup("\u001f\u00a0 Spaced\u3000 \t", True)}, {"setup": None}, {},
+                     # Pinned stations of add-ons: kept in order, each once, their words cut and trimmed.
+                     {"setup": setup("pins", 9, addonPins=[
+                         {"addon": "sheet-kit", "name": "contact-sheet", "label": " Contact sheet\u3000", "from": "Sheet kit"},
+                         {"addon": "sheet-kit", "name": "contact-sheet", "label": "again"},
+                         {"addon": "x", "name": "one"}, {"addon": "Bad", "name": "a"}, {"addon": "ok-kit", "name": "Upper"},
+                         {"addon": "ok-kit", "name": "b", "label": "L" * 60, "from": 5}, "text", 3, None,
+                     ] + [{"addon": "many-kit", "name": "s%d" % n} for n in range(50)])},
+                     {"setup": setup("no pins", 10, addonPins="sheet-kit")}, {"setup": setup("empty pins", 11, addonPins=[])}]:
             timed = isinstance(body.get("setup"), dict) and isinstance(body["setup"].get("created"), (int, float)) and body["setup"]["created"] is not True
             self.same(self.works.answer_setup_set(body), "POST", "/setup", body, any_time=not timed)
         for raw in (b"not json", b"[1]", b"", b"\xef\xbb\xbf{}", b"null"):

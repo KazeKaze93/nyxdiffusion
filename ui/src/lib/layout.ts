@@ -133,4 +133,7 @@ export function moved(place: PlaceName, parts: Arranged[], id: string, step: -1 
 
 /** Whether a setup leaves the page as it always is: nothing hidden, every part in its usual order. */
 export const usual = (setup: Setup | null | undefined) =>
-  !setup || ((Object.keys(PARTS) as PlaceName[]).every((place) => arranged(place, setup).every((part, index) => !part.hidden && part.id === PARTS[place][index]) && columnsOf(place, setup) === 2) && !setup.start)
+  !setup ||
+  ((Object.keys(PARTS) as PlaceName[]).every((place) => arranged(place, setup).every((part, index) => !part.hidden && part.id === PARTS[place][index]) && columnsOf(place, setup) === 2) &&
+    !setup.start &&
+    !setup.addonPins?.length)
