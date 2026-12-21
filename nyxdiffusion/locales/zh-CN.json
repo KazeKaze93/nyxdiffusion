@@ -4405,6 +4405,26 @@
   "A step of an add-on is not here any more: switch the add-on on again.": "附加组件的某个步骤已不存在：请重新启用该附加组件。",
   "The picture for the steps of add-ons could not be read.": "无法读取附加组件步骤所用的图片。",
   "The steps of add-ons could not be read.": "无法读取附加组件的步骤。",
-  "That tool of an add-on is not here any more: switch the add-on on again.": "该附加组件的工具已不存在：请重新启用该附加组件。"
+  "That tool of an add-on is not here any more: switch the add-on on again.": "该附加组件的工具已不存在：请重新启用该附加组件。",
+  "Add pictures to the library": "向图库添加图片",
+  "Give the note’s text.": "请提供提示文字。",
+  "Give the picture as a Blob or an ArrayBuffer.": "请以 Blob 或 ArrayBuffer 形式提供图片。",
+  "It cannot reach your files, the network or the rest of the app.": "它无法访问你的文件、网络或应用的其他部分。",
+  "Load the page again": "重新加载页面",
+  "Nothing of the app: it only shows its page.": "不使用应用的任何内容：只显示自己的页面。",
+  "Read the picked pictures": "读取已选图片",
+  "See which pictures are picked": "查看哪些图片已选",
+  "Show short notes": "显示简短提示",
+  "That picture is not picked.": "该图片未被选中。",
+  "That picture is too big.": "该图片太大。",
+  "The add-on this station comes from": "此工作站所属的附加组件",
+  "There is no “{0}” to ask for.": "没有可请求的“{0}”。",
+  "This station did not say it would ask for “{0}”.": "此工作站未声明会请求“{0}”。",
+  "This station’s add-on is not on any more.": "此工作站的附加组件已不再启用。",
+  "Two of its stations have one name.": "它有两个工作站同名。",
+  "What it can do": "它能做什么",
+  "station": "工作站",
+  "stations": "工作站",
+  "{0} (from the add-on “{1}”)": "{0}（来自附加组件“{1}”）"
  }
 }

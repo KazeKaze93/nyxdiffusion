@@ -61,8 +61,15 @@ KINDS = {
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
     "themes": (".json", ".wav", ".ogg", ".mp3", ".flac"),  # a theme and the sounds it brings
     "locales": (".json",),
+    "stations": (".json",),  # a station's description; its page is the folder of the same name beside it
 }
 CODE = ".py"
+# The files a station's page may have, in stations/<name>/ and folders in it, at most PAGE_DEPTH deep.
+PAGE = (".html", ".htm", ".js", ".mjs", ".css", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+        ".woff", ".woff2", ".ttf", ".otf", ".txt", ".md")
+PAGE_DEPTH = 8
+# What a station's page may ask the app for, each only when its description lists it.
+ASKS = ("pictures.picked", "picture.read", "picture.add", "notify")
 MAX_SETTINGS = 16
 OPTION = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 SETTING = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
@@ -150,6 +157,8 @@ def _allowed(relative):
     low = parts[-1].lower()
     if len(parts) == 1:
         return low == MANIFEST or low.endswith(BESIDE) or low in BESIDE_NAMES
+    if parts[0] == "stations" and 3 <= len(parts) <= PAGE_DEPTH:
+        return all(parts) and low.endswith(PAGE)
     return len(parts) == 2 and parts[0] in KINDS and low.endswith(KINDS[parts[0]])
 
 
@@ -158,6 +167,7 @@ def files_of(folder):
     """The files of an add-on by kind, as the loaders will read them. A walk that meets a link
     or a file it may not have raises Refused."""
     found = dict((kind, []) for kind in KINDS)  # type: Dict[str, List[str]]
+    found["pages"] = []  # the files of the stations' pages
     count, size = 0, 0
     for root, folders, names in os.walk(folder):
         for name in folders:
@@ -176,7 +186,9 @@ def files_of(folder):
             if count > MAX_FILES or size > MAX_BYTES:
                 raise Refused("It is too big: at most %d files and 2 GB." % MAX_FILES)
             kind = relative.split("/")[0]
-            if kind in found:
+            if kind == "stations" and relative.count("/") > 1:
+                found["pages"].append(path)
+            elif kind in found:
                 found[kind].append(path)
     for kind in found:
         found[kind].sort(key=lambda path: os.path.basename(path).lower())
@@ -317,6 +329,46 @@ def read_tool(path, folder):
     return _read_code_entry(path, folder, "fix")
 
 
+def read_station(path, folder):
+    # type: (str, str) -> Dict[str, Any]
+    """A station from an add-on, its .json in stations/ and its page in the folder of its name:
+
+        {"name": "contact-sheet", "label": "Contact sheet", "description": "one line",
+         "icon": "grid", "page": "index.html", "asks": ["pictures.picked", "picture.read"]}
+
+    The page is shown in a frame of its own with no reach into the app: it asks for what it
+    needs by messages, and only for what "asks" lists (of ASKS). "page" is the .html of its
+    folder to open, "index.html" when not given. Returns {"name", "label", "description",
+    "icon", "page", "asks"}. Raises Refused."""
+    where = "stations/" + os.path.basename(path)
+    try:
+        with io.open(path, encoding="utf-8-sig") as handle:
+            given = json.load(handle)
+    except (IOError, OSError, ValueError):
+        raise Refused("%s is not JSON that can be read." % where)
+    if not isinstance(given, dict):
+        raise Refused("%s is not a JSON object." % where)
+    name = given.get("name")
+    if not isinstance(name, str) or not OPTION.match(name):
+        raise Refused("%s: its name must be 1 to 40 small Latin letters, digits and dashes." % where)
+    page = given.get("page", "index.html")
+    parts = page.split("/") if isinstance(page, str) else []
+    if (not parts or not all(parts) or any(part in (".", "..") or "\\" in part or ":" in part for part in parts)
+            or not page.lower().endswith((".html", ".htm"))):
+        raise Refused("%s: \"page\" is the .html of its folder to open." % where)
+    if not os.path.isfile(os.path.join(folder, "stations", name, *parts)):
+        raise Refused("%s: its page stations/%s/%s is not there." % (where, name, page))
+    asks = given.get("asks", [])
+    if not isinstance(asks, list):
+        raise Refused("%s: \"asks\" is a list of what its page asks for." % where)
+    for ask in asks:
+        if ask not in ASKS:
+            raise Refused("%s: it asks for %s, which a page cannot ask for (%s)." % (where, _text(str(ask), 40), ", ".join(ASKS)))
+    icon = given.get("icon")
+    return {"name": name, "label": _text(given.get("label"), 40) or name, "description": _text(given.get("description"), 200),
+            "icon": icon if icon in ICONS else "", "page": page, "asks": [ask for ask in ASKS if ask in asks]}
+
+
 def _read_code_entry(path, folder, kind):
     # type: (str, str, str) -> Dict[str, Any]
     where = kind + "/" + os.path.basename(path)
@@ -362,6 +414,15 @@ def code_hash(folder):
                 with open(os.path.join(place, name), "rb") as handle:
                     digest.update(handle.read())
                 digest.update(b"\0")
+    place = os.path.join(folder, "stations")
+    pages = []  # type: List[str]
+    for root, _, names in os.walk(place):
+        pages.extend(os.path.relpath(os.path.join(root, name), place).replace("\\", "/") for name in names)
+    for relative in sorted(pages, key=lambda text: text.encode("utf-8")):
+        digest.update(("stations/" + relative).encode("utf-8") + b"\0")
+        with open(os.path.join(place, *relative.split("/")), "rb") as handle:
+            digest.update(handle.read())
+        digest.update(b"\0")
     return digest.hexdigest()
 
 
@@ -477,6 +538,10 @@ def check(folder):
         if code and not manifest["code"]:
             raise Refused("It has code (%s/%s), but its manifest does not say so (\"permissions\": [\"code\"])."
                           % (kind, os.path.basename(code[0])))
+    if (found["stations"] or found["pages"]) and not manifest["code"]:
+        first = (found["stations"] + found["pages"])[0]
+        raise Refused("It has a page of its own (%s), but its manifest does not say so (\"permissions\": [\"code\"])."
+                      % os.path.relpath(first, folder).replace("\\", "/"))
     options = [read_option(path, folder) for path in found["sampling"] if not path.lower().endswith(CODE)]
     names = [option["name"] for option in options]
     if len(set(names)) != len(names):
@@ -487,6 +552,9 @@ def check(folder):
     tools = [read_tool(path, folder) for path in found["fix"] if not path.lower().endswith(CODE)]
     if len(set(tool["name"] for tool in tools)) != len(tools):
         raise Refused("Two of its tools of Fix have one name.")
+    stations = [read_station(path, folder) for path in found["stations"]]
+    if len(set(station["name"] for station in stations)) != len(stations):
+        raise Refused("Two of its stations have one name.")
     templates = 0
     for path in found["mockups"]:
         if path.lower().endswith(".json"):
@@ -507,7 +575,8 @@ def check(folder):
             raise Refused("locales/%s is not a translation: it has no code or no text." % os.path.basename(path))
     return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(theme_files), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
-                                    "sampling": len(options), "adjust": len(steps), "fix": len(tools), "mockups": templates, "setups": len(found["setups"])})
+                                    "sampling": len(options), "adjust": len(steps), "fix": len(tools), "stations": len(stations), "mockups": templates,
+                                    "setups": len(found["setups"])}, stations=stations)
 
 
 def read_recipe(path):

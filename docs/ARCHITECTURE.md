@@ -169,7 +169,7 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `scene_wallpaper.rs` | A Wallpaper Engine scene wallpaper made from a picture and its depth map, one image layer per depth band, as Wallpaper Engine's own editor lays one out |
 | `openverse.rs` | Reference pictures found on Openverse: openly licensed pictures searched by words, one kept as a reference card with its attribution |
 | `danbooru.rs` | Danbooru's most used tags and the aliases that lead to them, written as a tagcomplete list (`<data>/tags/danbooru.csv`) for the suggestions while typing |
-| `addon_store.rs`, `addons.rs` | The add-ons as the page keeps them: listed, a `.zip` unpacked and checked, moved in, switched on and off, removed; and what the server reads of those that are on, their steps of Adjust among it (`adjust::set_added`; `grade::render` hands those steps to the engine); tools of Fix are checked here and run by the engine (`Works._run_addon_tool`) |
+| `addon_store.rs`, `addons.rs` | The add-ons as the page keeps them: listed, a `.zip` unpacked and checked, moved in, switched on and off, removed; and what the server reads of those that are on, their steps of Adjust among it (`adjust::set_added`; `grade::render` hands those steps to the engine); tools of Fix are checked here and run by the engine (`Works._run_addon_tool`); stations are checked here and their pages served (`page_file`, `addon_page` in `lib.rs`), the page's side in `ui/src/stations/addonstation/` |
 
 ## Where it is going
 
