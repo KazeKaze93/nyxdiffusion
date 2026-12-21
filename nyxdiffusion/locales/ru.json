@@ -648,7 +648,6 @@
   "A transparent background is made with SDXL checkpoints only.": "Прозрачный фон делается только с чекпоинтами SDXL.",
   "A transparent background needs LayerDiffuse's files: put {0} and {1} into a layer_model folder of the models.": "Для прозрачного фона нужны файлы LayerDiffuse: положите {0} и {1} в папку layer_model среди моделей.",
   "A tube burning nearly white in the middle, with a glow on the wall around it.": "Трубка, горящая почти белым в середине, со свечением на стене вокруг.",
-  "a video": "видео",
   "A voice off screen, a phone, a radio.": "Голос за кадром, телефон, радио.",
   "A wall, paper, a cloud.": "Стена, бумага, облако.",
   "A waving or reaching hand.": "Рука машет или тянется.",
@@ -3500,7 +3499,6 @@
   "{0} MB": "{0} МБ",
   "{0} of {1} MB": "{0} из {1} МБ",
   "A job is still running. Installing stops it, and what it has not made yet is lost.": "Задание ещё выполняется. Установка его остановит, незавершённые результаты будут потеряны.",
-  "Could not update: {0}": "Не удалось обновить: {0}",
   "Downloading: {0}": "Загрузка: {0}",
   "Install": "Установить",
   "Install and restart": "Установить и перезапустить",
@@ -3515,7 +3513,6 @@
   "The app updates itself; in a browser tab there is nothing to update here.": "Приложение обновляется самостоятельно. Во вкладке браузера обновление недоступно.",
   "The new version": "Новая версия",
   "This build cannot update itself: it was made without the key that new versions are checked by.": "Эта сборка не поддерживает самообновление: в ней нет ключа проверки новых версий.",
-  "This is NyxDiffusion {0}.": "Это NyxDiffusion {0}.",
   "This is the newest version.": "Установлена последняя версия.",
   "Updates": "Обновления",
   "A job done": "Задание готово",
@@ -4472,6 +4469,13 @@
   "shift {0}": "shift {0}",
   "v-pred, zero terminal SNR": "v-pred, zero terminal SNR",
   "What the checkpoint was trained to predict, when its file does not say.": "Что чекпоинт научен предсказывать, если в его файле это не указано.",
-  "Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on {0}.": "Части кадра пока работают на SDXL, Anima, Z-Image и FLUX.2 Klein, но не на {0}."
+  "Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on {0}.": "Части кадра пока работают на SDXL, Anima, Z-Image и FLUX.2 Klein, но не на {0}.",
+  "Current version: {0}": "Текущая версия: {0}",
+  "Could not reach GitHub. Check the connection and try again.": "Не удалось связаться с GitHub. Проверьте подключение и повторите.",
+  "The new version’s description could not be read. Try again later.": "Не удалось прочитать описание новой версии. Повторите позже.",
+  "The download is not signed by the author, so nothing was installed.": "Загрузка не подписана автором, поэтому ничего не установлено.",
+  "Could not install the new version.": "Не удалось установить новую версию.",
+  "Could not check for a new version.": "Не удалось проверить наличие новой версии.",
+  "Details of the error": "Подробнее"
  }
 }

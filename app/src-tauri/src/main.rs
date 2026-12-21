@@ -9,6 +9,7 @@
 mod detect;
 mod engine;
 mod gpu;
+mod history;
 mod job;
 mod places;
 mod python;
@@ -54,6 +55,7 @@ pub fn show_splash(app: &AppHandle, step: &str) {
     let Some(mut url) = state.splash.lock().unwrap().clone().or_else(own_page) else { return };
     url.set_fragment(Some(step));
     if let Some(window) = app.get_webview_window("main") {
+        history::ask();
         let _ = window.navigate(url);
     }
 }
@@ -543,8 +545,17 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Keeps the window from walking its history: see no_history.js.
+const NO_HISTORY: &str = include_str!("no_history.js");
+
 fn main() {
     tauri::Builder::default()
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("no-history")
+                .js_init_script(NO_HISTORY.to_string())
+                .on_navigation(|webview, to| webview.label() != "main" || history::decide(webview.url().ok().as_ref(), to))
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())

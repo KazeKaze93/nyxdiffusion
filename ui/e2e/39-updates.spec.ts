@@ -7,13 +7,13 @@ import { open } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { can?: boolean; found?: { version: string; notes: string; date: string } | null; checkFinds?: boolean; error?: string }
+type Fake = { can?: boolean; found?: { version: string; notes: string; date: string } | null; checkFinds?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', installing: false, done: 0, total: null as number | null,
+      found: fake.found ?? null, error: '', trouble: '', installing: false, done: 0, total: null as number | null,
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -25,11 +25,12 @@ async function withShell(page: Page, fake: Fake) {
           if (command === 'update_auto') { view.auto = !!args.on; return { ...view } }
           if (command === 'update_check') {
             view.checked = true
-            if (fake.error) view.error = fake.error
+            if (fake.error) { view.error = fake.error; view.trouble = fake.trouble ?? 'other' }
             else if (fake.checkFinds) view.found = { version: '0.2.0', notes: 'Faster sheets.', date: '2026-12-20' }
             return { ...view }
           }
           if (command === 'update_install') {
+            if (fake.error) { view.error = fake.error; view.trouble = fake.trouble ?? 'other'; return { ...view } }
             view.installing = true; view.done = 5 * 1048576; view.total = 20 * 1048576
             return { ...view }
           }
@@ -59,7 +60,7 @@ test('a browser tab has no Updates in Settings', async ({ page }) => {
 test('looked for, nothing newer; the look at the start switched off', async ({ page }) => {
   await withShell(page, {})
   await openUpdates(page)
-  await expect(page.getByText('This is NyxDiffusion 0.1.0.')).toBeVisible()
+  await expect(page.getByText('Current version: 0.1.0')).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('')
   await page.getByRole('button', { name: 'Look now' }).click()
   await expect(page.getByRole('status')).toHaveText('This is the newest version.')
@@ -102,12 +103,35 @@ test('a version found at the start shows without a look; a release with no notes
   await expect(found.locator('p')).toHaveCount(0)
 })
 
-test('a failed look says why', async ({ page }) => {
-  await withShell(page, { error: 'the signature is not valid' })
+for (const [trouble, said] of [
+  ['offline', 'Could not reach GitHub. Check the connection and try again.'],
+  ['unreadable', 'The new version’s description could not be read. Try again later.'],
+  ['other', 'Could not check for a new version.'],
+] as const) {
+  test(`remark 30: a failed look (${trouble}) says why in plain words; the updater's own words under Details`, async ({ page }) => {
+    await withShell(page, { error: 'error sending request for url', trouble })
+    await openUpdates(page)
+    await page.getByRole('button', { name: 'Look now' }).click()
+    const alert = page.getByRole('alert')
+    await expect(alert.locator('p')).toHaveText(said)
+    await expect(alert.getByText('error sending request for url')).toBeHidden()
+    await expect(page.getByRole('status')).toHaveText('')
+    await alert.getByText('Details of the error').click()
+    await expect(alert.getByText('error sending request for url')).toBeVisible()
+    await alert.getByRole('button', { name: 'Try again' }).click()
+    expect((await calls(page)).filter(([name]) => name === 'update_check')).toHaveLength(2)
+  })
+}
+
+test('remark 30: an installer not signed by the author: said so, and Try again installs again', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '' }, error: 'the signature is not valid', trouble: 'signature' })
   await openUpdates(page)
-  await page.getByRole('button', { name: 'Look now' }).click()
-  await expect(page.getByText('Could not update: the signature is not valid')).toBeVisible()
-  await expect(page.getByRole('status')).toHaveText('')
+  const found = page.getByRole('region', { name: 'The new version' })
+  await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
+  await found.getByRole('button', { name: 'Install and restart' }).click()
+  await expect(page.getByRole('alert').locator('p')).toHaveText('The download is not signed by the author, so nothing was installed.')
+  await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click()
+  expect((await calls(page)).filter(([name]) => name === 'update_install')).toHaveLength(2)
 })
 
 test('a build without the key cannot update', async ({ page }) => {
