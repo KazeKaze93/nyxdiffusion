@@ -69,6 +69,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   video: t('Film'),
   video_upscale: t('Enlarged film'),
   video_smooth: t('Smoother film'),
+  portrait: t('Moving face'),
   audio: t('Sound'),
   mesh: t('3D model'),
 }

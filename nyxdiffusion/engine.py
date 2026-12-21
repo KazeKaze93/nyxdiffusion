@@ -48,6 +48,7 @@ SM_LAYOUT = (
     ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
     ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
     ("geometry_estimation", ("GeometryEstimation",)), ("colorization", ("Colorization",)),
+    ("liveportrait", ("LivePortrait",)),
 )
 
 
@@ -119,11 +120,14 @@ def moved_models(folders, own, theirs):
 
 
 def colour_folder(folder_paths):
-    """NyxDiffusion's own kind of model folder, which ComfyUI has not: `colorization`, for the
+    """NyxDiffusion's own kinds of model folder, which ComfyUI has not: `colorization`, for the
     DDColor files Fix's Colour uses (nyxdiffusion.colour, whose SUFFIXES these are: this file
     runs as a script, without its package), under the models' folder."""
     folder_paths.folder_names_and_paths.setdefault(
         "colorization", ([os.path.join(folder_paths.models_dir, "colorization")], {".pth", ".pt", ".safetensors"}))
+    # LivePortrait's files (nyxdiffusion.portrait), in a folder of their own as kijai's nodes keep them.
+    folder_paths.folder_names_and_paths.setdefault(
+        "liveportrait", ([os.path.join(folder_paths.models_dir, "liveportrait")], {".safetensors", ".onnx"}))
 
 
 def comfy_dirs(engine_dir):

@@ -376,6 +376,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Warp** | 在抠出的部分上放图钉：拖动它们手动改姿势，或用多个姿势做循环短片。不用模型。 |
 | **Pixel art** | 大像素和少量颜色，像老游戏那样，不用模型：像素大小（1 到 32）、图片自身的颜色（2 到 64 种）、PICO-8 的十六色、Game Boy 的四种绿色或灰度，以及让渐变平滑的抖动。可按图片原大保留，或每块一个像素，用于游戏或精灵编辑器。 |
 | **Colour** | 用 DDColor（Apache-2.0）为黑白照片上色：模型在 512 × 512 下猜出皮肤、天空、树叶等颜色，照片按原尺寸保留自身的明暗。`Strength` 从 0（照片原样）到 150%（比模型给出的更鲜艳）；模型只运行一次，强度只做混合。把 Hugging Face 上 piddnad/DDColor-models 的 `ddcolor_modelscope.pth`（通用，0.9 GB）或 `ddcolor_artistic.pth` / `ddcolor_paper_tiny.pth` 放进模型的 `colorization` 文件夹（Stability Matrix：`Colorization`）。在 16 GB 显卡上一张照片在显卡上用 0.06 秒，加上预览约 0.5 秒。 |
+| **Face** | 用图片生成影片，让其中的面部像另一段影片里的面部一样动：表情、眼睛、嘴和头部转动（LivePortrait，MIT）。引导影片可以是 Video 工作站的影片，也可以是你自己的（`A film of your own…`：取前一分钟）；一张看着镜头的脸效果最好。`Expressions` 从 25% 到 200%；影片有声音时会一并带上。面部由细化链的人脸检测器找到（ultralytics bbox 文件夹中的 `face_yolov8m.pt`），它也认得手绘的脸。把 Hugging Face 上 Kijai/LivePortrait_safetensors 的六个文件（`.safetensors` 格式的 `appearance_feature_extractor`、`motion_extractor`、`warping_module`、`spade_generator`、`stitching_retargeting_module`，以及 `landmark.onnx`；0.7 GB）放进模型的 `liveportrait` 文件夹（Stability Matrix：`LivePortrait`）。生成的影片放在 Video 工作站的单独一页上。在 16 GB 显卡上，1344 × 1728 图片的一帧约用 0.3 秒、约 7 GB。 |
 
 ![Repaint：涂抹的区域、那里应该画什么，以及四个可选变体](docs/images/fix-repaint.jpg)
 
@@ -652,7 +653,7 @@ Settings › `Look` 中它旁边的 `Language` 用来选择页面语言：Englis
 - Compose 不能编辑卡包。
 - 参考图：没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（只有 Qwen-Image-Edit，用于编辑）。它们不会被列出。
-- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video 0.9.x；不支持 Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、Wan VACE、AnimateDiff 和 LivePortrait。SeedVR2 是唯一的视频放大器。
+- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video 0.9.x；不支持 Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、Wan VACE 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。

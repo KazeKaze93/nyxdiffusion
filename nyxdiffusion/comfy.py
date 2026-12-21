@@ -2401,6 +2401,125 @@ class ComfyHost(Host):
         cover = Image.fromarray((images[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "frames": int(images.shape[0]), "sound": sound is not None}
 
+    def portrait_folder(self):
+        # type: () -> Optional[str]
+        """The liveportrait folder that has all of LivePortrait's files (nyxdiffusion.portrait),
+        or the first one there is (to say what is missing in it); None with no such folder."""
+        from . import portrait
+
+        try:
+            import folder_paths
+
+            folders = [folder for folder in folder_paths.get_folder_paths("liveportrait") if folder]
+        except Exception:
+            return None
+        return next((folder for folder in folders if not portrait.missing(folder)), folders[0] if folders else None)
+
+    def _face_detector(self):
+        # type: () -> Optional[str]
+        """The detector file that finds faces (its name says "face"), the larger model first."""
+        found = [one for one in self.detectors() if "face" in os.path.basename(one).lower()]
+        return sorted(found, key=lambda one: ("yolov8m" not in one.lower(), one.lower()))[0] if found else None
+
+    def portrait_missing(self):
+        # type: () -> str
+        """What LivePortrait still needs here, in words; "" when it can run."""
+        from . import detail, portrait
+
+        folder = self.portrait_folder()
+        absent = portrait.missing(folder)
+        if absent:
+            return ("Moving a face needs LivePortrait's files in the liveportrait folder of the models (%s), from %s on "
+                    "Hugging Face: %s." % (folder or "models/liveportrait", portrait.WHERE, ", ".join(absent)))
+        if not detail.available() or self._face_detector() is None:
+            return "Moving a face needs a face detector: put face_yolov8m.pt into the ultralytics bbox folder of the models."
+        return ""
+
+    def portrait_video(self, request, picture, film, path, stopped):
+        # type: (Dict[str, Any], str, str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """The picture at `picture` with its face moved as the face of the film at `film` moves
+        (nyxdiffusion.portrait), written to `path` as an .mp4 at the film's rate, with the
+        film's sound when request["sound"]. The networks are loaded for the run and let go after
+        it: the models of the other stations are let go first, the run needs some 7 GB."""
+        def work():
+            return self._portrait(request, picture, film, path, stopped)
+
+        return self._on_queue(work, stopped)
+
+    def _portrait(self, request, picture, film, path, stopped):
+        import av
+        import comfy.model_management
+        import comfy.utils
+        from PIL import Image
+
+        from . import detail, portrait, video
+
+        with self._lock:
+            self._video = None
+            self._loaded = None
+            self._sound = None
+            self._mesh = None
+        comfy.model_management.unload_all_models()
+        comfy.model_management.soft_empty_cache()
+        folder = self.portrait_folder()
+        missing = self.portrait_missing()
+        if missing:
+            raise RuntimeError(missing)
+        detector = self._face_detector()
+
+        def face_of(image):
+            found = detail.find(image, detector, 0.3)
+            return found[0][1].getbbox() if found else None
+
+        source = Image.open(picture).convert("RGB")
+        box = face_of(source)
+        if box is None:
+            raise RuntimeError("No face was found in the picture.")
+        with av.open(film) as opened:
+            stream = opened.streams.video[0]
+            fps = float(stream.average_rate or stream.guessed_rate or 24)
+            heard = bool(opened.streams.audio)
+            counted = int(stream.frames or 0)
+        most = portrait.most_frames(fps)
+        total = min(counted, most) if counted else most
+        bar = comfy.utils.ProgressBar(total)
+        networks = portrait.Networks(folder, comfy.model_management.get_torch_device(), comfy.utils.load_torch_file)
+        width, height = portrait.even(*source.size)
+        quiet = path + ".pictures.mp4" if request.get("sound") and heard else path
+        made = {"cover": None}
+        try:
+            with av.open(quiet, "w") as out, av.open(film) as opened:
+                stream = out.add_stream("libx264", rate=max(1, int(round(fps))))
+                stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+
+                def frames():
+                    for index, frame in enumerate(opened.decode(video=0)):
+                        if index >= most:
+                            return
+                        yield frame.to_image()
+
+                def write(rgb):
+                    rgb = rgb[:height, :width]
+                    if made["cover"] is None:
+                        made["cover"] = Image.fromarray(rgb)
+                    for packet in stream.encode(av.VideoFrame.from_ndarray(rgb.copy(order="C"), format="rgb24")):
+                        out.mux(packet)
+
+                count = portrait.animate(networks, source, box, frames(), face_of, request["strength"], write, stopped,
+                                         lambda: bar.update(1))
+                for packet in stream.encode():
+                    out.mux(packet)
+            if not count or stopped():
+                return None
+            if quiet != path:
+                video.with_sound(quiet, film, path)
+        finally:
+            del networks
+            comfy.model_management.soft_empty_cache()
+            if quiet != path and os.path.exists(quiet):
+                os.remove(quiet)
+        return {"cover": made["cover"], "frames": count, "fps": fps, "sound": quiet != path}
+
     def video_smoothers(self):
         # type: () -> List[str]
         """The files of the frame interpolation folder (RIFE, FILM): ComfyUI's loader tells
