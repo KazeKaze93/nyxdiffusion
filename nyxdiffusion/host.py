@@ -5,6 +5,7 @@ A1111 family's is in scripts/nyxdiffusion_script.py.
 """
 import colorsys
 import json
+import math
 import os
 import random
 import time
@@ -334,6 +335,20 @@ class Host(object):
         times faster, its sound kept) or, with request["slow"], as many times slower at its own
         rate, with no sound. {"cover", "frames", "fps", "sound"}; None when it was stopped."""
         raise RuntimeError("Frames are put between frames only on ComfyUI and in NyxDiffusion's own app.")
+
+    def portrait_missing(self):
+        # type: () -> str
+        """What moving a face (nyxdiffusion.portrait) still needs on this host, in words; ""
+        when it can run."""
+        return "A face is moved only on ComfyUI and in NyxDiffusion's own app."
+
+    def portrait_video(self, request, picture, film, path, stopped):
+        # type: (Dict[str, Any], str, str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """The picture at `picture` with its face moved as the face of the film at `film`
+        moves, request["strength"] times as strongly, written to `path` as an .mp4 at the film's
+        rate, with the film's sound when request["sound"] and it has one. {"cover", "frames",
+        "fps", "sound"}; None when it was stopped."""
+        raise RuntimeError(self.portrait_missing())
 
     def video_frame(self, path, seconds):
         # type: (str, float) -> Image.Image
@@ -711,6 +726,39 @@ class FakeHost(Host):
 
     def video_smoothers(self):
         return ["fake-rife.safetensors"] if self.films else []
+
+    def portrait_missing(self):
+        return "" if self.films else Host.portrait_missing(self)
+
+    def portrait_video(self, request, picture, film, path, stopped):
+        # The fake host's moved face: the picture nudged a little more each frame, one frame for
+        # each of the film's (at most portrait.MOST_SECONDS of them); the film's sound kept when asked.
+        import av
+
+        from . import portrait, video
+
+        source = Image.open(picture).convert("RGB")
+        width, height = portrait.even(*source.size)
+        source = source.crop((0, 0, width, height))
+        with av.open(film) as opened:
+            stream = opened.streams.video[0]
+            fps = float(stream.average_rate or 24)
+            heard = bool(opened.streams.audio)
+            count = sum(1 for _ in opened.decode(stream))
+        count = min(count, portrait.most_frames(fps))
+        frames = []
+        for index in range(count):
+            if stopped():
+                return None
+            shift = int(round(4 * float(request["strength"]) * math.sin(index / 3.0)))
+            frames.append(source.transform(source.size, Image.AFFINE, (1, 0, shift, 0, 1, 0)))
+        sound = bool(request.get("sound")) and heard
+        quiet = path + ".pictures.mp4" if sound else path
+        video.write_film(frames, max(1, int(round(fps))), quiet)
+        if sound:
+            video.with_sound(quiet, film, path)
+            os.remove(quiet)
+        return {"cover": frames[0], "frames": count, "fps": fps, "sound": sound}
 
     def smooth_video(self, request, source, path, stopped):
         # The fake host's frames between frames: each two blended; the sound left out.

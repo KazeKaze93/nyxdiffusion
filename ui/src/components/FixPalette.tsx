@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { Brush, Clapperboard, Crop, Expand, Grid3x3, Hand, MessageSquareText, Palette, Repeat2, SlidersHorizontal, Spline, Sun, Type } from 'lucide-react'
+import { Brush, Clapperboard, Crop, Expand, Grid3x3, Hand, MessageSquareText, Palette, Repeat2, ScanFace, SlidersHorizontal, Spline, Sun, Type } from 'lucide-react'
 
 import { Tooltip, TooltipProvider } from '@/components/ui/controls'
 import { shown, TOOL_GROUP, type ToolGroup, type ToolId } from '@/lib/layout'
@@ -17,6 +17,7 @@ export const FIX_TOOLS: Record<ToolId, { label: string; hint: string; icon: Comp
   instruct: { label: t('Change'), hint: t('Say what to change, as to a person: "make it night", "turn her head", "a red coat". An edit model draws it'), icon: MessageSquareText },
   light: { label: t('Relight'), hint: t('Light the picture anew from any side, with any colour; an edit model can then make it believable'), icon: Sun },
   colour: { label: t('Colour'), hint: t('A black and white photo coloured by a model'), icon: Palette },
+  face: { label: t('Face'), hint: t('A film of the picture whose face moves as a face in a film of yours does: expressions, eyes, mouth, head'), icon: ScanFace },
   adjust: { label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model'), icon: SlidersHorizontal },
   frame: { label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants'), icon: Crop },
   motion: { label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model'), icon: Clapperboard },

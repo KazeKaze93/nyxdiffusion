@@ -74,7 +74,7 @@ test('Fix: the tools in three groups at the left, signs alone in a narrow window
   await expect(palette(page)).toContainText('Mend with a model')
   await expect(palette(page)).toContainText('Change with a model')
   await expect(palette(page)).toContainText('By hand, no model')
-  await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Adjust', 'Frame', 'Motion', 'Warp', 'Pixel art'])
+  await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Face', 'Adjust', 'Frame', 'Motion', 'Warp', 'Pixel art'])
   await expect(palette(page).getByRole('button', { name: 'Anatomy', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await palette(page).getByRole('button', { name: 'Relight', exact: true }).click()
   await expect(page.locator('header')).toContainText('Fix')

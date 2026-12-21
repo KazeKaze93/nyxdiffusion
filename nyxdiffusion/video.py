@@ -28,6 +28,7 @@ A family:
              and the size
 """
 import json
+import os
 import random
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -393,6 +394,56 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
             "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),
             "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS)}
+
+
+def taken_in(source, path, most_seconds):
+    # type: (str, str, float) -> Dict[str, Any]
+    """A film from outside (a phone's, a camera's: any file PyAV reads) written again as H.264
+    in an .mp4 the player shows, its first `most_seconds`, its sound as AAC. {"cover",
+    "frames", "fps", "seconds", "sound"}; a ValueError when it is no film (no pictures, or one
+    still, which PyAV reads as a film of one frame)."""
+    import av
+
+    try:
+        opened = av.open(source)
+    except Exception:
+        raise ValueError("That file is not a film that can be read.")
+    with opened:
+        if not opened.streams.video:
+            raise ValueError("That file is not a film that can be read.")
+        stream = opened.streams.video[0]
+        fps = float(stream.average_rate or stream.guessed_rate or 24)
+        heard = bool(opened.streams.audio)
+        quiet = path + ".pictures.mp4" if heard else path
+        cover, count = None, 0
+        with av.open(quiet, "w") as out:
+            made = None
+            for frame in opened.decode(stream):
+                if count >= int(most_seconds * fps):
+                    break
+                picture = frame.to_image().convert("RGB")
+                if made is None:
+                    width, height = picture.width - picture.width % 2, picture.height - picture.height % 2
+                    made = out.add_stream("libx264", rate=max(1, int(round(fps))))
+                    made.width, made.height, made.pix_fmt = width, height, "yuv420p"
+                    cover = picture
+                picture = picture.crop((0, 0, made.width, made.height))
+                for packet in made.encode(av.VideoFrame.from_image(picture)):
+                    out.mux(packet)
+                count += 1
+            if made is not None:
+                for packet in made.encode():
+                    out.mux(packet)
+    if count < 2:
+        if os.path.exists(quiet):
+            os.remove(quiet)
+        raise ValueError("That film has no pictures." if not count else "That file is a still picture, not a film.")
+    if heard:
+        try:
+            with_sound(quiet, source, path)
+        finally:
+            os.remove(quiet)
+    return {"cover": cover, "frames": count, "fps": fps, "seconds": seconds_of(count, fps), "sound": heard}
 
 
 def with_sound(film, sound, path):

@@ -34,6 +34,7 @@ import { MotionStation } from './stations/motion/MotionStation'
 import { WarpStation } from './stations/warp/WarpStation'
 import { PixelStation } from './stations/pixel/PixelStation'
 import { ColourStation } from './stations/colour/ColourStation'
+import { FaceStation } from './stations/face/FaceStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
@@ -110,7 +111,7 @@ export default function App() {
         {ready && station === 'fix' && <FixPalette />}
         {ready ? (
           station === 'fix' ? (
-            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : <FixStation />
+            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
           ) : station === 'compose' ? (
