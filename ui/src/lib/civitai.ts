@@ -210,3 +210,17 @@ export function settingsRows(settings: CivitaiPicture['settings']): { label: str
 
 /** Whether a Civitai picture is a video (handoff 15d question 5). */
 export const isVideo = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url)
+
+/** Tiles show 160 px, the model page's examples 128 px: twice that for sharp screens. */
+export const TILE_WIDTH = 320
+export const EXAMPLE_WIDTH = 256
+
+/**
+ * A smaller copy of a Civitai picture, made by Civitai's image server, so a tile does not load the
+ * original (often a 1–8 MB PNG); a still frame for a video. Any other address comes back as it is.
+ */
+export function sized(url: string, width: number): string {
+  const found = /^(https:\/\/image\.civitai\.com\/[^/]+\/[^/]+\/)(?:[^/]*=[^/]*\/)?([^/?#]+)$/.exec(url)
+  if (!found) return url
+  return `${found[1]}${isVideo(url) ? 'anim=false,transcode=true,' : ''}width=${width}/${found[2]}`
+}

@@ -648,7 +648,6 @@
   "A transparent background is made with SDXL checkpoints only.": "透明背景只能用 SDXL 大模型生成。",
   "A transparent background needs LayerDiffuse's files: put {0} and {1} into a layer_model folder of the models.": "透明背景需要 LayerDiffuse 的文件：请把 {0} 和 {1} 放进模型目录下的 layer_model 文件夹。",
   "A tube burning nearly white in the middle, with a glow on the wall around it.": "灯管中间亮得几乎发白，周围墙上带着光晕。",
-  "a video": "视频",
   "A voice off screen, a phone, a radio.": "画外音、电话、收音机。",
   "A wall, paper, a cloud.": "墙、纸、云。",
   "A waving or reaching hand.": "挥动或伸出的手。",
