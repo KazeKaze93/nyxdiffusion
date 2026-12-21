@@ -78,7 +78,7 @@ function lineOf(guide: Guide, modes: number) {
 }
 
 /** The `Guides` block of the request panel: a compact row for each guide; a click opens one. */
-export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOpen: (index: number) => void; onAdd: () => void }) {
+export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | null; onOpen: (index: number) => void; onClose: () => void; onAdd: () => void }) {
   const guides = useStore((state) => state.request?.controls ?? [])
   const controls = useStore((state) => state.options?.controls)
   const cards = useStore((state) => state.refCards)
@@ -146,11 +146,12 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
             </button>
             <button
               type="button"
-              aria-label={t('Open guide {0}', index + 1)}
-              onClick={() => onOpen(index)}
+              aria-label={open === index ? t('Close guide {0}', index + 1) : t('Open guide {0}', index + 1)}
+              aria-expanded={open === index}
+              onClick={() => (open === index ? onClose() : onOpen(index))}
               className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
             >
-              <ChevronDown className="size-4" aria-hidden />
+              <ChevronDown className={cn('size-4 transition-transform', open === index && 'rotate-180')} aria-hidden />
             </button>
           </div>
         )
@@ -419,7 +420,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             {t('Read at')}<input
               type="number"
-              className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm tabular-nums text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm tabular-nums text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/30"
               min={resolution[0]}
               max={resolution[1]}
               placeholder={t('Own size')}

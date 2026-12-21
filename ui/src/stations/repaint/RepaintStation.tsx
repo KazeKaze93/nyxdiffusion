@@ -27,7 +27,7 @@ const FIND_HINTS: Record<Finds, string> = {
 }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -625,7 +625,7 @@ export function RepaintStation() {
               className={AREA}
               value={prompt}
               spellCheck={false}
-              placeholder={take ? t('optional: a wooden floor') : faceMode ? t('optional: smiling') : t('an open hand, five fingers')}
+              placeholder={take ? t('optional: a wooden floor') : faceMode ? t('optional: smiling') : t('e.g. {0}', t('an open hand, five fingers'))}
               onChange={(event) => setPrompt(event.target.value)}
             />
           )}

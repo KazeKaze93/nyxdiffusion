@@ -286,7 +286,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
             placeholder={t('Subfolder')}
             value={folder}
             onChange={(event) => setFolder(event.target.value)}
-            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-[11px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-[11px] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
           />
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (

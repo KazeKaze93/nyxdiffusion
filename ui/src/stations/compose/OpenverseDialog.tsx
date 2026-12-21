@@ -107,7 +107,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
               <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <input type="search" autoFocus aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words}
                 onChange={(event) => setWords(event.target.value)}
-                className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60" />
+                className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60" />
             </label>
           </div>
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">

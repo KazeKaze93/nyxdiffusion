@@ -3026,7 +3026,6 @@
   "None yet.": "暂无。",
   "Open a setup file": "打开布局文件",
   "Open on": "启动时打开",
-  "Quiet desk": "安静桌面",
   "Save as a file": "另存为文件",
   "setup": "布局",
   "setups": "布局",
@@ -4476,6 +4475,8 @@
   "The download is not signed by the author, so nothing was installed.": "下载内容没有作者的签名，因此未安装任何内容。",
   "Could not install the new version.": "无法安装新版本。",
   "Could not check for a new version.": "无法检查新版本。",
-  "Details of the error": "详细信息"
+  "Details of the error": "详细信息",
+  "e.g. {0}": "例如：{0}",
+  "My layout": "我的布局"
  }
 }

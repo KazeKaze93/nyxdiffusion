@@ -3026,7 +3026,6 @@
   "None yet.": "Пока нет.",
   "Open a setup file": "Открыть файл макета",
   "Open on": "При запуске открыть",
-  "Quiet desk": "Тихий стол",
   "Save as a file": "Сохранить в файл",
   "setup": "макет",
   "setups": "макеты",
@@ -4476,6 +4475,8 @@
   "The download is not signed by the author, so nothing was installed.": "Загрузка не подписана автором, поэтому ничего не установлено.",
   "Could not install the new version.": "Не удалось установить новую версию.",
   "Could not check for a new version.": "Не удалось проверить наличие новой версии.",
-  "Details of the error": "Подробнее"
+  "Details of the error": "Подробнее",
+  "e.g. {0}": "например: {0}",
+  "My layout": "Мой макет"
  }
 }

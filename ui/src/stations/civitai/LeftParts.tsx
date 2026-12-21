@@ -323,7 +323,7 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => event.key === 'Enter' && text.trim() && void keep(text)}
-                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
               />
               {problem && <p className="text-destructive">{problem}</p>}
               <div className="flex items-center gap-3">

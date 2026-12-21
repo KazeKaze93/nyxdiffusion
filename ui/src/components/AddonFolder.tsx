@@ -175,7 +175,7 @@ export function AddonFolder({ rows, fit, here, className, hereClass, awayClass }
                 aria-label={t('Find a station')}
                 placeholder={t('Find a station')}
                 onChange={(event) => setQuery(event.target.value)}
-                className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-search-cancel-button]:hidden"
+                className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-search-cancel-button]:hidden"
               />
               {query && (
                 <button

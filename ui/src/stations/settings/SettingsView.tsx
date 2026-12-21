@@ -24,7 +24,7 @@ import { t } from '@/lib/i18n'
 type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'updates'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const ARROW =
   'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
 
@@ -326,7 +326,7 @@ function SetupsSection() {
       <section className="flex max-w-md flex-col gap-2">
         <h3 className="text-sm font-medium">{t('Keep this layout')}</h3>
         <Labeled label={t('Name')}>
-          {(id) => <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('Quiet desk')} onChange={(event) => setName(event.target.value)} />}
+          {(id) => <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('e.g. {0}', t('My layout'))} onChange={(event) => setName(event.target.value)} />}
         </Labeled>
         <Labeled label={t('Note')} hint={t('For whoever opens the setup: what it is for')}>
           {(id) => <textarea id={id} rows={2} className={AREA} value={note} maxLength={600} onChange={(event) => setNote(event.target.value)} />}

@@ -297,7 +297,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
             {t('Folder on the engine\'s computer')}<input
               autoFocus
               className={cn(FIELD, 'text-foreground')}
-              placeholder="D:\SD\Output\2026-12-07"
+              placeholder={t('e.g. {0}', 'D:\\SD\\Output\\2026-12-07')}
               value={folder}
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}
