@@ -799,6 +799,7 @@ function Adjusting({ picture }: { picture: Picture }) {
             <button
               type="button"
               className={QUIET}
+              title={t('Or hold the \\ key')}
               onPointerDown={() => setHolding(true)}
               onPointerUp={() => setHolding(false)}
               onPointerLeave={() => setHolding(false)}

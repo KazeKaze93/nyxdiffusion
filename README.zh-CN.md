@@ -357,7 +357,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## Fix: 人体、文字、任意位置、扩展画布、重画、改图、重新打光、调整、裁切、动态、变形、像素画、上色
 
-选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或左侧栏的 `Fix`）。这个工作站有十三个工具，放在图片左侧的工具板中，分为三组：`Mend with a model`（Anatomy、Text、Repaint、Extend）、`Change with a model`（Redraw、Change、Relight、Colour）和 `By hand, no model`（Adjust、Frame、Motion、Warp、Pixel art）。窗口宽度小于 1240 px 时，工具板只显示图标，名字在提示中。工作站栏也会写出当前工具（`Fix › Repaint`）。每个工具的种子和尺寸、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
+选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或左侧栏的 `Fix`）。这个工作站有十三个工具，放在图片左侧的工具板中，分为三组：`Mend with a model`（Anatomy、Text、Repaint、Extend）、`Change with a model`（Redraw、Change、Relight、Colour）和 `By hand, no model`（Adjust、Frame、Motion、Warp、Pixel art）。窗口宽度小于 1240 px 时，工具板只显示图标，名字在提示中。工作站栏也会写出当前工具（`Fix › Repaint`）。每个工具的种子和尺寸、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。在每个会改动图片的工具里，按住 `Hold to see the picture` 或 `\` 键，就能看到图片原来的样子。
 
 每个工具都会让图片占满可用空间：小图会被放大，最多到原尺寸的四倍；从两倍起像素保持方正清晰（像素画不会被平滑）。画布角落的标签显示图片的实际尺寸和当前显示比例。
 
