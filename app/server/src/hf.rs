@@ -37,7 +37,14 @@ pub const GATED: &str = "This model needs access: request it on its Hugging Face
 const PAGE: usize = 30;
 /// Files of a repository listed at most.
 const MOST_FILES: usize = 500;
-const FILTERS: [&str; 4] = ["", "text-to-image", "lora", "gguf"];
+/// The Hub's names of what NyxDiffusion can make with a model.
+const PURPOSES: [&str; 6] = ["text-to-image", "image-to-image", "text-to-video", "image-to-video", "text-to-audio", "image-to-3d"];
+/// The Hub's tag of repositories with whole model files, as this engine loads them.
+const SINGLE_FILE: &str = "diffusion-single-file";
+const TYPES: [&str; 5] = ["", "lora", "controlnet", "vae", "textual_inversion"];
+const FORMATS: [&str; 3] = ["", "safetensors", "gguf"];
+/// Repositories asked for of each part of a search of several.
+const PART_PAGE: usize = 10;
 const SORTS: [&str; 4] = ["downloads", "likes", "trendingScore", "lastModified"];
 /// Where a file can go: the host's folders of each kind.
 pub const KINDS: [&str; 6] = ["checkpoints", "loras", "embeddings", "diffusion_models", "text_encoders", "vae"];
@@ -151,55 +158,92 @@ fn shown_tags(value: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-/// GET /hf/search: q, filter (text-to-image, lora, gguf), sort, cursor.
+/// GET /hf/search: repositories by words, a purpose, a type, a format and an order. Unless `all`
+/// is given, only what NyxDiffusion can run: the Hub takes one purpose a request, so without one
+/// chosen each is asked for by itself, and the single-file repositories beside them (their pages
+/// often name no purpose). Such a page's cursor is theirs at commas, '' for one that has ended.
 pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16, Value) {
     let text = |name: &str| query.get(name).map(|one| py::strip(one).to_string()).unwrap_or_default();
-    let filter = text("filter");
-    if !FILTERS.contains(&filter.as_str()) {
+    let (purpose, kind, format) = (text("purpose"), text("type"), text("format"));
+    let all = text("all") == "1";
+    if !(purpose.is_empty() || PURPOSES.contains(&purpose.as_str())) || !TYPES.contains(&kind.as_str()) || !FORMATS.contains(&format.as_str()) {
         return (400, json!({"error": "That search filter is not available."}));
     }
     let sort = Some(text("sort")).filter(|one| !one.is_empty()).unwrap_or_else(|| "downloads".into());
     if !SORTS.contains(&sort.as_str()) {
         return (400, json!({"error": "That sort order is not available."}));
     }
+    let parts: Vec<String> = if !purpose.is_empty() {
+        vec![format!("&pipeline_tag={purpose}")]
+    } else if all {
+        vec![String::new()]
+    } else {
+        PURPOSES.iter().map(|one| format!("&pipeline_tag={one}")).chain([format!("&filter={SINGLE_FILE}")]).collect()
+    };
     let cursor = text("cursor");
-    if !cursor.is_empty() && !cursor_ok(&cursor) {
+    let cursors: Vec<&str> = if cursor.is_empty() { vec![""; parts.len()] } else { cursor.split(',').collect() };
+    if cursors.len() != parts.len() || cursors.iter().any(|one| !one.is_empty() && !cursor_ok(one)) {
         return (400, json!({"error": "That page cannot be asked for."}));
     }
     let words: String = text("q").chars().take(200).collect();
-    let mut url = format!("{}/api/models?sort={sort}&direction=-1&limit={PAGE}", base());
-    if !words.is_empty() {
-        url.push_str(&format!("&search={}", quote(&words)));
+    let limit = if parts.len() == 1 { PAGE } else { PART_PAGE };
+    let mut asked = tokio::task::JoinSet::new();
+    for (at, (part, from)) in parts.iter().zip(&cursors).enumerate() {
+        // A part that has ended is not asked for again.
+        if !cursor.is_empty() && from.is_empty() {
+            continue;
+        }
+        let mut url = format!("{}/api/models?sort={sort}&direction=-1&limit={limit}{part}", base());
+        if !words.is_empty() {
+            url.push_str(&format!("&search={}", quote(&words)));
+        }
+        for tag in [&kind, &format] {
+            if !tag.is_empty() {
+                url.push_str(&format!("&filter={tag}"));
+            }
+        }
+        for field in ["gated", "downloads", "likes", "pipeline_tag", "tags", "lastModified", "trendingScore"] {
+            url.push_str(&format!("&expand%5B%5D={field}"));
+        }
+        if !from.is_empty() {
+            url.push_str(&format!("&cursor={from}"));
+        }
+        let site = site(data);
+        asked.spawn(async move { (at, fetch(url, &site).await) });
     }
-    match filter.as_str() {
-        "text-to-image" => url.push_str("&pipeline_tag=text-to-image"),
-        "lora" => url.push_str("&filter=lora"),
-        "gguf" => url.push_str("&library=gguf"),
-        _ => {}
+    let mut next = vec![String::new(); parts.len()];
+    let mut pages: Vec<Vec<Value>> = vec![Vec::new(); parts.len()];
+    while let Some(done) = asked.join_next().await {
+        let (at, found) = match done {
+            Ok((at, Ok((Value::Array(items), more)))) => (at, (items, more)),
+            Ok((_, Err(trouble))) => return trouble.answer(),
+            _ => return unreadable().answer(),
+        };
+        pages[at] = found.0;
+        next[at] = found.1.unwrap_or_default();
     }
-    for field in ["gated", "downloads", "likes", "pipeline_tag", "tags", "lastModified"] {
-        url.push_str(&format!("&expand%5B%5D={field}"));
+    let mut items: Vec<Value> = pages.into_iter().flatten().filter(|item| item.get("id").and_then(Value::as_str).is_some_and(id_ok)).collect();
+    if parts.len() > 1 {
+        match sort.as_str() {
+            "lastModified" => items.sort_by_key(|item| std::cmp::Reverse(text_or(item.get("lastModified")))),
+            name => {
+                let score = |item: &Value| item.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+                items.sort_by(|a, b| score(b).total_cmp(&score(a)));
+            }
+        }
     }
-    if !cursor.is_empty() {
-        url.push_str(&format!("&cursor={cursor}"));
-    }
-    let found = fetch(url, &site(data)).await.and_then(|(value, next)| {
-        let Value::Array(items) = value else { return Err(unreadable()) };
-        let models: Vec<Value> = items
-            .iter()
-            .filter_map(|item| {
-                let id = item.get("id").and_then(Value::as_str).filter(|id| id_ok(id))?;
-                Some(json!({"id": id, "downloads": count(item.get("downloads")), "likes": count(item.get("likes")),
-                            "pipeline": text_or(item.get("pipeline_tag")), "tags": shown_tags(item.get("tags")), "gated": gated(item.get("gated")),
-                            "updated": text_or(item.get("lastModified"))}))
-            })
-            .collect();
-        Ok(json!({"models": models, "next": next}))
-    });
-    match found {
-        Ok(answer) => (200, answer),
-        Err(trouble) => trouble.answer(),
-    }
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|item| seen.insert(text_or(item.get("id"))));
+    let models: Vec<Value> = items
+        .iter()
+        .map(|item| {
+            json!({"id": item["id"], "downloads": count(item.get("downloads")), "likes": count(item.get("likes")),
+                   "pipeline": text_or(item.get("pipeline_tag")), "tags": shown_tags(item.get("tags")), "gated": gated(item.get("gated")),
+                   "updated": text_or(item.get("lastModified"))})
+        })
+        .collect();
+    let next = if next.iter().all(String::is_empty) { Value::Null } else { json!(next.join(",")) };
+    (200, json!({"models": models, "next": next}))
 }
 
 /// A file split in parts, as `model-00001-of-00003.safetensors`.

@@ -13,6 +13,7 @@ import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
+import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
 import { useStore } from '@/store'
@@ -161,6 +162,7 @@ export function TopBar() {
         <AddonStationMenu />
       ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
+          <DownloadsPill />
           {inTool ? (
             bar && (
               // What every tool has, in the same place: the seed and size, undo and redo, Keep, and Close last.

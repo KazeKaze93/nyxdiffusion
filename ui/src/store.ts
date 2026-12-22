@@ -118,6 +118,10 @@ interface State {
   importSetup: (file: Blob) => Promise<void>
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
   downloads: CivitaiDownload[]
+  /** Bytes a second of each running download, between the last two looks. */
+  downloadSpeeds: Record<string, number>
+  /** Finished downloads taken off the list: in the page only, until it is reloaded. */
+  downloadsCleared: string[]
   readDownloads: () => Promise<void>
   /** The sets of models of the optional tools and what of them is here; null until first read. */
   kits: Kit[] | null
@@ -460,6 +464,7 @@ const storedTiles = (): TileSize => {
 
 /** The next reading of Civitai's downloads, while one waits or runs. */
 let downloadTimer: number | null = null
+let downloadsRead = 0
 
 /** The finishing settings are sent this long after their last change (POST /finish/settings). */
 const FINISH_SAVE_MS = 500
@@ -934,13 +939,23 @@ ${one.name}`, one])) } }))
     },
 
     downloads: [],
+    downloadSpeeds: {},
+    downloadsCleared: [],
     readDownloads: async () => {
       if (downloadTimer !== null) window.clearTimeout(downloadTimer)
       downloadTimer = null
       try {
         const before = get().downloads
         const { jobs } = await api.civitaiDownloads()
-        set({ downloads: jobs })
+        const now = Date.now()
+        const speeds: Record<string, number> = {}
+        for (const job of jobs) {
+          const was = before.find((one) => one.id === job.id)
+          const past = (now - downloadsRead) / 1000
+          if (job.state === 'running' && was?.state === 'running' && past > 0.2) speeds[job.id] = Math.max(0, (job.done - was.done) / past)
+        }
+        downloadsRead = now
+        set({ downloads: jobs, downloadSpeeds: speeds })
         // A model that arrived: the shelf, its counts and the host's lists of names follow.
         const arrived = jobs.filter((job) => job.state === 'done' && !before.some((was) => was.id === job.id && was.state === 'done'))
         // A file of an optional tool: what is here is read anew, and what the tools can do with it.
