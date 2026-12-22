@@ -44,7 +44,7 @@ test('a step of Adjust from an add-on: trusted, set, previewed, kept, off: left 
   await open(page)
   await goTo(page, 'Add-ons')
   await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'poster.zip', mimeType: 'application/zip', buffer: zipOf(ADDON) })
-  await expect(panel(page)).toContainText('1 step of Adjust')
+  await expect(page.getByRole('region', { name: 'Check before installing' })).toContainText('1 step of Adjust')
   await expect(page.getByText(/runs its own code in the engine/).first()).toBeVisible()
   await page.getByRole('button', { name: 'Trust and install' }).click()
   await expect(notice(page)).toContainText('Added “Poster kit”')
