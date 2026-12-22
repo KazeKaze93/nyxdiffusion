@@ -177,16 +177,21 @@ pub fn clean(given: &Value) -> Option<Recipe> {
     }
     if let Some(axes) = object(given.get("axes")) {
         let mut forms = Map::new();
-        for key in ["x", "y"] {
+        for key in ["x", "y", "z"] {
             let Some(form) = object(axes.get(key)) else { continue };
             let Some(Value::String(kind)) = form.get("kind") else { continue };
             let mut one = Map::new();
             one.insert("kind".into(), json!(text(form.get("kind"), MAX_FIELD)));
             one.insert("values".into(), json!(text(form.get("values"), 8000)));
-            // A LoRA axis says whose weight changes.
-            if kind == "lora" {
-                if let Some(Value::String(_)) = form.get("lora") {
-                    one.insert("lora".into(), json!(text(form.get("lora"), MAX_FIELD)));
+            // A LoRA axis says whose weight changes, a sampling axis which option and setting.
+            let more: &[&str] = match kind.as_str() {
+                "lora" | "lora_blocks" => &["lora"],
+                "sampling" => &["which", "option", "setting"],
+                _ => &[],
+            };
+            for name in more {
+                if let Some(Value::String(_)) = form.get(*name) {
+                    one.insert((*name).into(), json!(text(form.get(*name), MAX_FIELD)));
                 }
             }
             forms.insert(key.into(), Value::Object(one));

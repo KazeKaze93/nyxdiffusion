@@ -14,6 +14,9 @@ const CARD = Buffer.from(
 
 const panel = (page: Page) => page.locator('aside')
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('a guide is added from a card, set, previewed on release and sent with the sheet', async ({ page, request }) => {
   for (const name of ['guide card', 'mask card']) {
     const answer = await request.post(`/nyxdiffusion/references/add?name=${encodeURIComponent(name)}.png`, { data: CARD })

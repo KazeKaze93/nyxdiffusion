@@ -10,7 +10,9 @@ import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AxisForm, Recipe } from '@/types'
+import { axisSet } from '@/lib/axes'
 import { t } from '@/lib/i18n'
+import { KIND_LABELS } from '@/stations/compare/axisKinds'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -24,7 +26,7 @@ const shortModel = (name: string) =>
     ?.replace(/\.(safetensors|ckpt)$/, '') ?? ''
 
 const axisWords = (form?: AxisForm) =>
-  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('styles of {0}', form.kind.slice(6)) : form.kind
+  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('styles of {0}', form.kind.slice(6)) : (KIND_LABELS[form.kind] ?? form.kind)
 
 const NO_STEPS: { name: string }[] = []
 
@@ -58,8 +60,8 @@ function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>, detail: { na
         poseKept: recipe.finish.pose,
       }),
     ])
-  const across = axisWords(recipe.axes?.x)
-  if (across) found.push([t('Axes'), [across, axisWords(recipe.axes?.y)].filter(Boolean).join(' × ')])
+  const axes = [recipe.axes?.x, recipe.axes?.y, recipe.axes?.z].map(axisWords).filter(Boolean)
+  if (axes.length) found.push([t('Axes'), axes.join(' × ')])
   return found
 }
 
@@ -172,6 +174,7 @@ export function RecipesView() {
   const finish = useStore((state) => state.finish)
   const axisX = useStore((state) => state.axisX)
   const axisY = useStore((state) => state.axisY)
+  const axisZ = useStore((state) => state.axisZ)
   const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
   const { saveRecipe, importRecipe } = useStore.getState()
   const [name, setName] = useState('')
@@ -184,13 +187,13 @@ export function RecipesView() {
   }, [])
 
   if (!request) return null
-  const hasAxes = axisX.kind.startsWith('cards:') || axisX.values.trim() !== ''
+  const hasAxes = [axisX, axisY, axisZ].some(axisSet)
   // The form's request names its cards only; the recipe will hold them whole. Their titles are
   // read off their names, as the packs read them, so both panels say `Neon Night`.
   const now = lines({
     request: { ...request, cards: request.cards.map((card) => ({ ...card, title: cardTitle(card.name), category: '', description: '', prompt: '', negative: '' })) },
     finish: finish ?? undefined,
-    axes: withAxes && hasAxes ? { x: axisX, y: axisY } : undefined,
+    axes: withAxes && hasAxes ? { x: axisX, y: axisY, z: axisZ } : undefined,
   }, detail)
   const save = async () => {
     if (await saveRecipe(name.trim() || t('Recipe'), note, withAxes && hasAxes)) {
@@ -214,7 +217,7 @@ export function RecipesView() {
         {hasAxes && (
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={withAxes} onChange={(event) => setWithAxes(event.target.checked)} />
-            {t('With the axes of Compare')}</label>
+            {t('With the axes of X/Y/Z plot')}</label>
         )}
         <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 rounded-[6px] border bg-background p-2.5 text-xs">
           {now.length === 0 && <dd className="col-span-2 text-muted-foreground">{t('Nothing to save yet: the prompt is empty.')}</dd>}

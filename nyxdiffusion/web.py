@@ -1939,8 +1939,10 @@ class Works(object):
 
     def answer_matrix(self, body):
         """Ask for a sheet varied along axes: body["request"] as for a plain sheet, body["x"]
-        and body["y"] the axes (see axes.clean_axis); "y" may be left out. Every picture has
-        the seed of the request; how many there are is what the axes give, not "count"."""
+        body["y"] and body["z"] the axes (see axes.clean_axis); "y" and "z" may be left out.
+        Every picture has the seed of the request; how many there are is what the axes give, not
+        "count". body["sheet"] with body["places"], a list of [x, y, z]: only those pictures, into
+        that sheet (the ones a run that was stopped or failed left out)."""
         body = body or {}
         why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
         if why:
@@ -1952,25 +1954,41 @@ class Works(object):
             return self.cards.get(pick["source"], pick["name"])
 
         # A LoRA's blocks are an axis only where this host puts a LoRA on some blocks itself.
-        x, y = [axes.clean_axis(given, request, card_of, limits, samplers, self.host.loras())
+        x, y, z = [axes.clean_axis(given, request, card_of, limits, samplers, self.host.loras(), self.host.schedulers(), self.host.models())
                 if self.host.lora_blocks() or not isinstance(given, dict) or given.get("kind") != "lora_blocks" else None
-                for given in (body.get("x"), body.get("y"))]
-        if x is None and y is not None:
-            x, y = y, None
+                for given in (body.get("x"), body.get("y"), body.get("z"))]
+        x, y, z = ([axis for axis in (x, y, z) if axis is not None] + [None, None, None])[:3]
         if x is None:
             return 400, {"error": "Give an axis at least one value."}
-        if y is not None and (x["kind"], x["name"]) == (y["kind"], y["name"]):
-            return 400, {"error": "Both axes use the same setting. Change one."}
-        total = len(x["values"]) * (len(y["values"]) if y is not None else 1)
+        used = [axis for axis in (x, y, z) if axis is not None]
+        if any(axes.same(axis, other) for number, axis in enumerate(used) for other in used[number + 1:]):
+            return 400, {"error": "Two axes use the same setting. Change one."}
+        total = 1
+        for axis in used:
+            total *= len(axis["values"])
         if total > axes.MAX_CELLS:
-            return 400, {"error": "That is %d pictures; an X/Y plot has %d at most." % (total, axes.MAX_CELLS)}
+            return 400, {"error": "That is %d pictures; an X/Y/Z plot has %d at most." % (total, axes.MAX_CELLS)}
         self._remember(request=request)
         self._composed_regions(request)
         if request["seed"] < 0:
             request["seed"] = random.randrange(0, 2 ** 31)
         request.pop("count")
         request["sheet"] = uuid.uuid4().hex
-        cells = axes.cells(request, x, y, card_of, self.cards.compose)
+        # Whether what Prompt S/R looks for is there at all, as A1111 checks it.
+        for axis in used:
+            if axis["kind"] == "replace":
+                plain = axes.cells(request, axis, None, card_of, self.cards.compose)[0]
+                if axis["values"][0]["replace"][0] not in plain["prompt"] + "\n" + plain["negative"]:
+                    return 400, {"error": "Prompt S/R did not find “%s” in the prompt or the negative prompt." % axis["values"][0]["label"]}
+        cells = axes.cells(request, x, y, card_of, self.cards.compose, z)
+        places = body.get("places")
+        if isinstance(places, list) and isinstance(body.get("sheet"), str) and re.match(r"^[0-9a-f]{32}$", body["sheet"]):
+            wanted = [tuple(place) for place in places if isinstance(place, list) and all(isinstance(at, int) for at in place)]
+            cells = [dict(cell, sheet=body["sheet"]) for cell in cells
+                     if (cell["matrix"]["x"], cell["matrix"]["y"], cell["matrix"].get("z", 0)) in wanted]
+            if not cells:
+                return 400, {"error": "There is nothing left to make on this plot."}
+            request["sheet"] = body["sheet"]
         if any(not cell["prompt"].strip() for cell in cells):
             return 400, {"error": "Write a prompt or choose styles."}
         # The same checks as a plain sheet's, for every picture: an axis changes the words or the
@@ -1980,7 +1998,7 @@ class Works(object):
             if why:
                 return 400, {"error": why}
         return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
-                     "sheet": request["sheet"]}
+                     "sheet": request["sheet"], "seed": request["seed"]}
 
     # ------------------------------------------------------------ reference cards
 

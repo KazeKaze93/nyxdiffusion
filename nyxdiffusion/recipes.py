@@ -42,6 +42,8 @@ MAX_EXTRA = 20000  # characters of each, as JSON
 # own, well under MAX_FILE, so a recipe file is never refused for its map.
 MAX_REGIONS = 256 * 1024
 CARD_TEXT = ("source", "name", "title", "category", "prompt", "negative")
+# What is kept of an axis beside its kind and its values.
+AXIS_FIELDS = {"lora": ("lora",), "lora_blocks": ("lora",), "sampling": ("which", "option", "setting")}
 
 
 def _text(value, limit):
@@ -112,13 +114,14 @@ def clean(given):
     axes = given.get("axes")
     if isinstance(axes, dict):
         forms = {}
-        for key in ("x", "y"):
+        for key in ("x", "y", "z"):
             form = axes.get(key)
             if isinstance(form, dict) and isinstance(form.get("kind"), str):
                 forms[key] = {"kind": form["kind"][:MAX_FIELD], "values": _text(form.get("values"), 8000)}
-                # A LoRA axis says whose weight changes.
-                if form["kind"] == "lora" and isinstance(form.get("lora"), str):
-                    forms[key]["lora"] = form["lora"][:MAX_FIELD]
+                # A LoRA axis says whose weight changes, a sampling axis which option and setting.
+                for more in AXIS_FIELDS.get(form["kind"], ()):
+                    if isinstance(form.get(more), str):
+                        forms[key][more] = form[more][:MAX_FIELD]
         if forms:
             recipe["axes"] = forms
     return recipe

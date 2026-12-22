@@ -124,6 +124,8 @@ export interface SelectItem {
   value: string
   label: React.ReactNode
   disabled?: boolean
+  /** Options of one group stand together under its name. */
+  group?: string
 }
 
 /** Radix keeps '' for "nothing chosen": an option whose value is '' stands under this name. */
@@ -196,9 +198,14 @@ export function Select({
           )}
         >
           <SelectPrimitive.Viewport className="scroll-thin p-1">
-            {options.map((option) => (
+            {options.map((option, index) => (
+              <React.Fragment key={option}>
+              {items?.[index]?.group && items[index].group !== items[index - 1]?.group && (
+                <div aria-hidden className="px-2 pb-0.5 pt-2 text-2xs font-medium text-muted-foreground first:pt-1">
+                  {items[index].group}
+                </div>
+              )}
               <SelectPrimitive.Item
-                key={option}
                 value={inner(option)}
                 disabled={off(option)}
                 className={cn(
@@ -216,6 +223,7 @@ export function Select({
                 </span>
                 {detail?.(option)}
               </SelectPrimitive.Item>
+              </React.Fragment>
             ))}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>

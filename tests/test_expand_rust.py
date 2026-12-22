@@ -134,10 +134,19 @@ def engine_drawn(works, request, seed, index):
     return made
 
 
+def place_of(cell, number):
+    """A cell's number on its plot: by its place there, else as they stand in the job."""
+    matrix = cell.get("matrix")
+    if not matrix:
+        return number
+    across, down = len(matrix["xs"]) or 1, len(matrix["ys"]) or 1
+    return matrix["x"] + across * (matrix["y"] + down * matrix.get("z", 0))
+
+
 def engine_job(works, kind, request, total):
     """What the engine made of a job's request, as the server is to hand it over now."""
     if kind == "matrix":
-        return dict(request, cells=[engine_drawn(works, cell, int(cell["seed"]), number) for number, cell in enumerate(request["cells"])])
+        return dict(request, cells=[engine_drawn(works, cell, int(cell["seed"]), place_of(cell, number)) for number, cell in enumerate(request["cells"])])
     if kind in ("sheet", "like") and has_tokens(request):
         seed = int(request["seed"])
         return dict(request, cells=[engine_drawn(works, dict(request, seed=seed + index), seed, index) for index in range(total)])
@@ -292,6 +301,14 @@ class MatrixTest(Both):
             cells.append(sheet(prompt, negative, SEEDS[number % len(SEEDS)], axes={"x": number}))
         made = self.same("matrix", {"sheet": "m" * 32, "cells": cells}, len(cells), "matrix")
         self.assertEqual([("drawn" in cell) for cell in made["cells"]], [has_tokens(cell) for cell in cells])
+
+    def test_a_cell_made_alone_draws_what_it_would_have_in_the_whole_plot(self):
+        cells = [sheet("{sg:hair}, 1girl", "", 11, matrix={"x": x, "y": y, "z": z, "xs": ["1", "2", "3"], "ys": ["a", "b"], "zs": ["i", "ii"]})
+                 for z in range(2) for y in range(2) for x in range(3)]
+        whole = self.same("matrix", {"sheet": "m" * 32, "cells": cells}, len(cells), "matrix")["cells"]
+        some = self.same("matrix", {"sheet": "m" * 32, "cells": [cells[4], cells[11]]}, 2, "matrix")["cells"]
+        self.assertEqual([cell["prompt"] for cell in some], [whole[4]["prompt"], whole[11]["prompt"]])
+        self.assertGreater(len(set(cell["prompt"] for cell in whole)), 1)
 
     def test_a_matrix_of_odd_cells(self):
         made = self.handed("matrix", {"sheet": "m" * 32, "cells": ["not a cell", {"prompt": "{sg:hair}"}, None]}, 3)

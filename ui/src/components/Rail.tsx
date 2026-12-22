@@ -16,7 +16,7 @@ import { t } from '@/lib/i18n'
 export const STATIONS: Record<StationId | 'settings', { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
   compose: { label: t('Generate'), hint: t('Prompt, styles and settings; the results beside them'), icon: Layers },
   fix: { label: t('Fix'), hint: t('Anatomy, the text in the picture, any spot'), icon: Wand2 },
-  compare: { label: t('Compare'), hint: t('X/Y plot: one seed, one thing changed at a time'), icon: Columns3 },
+  compare: { label: t('X/Y/Z plot'), hint: t('Compare settings side by side on one seed'), icon: Columns3 },
   letter: { label: t('Letter'), hint: t('Bubbles, captions, sound effects'), icon: MessageSquare },
   video: { label: t('Video'), hint: t('Short videos from words or a picture, with sound'), icon: Film },
   audio: { label: t('Audio'), hint: t('Sounds, ambience and songs from words'), icon: AudioLines },

@@ -16,7 +16,7 @@ test.afterEach(async ({ page }) => {
 test('the rail: the path, the stations beside it, what is kept, Settings last; the bar names the station', async ({ page }) => {
   await open(page)
   await expect(rail(page).locator('[data-group="path"] button')).toHaveText(['Generate', 'Fix'])
-  await expect(rail(page).locator('[data-group="beside"] button')).toHaveText(['Compare', 'Letter', 'Video', 'Audio', '3D'])
+  await expect(rail(page).locator('[data-group="beside"] button')).toHaveText(['X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D'])
   const kept = await rail(page).locator('[data-group="side"] button').allTextContents()
   expect(kept[0]).toBe('Library')
   expect(kept[kept.length - 1]).toBe('Add-ons')
@@ -128,7 +128,7 @@ test('the tray: groups with their counts, one menu of what to make with these, g
 test('one of each control: no list or slider of the browser anywhere, one disabled look, one empty state', async ({ page }) => {
   await open(page)
   // Every station that shows: the page's own lists and sliders only.
-  for (const name of ['Generate', 'Compare', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
+  for (const name of ['Generate', 'X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
     await goTo(page, name)
     await expect(page.locator('select, input[type="range"]'), name).toHaveCount(0)
   }

@@ -55,6 +55,7 @@ import type {
   Addon,
 } from './types'
 import { t } from '@/lib/i18n'
+import { placeWords, requestAt } from '@/lib/axes'
 import { play } from '@/lib/sounds'
 import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 import { everyStation, movedPin, withPin, type KnownStation, type StationRow } from '@/lib/addonStations'
@@ -181,12 +182,21 @@ interface State {
   /** The axes of the next sheet of the Compare station. */
   axisX: AxisForm
   axisY: AxisForm
-  setAxis: (which: 'axisX' | 'axisY', changes: Partial<AxisForm>) => void
+  axisZ: AxisForm
+  setAxis: (which: AxisKey, changes: Partial<AxisForm>) => void
+  /** Two axes change places, with their values. */
+  swapAxes: (one: AxisKey, other: AxisKey) => void
   /** Ask for a sheet varied along the axes: `across` by `down` pictures (`down` 0: one row). */
   makeMatrix: (shape: MatrixAsked) => Promise<void>
   /** The sheets with axes that were asked for from this page, by the sheet's id, so that a
    * sheet can stand on the page with its headings before its first picture is there. */
   matrixAsked: Record<string, MatrixAsked>
+  /** A plot asked for from this page once more, with a new seed. */
+  repeatMatrix: (sheet: string) => Promise<void>
+  /** The pictures a plot lacks (its run was stopped or failed), made into it: [x, y, z] each. */
+  fillMatrix: (sheet: string, seed: number | undefined, places: number[][]) => Promise<void>
+  /** What the axes changed for this picture of a plot, into the form. */
+  applyPlace: (picture: Picture) => void
   /** What the tool on the page has in the top bar, or null on a station with no tool. */
   toolBar: ToolBar | null
   setToolBar: (bar: ToolBar | null) => void
@@ -368,6 +378,35 @@ export interface MatrixAsked {
   xs: string[]
   yname: string
   ys: string[]
+  deep: number
+  zname: string
+  zs: string[]
+  width: number
+  height: number
+  /** What was sent, to ask for it again or for what is missing. */
+  sent?: { request: SheetRequest; x: unknown; y: unknown; z: unknown }
+}
+export type AxisKey = 'axisX' | 'axisY' | 'axisZ'
+const NO_AXIS: AxisForm = { kind: 'none', values: '' }
+const PLOTS_KEY = 'nyxdiffusion.plots'
+/** The last plots asked for from this browser, so that one can be repeated or filled after a reload. */
+function readPlots(): Record<string, MatrixAsked> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(PLOTS_KEY) ?? '{}')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, MatrixAsked>) : {}
+  } catch {
+    return {}
+  }
+}
+function keepPlot(plots: Record<string, MatrixAsked>, sheet: string, plot: MatrixAsked): Record<string, MatrixAsked> {
+  const { [sheet]: _, ...others } = plots
+  const kept = Object.fromEntries([...Object.entries(others), [sheet, plot]].slice(-12)) as Record<string, MatrixAsked>
+  try {
+    localStorage.setItem(PLOTS_KEY, JSON.stringify(kept))
+  } catch {
+    // Kept until the page is loaded anew.
+  }
+  return kept
 }
 /** The fields the setup hides in the request form whose value changes the pictures and is said
  * nowhere else on Pick (the line of settings says the size, steps, sampler, seed and the rest;
@@ -1348,10 +1387,10 @@ ${one.name}`, one])) } }))
     },
 
     saveRecipe: async (name, note, withAxes) => {
-      const { request, finish, axisX, axisY } = get()
+      const { request, finish, axisX, axisY, axisZ } = get()
       if (!request) return false
       try {
-        const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: withAxes ? { x: axisX, y: axisY } : null })
+        const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: withAxes ? { x: axisX, y: axisY, z: axisZ } : null })
         set({ recipes, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
         return true
       } catch (error) {
@@ -1377,8 +1416,9 @@ ${one.name}`, one])) } }))
           // A recipe holds no reference images, and an old one may miss a list the page counts on.
           request: { ...(await withChips({ ...request, negative: request.negative ?? '', cards: request.cards ?? [], refs: request.refs ?? [], controls: request.controls ?? [] })), recipe: id },
           finish: finish ?? now.finish,
-          axisX: axes?.x ?? now.axisX,
-          axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
+          axisX: axes?.x ?? (axes ? NO_AXIS : now.axisX),
+          axisY: axes?.y ?? (axes ? NO_AXIS : now.axisY),
+          axisZ: axes?.z ?? (axes ? NO_AXIS : now.axisZ),
           station: 'compose',
           error: '',
           notice: [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' '),
@@ -1414,16 +1454,22 @@ ${one.name}`, one])) } }))
     },
 
     axisX: { kind: 'text', values: '' },
-    axisY: { kind: 'none', values: '' },
+    axisY: NO_AXIS,
+    axisZ: NO_AXIS,
 
-    setAxis: (which, changes) => set({ [which]: { ...get()[which], ...changes } } as Pick<State, 'axisX' | 'axisY'>),
+    setAxis: (which, changes) => set({ [which]: { ...get()[which], ...changes } } as Pick<State, AxisKey>),
 
-    matrixAsked: {},
+    swapAxes: (one, other) => {
+      const now = get()
+      set({ [one]: now[other], [other]: now[one] } as Pick<State, AxisKey>)
+    },
+
+    matrixAsked: readPlots(),
     toolBar: null,
     setToolBar: (toolBar) => set({ toolBar }),
 
     makeMatrix: async (shape) => {
-      const { request, axisX, axisY } = get()
+      const { request, axisX, axisY, axisZ } = get()
       if (!request) return
       // A sampling axis of one option names it and its setting; of several, only the values.
       const samplingAxis = (form: AxisForm) => {
@@ -1443,14 +1489,53 @@ ${one.name}`, one])) } }))
               ? { kind: form.kind, lora: form.lora ?? '', values: form.values }
               : form.kind === 'sampling'
                 ? samplingAxis(form)
+                : form.kind === 'seed'
+                  ? // A random seed is drawn here, so that a picture made later has the same one.
+                    { kind: 'seed', values: form.values.replace(/^\s*-\d+\s*$/gm, () => String(Math.floor(Math.random() * 2 ** 31))) }
                 : { kind: form.kind, values: form.values }
       try {
-        const { job } = await api.matrix(sendable(get(), request), axis(axisX), axis(axisY))
-        if (job.sheet) set({ matrixAsked: { ...get().matrixAsked, [job.sheet]: shape } })
+        const sent = { request: sendable(get(), request), x: axis(axisX), y: axis(axisY), z: axis(axisZ) }
+        const { job, sheet, seed } = await api.matrix(sent)
+        // The seed the server drew, so that what is missing later is made with the same one.
+        set({ matrixAsked: keepPlot(get().matrixAsked, sheet, { ...shape, sent: { ...sent, request: { ...sent.request, seed } } }) })
         started(job)
       } catch (error) {
         fail(error)
       }
+    },
+
+    repeatMatrix: async (id) => {
+      const plot = get().matrixAsked[id]
+      if (!plot?.sent) return
+      try {
+        const sent = { ...plot.sent, request: { ...plot.sent.request, seed: -1 } }
+        const { job, sheet, seed } = await api.matrix(sent)
+        set({ matrixAsked: keepPlot(get().matrixAsked, sheet, { ...plot, sent: { ...sent, request: { ...sent.request, seed } } }) })
+        started(job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    fillMatrix: async (id, seed, places) => {
+      const sent = get().matrixAsked[id]?.sent
+      if (!sent) return
+      try {
+        started((await api.matrix({ ...sent, request: { ...sent.request, seed: seed ?? sent.request.seed }, sheet: id, places })).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    applyPlace: (picture) => {
+      const { request: was, models } = get()
+      const matrix = picture.params.matrix
+      if (!was || !matrix?.set) return
+      // A LoRA written as a tag into the prompt becomes a chip first, so its weight is changed there.
+      get().takeTags()
+      const request = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
+      const notice = t('Applied: {0}.', placeWords(matrix))
+      set({ request, error: '', notice, noticeUndo: { notice, run: () => set({ request: was, notice: '', noticeUndo: null }) } })
     },
 
     toggleCard: (card) => {
