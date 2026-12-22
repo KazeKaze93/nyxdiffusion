@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open, sheets } from './helpers'
+import { goTo, makeSheet, notice, open, results, sheets } from './helpers'
 
 // Keeping the newest sheets and saying so (the draft pruning, handoff 11). Runs last: it fills
 // the library past what is kept.
@@ -12,7 +12,7 @@ test('the oldest of the kept sheets says what the next sheet deletes', async ({ 
   // One sheet short of what is kept: no warning anywhere.
   while (made < keep - 1) await makeSheet(request, `sheet ${++made}`)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const headers = page.locator('main section > header')
   await expect(headers).toHaveCount(keep - 1)
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(0)
@@ -30,7 +30,7 @@ test('the oldest of the kept sheets says what the next sheet deletes', async ({ 
 
 test('picking on the oldest sheet lowers the count, and the next sheet deletes exactly that many', async ({ page, request }) => {
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const oldestSection = page.locator('main section').last()
   const before = (await sheets(request)).at(-1)!
   await oldestSection.scrollIntoViewIfNeeded()
@@ -51,7 +51,7 @@ test('picking on the oldest sheet lowers the count, and the next sheet deletes e
 
 test('a click on a picture deleted a moment ago is a calm notice, not an error', async ({ page, request }) => {
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const oldestSection = page.locator('main section').last()
   await oldestSection.scrollIntoViewIfNeeded()
   const tile = oldestSection.getByRole('button', { name: /: press to pick$/ }).first()

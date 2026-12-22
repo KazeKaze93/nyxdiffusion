@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open, sheets } from './helpers'
+import { makeSheet, open, results, sheets } from './helpers'
 
 // Motion v2 (merged decisions of 2026-12-21): what opens fades in short, Less keeps short fades
 // and stops what loops, None and a reducing system (when the page follows it) stop everything,
@@ -33,12 +33,13 @@ const durations = (page: Page) =>
   })`) as Promise<string[]>
 
 test('the tray: a group too long for its room shows its rest behind +N, which opens all of it', async ({ page, request }) => {
+  test.setTimeout(120_000) // thirty pictures
   await makeSheet(request, 'thirty plums', 30)
   const [sheet] = await sheets(request)
   for (const picture of sheet.pictures) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
   await page.setViewportSize({ width: 1280, height: 800 })
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const drafts = page.locator('footer').getByRole('group', { name: 'draft' })
   const total = Number(await drafts.locator('span.tabular-nums').first().textContent())
   expect(total).toBeGreaterThanOrEqual(30)
@@ -76,7 +77,7 @@ test('motion: a menu fades in like the system, Less keeps short fades, None and 
   const [sheet] = await sheets(request)
   await request.post('/nyxdiffusion/mark', { data: { id: sheet.pictures[0].id, picked: true } })
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
 
   await choose(page, 'system')
   expect(await durations(page)).toEqual(['80ms', '140ms', '200ms', '320ms'])

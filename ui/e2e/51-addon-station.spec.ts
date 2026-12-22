@@ -81,6 +81,10 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   const tray = (await (await request.get('/nyxdiffusion/library')).json()).tray.length + 1
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
 
+  // The add-on is given the pictures in work in their order: the first may be of an earlier test.
+  const [first] = (await (await request.get('/nyxdiffusion/library')).json()).tray as { width: number; height: number }[]
+  const size = `${first.width}x${first.height}`
+
   await open(page)
   await expect(rail(page).getByRole('button', { name: 'Board' })).toHaveCount(0)
   await goTo(page, 'Add-ons')
@@ -112,10 +116,10 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   expect(said).toContain('fetch blocked')
   expect(said).toContain('storage blocked')
   expect(said).toContain('hello Board api 1 asks pictures.picked,picture.read,picture.add,notify')
-  expect(said).toContain(`picked ${tray} 512x512`)
+  expect(said).toContain(`picked ${tray} ${size}`)
   expect(said).toContain('read image/png bytes')
   expect(said).toContain('stranger That picture is not picked.')
-  expect(said).toContain('added 512x512')
+  expect(said).toContain(`added ${size}`)
   expect(said).toContain('read back yes')
   expect(said).toContain('unknown There is no “files.read” to ask for.')
   await expect(notice(page)).toContainText('Board: all done')

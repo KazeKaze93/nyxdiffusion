@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 
-import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
 import { Collage } from './components/Collage'
 import { FixPalette } from './components/FixPalette'
@@ -127,8 +126,6 @@ export default function App() {
             fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : fixTool.startsWith('addon:') ? <AddonToolStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
-          ) : station === 'compose' ? (
-            <ComposeStation />
           ) : station === 'compare' ? (
             <CompareStation />
           ) : station === 'video' ? (
@@ -154,16 +151,13 @@ export default function App() {
           ) : station === 'settings' ? (
             <SettingsView />
           ) : (
-            <main className="flex min-w-0 flex-1 flex-col">
-              <RequestStrip />
-              <Sheets />
-            </main>
+            <ComposeStation />
           )
         ) : (
           !error && <p className="m-auto text-sm text-muted-foreground">{t('Opening NyxDiffusion…')}</p>
         )}
-        {/* On Pick the line runs along the request strip instead, on Compare along its sheet area. */}
-        {ready && station !== 'pick' && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
+        {/* On Compare the line runs along its sheet area instead. */}
+        {ready && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
         <Message />
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (

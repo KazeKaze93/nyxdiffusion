@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, makeSheet, open, settled, sheets } from './helpers'
+import { current, goTo, makeSheet, onResults, open, results, settled, sheets } from './helpers'
 
 // The shell of the redesign: the rail of stations at the left, the station's bar on top, and the
 // palette of Fix's tools at the left of the picture.
@@ -15,7 +15,7 @@ test.afterEach(async ({ page }) => {
 
 test('the rail: the path, the stations beside it, what is kept, Settings last; the bar names the station', async ({ page }) => {
   await open(page)
-  await expect(rail(page).locator('[data-group="path"] button')).toHaveText(['Compose', 'Pick', 'Fix'])
+  await expect(rail(page).locator('[data-group="path"] button')).toHaveText(['Compose', 'Fix'])
   await expect(rail(page).locator('[data-group="beside"] button')).toHaveText(['Compare', 'Letter', 'Video', 'Audio', '3D'])
   const kept = await rail(page).locator('[data-group="side"] button').allTextContents()
   expect(kept[0]).toBe('Library')
@@ -31,7 +31,7 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
   // A place of what is kept, pressed again, leads back to Pick.
   await goTo(page, 'Library')
   await rail(page).getByRole('button', { name: 'Library', exact: true }).click()
-  await expect(current(page)).toHaveText('Pick')
+  await onResults(page)
   // Settings opens on Look.
   await goTo(page, 'Settings')
   await expect(page.getByRole('navigation', { name: 'Settings' }).locator('[aria-current]')).toHaveText('Look')
@@ -96,7 +96,7 @@ test('the tray: groups with their counts, one menu of what to make with these, g
   const [sheet] = await sheets(request)
   for (const picture of sheet.pictures) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const tray = page.locator('footer')
   const drafts = tray.getByRole('group', { name: 'draft' })
   await expect(drafts).toContainText(/draft\s*\d+/)
@@ -128,7 +128,7 @@ test('the tray: groups with their counts, one menu of what to make with these, g
 test('one of each control: no list or slider of the browser anywhere, one disabled look, one empty state', async ({ page }) => {
   await open(page)
   // Every station that shows: the page's own lists and sliders only.
-  for (const name of ['Compose', 'Pick', 'Compare', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
+  for (const name of ['Compose', 'Compare', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
     await goTo(page, name)
     await expect(page.locator('select, input[type="range"]'), name).toHaveCount(0)
   }
@@ -150,7 +150,7 @@ test('one of each control: no list or slider of the browser anywhere, one disabl
   await expect(empty.getByRole('heading', { name: 'The library is empty' })).toBeVisible()
   await expect(empty).toContainText('The pictures you keep on Pick come here.')
   await empty.getByRole('button', { name: 'Go to Pick' }).click()
-  await expect(current(page)).toHaveText('Pick')
+  await onResults(page)
 })
 
 test('Compose: a card without a picture is a neutral tile with its words; chosen, a blue edge and its number', async ({ page }) => {
@@ -184,7 +184,7 @@ test('Compose: a card without a picture is a neutral tile with its words; chosen
 test('Pick: the request floats as one card; a tile shows its actions on glass with their keys, rejected at 35 %', async ({ page, request }) => {
   await makeSheet(request, 'two lanterns', 2)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const tile = page.locator('.tile-box').first()
   const picture = tile.locator('[data-tile]')
   await expect(picture).toHaveCSS('border-radius', '12px')
@@ -211,7 +211,7 @@ test('Pick: the request floats as one card; a tile shows its actions on glass wi
 test('the large view: one bar floating under the picture, its state the first button, each action with its key', async ({ page, request }) => {
   await makeSheet(request, 'three bells', 3)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   await page.locator('.tile-box').first().locator('[data-tile]').dblclick()
   const large = page.getByRole('dialog', { name: 'Picture, large' })
   await expect(large).toBeVisible()
@@ -424,7 +424,7 @@ test('a finished picture opened in Fix or Letter has its own size in the top bar
   for (const other of others as { id: string }[]) await request.post('/nyxdiffusion/mark', { data: { id: other.id, picked: false } })
   expect((await request.post('/nyxdiffusion/mark', { data: { id: draft.id, picked: true } })).ok()).toBe(true)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const tray = page.locator('footer')
   await expect(tray).toContainText('Tray1')
   const thumb = () => tray.getByRole('button', { name: /^Seed 515151,/ }).first()

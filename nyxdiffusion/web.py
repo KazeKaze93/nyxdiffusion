@@ -45,7 +45,7 @@ STYLES_DIR = os.path.join(BASE_DIR, "styles")   # packs of cards put here by han
 
 DEFAULTS = {
     "prompt": "", "negative": "", "width": 896, "height": 1152, "steps": 25, "cfg": 5.0, "sampler": "Euler a",
-    "scheduler": "Automatic", "seed": -1, "count": 8, "model": "",
+    "scheduler": "Automatic", "seed": -1, "count": 1, "model": "",
     # The layer of the text encoder the words are taken from, counted from the last (A1111's
     # "Clip skip"); 0: the model's own (SD 1.5: the last; SDXL and its line: the one before).
     "clipSkip": 0,
@@ -1855,7 +1855,7 @@ class Works(object):
             if base is None:
                 return 404, {"error": "That picture is not in the library."}
             # Pictures at once as the form has them now, not as the picture was made.
-            request = self.clean(dict(base["params"], count=like.get("count", 8), batch=like.get("batch", 1)))
+            request = self.clean(dict(base["params"], count=like.get("count", 1), batch=like.get("batch", 1)))
             if request["seed"] < 0:
                 return 400, {"error": "That picture does not say what seed it was made with."}
             strength = like.get("strength")

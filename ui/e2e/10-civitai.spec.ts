@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open, sheets } from './helpers'
+import { goTo, makeSheet, notice, open, results, sheets } from './helpers'
 
 // Handoff 15d: the Civitai station and a draft post. Civitai itself is never reached: the
 // station's routes are answered here; the draft's preview and its refusal are the server's own.
@@ -173,7 +173,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   const [sheet] = await sheets(request)
   for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const tray = page.locator('footer')
   // In the tray's menu "With these", which stands before Finish.
   const text = await tray.innerText()
