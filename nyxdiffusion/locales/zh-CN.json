@@ -5079,6 +5079,9 @@
   "The token ends in {0}.": "令牌以 {0} 结尾。",
   "Token set": "令牌已设置",
   "Type": "类型",
-  "Updated": "更新时间"
+  "Updated": "更新时间",
+  "by {0}": "作者：{0}",
+  "Not checked yet": "尚未检查",
+  "Newer versions of your models will be listed here.": "您的模型的新版本将在此列出。"
  }
 }
