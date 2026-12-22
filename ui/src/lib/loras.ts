@@ -232,6 +232,10 @@ export function otherBase(entry: ModelEntry, against: { base: string; line: stri
 /** How finishing is said everywhere on the page, as the tray says it:
  * `Lanczos × 1.5 · strength 0.4 · details: face, hands`. A part not given is left out;
  * `details` is the names of the steps that are on, or `'off'`. */
+/** The detailers of the host by name, as the page says them; a name of one's own stays. */
+const DETAILERS: Record<string, string> = { parts: t('body parts'), face: t('face'), hands: t('hands') }
+export const detailerName = (name: string) => DETAILERS[name] ?? name
+
 export function finishingSentence(how: {
   upscaler?: string
   scale?: number
@@ -245,7 +249,7 @@ export function finishingSentence(how: {
     how.scale !== undefined ? `${how.upscaler || t("the engine's upscaler")} × ${how.scale}` : how.upscaler || '',
     how.enlargeOnly ? t('enlarge only') : how.denoise !== undefined ? t('strength {0}', how.denoise) : '',
     how.tiles && !how.enlargeOnly ? t('in tiles') : '',
-    how.details === 'off' ? t('details off') : how.details?.length ? t('details: {0}', how.details.join(', ')) : '',
+    how.details === 'off' ? t('details off') : how.details?.length ? t('details: {0}', how.details.map(detailerName).join(', ')) : '',
     how.poseKept && !how.enlargeOnly ? t('pose kept') : '',
   ]
     .filter(Boolean)
@@ -258,7 +262,7 @@ export function finishingSentence(how: {
 export function plainWay(params: { regions?: { prompts?: string[] } | null; sampling?: Record<string, unknown> | null; refs?: { kind?: string }[]; controls?: { type?: string }[] }, poseKept: boolean): string {
   const regions = params.regions
   if (regions && Object.keys(regions).length) {
-    return (regions.prompts ?? []).some((text) => /<lora:/i.test(text)) ? t('a LoRA in a region') : 'regions'
+    return (regions.prompts ?? []).some((text) => /<lora:/i.test(text)) ? t('a LoRA in a region') : t('regions')
   }
   if (params.sampling && 'hypertile' in params.sampling) return t('HyperTile')
   if (poseKept && ((params.refs ?? []).some((pick) => pick.kind === 'pose') || (params.controls ?? []).some((unit) => unit.type === 'pose'))) return t('a pose kept')
@@ -270,7 +274,7 @@ export function plainWhy(sentence: string): string {
   if (/LoRA in a region/i.test(sentence)) return t('a LoRA in a region')
   if (/HyperTile/i.test(sentence)) return t('HyperTile')
   if (/pose/i.test(sentence)) return t('a pose kept')
-  if (/regions/i.test(sentence)) return 'regions'
+  if (/regions/i.test(sentence)) return t('regions')
   return sentence
 }
 

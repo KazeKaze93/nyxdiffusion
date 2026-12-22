@@ -3,7 +3,7 @@ import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
 import { ExportDialog } from '@/components/ExportDialog'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, History, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Eye, EyeOff, History, Sparkles, X } from 'lucide-react'
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
@@ -276,6 +276,28 @@ function VersionMenu({
 }
 
 /** A key, in a small box. */
+/** The seed, copied in one press. */
+function SeedCopy({ seed }: { seed: string }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1500)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  return (
+    <button
+      type="button"
+      aria-label={copied ? t('Copied') : t('Copy the seed {0}', seed)}
+      title={t('Copy the seed')}
+      onClick={() => void navigator.clipboard?.writeText(seed).then(() => setCopied(true), () => undefined)}
+      className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      {t('seed')} {seed}
+      {copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+    </button>
+  )
+}
+
 function Key({ children }: { children: ReactNode }) {
   return <Kbd className="shrink-0">{children}</Kbd>
 }
@@ -495,6 +517,8 @@ export function Viewer() {
   const [choosing, setChoosing] = useState(false)
   // A 360° panorama looked round in, over the viewer.
   const [round, setRound] = useState(false)
+  // The bar put away (H): the picture has the whole window.
+  const [bare, setBare] = useState(false)
   const madeInside = useRef<HTMLDivElement>(null)
   const menuInside = useRef<HTMLDivElement>(null)
   const choosingInside = useRef<HTMLDivElement>(null)
@@ -551,6 +575,7 @@ export function Viewer() {
     setMenu(false)
     setPointing(false)
     setRound(false)
+    setBare(false)
     const onKey = (event: KeyboardEvent) => {
       const state = useStore.getState()
       const now = state.viewing
@@ -580,6 +605,7 @@ export function Viewer() {
         if (!now.before || now.beside !== null || !oneShape(state.versions[here], now.before, here)) return
         switchMode()
       } else if (key === '0') setLens(START)
+      else if (key === 'h' && now.beside === null && !now.before) setBare((was) => !was)
       else if (picture && (key === 'p' || key === ' ')) void state.mark(here, { picked: !picture.picked })
       else if (picture && key === 'x') void state.mark(here, { rejected: !picture.rejected })
       else if (picture && key === 'm') void state.moreLike(here)
@@ -621,6 +647,8 @@ export function Viewer() {
   const fits = !!before && oneShape(versions, before, id)
   const split = !!before && fits && mode === 'split'
   const two = !!beside || (!!before && !split)
+  // Only a picture alone goes without its bar: two need theirs to say which is which.
+  const hidden = bare && !beside && !before
   const toggleBefore = () => view(before || pending ? { ...viewing, before: null } : { ...viewing, before: firstBefore, beside: null })
   const chooseBefore = (chosen: string) => view({ ...viewing, before: chosen, beside: null })
   // A finished, fixed or lettered picture is not on a sheet: what is known of it is its draft's.
@@ -639,11 +667,11 @@ export function Viewer() {
           : null
   const fitted = (width: number, height: number) => (size ? Math.min(width / size.width, height / size.height, 1) : 1)
   // Two pictures share a strip of their bar; a picture alone has its bar floating under it.
-  const fit = fitted(two ? (box.width - 1) / 2 : box.width, box.height - (two ? STRIP : FLOAT))
+  const fit = fitted(two ? (box.width - 1) / 2 : box.width, box.height - (two ? STRIP : hidden ? 0 : FLOAT))
   const scale = fit * lens.zoom
   const one = Math.abs(scale - 1) < 0.005
-  const of = size ? t(' of {0} × {1}', size.width, size.height) : ''
-  const scaleLine = one ? `1 : 1${of}` : lens.zoom === 1 ? t('Fits the window · {0}%{1}', Math.round(scale * 100), of) : `${Math.round(scale * 100)}%${of}`
+  const of = size ? ` · ${size.width} × ${size.height}` : ''
+  const scaleLine = `${one ? 100 : Math.round(scale * 100)}%${of}`
   /** One picture pixel on one pixel of the page; the middle of the view stays where it is. */
   const oneToOne = () => {
     const zoom = Math.min(MAX_ZOOM, Math.max(1, 1 / fit))
@@ -670,7 +698,7 @@ export function Viewer() {
     drag.current = null
   }
 
-  const position = viewing.ids.length > 1 ? t('{0} of {1}', viewing.index + 1, viewing.ids.length) : ''
+  const position = viewing.ids.length > 1 ? `${viewing.index + 1} / ${viewing.ids.length}` : ''
   const seed = seedOf(draft)
   const pick = () => current && void mark(id, { picked: !current.picked })
   const reject = () => current && void mark(id, { rejected: !current.rejected })
@@ -955,7 +983,19 @@ export function Viewer() {
   return (
     <div role="dialog" aria-modal="true" aria-label={t('Picture, large')} className="nx-enter absolute inset-0 z-30 flex flex-col bg-canvas">
       {stage}
-      <div data-panel className={cn('relative flex shrink-0 text-[13px]', paired ? 'h-10 bg-card' : 'h-16 bg-canvas')}>
+      {hidden && (
+        <button
+          type="button"
+          data-panel
+          onClick={() => setBare(false)}
+          aria-label={t('Show the bar')}
+          title={t('Show the bar (H)')}
+          className="absolute bottom-2 left-1/2 z-10 flex size-8 -translate-x-1/2 items-center justify-center rounded-md bg-card/70 text-muted-foreground opacity-40 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <Eye className="size-4" aria-hidden />
+        </button>
+      )}
+      <div data-panel hidden={hidden} className={cn('relative shrink-0 text-[13px]', !hidden && 'flex', paired ? 'h-10 bg-card' : 'h-16 bg-canvas')}>
         {before ? (
           <>
             <div ref={choosingInside} className="flex min-w-0 flex-1 items-center gap-2 border-r px-3">
@@ -1026,12 +1066,16 @@ export function Viewer() {
           <div className="flex min-w-0 flex-1 items-center justify-center px-3">
             <div className="relative flex h-11 min-w-0 max-w-full items-center gap-2 rounded-panel border bg-popover px-2 shadow-elevation-3">
               {position && <span className="shrink-0 pl-1 text-xs font-semibold tabular-nums">{position}</span>}
-              {seed && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t('seed')}{' '}{seed}</span>}
+              {seed && <SeedCopy key={seed} seed={seed} />}
               <span title={t('Wheel zooms, drag moves, 0 resets')} className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{scaleLine}</span>
               {oneButton}
               {chip}
               <span aria-hidden className="h-5 w-px shrink-0 bg-divider" />
               {actions}
+              <button type="button" onClick={() => setBare(true)} aria-label={t('Hide the bar')} title={t('Hide the bar: H shows it again')} className={CHIP}>
+                <EyeOff className="size-3.5" aria-hidden />
+                <Key>H</Key>
+              </button>
             </div>
           </div>
         )}
