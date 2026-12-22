@@ -4510,6 +4510,16 @@
   "prompt": "промпт",
   "negative prompt": "негативный промпт",
   ", lettered": ", с текстом",
-  "The painted regions": "Закрашенные области"
+  "The painted regions": "Закрашенные области",
+  "Add {0} to the queue": "В очередь: {0}",
+  "generates": "запускает генерацию",
+  "Generating": "Генерация идёт",
+  "now": "сейчас",
+  "picked, press to put back": "выбрана, нажмите, чтобы вернуть",
+  "press to pick": "нажмите, чтобы выбрать",
+  "rejected, press to pick": "отклонена, нажмите, чтобы выбрать",
+  "step {0} of {1}": "шаг {0} из {1}",
+  "The newest batch as large as it fits, the older ones small": "Последняя серия так крупно, как помещается, прежние мелко",
+  "getting ready": "подготовка"
  }
 }

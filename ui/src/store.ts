@@ -318,7 +318,8 @@ name`. */
   keepOwnSettings: (model: string, defaults: ModelNote['defaults'] | null, notice: string) => Promise<boolean>
 }
 
-export type TileSize = 'S' | 'M' | 'L'
+/** Auto: the newest batch as large as its pictures allow, the older ones small. */
+export type TileSize = 'Auto' | 'S' | 'M' | 'L'
 
 /** The tools of the Fix station. */
 export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face' | `addon:${string}`
@@ -382,9 +383,9 @@ const TILE_KEY = 'nyxdiffusion.tiles'
 const storedTiles = (): TileSize => {
   try {
     const value = window.localStorage.getItem(TILE_KEY)
-    return value === 'S' || value === 'L' ? value : 'M'
+    return value === 'S' || value === 'M' || value === 'L' ? value : 'Auto'
   } catch {
-    return 'M'
+    return 'Auto'
   }
 }
 

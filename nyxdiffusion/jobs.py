@@ -47,9 +47,11 @@ class Job(object):
         # {"plain": n, "why": [...]}, the pictures finished the plain way and why.
         self.notes = {}  # type: Dict[str, Any]
 
-    def describe(self, part=0.0):
-        # type: (float) -> Dict[str, Any]
+    def describe(self, part=0.0, steps=(0, 0)):
+        # type: (float, Tuple[int, int]) -> Dict[str, Any]
         progress = 1.0 if self.state == "done" else (self.done + max(0.0, min(1.0, part))) / max(1, self.total)
+        # The step the picture being made is on, only while the host counts them.
+        counted = {"step": int(steps[0]), "steps": int(steps[1])} if steps[1] else {}
         return {"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": self.done,
                 "progress": round(min(1.0, progress), 4), "error": self.error, "pictures": list(self.pictures),
                 "sheet": self.request.get("sheet", ""), "label": self.request.get("label", ""),
@@ -58,16 +60,17 @@ class Job(object):
                 # A finish says whether it goes over the pictures in tiles, for the page's job line.
                 "tiles": self.kind == "finish" and bool((self.request.get("how") or {}).get("tiles")),
                 # A run of card pictures names its cards, for the tiles to say which are waiting.
-                "cards": list(self.request.get("cards") or []) if self.kind == "card_pictures" else []}
+                "cards": list(self.request.get("cards") or []) if self.kind == "card_pictures" else [], **counted}
 
 
 class Queue(object):
-    def __init__(self, run, part=None, interrupt=None):
-        # type: (Callable[[Job], None], Optional[Callable[[], float]], Optional[Callable[[], None]]) -> None
+    def __init__(self, run, part=None, interrupt=None, steps=None):
+        # type: (Callable[[Job], None], Optional[Callable[[], float]], Optional[Callable[[], None]], Optional[Callable[[], Tuple[int, int]]]) -> None
         """run(job) does a job and raises on failure. part() tells how far the picture being
-        made has got, 0 to 1. interrupt() asks the host to stop the picture being made."""
+        made has got, 0 to 1; steps() the step it is on and of how many. interrupt() asks the host to stop the picture being made."""
         self._run = run
         self._part = part or (lambda: 0.0)
+        self._steps = steps or (lambda: (0, 0))
         self._interrupt = interrupt or (lambda: None)
         self._lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
@@ -120,7 +123,8 @@ class Queue(object):
         with self._lock:
             jobs = list(self._jobs)
         part = self._part() if any(job.state == "running" for job in jobs) else 0.0
-        return [job.describe(part if job.state == "running" else 0.0) for job in jobs]
+        steps = self._steps() if part else (0, 0)
+        return [job.describe(part, steps) if job.state == "running" else job.describe() for job in jobs]
 
     def busy(self):
         with self._lock:
@@ -192,13 +196,13 @@ class Queue(object):
             self._do(job)
 
 
-def make_queue(run, part=None, interrupt=None):
+def make_queue(run, part=None, interrupt=None, steps=None):
     """The line the engine uses: the app's server's when SERVER is set, else its own."""
     if SERVER:
-        made = ServerQueue(SERVER[0], SERVER[1], run, part, interrupt)
+        made = ServerQueue(SERVER[0], SERVER[1], run, part, interrupt, steps)
         made.start()  # the jobs left waiting by an engine that stopped are taken at once
         return made
-    return Queue(run, part, interrupt)
+    return Queue(run, part, interrupt, steps)
 
 
 class ServerQueue(object):
@@ -206,12 +210,13 @@ class ServerQueue(object):
     server one at a time and runs them; the jobs it holds are kept here, as Job objects the
     runs change, and their descriptions go to the server when asked and when they end."""
 
-    def __init__(self, address, key, run, part=None, interrupt=None):
-        # type: (str, str, Callable[[Job], None], Optional[Callable[[], float]], Optional[Callable[[], None]]) -> None
+    def __init__(self, address, key, run, part=None, interrupt=None, steps=None):
+        # type: (str, str, Callable[[Job], None], Optional[Callable[[], float]], Optional[Callable[[], None]], Optional[Callable[[], Tuple[int, int]]]) -> None
         self._address = address.rstrip("/") + "/nyxdiffusion"
         self._key = key
         self._run = run
         self._part = part or (lambda: 0.0)
+        self._steps = steps or (lambda: (0, 0))
         self._interrupt = interrupt or (lambda: None)
         self._lock = threading.Lock()
         self._held = []      # type: List[Job]  # taken and not ended, the oldest first
@@ -302,7 +307,8 @@ class ServerQueue(object):
         with self._lock:
             held = list(self._held)
         part = self._part() if any(job.state == "running" for job in held) else 0.0
-        return [job.describe(part if job.state == "running" else 0.0) for job in held]
+        steps = self._steps() if part else (0, 0)
+        return [job.describe(part, steps) if job.state == "running" else job.describe() for job in held]
 
     def stop(self, job_id, interrupt):
         # type: (str, bool) -> Optional[Dict[str, Any]]

@@ -380,7 +380,7 @@ class Works(object):
         self.downloads = civitai.Downloads(self.civitai, host.model_folders, refreshed=host.refresh_models)
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
-        self.queue = make_queue(self._run, host.progress, host.interrupt)
+        self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps)
         # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
         # engine on its own keeps them itself.
         if isinstance(self.queue, ServerQueue):
