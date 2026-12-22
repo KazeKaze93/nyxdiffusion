@@ -58,7 +58,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
       aria-label={t('The regions')}
       onPointerEnter={() => onPoint?.(true)}
       onPointerLeave={() => onPoint?.(false)}
-      className="flex flex-col gap-2 text-[13px] leading-snug"
+      className="flex flex-col gap-2 text-sm leading-snug"
     >
       <h2 className="text-sm font-semibold">{t('The regions')}</h2>
       {!check ? (

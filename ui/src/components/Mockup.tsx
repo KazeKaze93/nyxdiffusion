@@ -82,7 +82,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
             className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[900px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
           >
             <div className="flex items-center gap-2">
-              <Dialog.Title className="flex-1 text-[15px] font-bold">{t('Put on a mock-up')}</Dialog.Title>
+              <Dialog.Title className="flex-1 text-md font-bold">{t('Put on a mock-up')}</Dialog.Title>
               <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                 <X className="size-4" aria-hidden />
               </Dialog.Close>
@@ -102,7 +102,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
                   >
                     <img src={api.mockupThumbUrl(one.id)} alt="" className="aspect-[4/3] w-full rounded-[4px] object-cover" />
                     <span className="truncate">{one.name}</span>
-                    {one.from && <span className="truncate text-[11px] text-muted-foreground">{t('from')}{' '}{one.from}</span>}
+                    {one.from && <span className="truncate text-2xs text-muted-foreground">{t('from')}{' '}{one.from}</span>}
                   </button>
                 ))}
               </div>

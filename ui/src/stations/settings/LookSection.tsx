@@ -5,6 +5,7 @@ import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
 import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
 import { chooseMotion, storedMotion, type Motion } from '@/lib/motion'
+import { canScale, chooseScale, SCALES, storedScale, watchScale } from '@/lib/scale'
 import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, type Splash } from '@/lib/splash'
 import { cn } from '@/lib/utils'
 
@@ -117,6 +118,41 @@ function ThemeChoice() {
   )
 }
 
+/** How large everything on the page is: the desktop app's window zoomed. */
+function ScaleChoice() {
+  const [scale, setScale] = useState(storedScale)
+  useEffect(() => watchScale(() => setScale(storedScale())), [])
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-md font-semibold">{t('Interface size')}</h3>
+      {canScale() ? (
+        <>
+          <div role="radiogroup" aria-label={t('Interface size')} className="flex max-w-md flex-wrap gap-1">
+            {SCALES.map((percent) => (
+              <button
+                key={percent}
+                type="button"
+                role="radio"
+                aria-checked={scale === percent}
+                onClick={() => chooseScale(percent)}
+                className={cn(
+                  'h-8 rounded-md border px-3 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                  scale === percent ? 'border-foreground/60 bg-selected text-selected-foreground' : 'border-input text-muted-foreground hover:bg-accent hover:text-foreground',
+                )}
+              >
+                {percent}%
+              </button>
+            ))}
+          </div>
+          <p className="max-w-md text-xs text-muted-foreground">{t('Anywhere in the app: Ctrl + larger, Ctrl − smaller, Ctrl 0 back to 100%.')}</p>
+        </>
+      ) : (
+        <p className="max-w-md text-xs text-muted-foreground">{t('In a browser, use the browser’s zoom: Ctrl + and Ctrl −.')}</p>
+      )}
+    </section>
+  )
+}
+
 const MOTIONS: [Motion, string][] = [
   ['system', t('Like the system')],
   ['less', t('Less')],
@@ -208,6 +244,7 @@ export function LookSection() {
     <div className="flex flex-col gap-6">
       <LanguageChoice />
       <ThemeChoice />
+      <ScaleChoice />
       <MotionChoice />
       <StartChoice />
     </div>

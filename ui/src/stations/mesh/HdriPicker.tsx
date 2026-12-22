@@ -27,7 +27,7 @@ const thumb = (id: string) => `https://cdn.polyhaven.com/asset_img/thumbs/${enco
 
 export function PoweredBy() {
   return (
-    <a href={POLY_HAVEN} target="_blank" rel="noreferrer" className="text-[11px] text-muted-foreground underline-offset-2 hover:underline">
+    <a href={POLY_HAVEN} target="_blank" rel="noreferrer" className="text-2xs text-muted-foreground underline-offset-2 hover:underline">
       {t('Powered by Poly Haven')}</a>
   )
 }
@@ -128,7 +128,7 @@ export function HdriPicker({ onChoose }: { onChoose: (file: string) => void }) {
                     <span className="truncate">{item.name}</span>
                     <div className="flex gap-1">
                       {['1k', '2k'].map((size) => (
-                        <Button key={size} size="sm" variant={item.fetched.includes(size) ? 'secondary' : 'outline'} className="h-6 flex-1 px-1 text-[11px]"
+                        <Button key={size} size="sm" variant={item.fetched.includes(size) ? 'secondary' : 'outline'} className="h-6 flex-1 px-1 text-2xs"
                           disabled={coming(item.id, size)} onClick={() => void take(item, size)}
                           title={item.fetched.includes(size) ? t('Light the model with it') : t('Fetch it')}>
                           {coming(item.id, size) ? '…' : item.fetched.includes(size) ? t('Use {0}', size) : size}
@@ -141,7 +141,7 @@ export function HdriPicker({ onChoose }: { onChoose: (file: string) => void }) {
             )}
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-muted-foreground">{items && total > items.length ? t('The first {0} of {1}', items.length, total) : ''}</span>
+            <span className="text-2xs text-muted-foreground">{items && total > items.length ? t('The first {0} of {1}', items.length, total) : ''}</span>
             <PoweredBy />
           </div>
         </Popover.Content>

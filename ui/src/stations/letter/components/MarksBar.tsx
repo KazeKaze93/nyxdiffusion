@@ -165,8 +165,8 @@ export function MarksBar({
       >
         {groups.map(([group, list]) => (
           <div key={group} className="flex flex-col gap-1">
-            <div className="text-[11px] text-cl-muted">{group}</div>
-            <div className="flex flex-wrap gap-0.5 text-[16px] text-cl-text">{list.map((symbol) => markButton(symbol, 'h-[26px] w-[26px]'))}</div>
+            <div className="text-2xs text-cl-muted">{group}</div>
+            <div className="flex flex-wrap gap-0.5 text-md text-cl-text">{list.map((symbol) => markButton(symbol, 'h-[26px] w-[26px]'))}</div>
           </div>
         ))}
       </div>
@@ -191,7 +191,7 @@ export function MarksBar({
         A+
       </button>
       <span className="mx-0.5 h-4 w-px shrink-0 bg-cl-border" aria-hidden="true" />
-      <span className="flex items-center gap-0.5 text-[14px] text-cl-text">{recent.map((symbol) => markButton(symbol, 'h-6 w-6'))}</span>
+      <span className="flex items-center gap-0.5 text-sm text-cl-text">{recent.map((symbol) => markButton(symbol, 'h-6 w-6'))}</span>
       <button
         type="button"
         title={t('All marks')}

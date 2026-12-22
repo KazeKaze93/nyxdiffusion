@@ -78,7 +78,7 @@ export function TopBar() {
         />
       )}
       <div className="flex-1" />
-      <Tooltip content="Clear all marks">
+      <Tooltip content={t('Clear all marks')}>
         <Button size="icon-sm" variant="ghost" disabled={!past.length && !session} onClick={clearMarks}><Trash2 /></Button>
       </Tooltip>
       {session && session.history > 0 && (
@@ -123,11 +123,11 @@ export function VariantStrip() {
               onLoad={(event) => arrive(event.currentTarget, `variant:${session.session}:${variant.seed}`)}
               className="h-full w-auto"
             />
-            <span className="absolute left-1 top-1 rounded bg-background/85 px-1.5 text-[11px] tabular-nums">{variant.seed}</span>
+            <span className="absolute left-1 top-1 rounded bg-background/85 px-1.5 text-2xs tabular-nums">{variant.seed}</span>
             {variant.asymmetry !== null && (
               <span
                 className={cn(
-                  'absolute bottom-1 left-1 rounded px-1.5 text-[11px] font-medium tabular-nums',
+                  'absolute bottom-1 left-1 rounded px-1.5 text-2xs font-medium tabular-nums',
                   variant.asymmetry === bestShape ? 'bg-chosen text-black' : 'bg-background/85',
                 )}
                 title={t('How unlike the two eyes, or a copy and its fragment, are (0: alike). A hint, not a judge.')}
@@ -137,7 +137,7 @@ export function VariantStrip() {
             )}
             {variant.tips !== null && (
               <span
-                className={cn('absolute bottom-1 left-1 rounded px-1.5 text-[11px] font-medium', right ? 'bg-chosen text-black' : 'bg-warning text-black')}
+                className={cn('absolute bottom-1 left-1 rounded px-1.5 text-2xs font-medium', right ? 'bg-chosen text-black' : 'bg-warning text-black')}
                 title={t('Tips counted in the fixed area: a hint, not a judge')}
               >
                 {t('{0} {0|tip|tips}', variant.tips)}
@@ -155,7 +155,7 @@ export function VariantStrip() {
       {run.done && seed !== null && (
         <div className="flex shrink-0 flex-col justify-center gap-2 pl-2">
           <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Continue here')}</Button>
-          <p className="max-w-48 text-[11px] text-muted-foreground">{t('Continue fixing the chosen variant as the current picture.')}</p>
+          <p className="max-w-48 text-2xs text-muted-foreground">{t('Continue fixing the chosen variant as the current picture.')}</p>
         </div>
       )}
     </div>

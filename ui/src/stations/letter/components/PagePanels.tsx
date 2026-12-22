@@ -173,7 +173,7 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
         </div>
       )}
       <span
-        className={`pointer-events-none absolute left-1 top-1 rounded px-1.5 text-[11px] leading-5 ${
+        className={`pointer-events-none absolute left-1 top-1 rounded px-1.5 text-2xs leading-5 ${
           soft ? 'bg-cl-warning text-cl-bg' : 'bg-cl-bg/80 text-cl-text'
         }`}
         title={soft ? t('Each source pixel becomes {0} panel pixels: the panel will look soft. Zoom out or use a larger image.', upscale?.toFixed(2)) : undefined}

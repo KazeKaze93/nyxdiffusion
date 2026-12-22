@@ -393,7 +393,7 @@ function Filming({ picture }: { picture: Picture }) {
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Move')}</h3>
           <ToggleGroup value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} className="flex-wrap" />
-          <p className="text-[11px] leading-snug text-muted-foreground">{MOVES.find((one) => one.value === motion.move)?.hint}</p>
+          <p className="text-2xs leading-snug text-muted-foreground">{MOVES.find((one) => one.value === motion.move)?.hint}</p>
         </section>
         {drawing && (
           <section aria-label={t('Paint')} className="flex flex-col gap-2">
@@ -411,19 +411,19 @@ function Filming({ picture }: { picture: Picture }) {
             </div>
             <SwitchField label={t('Show the strokes')} checked={brush.shown} onChange={(value) => setBrush({ shown: value })} />
             {painting && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Draw on the picture where it moves, the way it moves: along a river, across the clouds, down the hair. What is not painted stays still.')}</p>
             )}
             {lights && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Paint where the light or water is, the way it goes. With nothing painted, it is over the whole picture.')}</p>
             )}
             {moving && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.')}</p>
             )}
             {looking && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Paint over both eyes, a little past the lids.')}</p>
             )}
           </section>
@@ -466,7 +466,7 @@ function Filming({ picture }: { picture: Picture }) {
           <ToggleGroup value={motion.light} onValueChange={(light) => setMotion({ light })} items={LIGHTS} className="flex-wrap" />
           {lights && (
             <>
-              <p className="text-[11px] leading-snug text-muted-foreground">{LIGHTS.find((one) => one.value === motion.light)?.hint}</p>
+              <p className="text-2xs leading-snug text-muted-foreground">{LIGHTS.find((one) => one.value === motion.light)?.hint}</p>
               <SliderField label={t('Strength of the light')} value={motion.glow} min={0} max={100} step={1} onChange={(glow) => setMotion({ glow })} />
             </>
           )}
@@ -476,7 +476,7 @@ function Filming({ picture }: { picture: Picture }) {
           <ToggleGroup value={motion.part} onValueChange={(part) => setMotion({ part })} items={PARTS} className="flex-wrap" />
           {moving && (
             <>
-              <p className="text-[11px] leading-snug text-muted-foreground">{PARTS.find((one) => one.value === motion.part)?.hint}</p>
+              <p className="text-2xs leading-snug text-muted-foreground">{PARTS.find((one) => one.value === motion.part)?.hint}</p>
               <SliderField label={t('How much it moves')} value={motion.swing} min={0} max={100} step={1} onChange={(swing) => setMotion({ swing })} />
             </>
           )}
@@ -488,10 +488,10 @@ function Filming({ picture }: { picture: Picture }) {
             setMade((was) => ({ closed: false, aside: false, ...was, [which]: true }))
           }} />
         {error && !unmade && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-2xs leading-snug text-muted-foreground">
           {t('The video loops: its last frame leads into its first. The preview is smaller and slower; Keep saves a full-size MP4.')}</p>
         {byDepth && (
-          <p className="text-[11px] leading-snug text-muted-foreground">
+          <p className="text-2xs leading-snug text-muted-foreground">
             {t('The depth is worked out once by the depth reader and kept; what a near part uncovers is filled from what lies around it.')}</p>
         )}
       </aside>
@@ -567,19 +567,19 @@ function EyesSection({ motion, setMotion, made, eyeless, spot, keep, box, size }
       <SwitchField label={t('Blink')} checked={motion.blink} onChange={(blink) => setMotion({ blink })} />
       <SwitchField label={t('Look aside')} checked={motion.glance} onChange={(glance) => setMotion({ glance })} />
       {wanted.length > 0 && (
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-2xs leading-snug text-muted-foreground">
           {t('The model repaints the eyes once, closed or looking aside, and the video shows that now and then. Pick the variant that matches the face best.')}</p>
       )}
       {wanted.map((one) => (
         <div key={one.which} className="flex flex-col gap-1.5">
-          {made?.[one.which] && <p className="text-[11px] text-muted-foreground">{one.ready}</p>}
+          {made?.[one.which] && <p className="text-2xs text-muted-foreground">{one.ready}</p>}
           <Button size="sm" variant={made?.[one.which] ? 'outline' : 'default'} disabled={eyeless || running || made === null}
             onClick={() => void make(one.which, one.prompt)}>
             {made?.[one.which] ? one.again : one.make}</Button>
           {asked?.which === one.which && job && (
             <>
-              {running && <p role="status" className="text-[11px] text-muted-foreground">{t('Repainting the eyes: {0} of {1}', String(job.done), String(job.total))}</p>}
-              {job.state === 'failed' && <p role="alert" className="text-[11px] text-destructive">{job.error}</p>}
+              {running && <p role="status" className="text-2xs text-muted-foreground">{t('Repainting the eyes: {0} of {1}', String(job.done), String(job.total))}</p>}
+              {job.state === 'failed' && <p role="alert" className="text-2xs text-destructive">{job.error}</p>}
               {job.pictures.length > 0 && (
                 <div className="grid grid-cols-2 gap-1">
                   {job.pictures.map((id, index) => (

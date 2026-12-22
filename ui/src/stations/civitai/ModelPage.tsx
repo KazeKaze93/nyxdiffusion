@@ -85,7 +85,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
       {model.tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {model.tags.slice(0, 8).map((tag) => (
-            <span key={tag} className="flex h-6 items-center rounded-md bg-secondary px-2 text-[11px] text-muted-foreground">
+            <span key={tag} className="flex h-6 items-center rounded-md bg-secondary px-2 text-2xs text-muted-foreground">
               {tag}
             </span>
           ))}
@@ -144,7 +144,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 className={cn(BORDERED, 'w-auto')}
               >
                 {t('Use these settings')}</button>
-              <span className="text-[11px] text-muted-foreground">{t('opens Generate with the prompt and settings filled in')}</span>
+              <span className="text-2xs text-muted-foreground">{t('opens Generate with the prompt and settings filled in')}</span>
             </div>
           </div>
         </div>
@@ -163,7 +163,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                   void navigator.clipboard?.writeText(word).catch(() => undefined)
                   useStore.setState({ error: '', notice: t('Copied.'), noticeUndo: null })
                 }}
-                className="flex h-6 max-w-full items-center truncate rounded-md border border-input px-2 text-[11px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="flex h-6 max-w-full items-center truncate rounded-md border border-input px-2 text-2xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 {word}
               </button>
@@ -263,10 +263,10 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
       </div>
       {!version.kind ? (
-        <span className="text-[11px] text-muted-foreground">{t('NyxDiffusion downloads checkpoints, LoRAs and embeddings only.')}</span>
+        <span className="text-2xs text-muted-foreground">{t('NyxDiffusion downloads checkpoints, LoRAs and embeddings only.')}</span>
       ) : there ? (
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
             {t('already in')}{' '}{KIND_OF[there.kind]}/{there.folder ? `${there.folder}/` : ''}
           </span>
           <button type="button" disabled className={cn(BORDERED, 'h-[26px] w-auto')}>
@@ -274,19 +274,19 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
         </div>
       ) : !file.safe ? (
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-[11px] text-destructive">{t('Civitai’s scan did not pass')}</span>
+          <span className="min-w-0 flex-1 text-2xs text-destructive">{t('Civitai’s scan did not pass')}</span>
           <button type="button" disabled className={cn(BORDERED, 'h-[26px] w-auto')}>
             {t('Not offered')}</button>
         </div>
       ) : (
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{[file.format, scan].filter(Boolean).join(' · ')}</span>
+          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{[file.format, scan].filter(Boolean).join(' · ')}</span>
           <input
             aria-label={t('Subfolder')}
             placeholder={t('Subfolder')}
             value={folder}
             onChange={(event) => setFolder(event.target.value)}
-            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-[11px] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
           />
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (

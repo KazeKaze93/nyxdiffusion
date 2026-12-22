@@ -113,7 +113,7 @@ function Pane({
   )
 }
 
-const TAG = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-[11px]'
+const TAG = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-2xs'
 
 /** The tools of Fix by the names its bar gives them. */
 const TOOLS: Record<string, string> = { anatomy: t('Anatomy'), text: t('Text'), repaint: t('Repaint'), extend: t('Extend'), redraw: t('Redraw'), instruct: t('Change'), relight: t('Relight'), frame: t('Frame'), edit: t('Another program'), addon_tool: t('Add-on') }
@@ -257,7 +257,7 @@ function VersionMenu({
                   setOpen(false)
                   onChoose(version.id)
                 }}
-                className="flex h-[52px] w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:bg-transparent"
+                className="flex h-[52px] w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:bg-transparent"
               >
                 <span className="flex w-4 shrink-0 justify-center">{version.id === chosen && <Check className="size-3.5" strokeWidth={3} aria-hidden />}</span>
                 <img src={api.imageUrl(version.id, 'thumb')} alt="" draggable={false} className="h-[50px] w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />
@@ -379,7 +379,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
     </div>
   )
   return (
-    <div className="flex flex-col gap-3 text-[13px] leading-snug">
+    <div className="flex flex-col gap-3 text-sm leading-snug">
       <h2 className="text-sm font-semibold">{t('How it was made')}</h2>
       {words && block(t('Prompt'), <p className="whitespace-pre-wrap break-words">{words}</p>)}
       {cards.length > 0 &&
@@ -409,7 +409,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
                 </li>
               ))}
             </ul>
-            {params.own?.prompt && <p className="break-words text-[11px] text-muted-foreground">{t('Its prompt as written:')}{' '}{params.own.prompt}</p>}
+            {params.own?.prompt && <p className="break-words text-2xs text-muted-foreground">{t('Its prompt as written:')}{' '}{params.own.prompt}</p>}
           </>,
         )}
       {settings && block(t('Settings'), <p className="tabular-nums">{settings}</p>)}
@@ -441,7 +441,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
   )
 }
 
-const ROW = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+const ROW = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** `Use as a card's picture`: a picture made with cards shown on a card's tile in Compose. With
  * one card it acts at once; with several, the user says which one. */
@@ -995,11 +995,11 @@ export function Viewer() {
           <Eye className="size-4" aria-hidden />
         </button>
       )}
-      <div data-panel hidden={hidden} className={cn('relative shrink-0 text-[13px]', !hidden && 'flex', paired ? 'h-10 bg-card' : 'h-16 bg-canvas')}>
+      <div data-panel hidden={hidden} className={cn('relative shrink-0 text-sm', !hidden && 'flex', paired ? 'h-10 bg-card' : 'h-16 bg-canvas')}>
         {before ? (
           <>
             <div ref={choosingInside} className="flex min-w-0 flex-1 items-center gap-2 border-r px-3">
-              <span className="shrink-0 text-[11px] text-muted-foreground">{t('Before')}</span>
+              <span className="shrink-0 text-2xs text-muted-foreground">{t('Before')}</span>
               <VersionMenu list={list} names={names} shown={id} chosen={before} open={choosing} setOpen={setChoosing} onChoose={chooseBefore} />
               <span role="group" aria-label={t('How the two are shown')} className="flex shrink-0 items-center gap-1">
                 <span className="flex rounded-md border border-input p-0.5">

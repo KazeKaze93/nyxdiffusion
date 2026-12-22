@@ -84,11 +84,11 @@ export function jobLine(job: Job, jobs?: Job[]) {
   // A job that says what it does in words (Adjust's look on every picture) is named by them.
   // A run of card pictures says which card it is on, and how long is left once 3 are made.
   if (job.kind === 'card_pictures') {
-    if (job.state === 'paused') return t('{0}: paused at {1} of {2} · goes on after the generation', job.label || 'Card pictures', job.done, job.total)
+    if (job.state === 'paused') return t('{0}: paused at {1} of {2} · goes on after the generation', job.label || t('Style previews'), job.done, job.total)
     if (job.current) {
       const card = [job.currentCategory && cardCategoryWord(job.currentCategory), job.current].filter(Boolean).join(' · ')
       const left = job.done >= 3 && job.each ? t(' · about {0} left', roughly(job.each * (job.total - job.done))) : ''
-      return t('{0}: {1} of {2} · {3}{4}', job.label || 'Card pictures', Math.min(job.done + 1, job.total), job.total, card, left)
+      return t('{0}: {1} of {2} · {3}{4}', job.label || t('Style previews'), Math.min(job.done + 1, job.total), job.total, card, left)
     }
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
@@ -135,11 +135,11 @@ export function TopBar() {
   const hint = tool?.hint ?? own.hint
   return (
     <header className="relative flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b bg-card px-4">
-      <h1 className="shrink-0 text-md font-semibold">{own.label}</h1>
+      <h1 className="shrink-0 text-lg font-semibold">{own.label}</h1>
       {tool && (
         <>
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-faint" />
-          <span className="shrink-0 text-md font-semibold">{tool.label}</span>
+          <span className="shrink-0 text-lg font-semibold">{tool.label}</span>
         </>
       )}
       <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground" title={hint}>
@@ -215,7 +215,7 @@ export function Message() {
     <div
       role={wrong ? 'alert' : 'status'}
       className={cn(
-        'absolute bottom-2 left-1/2 z-40 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-[13px] leading-snug shadow-lg',
+        'absolute bottom-2 left-1/2 z-40 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg',
         // A notice fades in; an error is there at once, to be read.
         wrong ? 'border-destructive' : 'nx-show border-input',
       )}
@@ -251,7 +251,7 @@ export function Message() {
   )
 }
 
-const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** The size a picture is enlarged to: as the hosts work it out, to whole eights. */
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
@@ -385,7 +385,7 @@ function Finishing({ waiting }: { waiting: number }) {
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {t('Upscaler')}<Select
                   label={t('Upscaler')}
-                  className="h-8 bg-background px-2 text-[13px] text-foreground"
+                  className="h-8 bg-background px-2 text-sm text-foreground"
                   value={finish.upscaler}
                   placeholder={t('The engine\'s own')}
                   options={upscalers}
@@ -408,47 +408,47 @@ function Finishing({ waiting }: { waiting: number }) {
           {!becomes && going.length > 0 && <p className="text-xs text-muted-foreground">{t('The picked pictures are of several sizes: each is enlarged by this much.')}</p>}
           <Hinted hint={{ name: t('Enlarge only'), value: only ? 'on' : 'off', entry: { summary: ENLARGE_ONLY, source: 'named' } }}>
             <div className="flex items-start justify-between gap-3">
-              <label htmlFor="finish-enlarge-only" className="min-w-0 text-[13px]">
+              <label htmlFor="finish-enlarge-only" className="min-w-0 text-sm">
                 <span className="font-medium">{t('Enlarge only')}</span>
-                <span className="block text-[11px] leading-snug text-muted-foreground">{ENLARGE_ONLY_SHORT}</span>
+                <span className="block text-2xs leading-snug text-muted-foreground">{ENLARGE_ONLY_SHORT}</span>
               </label>
               <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
             </div>
           </Hinted>
           <Hinted hint={{ name: t('Tiled Hires fix'), value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
             <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
-              <label htmlFor="finish-tiles" className="min-w-0 text-[13px]">
+              <label htmlFor="finish-tiles" className="min-w-0 text-sm">
                 <span className="font-medium">{t('Tiled Hires fix')}</span>
-                <span className="block text-[11px] leading-snug text-muted-foreground">{IN_TILES_SHORT}</span>
+                <span className="block text-2xs leading-snug text-muted-foreground">{IN_TILES_SHORT}</span>
               </label>
               <Switch id="finish-tiles" className="mt-0.5" disabled={only} checked={!!finish.tiles} onCheckedChange={(checked) => setFinish({ tiles: checked })} />
             </div>
           </Hinted>
           {only ? (
             <>
-              <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>
+              <p className="-mt-1 text-2xs text-muted-foreground">{IDLE_LINE}</p>
               {/* Not a plain enlargement then: said where it is chosen. */}
               {Array.isArray(details) && (
-                <p className="-mt-1 text-[11px] leading-snug text-warning">{t('Details still run: they may change {0}.', details.map(detailerName).join(', '))}</p>
+                <p className="-mt-1 text-2xs leading-snug text-warning">{t('Details still run: they may change {0}.', details.map(detailerName).join(', '))}</p>
               )}
             </>
           ) : (
             <>
-              {onePiece && <p className="-mt-1 text-[11px] text-muted-foreground">{t('The finished picture is one piece: nothing changes.')}</p>}
-              {finish.tiles && plainLine && <p className="-mt-1 text-[11px] leading-snug text-warning">{plainLine}</p>}
+              {onePiece && <p className="-mt-1 text-2xs text-muted-foreground">{t('The finished picture is one piece: nothing changes.')}</p>}
+              {finish.tiles && plainLine && <p className="-mt-1 text-2xs leading-snug text-warning">{plainLine}</p>}
             </>
           )}
           {detail.length > 0 && (
             <>
               <hr className="border-border" />
               <Hinted className="flex items-center justify-between gap-3" hint={{ name: t('Details'), value: finish.detail ? 'on' : 'off', entry: fields?.details }}>
-                <label htmlFor="finish-details" className="min-w-0 text-[13px]">
+                <label htmlFor="finish-details" className="min-w-0 text-sm">
                   <span className="font-medium">{t('Details')}</span>
                   <span className="ml-2 text-xs text-muted-foreground">{t('repair parts, face and hands after enlarging')}</span>
                 </label>
                 <Switch id="finish-details" checked={finish.detail} onCheckedChange={(checked) => setFinish({ detail: checked })} />
               </Hinted>
-              <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-x-2 gap-y-1.5 text-[13px]">
+              <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-x-2 gap-y-1.5 text-sm">
                 <span className="text-xs text-muted-foreground">{t('Step')}</span>
                 <Hinted className="text-xs text-muted-foreground" hint={{ name: t('Confidence'), entry: fields?.confidence }}>
                   {t('Confidence')}</Hinted>
@@ -493,7 +493,7 @@ function Finishing({ waiting }: { waiting: number }) {
             <>
               <hr className="border-border" />
               <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
-                <label htmlFor="finish-pose" className="min-w-0 text-[13px]">
+                <label htmlFor="finish-pose" className="min-w-0 text-sm">
                   <span className="font-medium">{t('Keep the pose')}</span>
                   <span className="block text-xs leading-snug text-muted-foreground">
                     {t('A picture made with a Pose reference or a pose ControlNet is redrawn with that pose followed again. Slower.')}</span>
@@ -583,8 +583,8 @@ function FolderFinish() {
           className="z-40 flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-lg border bg-card p-3.5 shadow-lg outline-none"
         >
           <div>
-            <h3 className="text-[13px] font-bold">{t('Hires fix a folder')}</h3>
-            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            <h3 className="text-sm font-bold">{t('Hires fix a folder')}</h3>
+            <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
               {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the prompt stored in its file.')}</p>
           </div>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -595,10 +595,10 @@ function FolderFinish() {
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}
             />
-            <span className="text-[11px]">{t('Type or paste its path: the browser cannot provide it.')}</span>
+            <span className="text-2xs">{t('Type or paste its path: the browser cannot provide it.')}</span>
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Prompt for pictures with no prompt')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder="optional" value={words} onChange={(event) => setWords(event.target.value)} />
+            {t('Prompt for pictures with no prompt')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder={t('optional')} value={words} onChange={(event) => setWords(event.target.value)} />
           </label>
           <div className="flex justify-end gap-2">
             <Popover.Close asChild>
@@ -720,7 +720,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
         <p className="text-xs tabular-nums text-muted-foreground">
           {saved ? (
             // A kept comic page has no seed: its name, and what it is.
-            t('{0} · comic page', picture.params.imported || 'comic page')
+            t('{0} · comic page', picture.params.imported || t('comic page'))
           ) : (
             <>
               {t('seed')}{' '}{seed} · {picture.relettering ? t('{0} · lettering to put back', picture.adjusted ? 'adjusted' : state) : state}

@@ -590,7 +590,7 @@ export function RepaintStation() {
                   <img src={api.referenceUrl(card.id, 'thumb')} alt="" className="size-full object-cover" />
                 </button>
               ))}
-              <button type="button" onClick={() => upload.current?.click()} className={cn(QUIET, 'aspect-square px-1 text-[11px]')}>
+              <button type="button" onClick={() => upload.current?.click()} className={cn(QUIET, 'aspect-square px-1 text-2xs')}>
                 {t('Add…')}</button>
             </div>
             <input
@@ -775,7 +775,7 @@ export function RepaintStation() {
         )}
         <label className="flex cursor-pointer items-start justify-between gap-3">
           <span className="flex min-w-0 flex-col">
-            <span className="text-[13px]">{t('Soft edges')}</span>
+            <span className="text-sm">{t('Soft edges')}</span>
             <span className="text-xs leading-snug text-muted-foreground">{t('The spot fades into the picture over a wide edge. For skin and sky.')}</span>
           </span>
           <Switch className="mt-0.5" checked={switches.soft} onCheckedChange={(value) => setSwitch('soft', value)} />
@@ -783,7 +783,7 @@ export function RepaintStation() {
         {inpaintModel && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
-              <span className="text-[13px]">{t('Fit what is around')}</span>
+              <span className="text-sm">{t('Fit what is around')}</span>
               <span className="break-words text-xs leading-snug text-muted-foreground">
                 {t('Uses')}{' '}{inpaintModel}{t('. A new thing is drawn whole and sits on the surface.')}</span>
             </span>
@@ -805,7 +805,7 @@ export function RepaintStation() {
         </div>
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
@@ -828,7 +828,7 @@ export function RepaintStation() {
               {take ? t('Remove it') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
             </Button>
           </div>
-          <p className="text-[11px] leading-snug text-muted-foreground">
+          <p className="text-2xs leading-snug text-muted-foreground">
             {take
               ? spot.length === 0 && !mask
                 ? t('Paint over the thing to take away, a little beyond its edge.')

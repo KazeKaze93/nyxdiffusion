@@ -157,7 +157,7 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
     >
       <Icon className="size-3.5 shrink-0" aria-hidden />
       <b className="min-w-0 truncate font-semibold">{part.name}</b>
-      <span className="shrink-0 text-[11px] text-muted-foreground">{KIND_NAMES[part.mask.kind]}</span>
+      <span className="shrink-0 text-2xs text-muted-foreground">{KIND_NAMES[part.mask.kind]}</span>
       <span className="ml-auto flex shrink-0 items-center">
         <button
           type="button"
@@ -327,11 +327,11 @@ function PartCard({ part, size }: { part: Part; size: { width: number; height: n
         ) : (
           <>
             <b className="min-w-0 truncate text-xs">{part.name}</b>
-            <span className="shrink-0 text-[11px] text-muted-foreground">
+            <span className="shrink-0 text-2xs text-muted-foreground">
               · {KIND_NAMES[part.mask.kind]}
               {coverage !== null && t(' · {0}% of the picture', Math.round(coverage * 100))}
             </span>
-            <button type="button" className={cn(LINK, 'ml-auto shrink-0 text-[11px]')} onClick={() => setRenaming(true)}>
+            <button type="button" className={cn(LINK, 'ml-auto shrink-0 text-2xs')} onClick={() => setRenaming(true)}>
               {t('Rename')}</button>
           </>
         )}
@@ -405,7 +405,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
 
   return (
     <section className="flex flex-col gap-2 border-t pb-2.5 pt-2">
-      <div className="flex h-[22px] items-center gap-1.5 text-[13px] font-semibold">
+      <div className="flex h-[22px] items-center gap-1.5 text-sm font-semibold">
         <button
           type="button"
           aria-expanded={open}
@@ -414,11 +414,11 @@ export function Parts({ size }: { size: { width: number; height: number } | null
         >
           <Chevron className="size-3.5" aria-hidden />
           {t('Parts')}</button>
-        <span className="text-[11px] font-normal text-muted-foreground">
+        <span className="text-2xs font-normal text-muted-foreground">
           {parts.length} {' '}{t('of')}{' '}{MAX_PARTS}
         </span>
         <span className="ml-auto flex items-center gap-2 font-normal">
-          {parts.length > 0 && <i className="size-1.5 rounded-full bg-foreground" title="changed" />}
+          {parts.length > 0 && <i className="size-1.5 rounded-full bg-foreground" title={t('changed')} />}
           <button
             type="button"
             className={ICON_BUTTON}
@@ -435,7 +435,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
           {parts.length > 0 && (
             <button
               type="button"
-              className={cn(LINK, 'text-[11px]')}
+              className={cn(LINK, 'text-2xs')}
               onClick={() => {
                 const state = useAdjust.getState()
                 state.apply({ ...state.stack, parts: [] })
@@ -539,7 +539,7 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
         <button type="button" className={LINK} onClick={onClear}>
           {t('Clear')}</button>
       </div>
-      <span className="text-[11px] text-muted-foreground">{t('Keys: B brush, E erase, [ ] size, M show mask, Ctrl+Z undo stroke.')}</span>
+      <span className="text-2xs text-muted-foreground">{t('Keys: B brush, E erase, [ ] size, M show mask, Ctrl+Z undo stroke.')}</span>
     </div>
   )
 }

@@ -170,7 +170,7 @@ export function listSize(name: string, lists: Record<string, number>): number | 
  * page has not had them. */
 export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): TokenLine {
   const missing = (name: string) => ({
-    text: t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder'),
+    text: t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? t('the .txt lists') : `${name}.txt`, folder || t('the wildcards folder')),
     skipped: true,
   })
   const line = (text: string) => ({ text, skipped: false })

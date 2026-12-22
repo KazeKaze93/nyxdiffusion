@@ -122,7 +122,7 @@ export function Histogram() {
         <Knob at={midOf(level)} shade="grey" label={t('Midtones: {0}', words.gamma?.summary ?? '')} onPointerDown={start('mid')} />
         <Knob at={level.white} shade="white" label={t('White: {0}', words.white?.summary ?? '')} onPointerDown={start('white')} />
       </div>
-      <p className="text-[11px] tabular-nums text-muted-foreground">
+      <p className="text-2xs tabular-nums text-muted-foreground">
         {t('In')}{' '}{level.black} · {level.gamma.toFixed(2)} · {level.white}
       </p>
     </div>

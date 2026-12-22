@@ -56,7 +56,7 @@ const CHIP =
 const CHIP_ON = 'border-foreground/60 bg-secondary font-semibold text-foreground'
 const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** The ways to split, by Regional Prompter's own names. Columns and rows are one layout, `bands`, either way round. */
 const KINDS: { layout: RegionLayout; across?: boolean; label: string; Icon: typeof Columns2 }[] = [
@@ -198,7 +198,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
             setRegions(newRegions())
             onOpen()
           }}
-          className="-mx-1 flex min-h-[26px] items-center rounded px-1 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none"
+          className="-mx-1 flex min-h-[26px] items-center rounded px-1 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none"
         >
           <span className="font-medium">{t('Regional Prompter')}</span>{' '}
           <span className="ml-1.5 text-muted-foreground">{t('off')}</span>
@@ -225,7 +225,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
         >
           {!open && <SplitPicture regions={regions} />}
           <span className="flex min-w-0 flex-col">
-            <span className="truncate text-[13px] font-semibold tabular-nums">{splitLine(regions)}</span>
+            <span className="truncate text-sm font-semibold tabular-nums">{splitLine(regions)}</span>
             {/* One line while the editor is open: the prompts are there. */}
             {!open && <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
               {regions.prompts.map((words, index) => (
@@ -635,7 +635,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
       <span className="absolute left-[10px] top-[10px]">
         <Badge index={index} />
       </span>
-      <span className="line-clamp-6 max-h-full overflow-hidden px-6 text-center text-[13px] leading-snug text-foreground/55">{text}</span>
+      <span className="line-clamp-6 max-h-full overflow-hidden px-6 text-center text-sm leading-snug text-foreground/55">{text}</span>
     </button>
   )
 
@@ -935,7 +935,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: regionColor(index) }} />
                     <div className="flex items-center gap-2">
                       <Badge index={index} />
-                      <span className="text-[13px] font-bold">{names[index]}</span>
+                      <span className="text-sm font-bold">{names[index]}</span>
                       <span className="text-xs tabular-nums text-muted-foreground">{partShares[index] ?? 0}%</span>
                     </div>
                     <Hinted hint={{ name: t('{0}: its prompt', names[index]), entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>

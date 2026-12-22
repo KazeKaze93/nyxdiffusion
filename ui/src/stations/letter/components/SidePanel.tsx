@@ -217,7 +217,7 @@ function AreasPanel() {
           onCommit={() => undefined}
         />
       )}
-      {picked === null && <p className="text-[11px] leading-snug text-cl-muted">{TOOL_HINTS[tool]}</p>}
+      {picked === null && <p className="text-2xs leading-snug text-cl-muted">{TOOL_HINTS[tool]}</p>}
       {regions.map((region, index) =>
         region.id !== picked ? (
           <div key={region.id} className="flex items-center gap-1">
@@ -228,8 +228,8 @@ function AreasPanel() {
             >
               <span className={`h-2.5 w-2.5 shrink-0 rounded-sm ${region.kind === 'keepout' ? 'bg-cl-danger' : 'bg-cl-hand'}`} aria-hidden="true" />
               <span className="shrink-0 text-xs font-medium text-cl-text">{t('Area')}{' '}{index + 1}</span>
-              <span className="shrink-0 text-[11px] text-cl-muted">{kindLabel(region.kind).toLowerCase()}</span>
-              <span className="min-w-0 flex-1 truncate text-[11px] text-cl-muted">
+              <span className="shrink-0 text-2xs text-cl-muted">{kindLabel(region.kind).toLowerCase()}</span>
+              <span className="min-w-0 flex-1 truncate text-2xs text-cl-muted">
                 {LOOKS[region.kind]
                   ? (LOOKS[region.kind]?.find((look) => look.value === (region.look ?? firstLook(region.kind)))?.label ?? '—')
                   : !textless(region) && region.text.trim()
@@ -355,7 +355,7 @@ function AreasPanel() {
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="mt-1 text-[13px] font-semibold text-cl-text">{title}</div>
+      <div className="mt-1 text-sm font-semibold text-cl-text">{title}</div>
       {children}
     </div>
   )
@@ -546,7 +546,7 @@ export function SidePanel() {
               areas.current.text = element
             }}
           />
-          <p className="mt-1 text-[11px] leading-snug text-cl-muted">
+          <p className="mt-1 text-2xs leading-snug text-cl-muted">
             <code>|</code> {' '}{t('starts a new line inside a bubble.')}{' '}<code>[6]</code> {' '}{t('at the start of a line sets the largest font for that bubble, % of image height.')}</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -601,7 +601,7 @@ export function SidePanel() {
           'caption',
           <>
             {drawn && (
-              <p className="text-[11px] leading-snug text-cl-muted">{t('In a bubble, the caption uses the bubble text outline (Bubbles › More).')}</p>
+              <p className="text-2xs leading-snug text-cl-muted">{t('In a bubble, the caption uses the bubble text outline (Bubbles › More).')}</p>
             )}
             <Sliders specs={CAPTION} />
             {drawn && settings.caption_tail === 'custom' && <Sliders specs={[TAIL_ANGLE]} />}
@@ -688,7 +688,7 @@ export function SidePanel() {
               <circle cx="10.5" cy="10.5" r="0.6" />
             </Icon>
             {t('Try another')}</Button>
-          <span className="text-right text-[11px] text-cl-muted">#{Number(settings.seed) || 0}</span>
+          <span className="text-right text-2xs text-cl-muted">#{Number(settings.seed) || 0}</span>
         </div>
         <div className="flex items-center justify-between gap-2">
           <Button onClick={() => resetLook(keepFonts)}>{t('Reset the look')}</Button>
@@ -700,7 +700,7 @@ export function SidePanel() {
         <Section id="cl-auto" title={t('Automatic mode')} summary={auto ? t('on') : t('off')} open={open.auto} onToggle={fold('auto')}>
           <div>
             <Toggle id="cl-auto-toggle" checked={auto} onChange={setAuto} label={t('Add lettering to each new picture as it is made')} />
-            <p className="mt-1 text-[11px] leading-snug text-cl-muted">
+            <p className="mt-1 text-2xs leading-snug text-cl-muted">
               {t('Uses the three texts above and this look for each generated image.')}</p>
           </div>
         </Section>

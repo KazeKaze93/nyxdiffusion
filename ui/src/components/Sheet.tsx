@@ -3,7 +3,7 @@ import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, Undo2, X } fro
 
 import { api } from '@/api'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
-import { active, jobLine } from '@/components/Shell'
+import { active, DISABLED, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
@@ -17,7 +17,8 @@ import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
-import { batchBlock, clearable, hiddenInUse, sendable, useStore, type TileSize } from '@/store'
+import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
 import { alongside } from '@/lib/sizes'
 import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
@@ -46,7 +47,7 @@ function EarlyField() {
         <span className="flex min-h-[26px] items-center gap-2">
           <Switch id={id} checked={early} onCheckedChange={setEarly} />
           {early && !can && (
-            <span className="text-[11px] leading-snug text-muted-foreground">
+            <span className="text-2xs leading-snug text-muted-foreground">
               {deepCache ? t('Not with DeepCache') : t('Not with this sampler')}{t(': its pictures are made whole at once.')}</span>
           )}
         </span>
@@ -66,7 +67,7 @@ function BatchField() {
 function BatchNote() {
   const why = useStore(batchBlock)
   if (!why) return null
-  return <p className="-mt-1 text-[11px] leading-snug text-muted-foreground">{why}</p>
+  return <p className="-mt-1 text-2xs leading-snug text-muted-foreground">{why}</p>
 }
 
 /** A transparent background from the start (LayerDiffuse on SDXL), where its files are on disk. */
@@ -170,16 +171,16 @@ function TurboField() {
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
             <Switch id={id} checked={turbo} onCheckedChange={setTurbo} />
-            {turbo && note && <span className="text-[11px] leading-snug text-muted-foreground">{note}</span>}
+            {turbo && note && <span className="text-2xs leading-snug text-muted-foreground">{note}</span>}
           </span>
         ) : (
           <span className="flex min-h-[26px] flex-wrap items-center gap-2">
             <Button id={id} variant="outline" size="sm" onClick={install} disabled={installing}>
               {installing ? t('Installing…') : t('Install turbo')}
             </Button>
-            <span className="text-[11px] leading-snug text-muted-foreground">
+            <span className="text-2xs leading-snug text-muted-foreground">
               {t('Downloads')}{' '}{state.download} {' '}{t('once (')}{state.disk} {' '}{t('on disk).')}</span>
-            {error && <span className="text-[11px] leading-snug text-destructive">{error}</span>}
+            {error && <span className="text-2xs leading-snug text-destructive">{error}</span>}
           </span>
         )
       }
@@ -207,7 +208,7 @@ function GgufNote() {
   }
   const named = waiting.length === 1 ? waiting[0] : t('{0} GGUF models', waiting.length)
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px] leading-snug text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-2 text-2xs leading-snug text-muted-foreground">
       <span className="min-w-0 flex-1" title={waiting.join(', ')}>
         {gguf.can
           ? t('{0} can be used once the GGUF loader is installed.', named)
@@ -581,7 +582,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
                   type="button"
                   aria-expanded={!shut(group)}
                   onClick={() => fold(group)}
-                  className="flex h-7 w-full items-center gap-2 rounded-md text-left text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="flex h-7 w-full items-center gap-2 rounded-md text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
                   {GROUP_NAMES[group]}
                   <ChevronDown className={cn('ml-auto size-4 text-muted-foreground', shut(group) && '-rotate-90')} aria-hidden />
@@ -854,7 +855,7 @@ function naming(sheet: SheetData): { what: string; more: string } {
   const matrix = first?.params.matrix
   if (matrix) return { what: `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`, more: t('from Compare · seed {0}', String(first.params.seed ?? '')) }
   if (first?.parent) return { what: t('Like seed {0}', String(first.params.seed ?? '')), more: '' }
-  if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || 'a picture'), more: '' }
+  if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || t('a picture')), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
   const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''
   return own.trim() ? { what: own, more: '' } : { what: '', more: t('no prompt of your own') }
@@ -933,8 +934,8 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
       onBlur={() => setCursor('')}
     >
       <header className="flex h-7 items-center gap-3" title={prompt || undefined}>
-        <span className="shrink-0 text-[13px] font-semibold tabular-nums">{waiting && !first ? t('now') : time(sheet.created)}</span>
-        <h2 className="min-w-0 max-w-[560px] truncate text-[13px]">
+        <span className="shrink-0 text-sm font-semibold tabular-nums">{waiting && !first ? t('now') : time(sheet.created)}</span>
+        <h2 className="min-w-0 max-w-[560px] truncate text-sm">
           {what}
           {more && <span className={cn('text-xs text-muted-foreground', what && 'ml-2')}>{more}</span>}
         </h2>
@@ -975,6 +976,55 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
 
 /** The sheets, newest first. A sheet that was asked for stands at the top at once, with a
  * dashed tile for every picture to come, so nothing moves when its pictures arrive. */
+/** The results before the first picture. With nothing to generate yet, the two ways to begin; once
+ * there is a prompt or a style, what will be made and the button that makes it. */
+function NothingYet() {
+  const request = useStore((state) => state.request)
+  const model = useStore(modelOf)
+  const blocked = useStore(requestBlock)
+  const { setMiddle, makeSheet } = useStore.getState()
+  if (!request) return null
+  const words = request.prompt.trim()
+  const styles = request.cards.map((card) => cardTitle(card.name))
+  const ready = !!words || styles.length > 0
+  const toStyles = (
+    <Button variant="outline" onClick={() => setMiddle('styles')}>
+      {t('Choose styles')}
+    </Button>
+  )
+  return (
+    <EmptyState
+      icon={Images}
+      title={ready ? t('Ready to generate') : t('No pictures yet')}
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          {ready ? (
+            <Button className={DISABLED} disabled={!!blocked} onClick={() => void makeSheet()} title={t('Generate (Ctrl+Enter)')}>
+              {t('Generate {0}', request.count)}
+            </Button>
+          ) : (
+            // The prompt has one field, in the panel at the right: the way there.
+            <Button onClick={() => document.getElementById('compose-prompt')?.focus()}>{t('Write a prompt')}</Button>
+          )}
+          {toStyles}
+        </div>
+      }
+    >
+      {ready ? (
+        <>
+          <span className="line-clamp-3 break-words text-foreground">{words || styles.join(', ')}</span>
+          <span className="mt-1 block tabular-nums">
+            {[shortName(model), `${request.width} × ${request.height}`, words && styles.length > 0 && t('{0} {0|style|styles}', styles.length)].filter(Boolean).join(' · ')}
+          </span>
+          {blocked && <span className="mt-1 block text-warning">{blocked}</span>}
+        </>
+      ) : (
+        t('Describe the picture in the panel on the right, or put it together from styles.')
+      )}
+    </EmptyState>
+  )
+}
+
 /** Where the list of results was left, and its newest sheet then. */
 const leftAt = { newest: '', top: 0 }
 
@@ -983,7 +1033,6 @@ export function Sheets() {
   const keep = useStore((state) => state.keep)
   const jobs = useStore((state) => state.jobs)
   const words = useStore((state) => state.request?.prompt ?? '')
-  const count = useStore((state) => state.request?.count ?? 4)
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: no picture of it is in the library yet.
   const asked = active(jobs)
@@ -1123,11 +1172,7 @@ export function Sheets() {
   }
 
   if (!sheets.length && !asked.length) {
-    return (
-      <EmptyState icon={Images} title={t('No pictures yet')}>
-        {t('Write a prompt or choose styles, then press')}{' '}<span className="text-foreground">{t('Generate {0}', count)}</span>.
-      </EmptyState>
-    )
+    return <NothingYet />
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

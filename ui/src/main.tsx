@@ -6,6 +6,7 @@ import './lib/i18n'
 import App from './App'
 import { applyTheme, storedChoice } from './lib/theme'
 import { applyMotion, storedMotion, watchMotion } from './lib/motion'
+import { applyScale, scaleKeys } from './lib/scale'
 import { applySplash } from './lib/splash'
 import './index.css'
 
@@ -13,6 +14,8 @@ applyTheme(storedChoice())
 applyMotion(storedMotion())
 applySplash()
 watchMotion()
+applyScale()
+scaleKeys()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

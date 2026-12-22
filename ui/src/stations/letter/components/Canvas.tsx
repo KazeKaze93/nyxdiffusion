@@ -129,7 +129,7 @@ const CORNERS: Record<CornerSide, string> = {
 /** A small round number: on a found bubble, and before a step of what to do first. */
 function Pill({ children }: { children: number }) {
   return (
-    <span className="inline-block h-[18px] min-w-[18px] shrink-0 rounded-full bg-cl-accent px-1 text-center text-[11px] font-bold leading-[18px] text-cl-on-accent ring-2 ring-cl-bg">
+    <span className="inline-block h-[18px] min-w-[18px] shrink-0 rounded-full bg-cl-accent px-1 text-center text-2xs font-bold leading-[18px] text-cl-on-accent ring-2 ring-cl-bg">
       {children}
     </span>
   )
@@ -645,7 +645,7 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
           selected ? tone.wash : ''
         } outline-none`}
       />
-      <span className={`pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-cl-bg px-1 text-[11px] leading-4 ${tone.text}`}>
+      <span className={`pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-cl-bg px-1 text-2xs leading-4 ${tone.text}`}>
         {NAMES[item.kind]}
         {pinned ? t(' · placed by hand') : ''}
       </span>
@@ -681,7 +681,7 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
               type="button"
               onPointerDown={(event) => event.stopPropagation()}
               onClick={() => clearPins(id)}
-              className={`absolute ${buttonAt === 'bottom' ? '-bottom-7' : '-top-[46px]'} left-0 whitespace-nowrap rounded border border-cl-border bg-cl-raised px-1.5 text-[11px] leading-5 text-cl-text hover:border-cl-muted`}
+              className={`absolute ${buttonAt === 'bottom' ? '-bottom-7' : '-top-[46px]'} left-0 whitespace-nowrap rounded border border-cl-border bg-cl-raised px-1.5 text-2xs leading-5 text-cl-text hover:border-cl-muted`}
             >
               {t('Place automatically')}</button>
           )}
@@ -899,7 +899,7 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
           />
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 text-[11px] text-cl-muted">
+      <div className="flex items-center justify-between gap-2 text-2xs text-cl-muted">
         <span>
           {region.kind === 'keepout' ? t('Kept clear') : region.kind === 'censor' ? t('Covered') : region.auto ? t('Done places it automatically') : t('Ctrl+Enter when done')}
         </span>

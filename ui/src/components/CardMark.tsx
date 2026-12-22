@@ -71,7 +71,7 @@ export function HoverPicture({ card, anchor, side = 'right' }: { card: Pictured 
           {card?.picture && (
             <>
               <img src={api.cardPictureUrl(card, card.pv)} alt="" decoding="async" className="h-[240px] w-[180px] rounded-[5px] object-cover" />
-              <span className="px-0.5 text-[11px] leading-snug text-muted-foreground">{pictureFrom(card)}</span>
+              <span className="px-0.5 text-2xs leading-snug text-muted-foreground">{pictureFrom(card)}</span>
             </>
           )}
         </Popover.Content>

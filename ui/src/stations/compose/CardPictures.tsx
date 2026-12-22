@@ -18,7 +18,7 @@ const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const ITEM =
-  'flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
+  'flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
 const LONG_RUN = 200
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
@@ -273,7 +273,7 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('A picture for')}{' '}{card?.title}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('A picture for')}{' '}{card?.title}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
             {t('Pictures in the library made with this style: picked first, then the newest. Each was made with other styles too; they are named under it.')}</p>
           <div role="listbox" aria-label={t('Pictures made with it')} className="scroll-thin grid min-h-0 grid-cols-4 gap-2 overflow-y-auto">
@@ -296,7 +296,7 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
                     decoding="async"
                     className={cn('aspect-[3/4] w-full rounded-[5px] object-cover', chosen === picture.id && 'ring-2 ring-chosen')}
                   />
-                  <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                  <span className="line-clamp-2 text-2xs leading-snug text-muted-foreground">
                     {picture.picked && t('picked · ')}
                     {others.length ? `+ ${others.map((entry) => cardTitle(entry.name)).join(', ')}` : t('this style alone')}
                   </span>
@@ -464,14 +464,14 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[500px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Make previews for')}{' '}{ask ? titleOf(ask) : ''}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('Make previews for')}{' '}{ask ? titleOf(ask) : ''}</Dialog.Title>
           {!cards || !settings || !model ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" aria-hidden /> {' '}{t('Reading the styles…')}</p>
           ) : (
             <>
               {!one && (
-                <div role="radiogroup" aria-label={t('Which styles')} className="flex flex-col gap-1.5 text-[13px]">
+                <div role="radiogroup" aria-label={t('Which styles')} className="flex flex-col gap-1.5 text-sm">
                   {without.length > 0 && (
                     <label className="flex items-start gap-2">
                       <input type="radio" name="which" className="mt-1" checked={which === 'without'} onChange={() => setWhich('without')} />
@@ -558,7 +558,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 )}
               </div>
               {long && (
-                <label className="flex items-center gap-2 text-[13px]">
+                <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} />
                   {time ? t('I know this runs for about {0}', time) : t('I know this is {0} pictures', counted(n))}
                 </label>

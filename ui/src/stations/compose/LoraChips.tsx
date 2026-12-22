@@ -202,7 +202,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
   useClosing(open, () => setOpen(false), inside)
   const presets = useStore((state) => state.options?.loraBlocks?.presets)
   const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
-  const shown = (overSteps(chip) ? 'over the steps' : weightText(firstWeight(chip) ?? 1)) + part
+  const shown = (overSteps(chip) ? t('over the steps') : weightText(firstWeight(chip) ?? 1)) + part
   const bad = !!problem || !!scheduleProblem(chip)
   return (
     <div ref={inside} className="relative max-w-full">

@@ -185,7 +185,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                 aria-pressed={picking ? undefined : on}
                 aria-label={
                   picking
-                    ? t('{0}: press to choose it', card.name || 'Reference picture')
+                    ? t('{0}: press to choose it', card.name || t('Reference picture'))
                     : `${card.name || t('Reference picture')}: ${on ? t('in use, press to remove') : t('press to use it')}`
                 }
                 disabled={!picking && !on && (full || noWay)}
@@ -201,7 +201,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
               </button>
               <Attribution card={card} className="px-1 pt-0.5" />
               {on && (
-                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-[11px] font-medium text-black">
+                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-2xs font-medium text-black">
                   {t('Chosen')}</span>
               )}
               {sure === card.id ? (
@@ -212,13 +212,13 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                     void deleteReference(card.id)
                   }}
                   onBlur={() => setSure(null)}
-                  className="absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-0.5 text-[11px] text-destructive-foreground"
+                  className="absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-0.5 text-2xs text-destructive-foreground"
                 >
                   {t('Delete for good')}</button>
               ) : (
                 <button
                   type="button"
-                  aria-label={t('Delete {0}', card.name || 'the reference picture')}
+                  aria-label={t('Delete {0}', card.name || t('the reference picture'))}
                   title={t('Delete this reference image')}
                   onClick={() => setSure(card.id)}
                   className="absolute right-1.5 top-1.5 hidden size-6 items-center justify-center rounded bg-background/90 text-xs leading-none ring-1 ring-border hover:bg-accent group-focus-within:flex group-hover:flex"
@@ -231,7 +231,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
         })}
       </div>
       <OpenverseDialog open={finding} onClose={() => setFinding(false)} />
-      <p className={cn('mt-4 max-w-xl text-[11px] leading-snug text-muted-foreground', picking && 'hidden')}>
+      <p className={cn('mt-4 max-w-xl text-2xs leading-snug text-muted-foreground', picking && 'hidden')}>
         {t('A reference image is a picture the model follows: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any result large and press “Use as a reference”. Three at most are used at a time.')}</p>
     </div>
   )
@@ -264,7 +264,7 @@ export function ChosenReferences() {
               <div className="flex items-center gap-1">
                 <Select
                   small
-                  label={t('What of {0} is followed', card?.name || 'the picture')}
+                  label={t('What of {0} is followed', card?.name || t('the picture'))}
                   className="flex-1"
                   value={pick.kind}
                   onValueChange={(value) => setRef(pick.id, { kind: value as RefKind })}
@@ -272,7 +272,7 @@ export function ChosenReferences() {
                 />
                 <button
                   type="button"
-                  aria-label={t('Remove {0}', card?.name || 'the reference picture')}
+                  aria-label={t('Remove {0}', card?.name || t('the reference picture'))}
                   title={t('Stop using')}
                   onClick={() => toggleRef(pick.id)}
                   className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -280,7 +280,7 @@ export function ChosenReferences() {
                   ×
                 </button>
               </div>
-              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+              <label className="flex items-center gap-2 text-2xs text-muted-foreground">
                 {t('Weight')}<Slider
                   label={t('Weight')}
                   className="min-w-0 flex-1"
@@ -293,7 +293,7 @@ export function ChosenReferences() {
                 <span className="w-7 text-right tabular-nums">{pick.weight.toFixed(2)}</span>
               </label>
               {regions && (
-                <p className={cn('text-[11px] leading-snug', pick.kind === 'pose' ? 'text-muted-foreground' : 'text-destructive')}>
+                <p className={cn('text-2xs leading-snug', pick.kind === 'pose' ? 'text-muted-foreground' : 'text-destructive')}>
                   {t('Not with regions: a Pose reference only.')}</p>
               )}
               {pick.kind === 'pose' && (
@@ -308,7 +308,7 @@ export function ChosenReferences() {
                 </button>
               )}
               {editing === pick.id && <PoseEditor cardId={pick.id} name={card?.name ?? ''} onClose={() => setEditing(null)} />}
-              <p className="text-[11px] leading-snug text-muted-foreground" title={way ? t('Here: {0}', way.with) : undefined}>
+              <p className="text-2xs leading-snug text-muted-foreground" title={way ? t('Here: {0}', way.with) : undefined}>
                 {pick.kind === 'pose' && poseGuides
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
