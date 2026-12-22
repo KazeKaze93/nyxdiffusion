@@ -10,8 +10,6 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   await makeSheet(request, 'a red figure', 1)
   const picture = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seed = String(tray.find((one: { id: string }) => one.id === picture).params.seed)
   // Two films to take the motion from: a landscape one and a portrait one.
   const dance = await request.post('/nyxdiffusion/video', {
     data: { prompt: 'circles drift', model: 'fake-video.safetensors', count: 1, seed: 31, seconds: 1, width: 864, height: 480 },
@@ -40,7 +38,7 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   // Both the film and the picture are needed.
   await expect(make).toBeDisabled()
   await expect(frameSlot(page, 'First frame')).toHaveCount(0)
-  await putFrame(page, 'The picture to move', seed)
+  await putFrame(page, 'The picture to move', picture)
   await expect(make).toBeDisabled()
   const films = form.getByRole('group', { name: 'Motion from' })
   const choice = films.locator('button[aria-pressed]').filter({ has: page.locator(`img[src*="${motion.id}"]`) })
@@ -60,7 +58,7 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   // The film without the picture: nothing either.
   await clearFrame(page, 'The picture to move')
   await expect(make).toBeDisabled()
-  await putFrame(page, 'The picture to move', seed)
+  await putFrame(page, 'The picture to move', picture)
   await expect(make).toBeEnabled()
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
