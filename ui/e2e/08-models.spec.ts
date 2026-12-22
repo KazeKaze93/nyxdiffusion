@@ -180,7 +180,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await compose(page)
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
   await settingsButton(page).click()
-  const model = page.getByRole('combobox', { name: /^Model/ })
+  const model = page.getByRole('combobox', { name: 'Model', exact: true })
   const steps = page.getByLabel('Steps', { exact: true })
   await expect(steps).toHaveValue('25')
 

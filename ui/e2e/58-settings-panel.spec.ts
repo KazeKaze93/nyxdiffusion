@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { PARTS, REQUEST_GROUP, REQUEST_GROUPS, arranged, moved } from '../src/lib/layout'
 import { alongside, hold, inRatio, ratioName, recommended } from '../src/lib/sizes'
 import { goTo, open } from './helpers'
 
@@ -42,6 +43,24 @@ test('remark 18l: shapes, held sides and the sizes of a model', () => {
   expect(family.every((size) => size.width % 64 === 0 && size.height % 64 === 0)).toBe(true)
 })
 
+test('remark 18l: a setup kept before the groups is put into them, its order kept inside each', () => {
+  const order = ['seed', 'batch', 'height', 'steps', 'model', 'width']
+  const setup = { kind: 'nyxdiffusion-setup' as const, version: 1, name: '', note: '', known: [], places: { request: { order, hidden: ['batch'] } } }
+  const parts = arranged('request', setup)
+  expect(parts.map((part) => part.id).sort()).toEqual([...PARTS.request].sort())
+  const groups = parts.map((part) => REQUEST_GROUPS.indexOf(REQUEST_GROUP[part.id]))
+  expect(groups).toEqual([...groups].sort((a, b) => a - b))
+  const place = (id: string) => parts.findIndex((part) => part.id === id)
+  expect(place('height')).toBeLessThan(place('width'))
+  expect(place('seed')).toBeLessThan(place('steps'))
+  expect(parts[place('batch')].hidden).toBe(true)
+  // Up and down stop at the ends of the group.
+  const usual = arranged('request', null)
+  expect(moved('request', usual, 'steps', -1)).toEqual(usual)
+  expect(moved('request', usual, 'seamless', 1)).toEqual(usual)
+  expect(moved('request', usual, 'cfg', -1).map((part) => part.id).indexOf('cfg')).toBe(usual.findIndex((part) => part.id === 'steps'))
+})
+
 test('remark 18l: a docked panel: the prompt waits behind it, Generate stays, Esc and the cross go back', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
@@ -61,6 +80,12 @@ test('remark 18l: a docked panel: the prompt waits behind it, Generate stays, Es
   await expect(page.getByRole('option', { name: '16:9', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('option')).toHaveCount(0)
+  await expect(panel(page)).toBeVisible()
+  // And in a box open over it, the box alone.
+  await panel(page).getByRole('button', { name: /^Keep the form’s settings as/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(panel(page)).toBeVisible()
   await side(page, 'Width').press('Escape')
   await expect(panel(page)).toHaveCount(0)
