@@ -43,9 +43,9 @@ test('the button says how large the picked pictures come out, not the next reque
   await button(page).click()
   await expect(panel(page)).toContainText('The picked pictures are of several sizes')
   // Reset takes the scale of the start back.
-  await panel(page).getByRole('button', { name: 'Reset' }).click()
+  await panel(page).getByRole('button', { name: 'Reset', exact: true }).click()
   await expect(button(page)).toHaveText(`×${scale}`)
-  await expect(panel(page).getByRole('button', { name: 'Reset' })).toBeDisabled()
+  await expect(panel(page).getByRole('button', { name: 'Reset', exact: true })).toBeDisabled()
 })
 
 test('Enlarge only says that the details still change the picture, unless they are off', async ({ page }) => {
