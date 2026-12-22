@@ -1019,6 +1019,9 @@ export interface Job {
   done: number
   /** 0 to 1, the picture being made included. */
   progress: number
+  /** The step the picture being made is on, and of how many; only while the engine counts them. */
+  step?: number
+  steps?: number
   error: string
   pictures: string[]
   sheet: string

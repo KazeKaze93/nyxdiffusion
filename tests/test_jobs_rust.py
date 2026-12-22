@@ -47,6 +47,7 @@ class Runs(object):
         self.order = []
         self.held = {}  # label -> Semaphore
         self.part = 0.0
+        self.steps = (0, 0)
         self.interrupts = 0
 
     def hold(self, label):
@@ -79,6 +80,9 @@ class Runs(object):
     def progress(self):
         return self.part
 
+    def counted(self):
+        return self.steps
+
     def interrupt(self):
         self.interrupts += 1
 
@@ -88,7 +92,7 @@ class Local(object):
 
     def __init__(self):
         self.runs = Runs()
-        self.queue = jobs.Queue(self.runs.run, self.runs.progress, self.runs.interrupt)
+        self.queue = jobs.Queue(self.runs.run, self.runs.progress, self.runs.interrupt, self.runs.counted)
         self.runs.queue = self.queue
 
     def submit(self, kind, request, total):
@@ -164,7 +168,7 @@ class Served(object):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.root], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_until(self.up, "the server")
-        self.queue = jobs.ServerQueue("http://127.0.0.1:%d" % self.port, KEY, self.runs.run, self.runs.progress, self.runs.interrupt)
+        self.queue = jobs.ServerQueue("http://127.0.0.1:%d" % self.port, KEY, self.runs.run, self.runs.progress, self.runs.interrupt, self.runs.counted)
         self.runs.queue = self.queue
 
     def up(self):
@@ -380,6 +384,26 @@ class JobsTest(unittest.TestCase):
             return [plain(one) for one in side.jobs()]
         found = self.play(scenario)
         self.assertEqual([(one["state"], one["error"]) for one in found], [("failed", "ValueError: broken bad"), ("done", "")])
+
+    def test_the_step_is_said_only_of_the_running_job_and_only_while_counted(self):
+        def scenario(side):
+            side.runs.hold("one")
+            side.submit("sheet", {"label": "one"}, 1)
+            side.submit("sheet", {"label": "two"}, 1)
+            wait_until(lambda: self.labels(side, "running") == [("one", "running")], "one running")
+            seen = []
+            for part, steps in ((0.52, (13, 25)), (0.5, (0, 0)), (0.0, (13, 25))):
+                side.runs.part, side.runs.steps = part, steps
+                seen.append([(one.get("step"), one.get("steps")) for one in side.jobs()])
+            side.runs.part, side.runs.steps = 0.52, (13, 25)
+            side.runs.let("one")
+            self.settled(side, 2)
+            seen.append([(one.get("step"), one.get("steps")) for one in side.jobs()])
+            return seen
+
+        none = (None, None)
+        self.assertEqual(self.play(scenario),
+                         [[(13, 25), none], [none, none], [none, none], [none, none]])
 
     def test_progress_and_what_a_job_says(self):
         def scenario(side):

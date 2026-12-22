@@ -4510,6 +4510,16 @@
   "prompt": "提示词",
   "negative prompt": "负面提示词",
   ", lettered": "，已加字",
-  "The painted regions": "已绘制的区域"
+  "The painted regions": "已绘制的区域",
+  "Add {0} to the queue": "加入队列：{0}",
+  "generates": "开始生成",
+  "Generating": "正在生成",
+  "now": "现在",
+  "picked, press to put back": "已选中，按下可放回",
+  "press to pick": "按下可选中",
+  "rejected, press to pick": "已拒绝，按下可选中",
+  "step {0} of {1}": "第 {0} 步，共 {1} 步",
+  "The newest batch as large as it fits, the older ones small": "最新一批尽可能放大，较早的缩小显示",
+  "getting ready": "准备中"
  }
 }

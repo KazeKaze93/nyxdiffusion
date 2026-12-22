@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
-import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
+import { onTiles } from './components/Sheet'
+import { Message, ProgressLine, TopBar, Tray, active } from './components/Shell'
 import { Collage } from './components/Collage'
 import { FixPalette } from './components/FixPalette'
 import { Rail } from './components/Rail'
@@ -62,6 +63,11 @@ export default function App() {
     stationArrives(area.current)
   }, [station])
   const fixTool = useStore((state) => state.fixTool)
+  // The results on show say how far a batch is on its own tile: no second line for it.
+  const told = useStore((state) => {
+    const job = active(state.jobs)[0]
+    return state.station === 'compose' && state.middle === 'results' && !!job && onTiles(job)
+  })
   useOwnThemeAtStart()
   const over = useStore((state) => state.dragging)
   const setOver = (dragging: boolean) => useStore.setState({ dragging })
@@ -157,7 +163,7 @@ export default function App() {
           !error && <p className="m-auto text-sm text-muted-foreground">{t('Opening NyxDiffusion…')}</p>
         )}
         {/* On Compare the line runs along its sheet area instead. */}
-        {ready && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
+        {ready && station !== 'compare' && !told && <ProgressLine className="top-0 z-20" />}
         <Message />
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
