@@ -13,19 +13,19 @@ import { t } from '@/lib/i18n'
 
 /** Every station and place of the page: its name, a line of what it does, and its sign in the rail. */
 export const STATIONS: Record<StationId | 'settings', { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
-  compose: { label: t('Compose'), hint: t('What to make: the request put together from cards'), icon: Layers },
+  compose: { label: t('Generate'), hint: t('Prompt, styles and settings; the results beside them'), icon: Layers },
   fix: { label: t('Fix'), hint: t('Anatomy, the text in the picture, any spot'), icon: Wand2 },
-  compare: { label: t('Compare'), hint: t('A sheet with named axes: one seed, one thing changed at a time'), icon: Columns3 },
+  compare: { label: t('Compare'), hint: t('X/Y plot: one seed, one thing changed at a time'), icon: Columns3 },
   letter: { label: t('Letter'), hint: t('Bubbles, captions, sound effects'), icon: MessageSquare },
   video: { label: t('Video'), hint: t('Short videos from words or a picture, with sound'), icon: Film },
   audio: { label: t('Audio'), hint: t('Sounds, ambience and songs from words'), icon: AudioLines },
   mesh: { label: t('3D'), hint: t('3D models of objects from a picture'), icon: Box },
-  library: { label: t('Library'), hint: t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks'), icon: Library },
+  library: { label: t('Library'), hint: t('Every picture kept, found by its prompt, styles, checkpoint, LoRAs, date and marks'), icon: Library },
   recipes: { label: t('Recipes'), hint: t('Save the current setup as files to reuse or share'), icon: BookOpen },
-  stats: { label: t('Statistics'), hint: t('Which cards and settings appear in picks, and which never do'), icon: BarChart3 },
+  stats: { label: t('Statistics'), hint: t('Which styles and settings appear in picks, and which never do'), icon: BarChart3 },
   civitai: { label: t('Civitai'), hint: t('Find models on Civitai, download them and send draft posts'), icon: Download },
   merge: { label: t('Merge'), hint: t('Merge checkpoints, bake in LoRAs or extract a LoRA from two checkpoints'), icon: Merge },
-  addons: { label: t('Add-ons'), hint: t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
+  addons: { label: t('Add-ons'), hint: t('Style packs, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
   settings: { label: t('Settings'), hint: t('Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others'), icon: Settings },
 }
 
@@ -33,9 +33,9 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
 export const FOLD_HEIGHT = 860
 
 const ITEM =
-  'relative flex w-16 flex-col items-center gap-0.5 rounded-lg px-1 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
+  'relative flex w-[70px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
 /** The station on the page: a raised pill and a bar at the rail's edge, no accent colour. */
-const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-1.5 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
+const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
 const AWAY = 'text-muted-foreground hover:bg-accent hover:text-foreground'
 
 /** Whether the window is lower than `height`, followed as it changes. */
@@ -206,7 +206,7 @@ export function Rail() {
 
   const line = <span aria-hidden className="my-1.5 h-px w-8 shrink-0 bg-divider" />
   return (
-    <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-1.5 py-2">
+    <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-0.5 py-2">
       <span
         aria-label={t('NyxDiffusion')}
         title={t('NyxDiffusion')}

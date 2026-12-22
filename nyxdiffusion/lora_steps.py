@@ -104,7 +104,7 @@ def problem(request):
     for text in list(given.get("prompts") or []) + list(given.get("negatives") or []):
         try:
             if split(str(text), steps)[1]:
-                return "A LoRA's weight over the steps works in the base words, not in a region's."
+                return "A LoRA's weight over the steps works in the main prompt, not in a region's."
         except ValueError as error:
             return str(error)
     return None

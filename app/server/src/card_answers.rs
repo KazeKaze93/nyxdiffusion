@@ -155,7 +155,7 @@ fn card_in_body(cards: &Cards, places: &Places, body: &Map<String, Value>) -> Op
 }
 
 fn no_card() -> (u16, Value) {
-    (404, json!({"error": "There is no such card."}))
+    (404, json!({"error": "There is no such style."}))
 }
 
 fn has_style_grid(cards: &Cards, pictures: &CardPictures, places: &Places, source: &str, name: &str) -> bool {
@@ -193,7 +193,7 @@ pub fn answer_favourite(cards: &Cards, places: &Places, lock: &std::sync::Mutex<
 pub fn answer_hide(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>, hidden: bool) -> (u16, Value) {
     let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
     if hidden && !has_style_grid(cards, pictures, places, &source, &name) {
-        return (400, json!({"error": "Style Grid has no picture of this card."}));
+        return (400, json!({"error": "Style Grid has no picture of this style."}));
     }
     pictures.hide(&source, &name, hidden);
     (200, json!({"card": card_shows(cards, pictures, places, &source, &name)}))
@@ -203,7 +203,7 @@ pub fn answer_hide(cards: &Cards, pictures: &CardPictures, places: &Places, body
 pub fn answer_remove(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>) -> (u16, Value) {
     let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
     let Some(removed) = pictures.remove(&source, &name) else {
-        return (400, json!({"error": "This card has no picture made in NyxDiffusion to remove."}));
+        return (400, json!({"error": "This style has no preview made in NyxDiffusion to remove."}));
     };
     (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
 }
@@ -212,7 +212,7 @@ pub fn answer_remove(cards: &Cards, pictures: &CardPictures, places: &Places, bo
 pub fn answer_use_style_grid(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>) -> (u16, Value) {
     let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
     if !has_style_grid(cards, pictures, places, &source, &name) {
-        return (400, json!({"error": "Style Grid has no picture of this card."}));
+        return (400, json!({"error": "Style Grid has no picture of this style."}));
     }
     let removed = pictures.use_stylegrid(&source, &name);
     (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
@@ -248,7 +248,7 @@ pub fn answer_choose(cards: &Cards, pictures: &CardPictures, places: &Places, li
     }
     let wanted = (json!(source), json!(name));
     if !made.iter().any(|one| (one.get("source").cloned().unwrap_or(Value::Null), one.get("name").cloned().unwrap_or(Value::Null)) == wanted) {
-        return Ok((400, json!({"error": "That picture was not made with this card."})));
+        return Ok((400, json!({"error": "That picture was not made with this style."})));
     }
     let Some(picture) = library.open(&id)? else { return Ok(not_there()) };
     let created = record.get("created").filter(|created| truthy(Some(created))).and_then(Value::as_f64).unwrap_or_else(py::seconds_now);
@@ -256,7 +256,7 @@ pub fn answer_choose(cards: &Cards, pictures: &CardPictures, places: &Places, li
     kept.insert("from".into(), json!(id));
     kept.insert("made".into(), json!(py::local_time_text(created)));
     if pictures.put(&source, &name, "chosen", &picture, kept, true).is_err() {
-        return Ok((500, json!({"error": "The card's picture could not be saved."})));
+        return Ok((500, json!({"error": "The style's preview could not be saved."})));
     }
     Ok((200, json!({"card": card_shows(cards, pictures, places, &source, &name)})))
 }

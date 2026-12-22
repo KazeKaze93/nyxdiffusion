@@ -447,7 +447,7 @@ class Host(object):
         """The picture changed as `words` say by the edit model how["model"], from how["seed"],
         reading `references` (other pictures, picture 2 and on) beside it; at the picture's
         size. Returns (image, infotext)."""
-        raise RuntimeError("Editing with words runs on NyxDiffusion's own engine.")
+        raise RuntimeError("Editing with a prompt runs on NyxDiffusion's own engine.")
 
     def relight_models(self):
         # type: () -> List[str]

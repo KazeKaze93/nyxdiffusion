@@ -82,9 +82,9 @@ export function onLabels(options: Options | null, request: SheetRequest | null):
 export function clashLine(option: SamplingOption, request: SheetRequest | null): string {
   const regions = request?.regions
   if (!regions) return ''
-  if (option.clash === 'bound' && (regions.bound ?? 0) > 0) return t('Not with parts kept apart.')
+  if (option.clash === 'bound' && (regions.bound ?? 0) > 0) return t('Not with regions kept apart.')
   if (option.clash === 'regions') return t('Not with regions.')
-  if (option.regionLora && regions.prompts.some((words) => LORA_IN_PART.test(words))) return t('Not with a LoRA in a part.')
+  if (option.regionLora && regions.prompts.some((words) => LORA_IN_PART.test(words))) return t('Not with a LoRA in a region.')
   return ''
 }
 
@@ -93,13 +93,13 @@ export function clashLine(option: SamplingOption, request: SheetRequest | null):
 export function clashingOn(options: Options | null, request: SheetRequest): SamplingOption[] {
   const on = request.sampling ?? {}
   return (options?.sampling ?? NO_OPTIONS).filter(
-    (option) => option.name in on && option.clash && clashLine(option, request) && clashLine(option, request) !== 'Not with a LoRA in a part.',
+    (option) => option.name in on && option.clash && clashLine(option, request) && clashLine(option, request) !== 'Not with a LoRA in a region.',
   )
 }
 
 /** What the notice says of an option turned off by a regions action. */
 export const clashNotice = (option: SamplingOption) =>
-  option.clash === 'regions' ? t('{0} is off: it can’t go with regions.', option.label) : t('{0} is off: it can’t go with parts kept apart.', option.label)
+  option.clash === 'regions' ? t('{0} is off: it can’t go with regions.', option.label) : t('{0} is off: it can’t go with regions kept apart.', option.label)
 
 /** The options that are on and that the model `model` cannot take. */
 export function droppedFor(options: Options | null, request: SheetRequest, model: string): SamplingOption[] {

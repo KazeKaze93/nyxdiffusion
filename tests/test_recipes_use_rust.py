@@ -301,7 +301,7 @@ class UseTest(unittest.TestCase):
         def notes(label):
             return post(self.port, "/recipes/use", json.dumps({"id": self.ids[label]}).encode())[1]["notes"]
         self.assertEqual(notes("cards here"), [])
-        self.assertIn("Texts from cards missing from your packs were added directly to the words: mood-calm-sea, soft glow, A frame, Calm sea.", notes("cards not here"))
+        self.assertIn("Texts of styles missing from your packs were added directly to the prompt: mood-calm-sea, soft glow, A frame, Calm sea.", notes("cards not here"))
         self.assertIn("The checkpoint missing.safetensors is not here: the one that is loaded is used.", notes("model missing"))
         self.assertEqual(notes("model missing like loaded"), [])
         self.assertEqual(notes("samplers named otherwise"), ["The sampler euler_ancestral is called Euler a here.", "The schedule karras is called Karras here."])

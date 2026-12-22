@@ -404,7 +404,7 @@ class AdjustRoutesTest(unittest.TestCase):
     def test_finishing_a_folder_is_as_it_was(self):
         folder = self.outside()
         status, body = self.works.answer_finish_folder({web.CLIENT: "192.168.1.5", "folder": folder})
-        self.assertEqual((status, body), (403, {"error": "A folder can be finished only on the computer running the engine."}))
+        self.assertEqual((status, body), (403, {"error": "A folder can be put through Hires fix only on the computer running the engine."}))
         status, body = self.works.answer_finish_folder({web.CLIENT: "127.0.0.1", "folder": folder, "how": {"enlarge_only": True}})
         self.assertEqual((status, body["pictures"], body["skipped"]), (200, 3, ["broken.png"]), body)
         self.assertEqual(self.works.answer_library()[1]["sheets"][0]["id"], body["sheet"])

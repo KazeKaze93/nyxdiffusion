@@ -9,12 +9,12 @@ import { choose, goTo, notice, open, settled } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
-const packs = (page: Page) => page.getByRole('navigation', { name: 'Packs of cards' })
+const packs = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 const shelf = (page: Page) => page.locator('main')
 const tile = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const preview = (page: Page) => panel(page).locator('p', { hasText: '<lora:' }).first()
-const makeButton = (page: Page) => page.getByRole('button', { name: /^Make a sheet of / })
-const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /settings of the next sheet/ })
+const makeButton = (page: Page) => page.getByRole('button', { name: /^Generate / })
+const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
 
 async function note(request: APIRequestContext, kind: string, file: string, changes: Record<string, unknown>) {
   const answer = await request.post('/nyxdiffusion/models/note', { data: { kind, file, ...changes } })
@@ -24,7 +24,7 @@ async function note(request: APIRequestContext, kind: string, file: string, chan
 /** Compose, with no regions left from an earlier file. */
 async function compose(page: Page) {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
 }
@@ -87,7 +87,7 @@ test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony go
 
   await note(request, 'checkpoints', 'fake-a.safetensors', { defaults: { line: 'NoobAI' } })
   await page.reload()
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await shelfOf(page, 'LoRAs')
   await expect(shelf(page)).not.toContainText('has no line set')
   await expect(tile(page, 'knight_girl')).toBeVisible()
@@ -96,10 +96,10 @@ test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony go
   await expect(tile(page, 'pony_look')).toBeVisible()
 
   // A chip of a LoRA for another line is red, not taken out.
-  await panel(page).getByLabel('Your own words').fill('a knight, <lora:pony_look:1>')
-  await panel(page).getByLabel('Your own words').blur()
-  const chip = panel(page).getByRole('button', { name: /^pony_look 1.00: its weight and words/ })
-  await expect(chip).toHaveAttribute('title', 'It is made for Pony, not for the model of the next sheet.')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a knight, <lora:pony_look:1>')
+  await panel(page).getByLabel('Prompt', { exact: true }).blur()
+  const chip = panel(page).getByRole('button', { name: /^pony_look 1.00: its weight and trigger words/ })
+  await expect(chip).toHaveAttribute('title', 'It is made for Pony, not for the checkpoint in use.')
   await panel(page).getByRole('button', { name: 'Remove pony_look' }).click()
 
   await note(request, 'checkpoints', 'fake-a.safetensors', { defaults: null })
@@ -109,14 +109,14 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await compose(page)
   await shelfOf(page, 'LoRAs')
   await tile(page, 'detail_slider').click()
-  await page.getByRole('button', { name: 'Put in the request' }).click()
-  await expect(tile(page, 'detail_slider')).toContainText('in the request')
+  await page.getByRole('button', { name: 'Use it' }).click()
+  await expect(tile(page, 'detail_slider')).toContainText('in use')
   await expect(panel(page)).toContainText('LoRAs1')
   await expect(preview(page)).toHaveText('<lora:detail_slider:0.6>, detailed')
 
   // The popover: 0.6 → 0.8 by keys, a second trigger word ticked.
-  await panel(page).getByRole('button', { name: /^detail_slider 0\.60: its weight and words/ }).click()
-  const popover = page.getByRole('dialog', { name: 'detail_slider: its weight and words' })
+  await panel(page).getByRole('button', { name: /^detail_slider 0\.60: its weight and trigger words/ }).click()
+  const popover = page.getByRole('dialog', { name: 'detail_slider: its weight and trigger words' })
   await popover.getByRole('slider').focus()
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
@@ -127,17 +127,17 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await page.keyboard.press('Escape')
 
   // A typed tag becomes a chip, its trigger word that follows it ticked.
-  const words = panel(page).getByLabel('Your own words')
+  const words = panel(page).getByLabel('Prompt', { exact: true })
   await words.fill('a girl in a field, <lora:knight_girl:0.7>, knight girl')
   await words.blur()
   await expect(words).toHaveValue('a girl in a field')
-  await expect(panel(page).getByRole('button', { name: /^knight_girl 0\.70: its weight and words/ })).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: /^knight_girl 0\.70: its weight and trigger words/ })).toBeVisible()
   await expect(preview(page)).toContainText('<lora:knight_girl:0.7>, knight girl')
 
   // A tag under the LoRA's alias (as the host's own LoRA cards write it): the chip of its file.
   await words.fill('a girl in a field, <lora:training_0042:0.5>')
   await words.blur()
-  const aliased = panel(page).getByRole('button', { name: /^knight_girl 0\.50: its weight and words/ })
+  const aliased = panel(page).getByRole('button', { name: /^knight_girl 0\.50: its weight and trigger words/ })
   await expect(aliased).toBeVisible()
   await expect(aliased).not.toHaveAttribute('title', /.+/)
   await expect(panel(page).getByRole('button', { name: /^training_0042/ })).toHaveCount(0)
@@ -162,7 +162,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   // A LoRA the host does not have: red, with why.
   await words.fill('a girl in a field, <lora:nothing_here:1>')
   await words.blur()
-  await expect(panel(page).getByRole('button', { name: /^nothing_here 1.00: its weight and words/ })).toHaveAttribute('title', 'Not in the engine\'s LoRA folders.')
+  await expect(panel(page).getByRole('button', { name: /^nothing_here 1.00: its weight and trigger words/ })).toHaveAttribute('title', 'Not in the engine\'s LoRA folders.')
   await panel(page).getByRole('button', { name: 'Remove nothing_here' }).click()
 
   // The sheet carries the chips as tags in the words.
@@ -178,7 +178,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
 test('the model part: its own settings with Undo, going on with a second model, mixing one in', async ({ page, request }) => {
   await note(request, 'checkpoints', 'fake-b.safetensors', { defaults: { steps: 30, cfg: 6 } })
   await compose(page)
-  await panel(page).getByLabel('Your own words').fill('a lighthouse at dusk')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
   await settingsButton(page).click()
   const model = page.getByRole('combobox', { name: /^Model/ })
   const steps = page.getByLabel('Steps', { exact: true })
@@ -209,7 +209,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await settled(request)
   // The sheet went to Pick; its bar says the second model too.
   await expect(page.getByText(/then fake-b from 50%/).first()).toBeVisible()
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
 
   // Mix in at 95%.
   await settingsButton(page).click()
@@ -224,7 +224,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   expect(body.request.mix).toEqual({ model: 'fake-b.safetensors', ratio: 0.95 })
   expect(body.request.switch).toBeUndefined()
   await settled(request)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
 
   await settingsButton(page).click()
   await second.getByRole('button', { name: 'None' }).click()
@@ -234,16 +234,16 @@ test('the model part: its own settings with Undo, going on with a second model, 
 
 test('the LoRA axis: which LoRA, weights one per line, and the request it sends', async ({ page }) => {
   await compose(page)
-  await panel(page).getByLabel('Your own words').fill('a lighthouse at dusk')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
   await goTo(page, 'Compare')
   await choose(page, page.getByLabel('Across', { exact: true }), 'LoRA weight')
-  await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toHaveAttribute('title', 'Choose which LoRA’s weight changes.')
+  await expect(page.getByRole('button', { name: 'Generate pictures', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Generate pictures', exact: true })).toHaveAttribute('title', 'Choose which LoRA’s weight changes.')
   await page.getByLabel('Which LoRA').first().fill('detail_slider')
-  await expect(page.getByText('Not in the words: it is added at the end, at each weight.')).toBeVisible()
+  await expect(page.getByText('Not in the prompt: it is added at the end, at each weight.')).toBeVisible()
   await page.getByLabel('Across: weights, one per line').fill('0\n0.5\n1')
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
-  await page.getByRole('button', { name: 'Make a sheet of 3' }).click()
+  await page.getByRole('button', { name: 'Generate 3' }).click()
   const body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'lora', lora: 'detail_slider', values: '0\n0.5\n1' })
   await settled(page.request)

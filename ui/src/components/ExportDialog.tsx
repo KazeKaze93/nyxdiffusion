@@ -271,7 +271,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               </section>
               <section className="flex flex-col gap-2">
                 <h3 className="text-xs font-semibold">{t('Generation settings')}</h3>
-                <p className="text-[11px] leading-snug text-muted-foreground">{t('The words, seed and model can go with the file, as A1111 writes them, for others to read back.')}</p>
+                <p className="text-[11px] leading-snug text-muted-foreground">{t('The prompt, seed and model can go with the file, as A1111 writes them, for others to read back.')}</p>
                 <div role="radiogroup" aria-label={t('Generation settings')} className="flex gap-1.5">
                   {[true, false].map((keep) => (
                     <button

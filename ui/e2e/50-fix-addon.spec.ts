@@ -74,7 +74,7 @@ test('a tool of Fix from an add-on: trusted, in the palette, run on a spot, kept
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 6 })
   await page.mouse.up()
   await expect(make).toBeEnabled()
-  await panel(page).getByLabel('Words', { exact: true }).fill('a calm sea')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a calm sea')
   await panel(page).getByRole('switch', { name: 'Grey the spot' }).click()
   const strength = panel(page).getByRole('slider', { name: 'Strength', exact: true })
   await strength.focus()

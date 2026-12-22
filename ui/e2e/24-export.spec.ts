@@ -24,7 +24,7 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   await page.addInitScript("window.localStorage.removeItem('nyxdiffusion.export')")
   await open(page)
   await goTo(page, 'Library')
-  await page.getByRole('search', { name: 'Search the library' }).getByRole('textbox', { name: 'Words' }).fill('export lighthouse')
+  await page.getByRole('search', { name: 'Search the library' }).getByRole('textbox', { name: 'Prompt' }).fill('export lighthouse')
   await expect(page.locator('[data-found]')).toHaveCount(3)
   await page.getByRole('button', { name: 'Export the 3 shown…' }).click()
   await expect(dialog(page).getByRole('heading', { name: 'Export 3 pictures' })).toBeVisible()

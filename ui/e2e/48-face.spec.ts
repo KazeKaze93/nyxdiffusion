@@ -73,7 +73,7 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   const playing = page.locator('[data-face-made]')
   await expect(playing).toBeVisible()
   const id = await playing.getAttribute('data-face-made')
-  await expect(panel(page)).toContainText('Kept in Video on its own sheet.')
+  await expect(panel(page)).toContainText('Kept in Video.')
   const kept = (await (await request.get('/nyxdiffusion/videos')).json()).sheets
     .flatMap((sheet: { pictures: { id: string; width: number; height: number; params: { portrait?: { picture: string; strength: number } } }[] }) => sheet.pictures)
     .find((one: { id: string }) => one.id === id)

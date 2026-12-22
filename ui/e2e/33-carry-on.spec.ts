@@ -83,14 +83,14 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   // The carried film finished, and carried on from its finished version: three films in a chain.
   await page.locator(`[data-film="${carried.id}"]`).click()
   const finishing = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video/finish'))
-  await player.getByRole('button', { name: 'Finish', exact: true }).click()
+  await player.getByRole('button', { name: 'Make in full', exact: true }).click()
   expect((await finishing).ok()).toBe(true)
   await settled(request)
   const { sheets: later } = await (await request.get('/nyxdiffusion/videos')).json()
   const finished = later.find((one: { id: string }) => one.id === second).pictures[0].finished
   expect(finished).toBeTruthy()
   await page.locator(`[data-film="${carried.id}"]`).click()
-  await expect(player.getByRole('button', { name: 'Finished', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(player.getByRole('button', { name: 'Full steps', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seed(ids[0])}`, exact: true }).click()
   const third = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video') && reply.request().method() === 'POST')

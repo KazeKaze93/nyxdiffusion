@@ -4,7 +4,7 @@ import { goTo, open } from './helpers'
 
 // The pack list on Compose (handoff 10): the chevron only folds; the name chooses the pack and,
 // from one of its categories, goes back to the whole pack.
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Packs of cards' })
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 const name = (page: Page, pack: string) => nav(page).getByRole('button', { name: new RegExp(`^${pack} \\d+$`) })
 const chevron = (page: Page, pack: string) => nav(page).getByRole('button', { name: new RegExp(`the categories of ${pack}$`) })
 const category = (page: Page, label: string) => nav(page).getByRole('button', { name: new RegExp(`^${label} \\d+$`) })
@@ -12,7 +12,7 @@ const headings = (page: Page) => page.locator('main h3')
 
 test('the pack row: the name chooses, the chevron only folds', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
 
   // A pack not chosen: chosen and unfolded.
   await name(page, 'creatures').click()
@@ -53,7 +53,7 @@ test('the pack row: the name chooses, the chevron only folds', async ({ page }) 
 
 test('the chevron and the name are two stops for the keyboard', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await chevron(page, 'creatures').focus()
   await page.keyboard.press('Enter')
   await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')

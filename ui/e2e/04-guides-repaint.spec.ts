@@ -20,22 +20,22 @@ test('a guide is added from a card, set, previewed on release and sent with the 
     expect(answer.ok()).toBe(true)
   }
   await open(page)
-  await goTo(page, 'Compose')
-  await expect(panel(page)).toContainText('Guides 0 of 4')
+  await goTo(page, 'Generate')
+  await expect(panel(page)).toContainText('ControlNet 0 of 4')
 
   // Add a guide: the reference cards open under a heading; a click makes the guide, not a reference.
-  await panel(page).getByRole('button', { name: 'Add a guide' }).click()
-  await expect(page.getByRole('heading', { name: 'Pick the card for guide 1' })).toBeVisible()
+  await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
+  await expect(page.getByRole('heading', { name: 'Pick the picture for ControlNet 1' })).toBeVisible()
   await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
-  await expect(page.getByText('Guide 1 of 1')).toBeVisible()
-  await expect(panel(page)).toContainText('Guides 1 of 4')
+  await expect(page.getByText('ControlNet 1 of 1')).toBeVisible()
+  await expect(panel(page)).toContainText('ControlNet 1 of 4')
   // Remark 4: the guide's chevron closes the open guide and opens it again.
-  await panel(page).getByRole('button', { name: 'Close guide 1' }).click()
-  await expect(page.getByText('Guide 1 of 1')).toHaveCount(0)
-  await expect(panel(page).getByRole('button', { name: 'Open guide 1', exact: true })).toHaveAttribute('aria-expanded', 'false')
-  await panel(page).getByRole('button', { name: 'Open guide 1', exact: true }).click()
-  await expect(page.getByText('Guide 1 of 1')).toBeVisible()
-  await expect(panel(page).getByText('Reference pictures')).toHaveCount(0)
+  await panel(page).getByRole('button', { name: 'Close ControlNet 1' }).click()
+  await expect(page.getByText('ControlNet 1 of 1')).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: 'Open ControlNet 1', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await panel(page).getByRole('button', { name: 'Open ControlNet 1', exact: true }).click()
+  await expect(page.getByText('ControlNet 1 of 1')).toBeVisible()
+  await expect(panel(page).getByText('Reference images')).toHaveCount(0)
   // The first kind the host offers is Pose: one mode only, so who leads is not shown or said.
   await expect(panel(page)).toContainText('Poseweight 1.00 · steps 0–1×')
   await expect(page.getByText('Who leads')).toHaveCount(0)
@@ -44,7 +44,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await page.getByRole('combobox').first().click()
   await expect(page.getByRole('option')).toHaveText([/^Pose · /, /^Depth · /])
   await page.getByRole('option', { name: /^Depth · / }).click()
-  await expect(page.getByRole('radio', { name: 'Words' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Prompt' })).toBeVisible()
   await expect(page.getByText('Near', { exact: true })).toBeVisible()
   await expect(panel(page)).toContainText('weight 1.00 · steps 0–1 · balanced')
 
@@ -66,11 +66,11 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   // Read as none: the right picture is the card itself.
   await page.getByRole('combobox').nth(1).click()
   await page.getByRole('option', { name: /^none · / }).click()
-  await expect(page.getByText('The card as it is')).toBeVisible()
+  await expect(page.getByText('The picture as it is')).toBeVisible()
 
   // A mask card.
-  await page.getByRole('button', { name: 'Choose a mask card' }).click()
-  await expect(page.getByRole('heading', { name: 'Pick a mask for guide 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Choose a mask' }).click()
+  await expect(page.getByRole('heading', { name: 'Pick a mask for ControlNet 1' })).toBeVisible()
   await page.getByRole('button', { name: 'mask card: press to choose it' }).click()
   await expect(panel(page)).toContainText('· masked')
   await page.getByRole('button', { name: 'Remove the mask' }).click()
@@ -78,13 +78,13 @@ test('a guide is added from a card, set, previewed on release and sent with the 
 
   // Esc goes back to the cards; the request keeps the guide.
   await page.keyboard.press('Escape')
-  await expect(page.getByText('Guide 1 of 1')).toHaveCount(0)
-  await expect(panel(page)).toContainText('Guides 1 of 4')
+  await expect(page.getByText('ControlNet 1 of 1')).toHaveCount(0)
+  await expect(panel(page)).toContainText('ControlNet 1 of 4')
 
   // The sheet carries the guide as it is on the screen.
-  await panel(page).getByLabel('Your own words').fill('a lighthouse')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse')
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
-  await page.getByRole('button', { name: /^Make a sheet of / }).click()
+  await page.getByRole('button', { name: /^Generate / }).click()
   const body = (await sent).postDataJSON() as { request: { controls: { type: string; preprocessor: string; weight: number; mode: string }[] } }
   expect(body.request.controls).toHaveLength(1)
   expect(body.request.controls[0]).toMatchObject({ type: 'depth', preprocessor: 'none', weight: 1, mode: 'balanced' })
@@ -93,18 +93,18 @@ test('a guide is added from a card, set, previewed on release and sent with the 
 
 test('Clear takes the guides out and Undo brings them back; four is the most', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   for (let made = 0; made < 4; made++) {
-    await panel(page).getByRole('button', { name: 'Add a guide' }).click()
+    await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
     await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
-    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    await page.getByRole('button', { name: 'Back to the styles' }).click()
   }
-  await expect(panel(page)).toContainText('Guides 4 of 4')
-  await expect(panel(page).getByRole('button', { name: 'Add a guide' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Clear the request' }).click()
-  await expect(panel(page)).toContainText('Guides 0 of 4')
+  await expect(panel(page)).toContainText('ControlNet 4 of 4')
+  await expect(panel(page).getByRole('button', { name: 'Add a ControlNet' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Clear the prompt' }).click()
+  await expect(panel(page)).toContainText('ControlNet 0 of 4')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(panel(page)).toContainText('Guides 4 of 4')
+  await expect(panel(page)).toContainText('ControlNet 4 of 4')
 })
 
 test('Repaint: two brushes, a colour from the picker, undo in order, and what is sent', async ({ page, request }) => {
@@ -167,11 +167,11 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
 test('Keep the pose is in finishing where the host has pose, and says so in the sentence', async ({ page }) => {
   await open(page)
   await results(page)
-  const sentence = page.getByRole('button', { name: /^How pictures are finished:/ })
+  const sentence = page.getByRole('button', { name: /^Hires fix: / })
   await sentence.click()
-  const dialog = page.getByRole('dialog', { name: 'Finishing' })
+  const dialog = page.getByRole('dialog', { name: 'Hires fix' })
   await expect(dialog.getByText('Keep the pose')).toBeVisible()
-  await expect(dialog).toContainText('A picture made with a Pose reference or a pose guide is gone over with that pose followed again.')
+  await expect(dialog).toContainText('A picture made with a Pose reference or a pose ControlNet is redrawn with that pose followed again.')
   await dialog.getByRole('switch').last().click()
   await expect(sentence).toContainText('pose kept')
   await dialog.getByRole('switch').last().click()
@@ -180,12 +180,12 @@ test('Keep the pose is in finishing where the host has pose, and says so in the 
 
 test('a Pose reference says it is the quick way where the host has pose guides', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
-  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^Reference pictures/ }).click()
-  await page.getByRole('button', { name: 'guide card: press to put into the request' }).click()
+  await goTo(page, 'Generate')
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
+  await page.getByRole('button', { name: 'guide card: press to use it' }).click()
   const pick = panel(page).getByLabel(/What of .* is followed/)
   await choose(page, pick, 'Pose')
-  await expect(panel(page)).toContainText('The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.')
+  await expect(panel(page)).toContainText('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
 })
 
 test('in a tab of its own the page asks before it is left while Repaint holds strokes', async ({ page }) => {
@@ -234,10 +234,10 @@ test('a reference picture found on Openverse is kept as a card with who made it 
     return route.fulfill({ json: { card, cards: [card, ...cards] } })
   })
   await open(page)
-  await goTo(page, 'Compose')
-  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^Reference pictures/ }).click()
+  await goTo(page, 'Generate')
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
   await page.getByRole('button', { name: 'Find on Openverse' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Reference pictures from Openverse' })
+  const dialog = page.getByRole('dialog', { name: 'Reference images from Openverse' })
   await expect(dialog).toContainText('Made using Openverse; not endorsed or certified by Openverse.')
   await expect(dialog).toContainText('Say what to look for.')
   await dialog.getByRole('searchbox', { name: 'Search Openverse' }).fill('nothing')
@@ -253,13 +253,13 @@ test('a reference picture found on Openverse is kept as a card with who made it 
   await expect(dialog).toContainText('Page 2 of 3')
   expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '2' })
 
-  await found.nth(0).getByRole('button', { name: 'Keep as a reference card' }).click()
-  await expect(found.nth(0).getByRole('button', { name: 'Kept as a card' })).toBeDisabled()
+  await found.nth(0).getByRole('button', { name: 'Keep as a reference image' }).click()
+  await expect(found.nth(0).getByRole('button', { name: 'Kept as a reference image' })).toBeDisabled()
   expect(taken).toEqual([{ id: one.id }])
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   // The card is in the grid with its attribution, linked to the picture's page and its licence.
-  await expect(page.getByRole('button', { name: 'Lighthouse: press to put into the request' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lighthouse: press to use it' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Kenneth Moore' })).toHaveAttribute('href', 'https://www.flickr.com/photos/k/1')
   await expect(page.getByRole('link', { name: 'CC BY 2.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/2.0/')
 })

@@ -750,7 +750,7 @@ function ModelPass() {
           </Field>
           {model.guide && (
             <SliderField
-              label={t('Guide weight')}
+              label={t('ControlNet weight')}
               hint={t('How firmly the edges hold the letters')}
               value={model.guideWeight}
               onChange={(guideWeight) => setModel({ guideWeight })}
@@ -762,16 +762,16 @@ function ModelPass() {
           )}
         </>
       )}
-      <Field label={t('Words')} hint={t('Taken from the image when it carries them. Empty works too.')}>
+      <Field label={t('Prompt')} hint={t('Taken from the image when it carries them. Empty works too.')}>
         <WordsField className={TEXTAREA} value={prompt} onChange={(text) => setPrompt(text)} rows={3} placeholder={t('Empty works too')} />
       </Field>
       <SwitchField
-        label={t('Leave out words that ask for text')}
+        label={t('Leave out tags that ask for text')}
         hint={t('Tags such as “text on the shirt” or “sign that says …” make the model write letters of its own. They are left out of this pass, and “text, letters, watermark” goes into the negative.')}
         checked={model.cleanPrompt}
         onChange={(cleanPrompt) => setModel({ cleanPrompt })}
       />
-      <Field label={t('Negative')}>
+      <Field label={t('Negative prompt')}>
         <WordsField className={TEXTAREA} value={negative} onChange={(text) => setNegative(text)} rows={2} />
       </Field>
       <Hinted hint={{ name: t('Sampler'), value: model.sampler, entry: samplerWords?.[model.sampler] }}>

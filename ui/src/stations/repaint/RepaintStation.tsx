@@ -607,7 +607,7 @@ export function RepaintStation() {
               }}
             />
             <p className="text-xs leading-snug text-muted-foreground">
-              {t('Reference cards: choose “Use as a reference” on a library picture. The face detector finds the face.')}</p>
+              {t('Reference images: choose “Use as a reference” on a library picture. The face detector finds the face.')}</p>
           </div>
         )}
         <Labeled
@@ -832,7 +832,7 @@ export function RepaintStation() {
             {take
               ? spot.length === 0 && !mask
                 ? t('Paint over the thing to take away, a little beyond its edge.')
-                : t('The spot is filled from what is around it ({0}), then the model goes over it lightly. Words are optional.', lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models')
+                : t('The spot is filled from what is around it ({0}), then the model goes over it lightly. The prompt is optional.', lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models')
               : faceMode
                 ? !donor
                   ? t('Choose a picture to take the face from, or add one.')

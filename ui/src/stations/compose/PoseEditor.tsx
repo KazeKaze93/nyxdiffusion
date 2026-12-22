@@ -349,7 +349,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
                 {t('Undo')}</Button>
               {error && <p className="leading-snug text-destructive">{error}</p>}
               <div className="mt-auto flex flex-col gap-1.5">
-                <p className="leading-snug text-muted-foreground">{t('Kept as a new reference card in place of this one. This card stays as it is.')}</p>
+                <p className="leading-snug text-muted-foreground">{t('Kept as a new reference image in place of this one. This one stays as it is.')}</p>
                 <Button disabled={!figures?.length || saving} onClick={() => void save()}>
                   {saving ? t('Keeping…') : t('Keep this pose')}
                 </Button>

@@ -95,7 +95,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
   const player = page.getByRole('dialog')
   await expect(player.locator('video')).toHaveAttribute('src', new RegExp(`/library/${film.id}/video$`))
-  await expect(player.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
+  await expect(player.getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
 
   // Saved as a Wallpaper Engine wallpaper: a zip named by the seed.
   const saving = page.waitForEvent('download')

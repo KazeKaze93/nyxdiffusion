@@ -10,10 +10,10 @@ test('the library finds pictures by their words, and a picture picked there is f
   const search = page.getByRole('search', { name: 'Search the library' })
   const tiles = page.locator('[data-found]')
 
-  await search.getByRole('textbox', { name: 'Words' }).fill('library fox')
+  await search.getByRole('textbox', { name: 'Prompt' }).fill('library fox')
   await expect(page.getByText('3 pictures, the newest first.')).toBeVisible()
   await expect(tiles).toHaveCount(3)
-  await search.getByRole('textbox', { name: 'Words' }).fill('library lighthouse')
+  await search.getByRole('textbox', { name: 'Prompt' }).fill('library lighthouse')
   await expect(tiles).toHaveCount(2)
 
   // Picked from the library: it is picked on its sheet too, and the Picked filter finds it.

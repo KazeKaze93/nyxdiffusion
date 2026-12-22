@@ -129,7 +129,7 @@ function versionNames(list: Version[]) {
       version.made === 'draft'
         ? t('Draft')
         : version.made === 'finished'
-          ? t('Finished')
+          ? t('Hires fix')
           : version.made === 'fixed'
             ? tool
               ? t('Fixed · {0}', tool)
@@ -149,11 +149,11 @@ function versionNames(list: Version[]) {
 function versionLine(version: Version) {
   const made =
     version.made === 'draft'
-      ? t('Made on a sheet')
+      ? t('Generated')
       : version.made === 'finished'
         ? version.tool === 'enlarge'
           ? t('Enlarged only')
-          : t('Finish')
+          : t('Hires fix')
         : version.made === 'fixed'
           ? t('Fix · {0}', toolName(version.tool))
           : version.made === 'adjusted'
@@ -359,10 +359,10 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
   return (
     <div className="flex flex-col gap-3 text-[13px] leading-snug">
       <h2 className="text-sm font-semibold">{t('How it was made')}</h2>
-      {words && block(t('Your own words'), <p className="whitespace-pre-wrap break-words">{words}</p>)}
+      {words && block(t('Prompt'), <p className="whitespace-pre-wrap break-words">{words}</p>)}
       {cards.length > 0 &&
         block(
-          t('Cards, in prompt order'),
+          t('Styles, in prompt order'),
           <ul className="flex flex-wrap gap-1">
             {cards.map((card) => (
               <li key={`${card.source}\n${card.name}`} className="flex h-6 items-center gap-1.5 rounded-full border border-input pl-0.5 pr-2 text-xs" title={card.name}>
@@ -387,13 +387,13 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
                 </li>
               ))}
             </ul>
-            {params.own?.prompt && <p className="break-words text-[11px] text-muted-foreground">{t('Its words as written:')}{' '}{params.own.prompt}</p>}
+            {params.own?.prompt && <p className="break-words text-[11px] text-muted-foreground">{t('Its prompt as written:')}{' '}{params.own.prompt}</p>}
           </>,
         )}
       {settings && block(t('Settings'), <p className="tabular-nums">{settings}</p>)}
       {how &&
         block(
-          t('Finished'),
+          t('Hires fix'),
           <p className="tabular-nums">
             {finishingSentence({
               upscaler: how.upscaler,
@@ -410,7 +410,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
       {picture.adjusted && block(t('Adjusted'), <p>{adjustedLine(picture.adjusted.stack)}</p>)}
       {sheet &&
         block(
-          t('Sheet'),
+          t('Batch'),
           <p className="tabular-nums">
             {new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {t('{0} {0|picture|pictures}', sheet.pictures.length)}
           </p>,
@@ -438,14 +438,14 @@ function CardPictureAction({ id, cards, menu = false, onDone }: { id: string; ca
         role={menu ? 'menuitem' : undefined}
         aria-expanded={cards.length > 1 ? open : undefined}
         onClick={() => (cards.length === 1 ? use(cards[0]) : setOpen(!open))}
-        title={t('Show this picture on the card\'s tile in Compose')}
+        title={t('Show this picture on the style\'s tile')}
         className={ROW}
       >
-        {t('Use as a card’s picture')}{cards.length > 1 && <ChevronDown className={cn('ml-auto size-3.5 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />}
+        {t('Use as a style’s preview')}{cards.length > 1 && <ChevronDown className={cn('ml-auto size-3.5 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />}
       </button>
       {open && (
-        <div role="group" aria-label={t('Which card')} className="ml-2 flex flex-col gap-0.5 border-l pl-2">
-          <p className="px-2 py-1 text-xs text-muted-foreground">{t('It was made with')}{' '}{cards.length} {' '}{t('cards: which one')}</p>
+        <div role="group" aria-label={t('Which style')} className="ml-2 flex flex-col gap-0.5 border-l pl-2">
+          <p className="px-2 py-1 text-xs text-muted-foreground">{t('It was made with')}{' '}{cards.length} {' '}{t('styles: which one')}</p>
           {cards.map((card) => (
             <button
               key={`${card.source}\n${card.name}`}
@@ -737,7 +737,7 @@ export function Viewer() {
             type="button"
             data-panel
             aria-label={t('The picture before')}
-            title={t('Step through the sheet')}
+            title={t('Step through the pictures')}
             disabled={viewing.index === 0}
             onClick={() => view({ ...viewing, index: viewing.index - 1, before: null })}
             className={cn(STEP, 'left-3')}
@@ -748,7 +748,7 @@ export function Viewer() {
             type="button"
             data-panel
             aria-label={t('The picture after')}
-            title={t('Step through the sheet')}
+            title={t('Step through the pictures')}
             disabled={viewing.index === viewing.ids.length - 1}
             onClick={() => view({ ...viewing, index: viewing.index + 1, before: null })}
             className={cn(STEP, 'right-3')}
@@ -788,7 +788,7 @@ export function Viewer() {
   const chip = draft?.params.region_check && !paired && (
     <button
       type="button"
-      title={t('The regions: how each part held')}
+      title={t('The regions: how each region held')}
       onClick={() => (madeInBar ? setMade(true) : setMenu(true))}
       className="shrink-0 rounded-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
     >
@@ -871,7 +871,7 @@ export function Viewer() {
                     type="button"
                     role="menuitem"
                     className={ROW}
-                    title={t('Keep how this picture was made as a recipe: its words, cards, settings and seed')}
+                    title={t('Keep how this picture was made as a recipe: its prompt, styles, settings and seed')}
                     onClick={() => {
                       setMenu(false)
                       void recipeFrom(id)
@@ -882,7 +882,7 @@ export function Viewer() {
                     type="button"
                     role="menuitem"
                     className={ROW}
-                    title={t('Keep this picture as a reference card: for its pose, for who is in it, or for its style')}
+                    title={t('Keep this picture as a reference image: for its pose, for who is in it, or for its style')}
                     onClick={() => {
                       setMenu(false)
                       void referenceFrom(id)
@@ -895,7 +895,7 @@ export function Viewer() {
                       type="button"
                       role="menuitem"
                       className={ROW}
-                      title={t("Read its booru tags and put them at the end of Compose's own words")}
+                      title={t("Read its booru tags and add them to the end of the prompt")}
                       onClick={() => {
                         setMenu(false)
                         void putTags({ id })
@@ -908,7 +908,7 @@ export function Viewer() {
                       type="button"
                       role="menuitem"
                       className={ROW}
-                      title={t("Describe it in sentences and put them at the end of Compose's own words")}
+                      title={t("Describe it in sentences and add them to the end of the prompt")}
                       onClick={() => {
                         setMenu(false)
                         void putDescription({ id })
@@ -991,7 +991,7 @@ export function Viewer() {
               {oneButton}
             </div>
             <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
-              <span className="shrink-0 font-semibold">{names[id] ?? (finished ? t('Finished') : position)}</span>
+              <span className="shrink-0 font-semibold">{names[id] ?? (finished ? t('Hires fix') : position)}</span>
               <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
                 {seed && t('seed {0}', seed)}
                 {of && ` · ${size?.width} × ${size?.height}`}
@@ -1012,7 +1012,7 @@ export function Viewer() {
               {oneButton}
             </div>
             <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
-              <span className="shrink-0 font-semibold tabular-nums">{finished ? t('Finished') : position}</span>
+              <span className="shrink-0 font-semibold tabular-nums">{finished ? t('Hires fix') : position}</span>
               <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
                 {seed && t('seed {0}', seed)}
                 {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · the keys act on this one')}

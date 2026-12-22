@@ -69,7 +69,7 @@ export async function chooseCardPicture(card: CardRef, picture: string, title: s
   try {
     await api.choosePicture(card, picture)
     picturesChanged()
-    noticeWithUndo(t('This picture is {0}’s picture now.', title))
+    noticeWithUndo(t('This picture is {0}’s preview now.', title))
   } catch (error) {
     useStore.setState({ error: (error as Error).message })
   }
@@ -168,7 +168,7 @@ export function CardMenu({
             className="z-50 flex w-[290px] flex-col gap-0.5 rounded-lg border bg-card p-1.5 shadow-lg outline-none"
           >
             {card && (
-              <div role="menu" aria-label={t('The picture of {0}', card.title)} className="flex flex-col gap-0.5">
+              <div role="menu" aria-label={t('The preview of {0}', card.title)} className="flex flex-col gap-0.5">
                 {hidden && !shows ? (
                   <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{t('Style Grid’s picture is hidden')}</p>
                 ) : (
@@ -275,7 +275,7 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
         >
           <Dialog.Title className="text-[15px] font-bold">{t('A picture for')}{' '}{card?.title}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('Pictures in the library made with this card: picked first, then the newest. Each was made with other cards too; they are named under it.')}</p>
+            {t('Pictures in the library made with this style: picked first, then the newest. Each was made with other styles too; they are named under it.')}</p>
           <div role="listbox" aria-label={t('Pictures made with it')} className="scroll-thin grid min-h-0 grid-cols-4 gap-2 overflow-y-auto">
             {(pictures ?? []).map((picture) => {
               const others = card ? picture.cards.filter((entry) => !same(entry, card)) : []
@@ -298,7 +298,7 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
                   />
                   <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
                     {picture.picked && t('picked · ')}
-                    {others.length ? `+ ${others.map((entry) => cardTitle(entry.name)).join(', ')}` : t('this card alone')}
+                    {others.length ? `+ ${others.map((entry) => cardTitle(entry.name)).join(', ')}` : t('this style alone')}
                   </span>
                 </button>
               )
@@ -467,11 +467,11 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
           <Dialog.Title className="text-[15px] font-bold">{t('Make pictures for')}{' '}{ask ? titleOf(ask) : ''}</Dialog.Title>
           {!cards || !settings || !model ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden /> {' '}{t('Reading the cards…')}</p>
+              <Loader2 className="size-3.5 animate-spin" aria-hidden /> {' '}{t('Reading the styles…')}</p>
           ) : (
             <>
               {!one && (
-                <div role="radiogroup" aria-label={t('Which cards')} className="flex flex-col gap-1.5 text-[13px]">
+                <div role="radiogroup" aria-label={t('Which styles')} className="flex flex-col gap-1.5 text-[13px]">
                   {without.length > 0 && (
                     <label className="flex items-start gap-2">
                       <input type="radio" name="which" className="mt-1" checked={which === 'without'} onChange={() => setWhich('without')} />
@@ -487,13 +487,13 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 </div>
               )}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Base words · each card is added to these alone')}<WordsField rows={2} className={AREA} value={base} maxLength={2000} onChange={(text) => setBase(text)} />
+                {t('Base prompt · each style is added to this alone')}<WordsField rows={2} className={AREA} value={base} maxLength={2000} onChange={(text) => setBase(text)} />
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Held back')}<input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
+                {t('Full negative prompt')}<input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
               </label>
-              <div role="group" aria-label={t('Model for card pictures')} className="flex flex-col gap-1.5">
-                <span className="text-xs text-muted-foreground">{t('Model for card pictures · kept for every run, apart from the request')}</span>
+              <div role="group" aria-label={t('Checkpoint for style previews')} className="flex flex-col gap-1.5">
+                <span className="text-xs text-muted-foreground">{t('Checkpoint for style previews · kept for every run, apart from your generation settings')}</span>
                 <div className="flex items-center gap-2">
                   <Select
                     label={t('Checkpoint')}
@@ -533,7 +533,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                     onChange={(event) => event.target.value !== '' && set({ cfg: Number(event.target.value) || 0 })}
                   />
                 </div>
-                {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} {' '}{t('is not here any more: choose another model for card pictures.')}</p>}
+                {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} {' '}{t('is not here any more: choose another model for style previews.')}</p>}
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {settings.width} × {settings.height} · {t('{0} {0|step|steps} · CFG {1}', model.steps, model.cfg)} {' '}{t('· one seed for all (')}<input
                     type="number"
@@ -554,7 +554,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 </p>
                 {!one && (
                   <p className="mt-1 leading-snug text-muted-foreground">
-                    {t('Made category by category. Sheets you ask for meanwhile are made between two cards. Stop keeps what is made; making the ones without a picture again goes on from there.')}</p>
+                    {t('Made category by category. Pictures you generate meanwhile go in between two styles. Stop keeps what is made; making the ones without a preview again goes on from there.')}</p>
                 )}
               </div>
               {long && (

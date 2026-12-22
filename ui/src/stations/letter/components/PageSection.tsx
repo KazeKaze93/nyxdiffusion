@@ -211,7 +211,7 @@ function Images() {
           {recent === null ? (
             <p className="text-[11px] text-cl-muted">{t('Looking…')}</p>
           ) : recent.length === 0 ? (
-            <p className="text-[11px] text-cl-muted">{t('The tray is empty. Pick pictures on a sheet first.')}</p>
+            <p className="text-[11px] text-cl-muted">{t('The tray is empty. Pick pictures in the results first.')}</p>
           ) : (
             <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
               {recent.map((entry) => {

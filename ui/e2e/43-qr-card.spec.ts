@@ -11,11 +11,11 @@ test('A QR code: typed, made into a card, refused when empty or too long', async
   expect(long.status()).toBe(400)
 
   await open(page)
-  await goTo(page, 'Compose')
-  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^Reference pictures/ }).click()
+  await goTo(page, 'Generate')
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
   await page.getByRole('button', { name: 'A QR code', exact: true }).click()
   const text = page.getByLabel('What the code says: a link or a few words')
-  const make = page.getByRole('button', { name: 'Make the card' })
+  const make = page.getByRole('button', { name: 'Make the QR code' })
   await expect(make).toBeDisabled()
   // Cancel puts the tile back.
   await page.getByRole('button', { name: 'Cancel' }).click()

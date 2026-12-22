@@ -304,11 +304,11 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
   }
   let upscaler = own.upscaler
   if (upscaler && !options.upscalers.includes(upscaler)) {
-    missing.push(t('Upscaler “{0}” is missing. Finishing uses the current upscaler.', upscaler))
+    missing.push(t('Upscaler “{0}” is missing. Hires fix uses the current upscaler.', upscaler))
     upscaler = undefined
   }
   const finishing = finishingSentence({ upscaler, scale: own.scale, denoise: own.denoise })
-  if (finishing) parts.push(t('finishes {0}', finishing))
+  if (finishing) parts.push(t('Hires fix {0}', finishing))
   return { line: parts.join(' · '), missing }
 }
 

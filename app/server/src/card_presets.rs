@@ -153,16 +153,16 @@ pub fn answer_save(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>, 
     changed(places, lock, |presets| {
         let name = name_in(body, "name")?;
         if given.is_empty() {
-            return Err((400, "Choose the cards of the preset first.".into()));
+            return Err((400, "Choose the styles of the preset first.".into()));
         }
         if given.len() > MOST_CARDS {
-            return Err((400, format!("A preset holds at most {MOST_CARDS} cards.")));
+            return Err((400, format!("A preset holds at most {MOST_CARDS} styles.")));
         }
         if note.chars().count() > NOTE_LONGEST {
             return Err((400, format!("A note is at most {NOTE_LONGEST} characters.")));
         }
         if let Some(first) = unknown.first() {
-            return Err((400, format!("No pack holds the card {first}.")));
+            return Err((400, format!("No pack holds the style {first}.")));
         }
         let at = presets.iter().position(|one| same_name(&one.name, &name));
         if at.is_some() && !replace {
@@ -338,9 +338,9 @@ mod tests {
         let (cards, places, lock) = (Cards::default(), places(&path), std::sync::Mutex::new(()));
         let one = json!([{"source": "styles_creatures.csv", "name": "CREATURE_Dragon"}]);
         assert_eq!(answer_save(&cards, &places, &lock, &body(json!({"name": "  ", "cards": one}))).1, json!({"error": "Give the preset a name."}));
-        assert_eq!(answer_save(&cards, &places, &lock, &body(json!({"name": "A", "cards": []}))).1, json!({"error": "Choose the cards of the preset first."}));
+        assert_eq!(answer_save(&cards, &places, &lock, &body(json!({"name": "A", "cards": []}))).1, json!({"error": "Choose the styles of the preset first."}));
         assert_eq!(answer_save(&cards, &places, &lock, &body(json!({"name": "A", "cards": [{"source": "styles_creatures.csv", "name": "Nope"}]}))).1,
-                   json!({"error": "No pack holds the card Nope."}));
+                   json!({"error": "No pack holds the style Nope."}));
         assert_eq!(answer_save(&cards, &places, &lock, &body(json!({"name": "x".repeat(81), "cards": one}))).0, 400);
         assert!(!path.join(PRESETS).exists());
         let _ = std::fs::remove_dir_all(&path);
