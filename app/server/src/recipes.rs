@@ -37,6 +37,51 @@ const STEP_LIMITS: [(&str, f64, f64); 2] = [("confidence", 0.05, 0.95), ("streng
 
 type Recipe = Map<String, Value>;
 
+/// The parts a recipe may hold, and what of the request is each one's. A recipe without a list
+/// of parts (all made before there was a choice) holds everything.
+pub const PARTS: [(&str, &[&str]); 7] = [
+    ("prompt", &["prompt", "negative", "regions"]),
+    ("styles", &["cards"]),
+    ("model", &["model", "prediction", "shift", "mix", "switch"]),
+    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs"]),
+    ("seed", &["seed"]),
+    ("finish", &[]),
+    ("axes", &[]),
+];
+
+/// Takes out of a recipe what is not among its parts, so that a file handed on holds no more
+/// than its owner chose. Without a list, or with one naming nothing known, it is left whole.
+fn only_parts(recipe: &mut Recipe, given: Option<&Value>) {
+    let Some(Value::Array(asked)) = given else { return };
+    let held: Vec<&str> = PARTS.iter().map(|(part, _)| *part).filter(|part| asked.iter().any(|one| one.as_str() == Some(part))).collect();
+    if held.is_empty() {
+        return;
+    }
+    if let Some(Value::Object(request)) = recipe.get_mut("request") {
+        for (part, keys) in PARTS {
+            if held.contains(&part) {
+                continue;
+            }
+            for key in keys {
+                match *key {
+                    "prompt" | "negative" => request.insert((*key).into(), json!("")),
+                    "cards" => request.insert("cards".into(), json!([])),
+                    _ => request.remove(*key),
+                };
+            }
+        }
+    }
+    for part in ["finish", "axes"] {
+        if !held.contains(&part) {
+            recipe.remove(part);
+        }
+    }
+    if !held.contains(&"finish") {
+        recipe.remove("look");
+    }
+    recipe.insert("parts".into(), json!(held));
+}
+
 /// `value[:limit]` of a string, else "".
 fn text(value: Option<&Value>, limit: usize) -> String {
     match value {
@@ -200,6 +245,7 @@ pub fn clean(given: &Value) -> Option<Recipe> {
             recipe.insert("axes".into(), Value::Object(forms));
         }
     }
+    only_parts(&mut recipe, given.get("parts"));
     Some(recipe)
 }
 
@@ -334,6 +380,30 @@ impl Recipes {
         (200, json!({"recipes": self.list()}))
     }
 
+    /// POST /recipes/model {id, from, to}: a checkpoint a recipe names, changed to one that is
+    /// here; `from` is what it names now, wherever it does (the pass, a mix, the second one).
+    pub fn answer_model(&self, body: &Map<String, Value>) -> (u16, Value) {
+        let id = py::id_text(body.get("id"));
+        let Some(mut recipe) = self.get(&id).filter(|recipe| !recipe.contains_key("addon")) else {
+            return (404, json!({"error": "There is no such recipe."}));
+        };
+        let (from, to) = (text(body.get("from"), MAX_FIELD), text(body.get("to"), MAX_FIELD));
+        if let (Some(Value::Object(request)), false, false) = (recipe.get_mut("request"), from.is_empty(), to.is_empty()) {
+            if request.get("model") == Some(&json!(from)) {
+                request.insert("model".into(), json!(to));
+            }
+            for key in ["mix", "switch"] {
+                if let Some(Value::Object(other)) = request.get_mut(key) {
+                    if other.get("model") == Some(&json!(from)) {
+                        other.insert("model".into(), json!(to));
+                    }
+                }
+            }
+        }
+        self.save(&Value::Object(recipe), Some(&id));
+        (200, json!({"recipes": self.list()}))
+    }
+
     pub fn answer_delete(&self, body: &Map<String, Value>) -> (u16, Value) {
         let id = py::id_text(body.get("id"));
         if !self.delete(&id) {
@@ -369,5 +439,64 @@ impl Recipes {
         let mut recipe = self.get(id)?;
         recipe.shift_remove("id");
         Some((file_name(&recipe), py::dumps(&Value::Object(recipe)).into_bytes()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn whole() -> Value {
+        json!({"kind": MARK, "name": "Park", "request": {"prompt": "a park <lora:coat:0.8>", "negative": "blurry", "width": 768, "height": 1024, "steps": 20,
+               "cfg": 5, "seed": 7, "count": 2, "sampler": "Euler a", "model": "a.safetensors", "mix": {"model": "a.safetensors", "ratio": 0.3},
+               "switch": {"model": "b.safetensors", "at": 0.5}, "cards": [{"name": "Ink", "source": "p.csv", "prompt": "ink"}]},
+               "finish": {"scale": 1.5}, "axes": {"x": {"kind": "cfg", "values": "3, 5"}}})
+    }
+
+    fn of(parts: Value) -> Recipe {
+        let mut given = whole();
+        given["parts"] = parts;
+        clean(&given).unwrap()
+    }
+
+    #[test]
+    fn a_recipe_holds_the_parts_chosen_and_nothing_else() {
+        // No list, an empty one, one of unknown names or no list at all: everything.
+        let all = clean(&whole()).unwrap();
+        for parts in [json!(null), json!([]), json!(["colour"]), json!("prompt")] {
+            let mut made = of(parts);
+            made.insert("created".into(), all["created"].clone());
+            assert_eq!(made, all);
+        }
+        let made = of(json!(["settings", "colour", "prompt"]));
+        assert_eq!(made["parts"], json!(["prompt", "settings"]));
+        assert_eq!(made["request"], json!({"prompt": "a park <lora:coat:0.8>", "negative": "blurry", "width": 768, "height": 1024, "steps": 20,
+                                           "cfg": 5, "count": 2, "sampler": "Euler a", "cards": []}));
+        assert!(!made.contains_key("finish") && !made.contains_key("axes"));
+        let made = of(json!(["styles", "model", "seed", "finish", "axes"]));
+        assert_eq!((&made["request"]["prompt"], &made["request"]["seed"], made["request"].get("steps")), (&json!(""), &json!(7), None));
+        assert_eq!((made["request"]["cards"].as_array().unwrap().len(), &made["finish"]["scale"], made["axes"].get("x").is_some()), (1, &json!(1.5), true));
+        // Read back from its file, it holds the same.
+        assert_eq!(clean(&Value::Object(made.clone())).unwrap(), made);
+    }
+
+    #[test]
+    fn a_missing_checkpoint_is_changed_wherever_it_is_named() {
+        let data = std::env::temp_dir().join(format!("nyxd-recipes-{}", crate::new_id()));
+        let recipes = Recipes::new(data.clone());
+        let saved = recipes.save(&whole(), None).unwrap();
+        let ask = |id: &str, from: &str, to: &str| recipes.answer_model(json!({"id": id, "from": from, "to": to}).as_object().unwrap());
+        let id = saved["id"].as_str().unwrap();
+        assert_eq!(ask(id, "a.safetensors", "c.safetensors").0, 200);
+        let now = recipes.get(id).unwrap();
+        assert_eq!((&now["request"]["model"], &now["request"]["mix"]["model"], &now["request"]["switch"]["model"]),
+                   (&json!("c.safetensors"), &json!("c.safetensors"), &json!("b.safetensors")));
+        // Nothing to change it to, or a name it does not have: it stays.
+        for (from, to) in [("c.safetensors", ""), ("", "x"), ("z", "x")] {
+            assert_eq!(ask(id, from, to).0, 200);
+            assert_eq!(recipes.get(id).unwrap(), now);
+        }
+        assert_eq!(ask("nope", "a", "b").0, 404);
+        std::fs::remove_dir_all(data).unwrap();
     }
 }

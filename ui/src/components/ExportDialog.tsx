@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
-import { X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 import { api, type ExportRun } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -88,20 +88,60 @@ const settingsOf = (choices: ExportChoices, words: boolean) => ({
   mark: choices.mark,
 })
 
+/** Ready choices for what people export for. The watermark is the one set up already, where one is asked for. */
+const marked = (mark: ExportChoices['mark']): ExportChoices['mark'] => ({ ...mark, kind: mark.kind !== 'none' ? mark.kind : mark.text ? 'text' : mark.picture ? 'picture' : 'none' })
+const READY: { name: string; hint: string; of: (now: ExportChoices) => Partial<ExportChoices> }[] = [
+  { name: t('Original'), hint: t('PNG as made, with the generation settings'), of: (now) => ({ format: 'png', long_side: null, words: true, mark: { ...now.mark, kind: 'none' } }) },
+  { name: t('Post'), hint: t('JPEG 95 %, without the generation settings, with your watermark'), of: (now) => ({ format: 'jpeg', quality: 95, long_side: null, words: false, mark: marked(now.mark) }) },
+  { name: t('Preview'), hint: t('WebP 80 %, at most 1280 px, without the generation settings, with your watermark'), of: (now) => ({ format: 'webp', quality: 80, lossless: false, long_side: 1280, words: false, mark: marked(now.mark) }) },
+]
+const PRESETS_KEY = 'nyxdiffusion.exportPresets'
+type Preset = { name: string; choices: Partial<ExportChoices> }
+function storedPresets(): Preset[] {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(PRESETS_KEY) ?? '[]')
+    return Array.isArray(kept) ? kept.filter((one) => one && typeof one.name === 'string' && one.choices && typeof one.choices === 'object') : []
+  } catch {
+    return []
+  }
+}
+
+/** What may stand in the name of a file, with what it becomes. */
+const VARIABLES: [string, string][] = [
+  ['{seed}', t('the seed')],
+  ['{model}', t('the checkpoint')],
+  ['{index}', '001, 002, 003…'],
+  ['{n}', '1, 2, 3…'],
+  ['{date}', t('the day it was made')],
+  ['{id}', t('its id in the library')],
+]
+
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const ARROW = 'flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+const PRESET = 'flex h-7 items-center rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 const QUIET = 'text-2xs text-muted-foreground underline-offset-2 hover:underline'
 
-export function ExportDialog({ ids, label, hint, row, onDone }: { ids: string[]; label: string; hint: string; row: string; onDone?: () => void }) {
-  const [open, setOpen] = useState(false)
+/** `ids`: the pictures, or how to ask for them when they are more than the page holds. */
+export function ExportDialog({ ids, label, hint, row, onDone }: { ids: string[] | (() => Promise<string[]>); label: string; hint: string; row: string; onDone?: () => void }) {
+  const [open, setOpen] = useState<string[] | null>(null)
+  const [asking, setAsking] = useState(false)
+  const start = () => {
+    if (Array.isArray(ids)) return setOpen(ids)
+    setAsking(true)
+    ids()
+      .then((found) => found.length && setOpen(found))
+      .catch((error) => useStore.setState({ error: said(error) }))
+      .finally(() => setAsking(false))
+  }
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title={hint} className={row} disabled={ids.length === 0}>
+      <button type="button" onClick={start} title={hint} className={row} disabled={asking || (Array.isArray(ids) && ids.length === 0)}>
         {label}</button>
       {open && (
         <Exporting
-          ids={ids}
+          ids={open}
           close={() => {
-            setOpen(false)
+            setOpen(null)
             onDone?.()
           }}
         />
@@ -117,6 +157,10 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const [preview, setPreview] = useState<{ url: string; size: string } | null>(null)
   const [problem, setProblem] = useState('')
   const [run, setRun] = useState<ExportRun | null>(null)
+  const [at, setAt] = useState(0) // the picture on show
+  const [names, setNames] = useState<{ names: string[]; numbered: number } | null>(null)
+  const [presets, setPresets] = useState(storedPresets)
+  const [naming, setNaming] = useState<string | null>(null)
   const file = useRef<HTMLInputElement | null>(null)
 
   const change = (next: Partial<ExportChoices>) => setChoices((was) => ({ ...was, ...next }))
@@ -140,13 +184,39 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
       .catch((error) => setProblem(said(error)))
   }, [])
 
-  // The first picture as it would be exported, made anew a moment after a change.
+  const keepPresets = (next: Preset[]) => {
+    setPresets(next)
+    window.localStorage.setItem(PRESETS_KEY, JSON.stringify(next))
+  }
+  const keepPreset = () => {
+    const name = naming?.trim()
+    setNaming(null)
+    if (name) keepPresets([...presets.filter((one) => one.name !== name), { name, choices }])
+  }
+
+  // What the files will be called, asked a moment after a change.
+  const namesAsked = JSON.stringify({ settings: settingsOf(choices, false), to: choices.to, folder: choices.folder })
+  useEffect(() => {
+    let gone = false
+    const timer = window.setTimeout(() => {
+      api
+        .exportNames({ ids, ...JSON.parse(namesAsked) })
+        .then((answer) => !gone && setNames(answer))
+        .catch(() => !gone && setNames(null))
+    }, 250)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
+  }, [namesAsked, ids])
+
+  // The picture on show as it would be exported, made anew a moment after a change.
   const wired = JSON.stringify(settingsOf(choices, false))
   useEffect(() => {
     const control = new AbortController()
     const timer = window.setTimeout(() => {
       api
-        .exportPreview(ids[0], JSON.parse(wired), control.signal)
+        .exportPreview(ids[at], JSON.parse(wired), control.signal)
         .then(({ blob, size }) => {
           setProblem('')
           setPreview((was) => {
@@ -160,7 +230,8 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
       window.clearTimeout(timer)
       control.abort()
     }
-  }, [wired, ids])
+  }, [wired, ids, at])
+  const step = (by: number) => setAt((was) => (was + by + ids.length) % ids.length)
   useEffect(() => () => setPreview((was) => (was && URL.revokeObjectURL(was.url), null)), [])
 
   // An export as it goes, asked after each moment until it ends.
@@ -226,6 +297,13 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
         <Dialog.Content
           data-keeps-panels
           aria-describedby={undefined}
+          onKeyDown={(event) => {
+            const from = event.target as HTMLElement
+            // The arrows belong to a field, a slider or a group of choices while it has the focus.
+            if (!many || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || from.closest('input, textarea, [role="slider"], [role="radiogroup"], [role="combobox"]')) return
+            event.preventDefault()
+            step(event.key === 'ArrowLeft' ? -1 : 1)
+          }}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[92vh] w-[1000px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
@@ -241,12 +319,62 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               ) : (
                 <span className="text-xs text-muted-foreground">{t('Making the preview…')}</span>
               )}
-              {preview?.size && (
-                <span className="text-2xs text-muted-foreground" data-export-size>
-                  {many ? t('The first of them: {0} px', preview.size.replace('x', ' × ')) : t('{0} px', preview.size.replace('x', ' × '))}</span>
-              )}
+              <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+                {many && (
+                  <button type="button" aria-label={t('The picture before')} title={t('The picture before (←)')} onClick={() => step(-1)} className={ARROW}>
+                    <ChevronLeft className="size-4" aria-hidden />
+                  </button>
+                )}
+                <span className="tabular-nums" data-export-size>
+                  {[many && t('{0} of {1}', at + 1, ids.length), preview?.size && t('{0} px', preview.size.replace('x', ' × '))].filter(Boolean).join(' · ')}</span>
+                {many && (
+                  <button type="button" aria-label={t('The next picture')} title={t('The next picture (→)')} onClick={() => step(1)} className={ARROW}>
+                    <ChevronRight className="size-4" aria-hidden />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="scroll-thin flex w-[340px] shrink-0 flex-col gap-4 overflow-y-auto pr-1">
+              <section className="flex flex-col gap-2">
+                <h3 className="text-xs font-semibold">{t('Presets')}</h3>
+                <div role="group" aria-label={t('Presets')} className="flex flex-wrap gap-1.5">
+                  {READY.map((one) => (
+                    <button key={one.name} type="button" title={one.hint} onClick={() => change(one.of(choices))} className={PRESET}>
+                      {one.name}</button>
+                  ))}
+                  {presets.map((one) => (
+                    <span key={one.name} className="flex">
+                      <button type="button" title={t('Your preset')} onClick={() => setChoices({ ...FIRST, ...one.choices, mark: { ...FIRST.mark, ...one.choices.mark } })} className={cn(PRESET, 'rounded-r-none')}>
+                        {one.name}</button>
+                      <button type="button" aria-label={t('Delete the preset {0}', one.name)} title={t('Delete the preset {0}', one.name)} onClick={() => keepPresets(presets.filter((other) => other !== one))} className={cn(PRESET, '-ml-px rounded-l-none px-1')}>
+                        <X className="size-3" aria-hidden />
+                      </button>
+                    </span>
+                  ))}
+                  {naming === null ? (
+                    <button type="button" onClick={() => setNaming('')} className={cn(PRESET, 'border-dashed text-muted-foreground')} title={t('Keep the choices of this window under a name')}>
+                      {t('Save…')}</button>
+                  ) : (
+                    <Input
+                      autoFocus
+                      value={naming}
+                      maxLength={40}
+                      placeholder={t('Name of the preset')}
+                      aria-label={t('Name of the preset')}
+                      onChange={(event) => setNaming(event.target.value)}
+                      onBlur={keepPreset}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') keepPreset()
+                        if (event.key === 'Escape') {
+                          event.stopPropagation()
+                          setNaming(null)
+                        }
+                      }}
+                      className="h-7 text-xs"
+                    />
+                  )}
+                </div>
+              </section>
               <section className="flex flex-col gap-2">
                 <h3 className="text-xs font-semibold">{t('Format')}</h3>
                 <ToggleGroup
@@ -272,7 +400,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               <section className="flex flex-col gap-2">
                 <h3 className="text-xs font-semibold">{t('Generation settings')}</h3>
                 <p className="text-2xs leading-snug text-muted-foreground">{t('The prompt, seed and model can go with the file, as A1111 writes them, for others to read back.')}</p>
-                <div role="radiogroup" aria-label={t('Generation settings')} className="flex gap-1.5">
+                <div role="radiogroup" aria-label={t('Generation settings')} aria-required className="flex flex-col gap-1">
                   {[true, false].map((keep) => (
                     <button
                       key={String(keep)}
@@ -280,9 +408,12 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       role="radio"
                       aria-checked={choices.words === keep}
                       onClick={() => change({ words: keep })}
-                      className={cn('h-8 flex-1 rounded-md border text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60', choices.words === keep ? 'border-primary bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground')}
+                      className="flex h-7 items-center gap-2 rounded text-left text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
                     >
-                      {keep ? t('Keep them') : t('Remove them')}</button>
+                      <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border', choices.words === keep ? 'border-primary' : choices.words === null ? 'border-warning' : 'border-foreground/50')}>
+                        {choices.words === keep && <span className="size-2 rounded-full bg-primary" />}
+                      </span>
+                      {keep ? t('Keep the prompt and settings') : t('Remove them')}</button>
                   ))}
                 </div>
               </section>
@@ -352,15 +483,27 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 )}
               </section>
               <section className="flex flex-col gap-2">
-                <Field label={t('File names')} hint={t('{seed}, {id}, {n} (1, 2, 3…) and {date}; a name used already gets -2, -3')}>
+                <Field label={t('File names')} hint={t('Words and the variables under the field; a name used already gets -2, -3')}>
                   <Input value={choices.names} onChange={(event) => change({ names: event.target.value })} aria-label={t('File names')} maxLength={120} />
                 </Field>
+                <div role="group" aria-label={t('Variables')} className="flex flex-wrap gap-1">
+                  {VARIABLES.map(([variable, what]) => (
+                    <button key={variable} type="button" title={what} onClick={() => change({ names: `${choices.names}${choices.names && !/[_\-. ]$/.test(choices.names) ? '_' : ''}${variable}`.slice(0, 120) })} className="rounded border border-input px-1.5 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                      {variable}</button>
+                  ))}
+                </div>
+                {names && names.names.length > 0 && (
+                  <p className="break-all text-2xs text-muted-foreground" data-export-names>
+                    <span className="text-foreground">{names.names[Math.min(at, names.names.length - 1)]}</span>
+                    {names.numbered > 0 && ` · ${t('{0} {0|file|files} numbered: the name is taken', names.numbered)}`}
+                  </p>
+                )}
                 <ToggleGroup
                   value={choices.to}
                   onValueChange={(to) => change({ to })}
                   items={[
-                    { value: 'download', label: many ? t('Download a zip') : t('Download') },
-                    { value: 'folder', label: t('Into a folder') },
+                    { value: 'download', label: many ? t('ZIP archive') : t('Download') },
+                    { value: 'folder', label: t('To a folder') },
                   ]}
                 />
                 {choices.to === 'folder' && (

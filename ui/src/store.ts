@@ -20,6 +20,7 @@ import { exampleRequest } from './lib/civitai'
 import { readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
+import { partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
 import type { Held } from '@/lib/sizes'
 import type {
   Kit,
@@ -38,7 +39,9 @@ import type {
   ModelNote,
   Options,
   Picture,
+  LibraryQuery,
   Recipe,
+  RecipePart,
   SavedSetup,
   Setup,
   ReferenceCard,
@@ -168,14 +171,25 @@ interface State {
   formAll: boolean
   setFormAll: (all: boolean) => void
   setSamplingOpen: (open: boolean) => void
+  /** What the library is to show when it opens next, asked for from another page. */
+  libraryAsk: LibraryQuery | null
+  showInLibrary: (query: LibraryQuery) => void
+  /** The section Settings opens on next. */
+  settingsAsk: string
+  showSettings: (section: string) => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
-  saveRecipe: (name: string, note: string, withAxes: boolean) => Promise<boolean>
+  /** Kept with the `parts` chosen; with `id`, in place of that recipe. */
+  saveRecipe: (name: string, note: string, parts: RecipePart[], id?: string) => Promise<boolean>
+  copyRecipe: (recipe: Recipe) => Promise<void>
+  /** A checkpoint a recipe names, changed to one that is here. */
+  recipeModel: (id: string, from: string, to: string) => Promise<void>
   /** Keep how a picture was made as a recipe. */
   recipeFrom: (id: string) => Promise<void>
   /** Fill the forms from a recipe and go to Pick. */
-  useRecipe: (id: string) => Promise<void>
+  /** Fills the form from a recipe, all it holds or only `parts` of it. */
+  useRecipe: (id: string, parts?: RecipePart[]) => Promise<void>
   renameRecipe: (id: string, name: string, note: string) => Promise<void>
   deleteRecipe: (id: string) => Promise<void>
   importRecipe: (file: File) => Promise<void>
@@ -1386,6 +1400,10 @@ ${one.name}`, one])) } }))
       set({ request: { ...request, regions: undefined }, error: '', notice, noticeUndo: { notice, run } })
     },
 
+    libraryAsk: null,
+    showInLibrary: (query) => set({ libraryAsk: query, station: 'library', error: '', notice: '' }),
+    settingsAsk: '',
+    showSettings: (section) => set({ settingsAsk: section, station: 'settings', error: '', notice: '' }),
     recipes: [],
 
     loadRecipes: async () => {
@@ -1396,16 +1414,35 @@ ${one.name}`, one])) } }))
       }
     },
 
-    saveRecipe: async (name, note, withAxes) => {
+    saveRecipe: async (name, note, parts, id) => {
       const { request, finish, axisX, axisY, axisZ } = get()
       if (!request) return false
       try {
-        const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: withAxes ? { x: axisX, y: axisY, z: axisZ } : null })
+        const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: parts.includes('axes') ? { x: axisX, y: axisY, z: axisZ } : null, parts, id })
         set({ recipes, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
         return true
       } catch (error) {
         fail(error)
         return false
+      }
+    },
+
+    copyRecipe: async (recipe) => {
+      try {
+        const whole = await (await fetch(api.recipeFileUrl(recipe.id))).json()
+        const file = new File([JSON.stringify({ ...whole, name: t('{0} (copy)', recipe.name).slice(0, 80) })], 'recipe.json', { type: 'application/json' })
+        const { recipes } = await api.importRecipe(file)
+        set({ recipes, error: '', notice: '' })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    recipeModel: async (id, from, to) => {
+      try {
+        set({ recipes: (await api.recipeModel(id, from, to)).recipes, error: '' })
+      } catch (error) {
+        fail(error)
       }
     },
 
@@ -1418,17 +1455,19 @@ ${one.name}`, one])) } }))
       }
     },
 
-    useRecipe: async (id) => {
+    useRecipe: async (id, parts) => {
       try {
         const { recipe, request, finish, axes, notes } = await api.useRecipe(id)
+        // A recipe holds no reference images, and an old one may miss a list the page counts on.
+        const whole = await withChips({ ...request, negative: request.negative ?? '', cards: request.cards ?? [], refs: request.refs ?? [], controls: request.controls ?? [] })
         const now = get()
+        const held = recipe.parts ?? RECIPE_PARTS
+        const taken = held.filter((part) => !parts || parts.includes(part))
         set({
-          // A recipe holds no reference images, and an old one may miss a list the page counts on.
-          request: { ...(await withChips({ ...request, negative: request.negative ?? '', cards: request.cards ?? [], refs: request.refs ?? [], controls: request.controls ?? [] })), recipe: id },
-          finish: finish ?? now.finish,
-          axisX: axes?.x ?? (axes ? NO_AXIS : now.axisX),
-          axisY: axes?.y ?? (axes ? NO_AXIS : now.axisY),
-          axisZ: axes?.z ?? (axes ? NO_AXIS : now.axisZ),
+          // All of it takes the place of the form's request; a part of it goes over what is there.
+          request: { ...(taken.length === RECIPE_PARTS.length || !now.request ? whole : { ...now.request, ...partsOf(whole, taken) }), recipe: id },
+          finish: (taken.includes('finish') ? finish : null) ?? now.finish,
+          ...(axes && taken.includes('axes') ? { axisX: axes.x ?? NO_AXIS, axisY: axes.y ?? NO_AXIS, axisZ: axes.z ?? NO_AXIS } : {}),
           station: 'compose',
           error: '',
           notice: [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' '),

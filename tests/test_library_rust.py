@@ -125,9 +125,23 @@ class Both(unittest.TestCase):
 
     def same(self, expected, method, path, body=None, raw=None):
         status, headers, data = self.ask(method, path, body, raw)
-        self.assertEqual((status, json.loads(data.decode("utf-8"))), (expected[0], expected[1]), "%s %s %r" % (method, path, body))
+        said = without_new(json.loads(data.decode("utf-8")), path)
+        self.assertEqual((status, said), (expected[0], expected[1]), "%s %s %r" % (method, path, body))
         self.assertEqual(headers.get("cache-control"), "no-store")
         return json.loads(data.decode("utf-8"))
+
+
+def without_new(answer, path):
+    """The app's server says more than the engine's own code did (Library's filters and versions,
+    Statistics' choices): that has tests of its own, here only what both say is compared."""
+    if path == "/library/search":
+        for picture in answer.get("pictures", []):
+            picture.pop("made", None)
+        for key in ("sources", "sizes", "samplers"):
+            answer.get("choices", {}).pop(key, None)
+    elif path == "/stats":
+        answer.pop("all", None)
+    return answer
 
 
 def lowered(headers):
@@ -240,6 +254,67 @@ class SameAnswersTest(Both):
         # Sheets of the other media are the engine's own (Library.sheets(medium=...)).
         for medium in ("film", "sound", "mesh"):
             self.assertTrue(works.library.sheets(medium=medium))
+
+    def ask_for(self, path, body=None):
+        return json.loads(self.ask("GET" if body is None else "POST", path, body)[2].decode("utf-8"))
+
+    def test_what_only_the_app_asks(self):
+        ids = build_rich(self.engine_folder)
+        self.start()
+        found = self.ask_for("/library/search", {"limit": 200})
+        by_id = dict((one["id"], one) for one in found["pictures"])
+        # The versions made of a picture, and the stage it is at.
+        chain = ids["fifth"] if ids["fifth"] in by_id else next(one["id"] for one in found["pictures"] if one["made"])
+        self.assertTrue(by_id[chain]["made"])
+        stages = dict((stage, set(one["id"] for one in self.ask_for("/library/search", {"stage": stage, "limit": 200})["pictures"]))
+                      for stage in ("draft", "finished", "fixed"))
+        self.assertEqual(stages["draft"], set(one["id"] for one in found["pictures"] if not one["made"]))
+        self.assertEqual(stages["finished"] | stages["fixed"], set(one["id"] for one in found["pictures"] if one["made"]))
+        self.assertTrue(stages["finished"] and stages["fixed"])
+        # Shapes and sources part the library without rest or overlap; an unknown one filters nothing.
+        for key, values in (("shape", ("portrait", "landscape", "square")), ("source", ("sheet", "plot", "similar", "imported"))):
+            totals = [self.ask_for("/library/search", {key: value})["total"] for value in values]
+            self.assertEqual(sum(totals), found["total"], key)
+        self.assertEqual(self.ask_for("/library/search", {"shape": "round"})["total"], found["total"])
+        self.assertEqual(sum(one["count"] for one in found["choices"]["sources"]), found["total"])
+        # A setting by the name the page shows, numbers by their worth.
+        sampled = self.ask_for("/library/search", {"sampler": "Euler a"})["total"]
+        self.assertEqual([one["count"] for one in found["choices"]["samplers"] if one["name"] == "Euler a"], [sampled])
+        self.assertEqual(self.ask_for("/library/search", {"sampler": "euler_ancestral"})["total"], 0)
+        five = self.ask_for("/library/search", {"cfg": "5"})["total"]
+        self.assertGreater(five, 0)
+        self.assertEqual(five, self.ask_for("/library/search", {"cfg": 5.0})["total"])
+        one = next(one for one in found["pictures"] if one["params"].get("seed") is not None)
+        seed = str(one["params"].get("subseed", one["params"].get("seed")))
+        self.assertIn(one["id"], [x["id"] for x in self.ask_for("/library/search", {"seed": " %s " % seed})["pictures"]])
+        self.assertEqual(self.ask_for("/library/search", {"seed": "no"})["total"], 0)
+        # Orders: the same pictures, each in its own.
+        every = set(by_id)
+        for sort, key in (("newest", lambda one: -one["created"]), ("oldest", lambda one: one["created"]),
+                          ("resolution", lambda one: -one["width"] * one["height"])):
+            listed = self.ask_for("/library/search", {"sort": sort, "limit": 200})["pictures"]
+            self.assertEqual(set(one["id"] for one in listed), every, sort)
+            self.assertEqual([key(one) for one in listed], sorted(key(one) for one in listed), sort)
+        for sort in ("model", "size", "edited"):
+            self.assertEqual(set(one["id"] for one in self.ask_for("/library/search", {"sort": sort, "limit": 200})["pictures"]), every, sort)
+        # Every id of a search, past its page, the newest version of a picked one.
+        listed = self.ask_for("/library/search", {"ids": True, "limit": 1})
+        self.assertEqual((listed["total"], len(listed["ids"])), (found["total"], found["total"]))
+        self.assertEqual(listed["ids"], [one["final"] or one["id"] for one in found["pictures"]])
+
+    def test_statistics_of_a_part(self):
+        build_rich(self.engine_folder)
+        self.start()
+        whole = self.ask_for("/stats")
+        self.assertEqual(whole["pictures"], whole["all"]["pictures"])
+        models = [one["name"] for one in whole["all"]["models"]]
+        parts = [self.ask_for("/stats?model=%s" % urllib.request.quote(name)) for name in models]
+        self.assertEqual([part["pictures"] for part in parts], [one["count"] for one in whole["all"]["models"]])
+        self.assertTrue(all([row["value"] for row in part["settings"]["model"]] == [name] for part, name in zip(parts, models)))
+        self.assertEqual(sum(self.ask_for("/stats?source=%s" % source)["pictures"] for source in whole["all"]["sources"]), whole["pictures"])
+        future = self.ask_for("/stats?since=99999999999")
+        self.assertEqual((future["pictures"], future["cards"], future["all"]["pictures"]), (0, [], whole["pictures"]))
+        self.assertEqual(self.ask_for("/stats?since=nonsense&source=nowhere")["pictures"], whole["pictures"])
 
     def test_marks_made_on_both(self):
         ids = build_rich(self.engine_folder)
