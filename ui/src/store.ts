@@ -600,6 +600,8 @@ const readEarly = () => {
   }
 }
 
+/** How many times the layout was sent to be kept. */
+let setupsSent = 0
 /** The last mark sent of a picture, while it is not answered. */
 const marking = new Map<string, Promise<unknown>>()
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
@@ -1116,12 +1118,14 @@ ${one.name}`, one])) } }))
       if (!options) return
       // Laid out at once; what the host keeps follows.
       set({ options: { ...options, setup } })
+      const mine = ++setupsSent
       try {
         const kept = await api.setSetup(setup)
         const now = get().options
-        if (now) set({ options: { ...now, setup: kept.setup } })
+        // Changed again since: this answer says what is no longer so.
+        if (now && mine === setupsSent) set({ options: { ...now, setup: kept.setup } })
       } catch (error) {
-        set({ options: { ...(get().options ?? options), setup: options.setup } })
+        if (mine === setupsSent) set({ options: { ...(get().options ?? options), setup: options.setup } })
         fail(error)
       }
     },
