@@ -1246,7 +1246,7 @@ ${one.name}`, one])) } }))
     saveSetup: async (name, note) => {
       try {
         const { saved, setups } = await api.saveSetup(named(get().options?.setup, name, note))
-        set({ savedSetups: setups, error: '', notice: t('Kept the setup “{0}”.', saved.name) })
+        set({ savedSetups: setups, error: '', notice: t('Saved the layout “{0}”.', saved.name) })
       } catch (error) {
         fail(error)
       }
@@ -1277,7 +1277,7 @@ ${one.name}`, one])) } }))
     importSetup: async (file) => {
       try {
         const { saved, setups } = await api.importSetup(file)
-        set({ savedSetups: setups, station: 'settings', error: '', notice: t('Imported the setup “{0}”: use it from the list.', saved.name) })
+        set({ savedSetups: setups, station: 'settings', error: '', notice: t('Imported the layout “{0}”: use it from the list.', saved.name) })
       } catch (error) {
         fail(error)
       }
