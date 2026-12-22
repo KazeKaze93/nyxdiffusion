@@ -27,6 +27,29 @@ test('one station: Pick is gone from the rail, the middle turns from styles to r
   await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^All packs \d+$/ }).click()
   await expect(tab(page, 'Styles')).toBeChecked()
   await expect(cards(page)).toBeVisible()
+  // The styles are kept over a reload too, though there are pictures to show.
+  await page.reload()
+  await expect(tab(page, 'Styles')).toBeChecked()
+})
+
+test('More like this in the large view over another station does not leave it; the results wait', async ({ page, request }) => {
+  await makeSheet(request, 'a tin cup', 1)
+  await open(page)
+  await goTo(page, 'Compose')
+  await goTo(page, 'Library')
+  await page.locator('[data-found]').first().dblclick()
+  const large = page.getByRole('dialog', { name: 'Picture, large' })
+  await expect(large).toBeVisible()
+  const sent = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
+  await page.keyboard.press('m')
+  await sent
+  await settled(request)
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+  await expect(current(page)).toHaveText('Library')
+  await station(page, 'Compose').click()
+  await onResults(page)
+  await settled(request)
 })
 
 test('made with Ctrl+Enter, it shows in the results at once', async ({ page, request }) => {
