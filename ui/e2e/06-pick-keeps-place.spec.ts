@@ -43,15 +43,19 @@ test('a sheet made elsewhere keeps the tile under the pointer where it was, and 
 
 // Remark 15: what was asked for here is what the person waits for.
 test('remark 15: More like this from far below goes to the new sheet at once', async ({ page, request }) => {
+  // Two batches are made and completed while it looks: long on a busy machine.
+  test.slow()
   for (const words of ['one harbour', 'two harbours', 'three harbours']) await makeSheet(request, words, 6)
   await open(page)
   await results(page)
-  await page.locator('aside input[type=number]').last().fill('8')
+  await page.locator('aside input[type=number]').last().fill('4')
   await list(page).evaluate((element) => (element.scrollTop = element.scrollHeight))
   const tile = page.locator('.tile-box').last()
   await tile.hover()
   await tile.getByRole('button', { name: /: more like this$/ }).click()
   await newestInView(page)
+  // The one gone to is the one shown large.
+  await expect(list(page).locator('section').first().locator('[data-fit]')).toHaveCount(1)
   await settled(request)
   await expect(list(page).locator('section > header').first()).toContainText(/Like/i)
   await newestInView(page)

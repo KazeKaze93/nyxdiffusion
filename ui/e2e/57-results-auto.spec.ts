@@ -103,23 +103,31 @@ test('marks made fast one after the other: a late answer to an earlier one does 
   await makeSheet(request, 'marked fast', 1)
   await open(page)
   await results(page)
-  // The first answer is slow, the ones after it are not.
+  // Every answer is slow: each comes after the marks that followed.
   const sent: boolean[] = []
   await page.route('**/nyxdiffusion/mark', async (route) => {
     sent.push(route.request().postDataJSON().picked)
-    if (sent.length === 1) await new Promise((done) => setTimeout(done, 700))
-    await route.continue()
+    const answer = await route.fetch()
+    await new Promise((done) => setTimeout(done, 500))
+    await route.fulfill({ response: answer })
   })
   const tile = batch(page, 0).locator('[data-tile]')
   await tile.click()
   await expect(tile).toHaveAttribute('aria-pressed', 'true')
   await tile.click()
+  await expect(tile).toHaveAttribute('aria-pressed', 'false')
   await tile.click()
   await tile.click()
   await expect(tile).toHaveAttribute('aria-pressed', 'false')
+  // From here on it stays so: an answer to one of the earlier marks says "picked", no longer so.
+  await tile.evaluate((element) => {
+    const seen: (string | null)[] = []
+    Object.assign(window, { seen })
+    new MutationObserver(() => seen.push(element.getAttribute('aria-pressed'))).observe(element, { attributeFilter: ['aria-pressed'] })
+  })
   await expect.poll(() => sent).toEqual([true, false, true, false])
-  await page.waitForLoadState('networkidle')
-  await expect(tile).toHaveAttribute('aria-pressed', 'false')
+  await page.waitForTimeout(700)
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([])
   await page.reload()
   await results(page)
   await expect(tile).toHaveAttribute('aria-pressed', 'false')
