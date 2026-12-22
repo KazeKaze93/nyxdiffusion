@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 
-import { api, type TagRefresh } from '@/api'
+import { api, type TagRefresh, type TagSource } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/controls'
+import { Select, Switch } from '@/components/ui/controls'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED, counted } from '@/components/Shell'
 import { forgetTagList } from '@/components/WordsField'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { useStore } from '@/store'
 
 /* The tags offered while typing (ROADMAP 3a): where they come from, and Danbooru's most used
  * tags with their aliases fetched again into the data folder's tags folder. */
@@ -15,15 +17,15 @@ import { cn } from '@/lib/utils'
 const SIZES = ['100000', '50000', '20000']
 
 export function TagsSection() {
-  const [listed, setListed] = useState<{ sources: string[]; folder: string; count: number } | null>(null)
+  const [listed, setListed] = useState<{ sources: TagSource[]; folder: string } | null>(null)
   const [state, setState] = useState<TagRefresh | null>(null)
   const [most, setMost] = useState('100000')
   const [problem, setProblem] = useState('')
 
   const readList = () =>
     api
-      .tagList()
-      .then((made) => setListed({ sources: made.sources, folder: made.folder, count: made.tags.length }))
+      .tagSources()
+      .then(setListed)
       .catch(() => setListed(null))
 
   useEffect(() => {
@@ -56,6 +58,23 @@ export function TagsSection() {
     }
   }
 
+  const file = useRef<HTMLInputElement>(null)
+  const change = async (what: () => Promise<unknown>) => {
+    try {
+      await what()
+      forgetTagList()
+      useStore.setState({ error: '' })
+    } catch (error) {
+      useStore.setState({ error: (error as Error).message })
+    }
+    await readList()
+  }
+  const add = (given: File) =>
+    void change(async () => {
+      const { name, tags } = await api.addTagSource(given)
+      useStore.setState({ notice: t('{0} added: {1} tags', name, counted(tags)) })
+    })
+
   const updated = state?.updated ? new Date(state.updated * 1000).toLocaleString() : ''
   const phase =
     state?.phase === 'tags'
@@ -70,15 +89,45 @@ export function TagsSection() {
         <h3 className="text-sm font-medium">{t('Where the tags come from')}</h3>
         <p className="text-xs text-muted-foreground">
           {t('The tags offered while you type: the tagger’s own list, and every tagcomplete list (.csv) in the tags folder.')}</p>
-        {listed && (
-          <>
-            <p className="text-xs">
-              {listed.sources.length ? listed.sources.join(', ') : t('No list yet.')}
-              {listed.count > 0 && <span className="text-muted-foreground"> · {t('{0} tags', counted(listed.count))}</span>}
-            </p>
-            <p className="break-all text-2xs text-muted-foreground">{listed.folder}</p>
-          </>
+        {listed && listed.sources.length === 0 && <p className="text-xs">{t('No list yet.')}</p>}
+        {listed && listed.sources.length > 0 && (
+          <ul aria-label={t('Tag lists')} className="divide-y rounded-md border bg-card">
+            {listed.sources.map((source) => (
+              <li key={source.path} aria-label={source.name} className="flex items-center gap-3 px-3 py-2">
+                <span className="min-w-0 flex-1" title={source.path}>
+                  <span className={cn('block truncate text-sm', !source.on && 'text-muted-foreground')}>{source.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[
+                      source.tagger ? t('the tagger’s own list') : '',
+                      source.tags === null ? t('could not be read') : t('{0} tags', counted(source.tags)),
+                      source.changed ? new Date(source.changed * 1000).toLocaleDateString() : '',
+                    ].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                <Switch aria-label={t('Use {0}', source.name)} checked={source.on} onCheckedChange={(on) => void change(() => api.switchTagSource(source, on))} />
+              </li>
+            ))}
+          </ul>
         )}
+        <div className="flex gap-2">
+          <input
+            ref={file}
+            type="file"
+            accept=".csv,text/csv"
+            aria-label={t('Tag list file')}
+            className="hidden"
+            onChange={(event) => {
+              const given = event.target.files?.[0]
+              if (given) add(given)
+              event.target.value = ''
+            }}
+          />
+          <Button variant="outline" className="h-8 gap-1.5" onClick={() => file.current?.click()}>
+            <Plus className="size-3.5" aria-hidden />
+            {t('Add a CSV list')}</Button>
+          <Button variant="outline" className="h-8" title={listed?.folder} onClick={() => void change(() => api.openNamedFolder('tags'))}>
+            {t('Open the folder')}</Button>
+        </div>
       </section>
       <section className="flex max-w-md flex-col gap-2">
         <h3 className="text-sm font-medium">{t('Danbooru’s tags')}</h3>

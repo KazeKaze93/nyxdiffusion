@@ -13,6 +13,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -47,10 +49,11 @@ CATALOGUE = [entry("bangers", "Bangers"), entry("comic-neue", "Comic Neue", "han
 class FontsTest(CivitaiRig):
 
     def setUp(self):
-        self.old_env = {name: os.environ.get(name) for name in ("NYXD_FONTSOURCE", "NYXD_GOOGLE_FONTS")}
+        self.old_env = {name: os.environ.get(name) for name in ("NYXD_FONTSOURCE", "NYXD_GOOGLE_FONTS", "NYXD_FONT_SAMPLES")}
         place = "http://127.0.0.1:%d" % self.stand.server_address[1]
         os.environ["NYXD_FONTSOURCE"] = place
         os.environ["NYXD_GOOGLE_FONTS"] = place + "/repo"
+        os.environ["NYXD_FONT_SAMPLES"] = place + "/samples"
         CivitaiRig.setUp(self)
         self.agents = []
         self.script(CATALOGUE)
@@ -125,6 +128,41 @@ class FontsTest(CivitaiRig):
             self.assertEqual(self.ask("GET", "/fonts/catalog", port=port), (502, {"error": "Fontsource's answer could not be read."}), answer)
         Stand.script[("GET", "/v1/fonts")] = (503, {}, b"")
         self.assertEqual(self.ask("GET", "/fonts/catalog", port=self.serve({})), (502, {"error": "Fontsource answered 503."}))
+
+    def test_only_those_there_or_those_named(self):
+        os.makedirs(os.path.join(self.server_folder, "fonts", "Bangers"))
+        with open(os.path.join(self.server_folder, "fonts", "Bangers", "Bangers-Regular.ttf"), "wb") as file:
+            file.write(FONT_BYTES)
+        for query, ids in (("fetched=1", ["bangers"]), ("fetched=1&q=slab", []), ("ids=roboto-slab,bangers,gone", ["bangers", "roboto-slab"]), ("ids=", [])):
+            status, answer = self.ask("GET", "/fonts/catalog?" + query)
+            self.assertEqual((status, [font["id"] for font in answer["fonts"]]), (200, ids), query)
+
+    def test_a_sample_of_a_font(self):
+        self.script(CATALOGUE + [entry("only-bold", "Only Bold", weights=[700, 900], styles=["italic"])])
+        cut = b"wOF2" + bytes(range(256))
+        Stand.script[("GET", "/samples/comic-neue@latest/cyrillic-400-normal.woff2")] = (200, {}, cut)
+        Stand.script[("GET", "/samples/only-bold@latest/latin-700-italic.woff2")] = (200, {}, cut)
+        Stand.script[("GET", "/samples/bangers@latest/latin-400-normal.woff2")] = (200, {}, b"<html>no font</html>")
+        port = self.serve({})
+        def sample(query):
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/fonts/sample?%s" % (port, query), timeout=20) as answer:
+                    return answer.status, answer.headers["Content-Type"], answer.read()
+            except urllib.error.HTTPError as error:
+                return error.code, "", b""
+        self.assertEqual(sample("id=comic-neue&subset=cyrillic"), (200, "font/woff2", cut))
+        self.assertEqual(sample("id=only-bold"), (200, "font/woff2", cut))
+        # Kept: the second time nothing is asked for.
+        before = len(Stand.seen)
+        self.assertEqual(sample("id=comic-neue&subset=cyrillic")[0], 200)
+        self.assertEqual(len(Stand.seen), before)
+        # A script the font has not, a font there is not, ids that are paths: refused with nothing asked.
+        for query, status in (("id=bangers&subset=cyrillic", 404), ("id=gone", 404), ("id=../x", 400), ("id=bangers&subset=..%2Fx", 400), ("", 400)):
+            self.assertEqual(sample(query)[0], status, query)
+        self.assertEqual(len(Stand.seen), before)
+        # What came is no font: not shown and not kept.
+        self.assertEqual(sample("id=bangers")[0], 502)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.server_folder, "cache", "font-samples"))), ["comic-neue.cyrillic.woff2", "only-bold.latin.woff2"])
 
     # ------------------------------------------------------------ fetching a family
 

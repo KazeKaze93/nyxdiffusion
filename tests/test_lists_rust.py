@@ -283,6 +283,16 @@ class FoldersTest(Both):
         self.assertEqual(self.engine_opened, [os.path.realpath(self.engine_folder)])
         self.assertEqual(self.server_opened(), [os.path.realpath(self.server_folder)] * 5)
 
+    def test_a_folder_of_settings_by_its_name_only(self):
+        self.start()
+        for name in ("themes", "tags", "fonts", "locales"):
+            status, _headers, _data = self.ask("POST", "/folder/open/" + name, {"path": "C:\\Windows"})
+            self.assertEqual(status, 200, name)
+        self.assertEqual(self.server_opened(), [os.path.realpath(os.path.join(self.server_folder, name)) for name in ("themes", "tags", "fonts", "locales")])
+        for name in ("addons", "Themes", "..", "..%2Fthemes", "library"):
+            self.assertIn(self.ask("POST", "/folder/open/" + name, {})[0], (400, 404, 405), name)
+        self.assertEqual(len(self.server_opened()), 4)
+
     def test_the_addons_folder_is_made_then_opened(self):
         self.start()
         self.assertFalse(os.path.exists(os.path.join(self.server_folder, "addons")))

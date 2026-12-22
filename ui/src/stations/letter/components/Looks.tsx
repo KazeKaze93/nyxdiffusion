@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import type { Options } from '../types'
 import { word } from '../words'
 import { Hinted, ListDetail } from '@/components/Hint'
+import { useStore as useAppStore } from '@/store'
 import { t } from '@/lib/i18n'
 import { useWords } from './choices'
 import { Button, ColorField, Icon, Select, Slider, Toggle, type Unit } from './controls'
@@ -145,6 +146,14 @@ function List({ name, label, choices, fonts }: { name: string; label: string; ch
       detail={words ? (option) => <ListDetail entry={words[option]} /> : undefined}
     />
   )
+  if (name === 'font')
+    return (
+      <div className="flex flex-col gap-1">
+        {select}
+        <button type="button" className="w-fit self-end rounded text-2xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => useAppStore.getState().showSettings('fonts')}>
+          {t('More fonts…')}</button>
+      </div>
+    )
   return words ? <Hinted hint={{ name: label, value: word(value), entry: words[value] }}>{select}</Hinted> : select
 }
 

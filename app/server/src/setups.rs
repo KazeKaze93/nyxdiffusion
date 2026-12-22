@@ -303,7 +303,7 @@ impl Setups {
     pub fn answer_set(&self, body: &Map<String, Value>) -> (u16, Value) {
         match self.set_current(body.get("setup").unwrap_or(&Value::Null)) {
             Ok(setup) => (200, json!({"setup": setup})),
-            Err(NotASetup) => (400, json!({"error": "That is not a setup."})),
+            Err(NotASetup) => (400, json!({"error": "That is not a layout."})),
         }
     }
 
@@ -314,13 +314,13 @@ impl Setups {
     pub fn answer_save(&self, body: &Map<String, Value>) -> (u16, Value) {
         match self.save(body.get("setup").unwrap_or(&Value::Null), None) {
             Some(saved) => (200, json!({"saved": saved, "setups": self.list()})),
-            None => (400, json!({"error": "That is not a setup."})),
+            None => (400, json!({"error": "That is not a layout."})),
         }
     }
 
     pub fn answer_use(&self, body: &Map<String, Value>) -> (u16, Value) {
         let Some(mut setup) = self.get(&py::id_text(body.get("id"))) else {
-            return (404, json!({"error": "There is no such setup."}));
+            return (404, json!({"error": "There is no such layout."}));
         };
         setup.shift_remove("id");
         setup.shift_remove("addon");
@@ -331,7 +331,7 @@ impl Setups {
 
     pub fn answer_rename(&self, body: &Map<String, Value>) -> (u16, Value) {
         let Some(mut setup) = self.get(&py::id_text(body.get("id"))) else {
-            return (404, json!({"error": "There is no such setup."}));
+            return (404, json!({"error": "There is no such layout."}));
         };
         for key in ["name", "note"] {
             if let Some(value @ Value::String(_)) = body.get(key) {
@@ -347,9 +347,9 @@ impl Setups {
         let id = py::id_text(body.get("id"));
         if !self.delete(&id) {
             if let Some(label) = self.get(&id).and_then(|setup| setup.get("addon").and_then(Value::as_str).map(str::to_string)) {
-                return (400, json!({"error": format!("This setup comes with the add-on “{label}”: switch the add-on off to remove it.")}));
+                return (400, json!({"error": format!("This layout comes with the add-on “{label}”: switch the add-on off to remove it.")}));
             }
-            return (404, json!({"error": "There is no such setup."}));
+            return (404, json!({"error": "There is no such layout."}));
         }
         (200, json!({"setups": self.list()}))
     }
@@ -357,16 +357,16 @@ impl Setups {
     /// Take a setup file in: the bytes of the file. It is kept, not used.
     pub fn answer_import(&self, data: &[u8]) -> (u16, Value) {
         if data.is_empty() {
-            return (400, json!({"error": "That file is not a setup."}));
+            return (400, json!({"error": "That file is not a layout."}));
         }
         if data.len() > MAX_FILE {
-            return (400, json!({"error": "That file is too large for a setup."}));
+            return (400, json!({"error": "That file is too large for a layout."}));
         }
         let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
         let given = std::str::from_utf8(data).ok().and_then(|text| serde_json::from_str::<Value>(text).ok());
         match given.and_then(|given| self.save(&given, None)) {
             Some(saved) => (200, json!({"saved": saved, "setups": self.list()})),
-            None => (400, json!({"error": "That file is not a setup."})),
+            None => (400, json!({"error": "That file is not a layout."})),
         }
     }
 

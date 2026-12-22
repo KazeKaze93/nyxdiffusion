@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { SwitchField } from '@/components/ui/controls'
+import { Mark } from '@/components/Mark'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 
@@ -14,6 +15,8 @@ export type UpdateView = {
   auto: boolean
   checking: boolean
   checked: boolean
+  /** When a check last succeeded, in milliseconds; absent until one has since the app started. */
+  checkedAt?: number | null
   found: { version: string; notes: string; date: string } | null
   error: string
   /** What kind of failure `error` is: offline, unreadable, signature, other; empty when none. */
@@ -24,6 +27,8 @@ export type UpdateView = {
 }
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
+
+const PROJECT = 'https://github.com/KazeKaze93/nyxdiffusion'
 
 /** The shell's commands, when the page is in the desktop app's window. */
 export function desktopInvoke(): Invoke | undefined {
@@ -111,8 +116,15 @@ export function UpdatesSection() {
   return (
     <div className="flex flex-col gap-5">
       <section className="flex max-w-md flex-col gap-2">
-        <h3 className="text-sm font-medium">{t('Updates')}</h3>
-        <p className="text-xs">{t('Current version: {0}', view.current)}</p>
+        <div className="flex items-center gap-3">
+          <Mark className="size-10 shrink-0" />
+          <div className="flex flex-col gap-0.5">
+            <h3 className="text-sm font-medium">{t('NyxDiffusion')}</h3>
+            <p className="text-xs">{t('Current version: {0}', view.current)}</p>
+            <a href={PROJECT} target="_blank" rel="noreferrer" className="w-fit text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+              {t('The project on GitHub')}</a>
+          </div>
+        </div>
         {!view.can ? (
           <p className="text-xs text-muted-foreground">{t('This build cannot update itself: it was made without the key that new versions are checked by.')}</p>
         ) : (
@@ -135,6 +147,7 @@ export function UpdatesSection() {
                         : ''}
               </span>
             </div>
+            {!!view.checkedAt && <p className="text-2xs text-muted-foreground">{t('Last checked: {0}', new Date(view.checkedAt).toLocaleString())}</p>}
             {view.error && !view.checking && !view.installing && <Trouble view={view} again={() => void call(view.found ? 'update_install' : 'update_check')} />}
             {problem && <p className="text-xs text-destructive">{problem}</p>}
           </>
