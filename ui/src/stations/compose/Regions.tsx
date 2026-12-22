@@ -1,6 +1,6 @@
 import { WordsField } from '@/components/WordsField'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2 } from 'lucide-react'
+import { ArrowLeft, Brush, ChevronDown, ChevronRight, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { HintScope, HintStrip, Hinted } from '@/components/Hint'
@@ -44,6 +44,7 @@ import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RegionLayout, Regions } from '@/types'
 import { t } from '@/lib/i18n'
+import { BlockHead } from './PanelBlock'
 
 /* Regions on Compose (handoff 15a §4, 17 §3): the `Regions` block of the request panel, and the
  * editor that opens over the card grid as a guide does. Everything applies at once. */
@@ -186,42 +187,35 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
   if (!regions) {
     const blocked = otherRefs(refs) || goingOn
     return (
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>
-            {t('Regional Prompter')}{' '}<span className="ml-0.5">{t('off')}</span>
-          </span>
-          <button
-            type="button"
-            className={cn(QUIET, 'ml-auto text-foreground')}
-            disabled={blocked}
-            onClick={() => {
-              setRegions(newRegions())
-              onOpen()
-            }}
-          >
-            <Columns2 className="size-3.5" aria-hidden />
-            {t('Split the frame')}</button>
-        </div>
-        <p className="text-xs leading-snug text-muted-foreground">
-          {goingOn
-            ? GOING_ON
-            : blocked
-            ? t('Regions work only with a Pose reference. Remove the Character or Style reference first.')
-            : t('One prompt for the whole frame. Split it to give two to four characters their own prompts.')}
-        </p>
+      <div className="flex flex-col gap-1">
+        {/* The whole row opens the editor; what it is for is in the tooltip. */}
+        <button
+          type="button"
+          aria-label={t('Split the frame')}
+          title={blocked ? undefined : t('One prompt for the whole frame. Split it to give two to four characters their own prompts.')}
+          disabled={blocked}
+          onClick={() => {
+            setRegions(newRegions())
+            onOpen()
+          }}
+          className="-mx-1 flex min-h-[26px] items-center rounded px-1 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none"
+        >
+          <span className="font-medium">{t('Regional Prompter')}</span>{' '}
+          <span className="ml-1.5 text-muted-foreground">{t('off')}</span>
+          <ChevronRight className={cn('ml-auto mr-1 size-4', blocked ? 'text-disabled-foreground' : 'text-muted-foreground')} aria-hidden />
+        </button>
+        {blocked && (
+          <p className="text-xs leading-snug text-muted-foreground">
+            {goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the Character or Style reference first.')}
+          </p>
+        )}
       </div>
     )
   }
   const count = regions.prompts.length
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">
-        {t('Regional Prompter')}{' '}
-        <span className="tabular-nums text-foreground">
-          {count} {' '}{t('of')}{' '}{MOST_PARTS}
-        </span>
-      </span>
+      <BlockHead label={t('Regional Prompter')} count={`${count}/${MOST_PARTS}`} />
       <div className={cn('flex items-center gap-2 rounded-lg border bg-background p-1.5', open ? 'border-foreground/60' : 'border-border')}>
         <button
           type="button"

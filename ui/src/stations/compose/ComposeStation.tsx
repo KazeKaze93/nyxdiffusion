@@ -5,7 +5,7 @@ import { Braces, ChevronDown, ChevronRight, ImageOff, ImagePlus, Loader2, MoreHo
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { TileSizes, ToggleGroup } from '@/components/ui/controls'
-import { ClearButton, FIELD, HiddenInUse, Labeled, RequestForm, ResultsBar, Sheets } from '@/components/Sheet'
+import { ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets } from '@/components/Sheet'
 import { active, counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
@@ -23,6 +23,7 @@ import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 import { CardMark, HoverPicture, pictureFrom, useCardMarks } from '@/components/CardMark'
 import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } from './CardPictures'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
+import { BlockHead, Fold } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
@@ -197,7 +198,7 @@ function PackList({
       {row(t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
       <RowMore
         label={t('Favourites')}
-        item={t('Make preview pictures…')}
+        item={t('Make previews…')}
         hint={t('One preview for each favourite style, made in the background.')}
         off={favourites === 0 ? t('No favourite styles yet: star a style first.') : undefined}
         onPick={() => make({ kind: 'favourites' })}
@@ -227,7 +228,7 @@ function PackList({
           <div key={pack.source} className="flex flex-col gap-0.5">
             <RowMore
               label={name}
-              item={t('Make preview pictures…')}
+              item={t('Make previews…')}
               hint={t('One preview for each style of this pack, made in the background.')}
               onPick={() => make({ kind: 'pack', source: pack.source, name })}
               className={on ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
@@ -364,7 +365,7 @@ const CardTile = memo(function CardTile({
           events.rest?.(null)
         }}
         className={cn(
-          'flex h-full w-full items-center gap-2 rounded-lg pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
+          'flex h-full w-full items-center gap-2 rounded-lg px-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
           // Room for the star where it shows; none where it is absent.
           liked ? 'pr-[34px]' : 'group-hover:pr-[34px] group-focus-within:pr-[34px]',
           wide && 'shadow-lg',
@@ -373,9 +374,6 @@ const CardTile = memo(function CardTile({
             : 'bg-raised shadow-elevation-1',
         )}
       >
-        {place === 0 && (
-          <span aria-hidden className="absolute bottom-[10px] left-[7px] top-[10px] w-[3px] rounded-[2px]" style={{ background: categoryColor(card.category) }} />
-        )}
         {/* A card that adds nothing and only holds back: the one thing about a card that
             changes what a click on it does, so it is said on the tile itself. */}
         {!card.prompt && !!card.negative && (
@@ -449,7 +447,6 @@ const PictureTile = memo(function PictureTile({
     const cell = event.currentTarget.closest('[data-cell]')
     if (cell) events.menu(card, cell.getBoundingClientRect())
   }
-  const stripe = categoryColor(card.category)
   return (
     <div
       data-cell
@@ -488,7 +485,6 @@ const PictureTile = memo(function PictureTile({
               className="absolute inset-x-0 bottom-0 flex items-end gap-1.5 px-2 pb-1.5 pt-7"
               style={{ background: 'linear-gradient(to top, hsl(var(--canvas) / 0.88), hsl(var(--canvas) / 0))' }}
             >
-              {place === 0 && <span aria-hidden className="mb-[3px] h-[14px] w-[3px] shrink-0 rounded-[2px]" style={{ background: stripe }} />}
               {holds && (
                 <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
                   −
@@ -499,9 +495,8 @@ const PictureTile = memo(function PictureTile({
           </>
         ) : (
           <>
-            {/* A card without a picture: a neutral tile, its category a short hairline, never a fill. */}
-            <span aria-hidden className="absolute left-3 top-0 h-[3px] w-6 rounded-b-[2px]" style={{ background: stripe }} />
-            <span className="flex h-full flex-col gap-1 px-3 pb-2.5 pt-3.5">
+            {/* A card without a picture: a neutral tile. Its category is said by the heading over the group. */}
+            <span className="flex h-full flex-col gap-1 px-3 pb-2.5 pt-3">
               <span className="flex min-w-0 items-start gap-1.5">
                 {holds && (
                   <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-sm font-semibold text-muted-foreground">
@@ -566,7 +561,7 @@ const PictureTile = memo(function PictureTile({
           className="pointer-events-none absolute inset-x-2 bottom-2 flex h-7 items-center justify-center gap-1.5 rounded-md border border-input bg-raised text-xs text-muted-foreground opacity-0 shadow-elevation-1 outline-none transition-opacity duration-quick hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100"
         >
           <ImagePlus className="size-3.5" aria-hidden />
-          {t('Make its picture')}
+          {t('Make its preview')}
         </button>
       )}
       {/* Beside the tile's button, not in it: a click on them does not choose the card. Left of
@@ -628,14 +623,6 @@ function InfoLine() {
 }
 
 const HELD_KEY = 'nyxdiffusion.heldBack'
-const heldOpen = () => {
-  try {
-    return window.localStorage.getItem(HELD_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
 type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number; without?: number }[] }
 
 /** The names of every card of a category (as a pack writes it), page by page. */
@@ -654,7 +641,7 @@ const withToken = (words: string, token: string) => {
   return base ? `${base}, ${token}` : token
 }
 
-/** `One per picture` on a category heading: puts {sg:category} into the words. */
+/** `Random style per image` on a category heading: puts {sg:category} into the words. */
 function TokenChip({ category, words, put }: { category: string; words: string; put: (category: string) => void }) {
   const there = holdsToken(words, category)
   return (
@@ -666,7 +653,7 @@ function TokenChip({ category, words, put }: { category: string; words: string; 
       className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
     >
       <Braces className="size-3" aria-hidden />
-      {there ? t('In the prompt') : t('One per picture')}
+      {there ? t('In the prompt') : t('Random style per image')}
     </button>
   )
 }
@@ -719,7 +706,6 @@ export function ComposeStation() {
   const [favourites, setFavourites] = useState<number | null>(null)
   const [composed, setComposed] = useState<Composed | null>(null)
   const [failed, setFailed] = useState('')
-  const [held, setHeld] = useState(heldOpen)
   // Whether the blocks the setup hides are shown for now.
   const [allBlocks, setAllBlocks] = useState(false)
   const composeSetup = useStore((state) => state.options?.setup)
@@ -791,6 +777,16 @@ export function ComposeStation() {
     setSource(MODELS + asked.kind)
     setShelfSelect(asked.file)
   }, [])
+  /** A kind of model on the shelf, in the middle column. */
+  const goShelf = (kind: ModelKind) => {
+    setSource(MODELS + kind)
+    setCategory('')
+    setShelfSelect('')
+    setMiddle('styles')
+    gridTop.current = 0
+    setRegionsOpen(false)
+    setGuideView({ mode: 'none' })
+  }
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
   const openGuides = (view: GuideView) => {
     setRegionsOpen(false)
@@ -1015,7 +1011,7 @@ export function ComposeStation() {
   const samplingLabels = onLabels(useStore.getState().options, request)
   const limits = useStore.getState().options?.limits.count
 
-  /** `One per picture`: {sg:category} at the end of the words, with Undo. */
+  /** `Random style per image`: {sg:category} at the end of the words, with Undo. */
   const putToken = (category: string) => {
     const now = useStore.getState().request
     if (!now) return
@@ -1071,11 +1067,14 @@ export function ComposeStation() {
           <span className="text-[13px] tabular-nums">{sizes.get(group) ?? ''}</span>
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
           <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
-          <MakeChip
-            without={withoutOf.get(group) ?? 0}
-            making={!!run && run.label === `Card pictures · ${card.category}`}
-            onClick={() => setMakeAsk({ kind: 'category', source: card.source, category: card.category })}
-          />
+          {/* At the far end: it makes the previews of the tiles, and changes nothing in the prompt. */}
+          <span className="ml-auto">
+            <MakeChip
+              without={withoutOf.get(group) ?? 0}
+              making={!!run && run.label === `Card pictures · ${card.category}`}
+              onClick={() => setMakeAsk({ kind: 'category', source: card.source, category: card.category })}
+            />
+          </span>
         </h3>,
       )
     }
@@ -1210,7 +1209,7 @@ export function ComposeStation() {
                 {t('{0} {0|style|styles} · {1} chosen', found.total, cards.length)}</span>
               {onePack && !searching && !run && (
                 <>
-                  <MakeChip without={0} making={false} label={t('Make pictures for this pack…')} onClick={() => setMakeAsk({ kind: 'pack', source, name: packName(source) })} />
+                  <MakeChip without={0} making={false} label={t('Make previews for the pack…')} onClick={() => setMakeAsk({ kind: 'pack', source, name: packName(source) })} />
                   <span className="flex-1" />
                 </>
               )}
@@ -1219,7 +1218,7 @@ export function ComposeStation() {
                   <MakeChip
                     without={0}
                     making={false}
-                    label={t('Make pictures for these {0}', counted(found.total))}
+                    label={t('Make previews for these {0}', counted(found.total))}
                     onClick={() =>
                       setMakeAsk({
                         kind: 'search',
@@ -1323,7 +1322,7 @@ export function ComposeStation() {
         {/* Kept behind the settings, as it was left. */}
         <div className={cn('scroll-thin min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3', form ? 'hidden' : 'flex')}>
           <div className="-my-1 flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t('Prompt and settings')}</span>
+            <h2 className="text-base font-semibold">{t('Prompt and settings')}</h2>
             <span className="ml-auto">
               <ClearButton />
             </span>
@@ -1335,17 +1334,20 @@ export function ComposeStation() {
               cards: (
                 <>
                 <div className="flex flex-col gap-1.5">
-                  <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-                    <span>{t('Chosen styles, in prompt order')}</span>
-                    <span className="tabular-nums text-foreground">{cards.length}</span>
-                    {cards.length > 0 && (
-                      <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
-                        {t('Remove all styles')}</button>
+                  <BlockHead label={t('Styles')} count={cards.length} title={cards.length ? t('Chosen styles, in prompt order') : undefined}>
+                    {cards.length > 0 ? (
+                      <button
+                        type="button"
+                        className="rounded outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                        onClick={() => setRequest({ cards: [] })}
+                      >
+                        {t('Remove all styles')}
+                      </button>
+                    ) : (
+                      <span>{t('Click a style to add it')}</span>
                     )}
-                  </div>
-                  {cards.length === 0 ? (
-                    <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a style to add it to the prompt; click again to remove it.')}</p>
-                  ) : (
+                  </BlockHead>
+                  {cards.length > 0 && (
                     <ul className="flex flex-wrap gap-1">
                       {cards.map((card, index) => {
                         const known = title(card)
@@ -1409,7 +1411,7 @@ export function ComposeStation() {
               ),
               loras: (
                 <>
-                <LorasBlock />
+                <LorasBlock onAdd={() => goShelf('loras')} />
                 </>
               ),
               references: (
@@ -1441,12 +1443,14 @@ export function ComposeStation() {
               ),
               words: (
                 <>
-                <Labeled label={t('Prompt')} hint={t('Goes before the styles. You can write everything here without using styles.')}>
-                  {(id) => (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="compose-prompt" className="text-[13px] font-medium" title={t('Goes before the styles. You can write everything here without using styles.')}>
+                    {t('Prompt')}
+                  </label>
                     <TagDrop>
                       <WordsField
-                        id={id}
-                        rows={3}
+                        id="compose-prompt"
+                        rows={6}
                         className={AREA}
                         value={request.prompt}
                         cards
@@ -1457,8 +1461,7 @@ export function ComposeStation() {
                         onBlur={() => useStore.getState().takeTags()}
                       />
                     </TagDrop>
-                  )}
-                </Labeled>
+                </div>
                 {tipo && (
                   <button
                     type="button"
@@ -1482,58 +1485,42 @@ export function ComposeStation() {
                 </>
               ),
               negative: (
-                <>
-                <Labeled label={t('Negative prompt')}>
-                  {(id) => (
-                    <WordsField id={id} rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
-                  )}
-                </Labeled>
-                </>
+                <Fold keep="nyxdiffusion.panel.negative" label={t('Negative prompt')} summary={request.negative.trim()}>
+                  <WordsField
+                    aria-label={t('Negative prompt')}
+                    rows={3}
+                    className={AREA}
+                    value={request.negative}
+                    spellCheck={false}
+                    onChange={(text) => setRequest({ negative: text })}
+                  />
+                </Fold>
               ),
               prompt: (
-                <>
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">{t('Full prompt')}</span>
+                <Fold keep="nyxdiffusion.panel.prompt" label={t('Full prompt')} summary={composed?.prompt || undefined}>
                   <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
                     {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
                   </p>
                   <span className="text-xs text-muted-foreground">{t('Repeated tags are used only once.')}</span>
-                </div>
-                </>
+                </Fold>
               ),
               held: (
                 <>
                 {composed?.negative && (
-                  <div className="flex flex-col gap-1">
-                    <button
-                      type="button"
-                      aria-expanded={held}
-                      onClick={() => {
-                        try {
-                          window.localStorage.setItem(HELD_KEY, held ? '0' : '1')
-                        } catch {
-                          // Without storage the choice lasts until the page is loaded anew.
-                        }
-                        setHeld(!held)
-                      }}
-                      className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-                    >
-                      <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
-                      {t('Full negative prompt')}{heldTags > 0 && ' · ' + t('{0} {0|tag|tags}', heldTags)}
-                    </button>
-                    {held && (
-                      <>
-                        <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-                          {composed.negative}
-                        </p>
-                        {composed.dropped.length > 0 && (
-                          <p className="text-xs leading-snug text-muted-foreground">
-                            {t('Left out of the negative prompt because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
-                          </p>
-                        )}
-                      </>
+                  <Fold
+                    keep={HELD_KEY}
+                    label={t('Full negative prompt')}
+                    summary={heldTags > 0 ? t('{0} {0|tag|tags}', heldTags) : undefined}
+                  >
+                    <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
+                      {composed.negative}
+                    </p>
+                    {composed.dropped.length > 0 && (
+                      <p className="text-xs leading-snug text-muted-foreground">
+                        {t('Left out of the negative prompt because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
+                      </p>
                     )}
-                  </div>
+                  </Fold>
                 )}
                 </>
               ),
