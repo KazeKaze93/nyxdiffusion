@@ -719,12 +719,34 @@ pub struct Item {
     pub file: PathBuf,
     pub seed: String,
     pub date: String,
+    /// The checkpoint's file name without its folder and ending; "" when it is not known.
+    pub model: String,
 }
 
-/// A file name from the pattern: {seed}, {id}, {n} (1, 2, … in the order asked) and {date}
-/// (the day it was made); made safe for every system, "picture" when nothing is left.
+/// The names an export would give, in order, and how many of them had to be numbered because
+/// the pattern gives the name of another picture of it or of a file in `folder`.
+pub fn names_for(items: &[Item], settings: &Settings, folder: Option<&Path>) -> (Vec<String>, usize) {
+    let ending = settings.format.ending();
+    let mut taken = HashSet::new();
+    let mut numbered = 0;
+    let names = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let stem = name_of(&settings.names, item, index + 1);
+            let name = unique(&stem, ending, &mut taken, folder);
+            numbered += usize::from(name != format!("{stem}.{ending}"));
+            name
+        })
+        .collect();
+    (names, numbered)
+}
+
+/// A file name from the pattern: {seed}, {id}, {n} (1, 2, … in the order asked), {index} (001,
+/// 002, …), {model} and {date} (the day it was made); made safe for every system, "picture" when nothing is left.
 pub fn name_of(pattern: &str, item: &Item, n: usize) -> String {
-    let filled = pattern.replace("{seed}", &item.seed).replace("{id}", &item.id).replace("{n}", &n.to_string()).replace("{date}", &item.date);
+    let model = if item.model.is_empty() { "model" } else { &item.model };
+    let filled = pattern.replace("{model}", model).replace("{index}", &format!("{n:03}")).replace("{seed}", &item.seed).replace("{id}", &item.id).replace("{n}", &n.to_string()).replace("{date}", &item.date);
     let cleaned: String = filled.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c <= '\u{1f}' { '_' } else { c }).collect();
     let cleaned = cleaned.trim_matches(|c| c == ' ' || c == '.').to_string();
     let upper = cleaned.to_uppercase();
@@ -929,7 +951,20 @@ mod tests {
     use super::*;
 
     fn item() -> Item {
-        Item { id: "abc".into(), file: PathBuf::new(), seed: "42".into(), date: "2026-12-14".into() }
+        Item { id: "abc".into(), file: PathBuf::new(), seed: "42".into(), date: "2026-12-14".into(), model: "nyx_nai".into() }
+    }
+
+    #[test]
+    fn the_names_are_told_before_and_the_alike_are_numbered() {
+        let folder = std::env::temp_dir().join(format!("nyxd-names-{}", crate::new_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("42.png"), b"").unwrap();
+        let items = [item(), item(), Item { seed: "7".into(), ..item() }];
+        let of = |names: &str| clean(Some(&json!({"words": true, "names": names}))).unwrap();
+        assert_eq!(names_for(&items, &of("{seed}"), None), (vec!["42.png".into(), "42-2.png".into(), "7.png".into()], 1));
+        assert_eq!(names_for(&items, &of("{seed}"), Some(&folder)), (vec!["42-2.png".into(), "42-3.png".into(), "7.png".into()], 2));
+        assert_eq!(names_for(&items, &of("{seed}_{index}"), Some(&folder)).1, 0);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
@@ -969,6 +1004,8 @@ mod tests {
         assert_eq!(name_of("{seed}", &item(), 1), "42");
         assert_eq!(name_of("{date}_{n}-{id}", &item(), 7), "2026-12-14_7-abc");
         assert_eq!(name_of("a/b:c?{seed}", &item(), 1), "a_b_c_42");
+        assert_eq!(name_of("{model}_{seed}_{index}", &item(), 7), "nyx_nai_42_007");
+        assert_eq!(name_of("{model} {index}", &Item { model: String::new(), ..item() }, 1234), "model 1234");
         assert_eq!(name_of(" . ", &item(), 1), "picture");
         assert_eq!(name_of("con", &item(), 1), "_con");
         assert_eq!(name_of("COM1", &item(), 1), "_COM1");

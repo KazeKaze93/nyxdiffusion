@@ -212,7 +212,27 @@ struct Rec {
     loras: Vec<String>,
     /// The checkpoints and LoRAs it was made with, as `recipes.model_use` counts them.
     uses: (Vec<String>, Vec<String>),
+    /// What it was made by: "sheet", "plot" (X/Y/Z plot), "similar" (more like one) or "imported".
+    source: &'static str,
+    seed: String,
+    width: f64,
+    height: f64,
     body: Option<Map<String, Value>>,
+}
+
+/// What a draft was made by, as Statistics and the search tell them apart.
+const SOURCES: [&str; 4] = ["sheet", "plot", "similar", "imported"];
+
+fn source_of(params: &Map<String, Value>) -> &'static str {
+    if params.contains_key("imported") {
+        "imported"
+    } else if truthy(params.get("matrix")) {
+        "plot"
+    } else if truthy(params.get("variation")) || truthy(params.get("like")) {
+        "similar"
+    } else {
+        "sheet"
+    }
 }
 
 fn medium_of(record: &Map<String, Value>) -> &'static str {
@@ -273,6 +293,10 @@ impl Rec {
             cards: cards_of(params),
             loras: loras_of(params.get("prompt")),
             uses: models_used(params),
+            source: source_of(params),
+            seed: params.get("subseed").or_else(|| params.get("seed")).map(py_str).unwrap_or_default(),
+            width: float_of(record.get("width")),
+            height: float_of(record.get("height")),
             body: if gone { None } else { Some(record) },
         }
     }
@@ -662,14 +686,16 @@ impl Library {
     /// POST /library/search (library_search.search).
     pub fn answer_search(&self, places: &cards::Places, query: &Map<String, Value>) -> Result<Value, Trouble> {
         let titles = self.cards.all(places);
-        self.with(|state| search(state, query, &titles))
+        let names = names(&self.folder);
+        self.with(|state| search(state, &self.folder, query, &titles, &names))
     }
 
-    /// GET /stats: recipes.statistics and what the folder holds.
-    pub fn answer_stats(&self, places: &cards::Places, code: &Path) -> Result<Value, Trouble> {
+    /// GET /stats: recipes.statistics and what the folder holds; `query` counts only the pictures
+    /// of a time (`since`, `until`), a checkpoint (`model`) and a `source`.
+    pub fn answer_stats(&self, places: &cards::Places, code: &Path, query: &Map<String, Value>) -> Result<Value, Trouble> {
         let titles = self.cards.all(places);
         let names = names(&self.folder);
-        let mut answer = self.with(|state| Ok(statistics(state, &titles, &names)))?;
+        let mut answer = self.with(|state| Ok(statistics(state, &titles, &names, &clean(query))))?;
         let gone = self.with(|state| Ok(state.order.values().filter(|(_, rec)| rec.gone).count()))?;
         answer["disk"] = disk(&self.folder, code, gone);
         Ok(answer)
@@ -870,8 +896,25 @@ struct Query {
     since: Option<f64>,
     until: Option<f64>,
     mark: String,
+    /// "", "portrait", "landscape" or "square".
+    shape: String,
+    source: String,
+    /// "", "draft", "finished" (hires fix) or "fixed" (a later version by another tool).
+    stage: String,
+    seed: String,
+    /// A setting and its value as Statistics shows it: size, sampler, scheduler, steps, cfg.
+    settings: Vec<(&'static str, String)>,
+    /// newest, oldest, model, resolution, size (of the file) or edited (the newest version).
+    sort: String,
+    /// Only the ids of all that match, for an export of the whole search.
+    ids: bool,
     offset: i64,
     limit: i64,
+}
+
+/// The text of a query's field when it is one of `known`, else "".
+fn one_of(query: &Map<String, Value>, key: &str, known: &[&str]) -> String {
+    query.get(key).and_then(Value::as_str).filter(|text| known.contains(text)).unwrap_or("").to_string()
 }
 
 fn number_of(value: Option<&Value>) -> Option<f64> {
@@ -910,6 +953,17 @@ fn clean(query: &Map<String, Value>) -> Query {
             Some(Value::String(mark)) if ["", "picked", "rejected", "unmarked"].contains(&mark.as_str()) => mark.clone(),
             _ => String::new(),
         },
+        shape: one_of(query, "shape", &["portrait", "landscape", "square"]),
+        source: one_of(query, "source", &SOURCES),
+        stage: one_of(query, "stage", &["draft", "finished", "fixed"]),
+        seed: text_or_empty(query.get("seed")).trim().to_string(),
+        settings: ["size", "sampler", "scheduler", "steps", "cfg"]
+            .into_iter()
+            .filter_map(|key| query.get(key).filter(|value| !value.is_null()).map(|value| (key, py_str(value))))
+            .filter(|(_, value)| !value.is_empty())
+            .collect(),
+        sort: one_of(query, "sort", &["newest", "oldest", "model", "resolution", "size", "edited"]),
+        ids: query.get("ids") == Some(&Value::Bool(true)),
         offset: whole_of(query.get("offset"), 0).unwrap_or(0).max(0),
         limit: whole_of(query.get("limit"), PAGE).map_or(PAGE, |limit| limit.clamp(1, MOST)),
     }
@@ -938,7 +992,38 @@ fn worded(db: &Connection, words: &[String]) -> Result<HashSet<String>, Trouble>
         .collect())
 }
 
-fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str) -> bool {
+type Names = HashMap<String, HashMap<String, String>>;
+
+/// A setting of a picture as Statistics shows it: the checkpoint by its file, a sampler and a
+/// schedule by the names the host gave them, anything else as it is; None when it has none.
+fn setting_shown(rec: &Rec, key: &str, names: &Names) -> Option<Value> {
+    let value = match key {
+        "size" => return Some(json!(rec.size)),
+        "model" => rec.model.as_ref()?,
+        "sampler" => rec.settings[0].as_ref()?,
+        "scheduler" => rec.settings[1].as_ref()?,
+        "steps" => rec.settings[2].as_ref()?,
+        _ => rec.settings[3].as_ref()?,
+    };
+    if value.is_null() || value == &Value::String(String::new()) {
+        return None;
+    }
+    Some(match value {
+        _ if key == "model" => Value::String(model_file(&py_str(value))),
+        Value::String(text) => Value::String(names.get(key).and_then(|table| table.get(text)).cloned().unwrap_or_else(|| text.clone())),
+        _ => value.clone(),
+    })
+}
+
+/// Numbers by their worth (5 is 5.0), text by itself.
+fn same_setting(value: &Value, wanted: &str) -> bool {
+    match (value.as_f64(), wanted.trim().parse::<f64>()) {
+        (Some(one), Ok(other)) => one == other,
+        _ => py_str(value) == wanted,
+    }
+}
+
+fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str, names: &Names) -> bool {
     if worded.is_some_and(|ids| !ids.contains(id)) {
         return false;
     }
@@ -959,6 +1044,13 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str)
     if query.since.is_some_and(|since| rec.created < since) || query.until.is_some_and(|until| rec.created >= until) {
         return false;
     }
+    let shape = if rec.width > rec.height { "landscape" } else if rec.width < rec.height { "portrait" } else { "square" };
+    if (!query.shape.is_empty() && query.shape != shape) || (!query.source.is_empty() && query.source != rec.source) || (!query.seed.is_empty() && query.seed != rec.seed) {
+        return false;
+    }
+    if !query.settings.iter().all(|(key, wanted)| setting_shown(rec, key, names).is_some_and(|value| same_setting(&value, wanted))) {
+        return false;
+    }
     match query.mark.as_str() {
         "picked" => rec.picked,
         "rejected" => rec.rejected,
@@ -967,14 +1059,25 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str)
     }
 }
 
-fn search(state: &State, given: &Map<String, Value>, titles: &HashMap<(String, String), Known>) -> Result<Value, Trouble> {
+fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &HashMap<(String, String), Known>, names: &Names) -> Result<Value, Trouble> {
     let query = clean(given);
     // Pictures only: films, sounds and meshes are not searched (Works.answer_library_search).
     let of_pictures = || state.in_order().filter(|(_, rec)| rec.medium == "picture");
     let mut finals: HashMap<&str, &str> = HashMap::new();
+    // What was made of each draft: its versions still there, and when the newest was.
+    let mut made: HashMap<&str, (Vec<&str>, f64, bool, bool)> = HashMap::new();
     for (id, rec) in of_pictures() {
-        if rec.kind == "final" && !rec.parent.is_empty() && !rec.gone {
-            finals.insert(rec.parent.as_str(), id.as_str());
+        if rec.kind != "final" || rec.parent.is_empty() || rec.gone {
+            continue;
+        }
+        finals.insert(rec.parent.as_str(), id.as_str());
+        let one = made.entry(rec.parent.as_str()).or_default();
+        one.0.push(id.as_str());
+        one.1 = one.1.max(rec.created);
+        if let Some(params) = rec.params() {
+            let fixed = truthy(params.get("fixed")) || FIX_MARKS.iter().any(|mark| params.contains_key(*mark));
+            one.2 |= !fixed || truthy(params.get("finish")); // a version made after hires fix still carries it
+            one.3 |= fixed;
         }
     }
     let words: Vec<String> = query.words.to_lowercase().split_whitespace().map(str::to_string).collect();
@@ -982,7 +1085,16 @@ fn search(state: &State, given: &Map<String, Value>, titles: &HashMap<(String, S
     let mut found: Vec<(&String, &Rec)> = Vec::new();
     let mut gone = 0;
     for (id, rec) in of_pictures().filter(|(_, rec)| rec.is_draft()) {
-        if !matches(rec, &query, worded.as_ref(), id) {
+        if !matches(rec, &query, worded.as_ref(), id, names) {
+            continue;
+        }
+        let (finished, fixed) = made.get(id.as_str()).map_or((false, false), |one| (one.2, one.3));
+        if match query.stage.as_str() {
+            "draft" => finished || fixed,
+            "finished" => !finished,
+            "fixed" => !fixed,
+            _ => false,
+        } {
             continue;
         }
         if rec.gone {
@@ -991,8 +1103,23 @@ fn search(state: &State, given: &Map<String, Value>, titles: &HashMap<(String, S
             found.push((id, rec));
         }
     }
-    found.sort_by(|a, b| b.1.created.partial_cmp(&a.1.created).unwrap_or(std::cmp::Ordering::Equal));
+    found.sort_by(|a, b| b.1.created.total_cmp(&a.1.created));
+    match query.sort.as_str() {
+        "oldest" => found.reverse(),
+        "model" => found.sort_by_cached_key(|(_, rec)| rec.model.as_ref().map(|model| model_file(&py_str(model)).to_lowercase()).unwrap_or_default()),
+        "resolution" => found.sort_by(|a, b| (b.1.width * b.1.height).total_cmp(&(a.1.width * a.1.height))),
+        "size" => found.sort_by_cached_key(|(id, _)| std::cmp::Reverse(std::fs::metadata(picture_file(folder, id, false)).map_or(0, |meta| meta.len()))),
+        "edited" => {
+            let at = |one: &(&String, &Rec)| made.get(one.0.as_str()).map_or(one.1.created, |found| found.1.max(one.1.created));
+            found.sort_by(|a, b| at(b).total_cmp(&at(a)));
+        }
+        _ => {}
+    }
     let total = found.len();
+    if query.ids {
+        let ids: Vec<&str> = found.iter().map(|(id, rec)| if rec.picked { finals.get(id.as_str()).copied().unwrap_or(id) } else { id }).collect();
+        return Ok(json!({"ids": ids, "total": total}));
+    }
     let pictures: Vec<Value> = found
         .iter()
         .skip(query.offset as usize)
@@ -1001,11 +1128,12 @@ fn search(state: &State, given: &Map<String, Value>, titles: &HashMap<(String, S
             let mut record = whole(rec);
             let final_id = if rec.picked { finals.get(id.as_str()).copied().unwrap_or("") } else { "" };
             record.insert("final".into(), Value::String(final_id.into()));
+            record.insert("made".into(), json!(made.get(id.as_str()).map(|one| one.0.clone()).unwrap_or_default()));
             Value::Object(record)
         })
         .collect();
     let kept: Vec<&Rec> = of_pictures().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.gone).collect();
-    Ok(json!({"pictures": pictures, "total": total, "gone": gone, "offset": query.offset, "choices": choices(&kept, titles)}))
+    Ok(json!({"pictures": pictures, "total": total, "gone": gone, "offset": query.offset, "choices": choices(&kept, titles, names)}))
 }
 
 /// Counts in the order first met, then the most first (a stable sort, as Python's).
@@ -1034,7 +1162,19 @@ impl<K: std::hash::Hash + Eq + Clone> Counted<K> {
     }
 }
 
-fn choices(records: &[&Rec], titles: &HashMap<(String, String), Known>) -> Value {
+/// The values of a setting among the pictures, the most first, as a filter lists them.
+fn values_of(records: &[&Rec], key: &str, names: &Names) -> Vec<Value> {
+    let mut counted: Counted<String> = Counted::new();
+    for rec in records {
+        if let Some(value) = setting_shown(rec, key, names) {
+            let text = py_str(&value);
+            counted.add(text.clone(), &text);
+        }
+    }
+    counted.ranked(|name, _| name.to_lowercase()).into_iter().map(|(name, _, count)| json!({"name": name, "count": count})).collect()
+}
+
+fn choices(records: &[&Rec], titles: &HashMap<(String, String), Known>, names: &Names) -> Value {
     let mut models: Counted<String> = Counted::new();
     let mut loras: Counted<String> = Counted::new();
     let mut cards: Counted<(String, String)> = Counted::new();
@@ -1067,7 +1207,13 @@ fn choices(records: &[&Rec], titles: &HashMap<(String, String), Known>) -> Value
             json!({"source": source, "name": name, "title": title, "category": category, "count": count})
         })
         .collect();
-    json!({"models": models, "loras": loras, "cards": cards, "first": first, "last": last})
+    let sources: Vec<Value> = SOURCES
+        .iter()
+        .map(|source| json!({"name": source, "count": records.iter().filter(|rec| rec.source == *source).count()}))
+        .filter(|one| one["count"] != 0)
+        .collect();
+    json!({"models": models, "loras": loras, "cards": cards, "first": first, "last": last, "sources": sources,
+           "sizes": values_of(records, "size", names), "samplers": values_of(records, "sampler", names)})
 }
 
 // ------------------------------------------------------------------ statistics
@@ -1146,8 +1292,9 @@ fn ranked<K: std::hash::Hash + Eq + Clone>(rows: &(Vec<K>, HashMap<K, Row>)) -> 
         .collect()
 }
 
-fn statistics(state: &State, titles: &HashMap<(String, String), Known>, names: &HashMap<String, HashMap<String, String>>) -> Value {
-    let drafts: Vec<&Rec> = state.in_order().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.imported).collect();
+fn statistics(state: &State, titles: &HashMap<(String, String), Known>, names: &Names, query: &Query) -> Value {
+    let every: Vec<&Rec> = state.in_order().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.imported).collect();
+    let drafts: Vec<&Rec> = every.iter().copied().filter(|rec| matches(rec, query, None, "", names)).collect();
     let mut cards: Tally<(String, String)> = (Vec::new(), HashMap::new());
     let keys = ["model", "sampler", "scheduler", "steps", "cfg", "size"];
     let mut settings: Vec<(Vec<Key>, HashMap<Key, Row>)> = keys.iter().map(|_| (Vec::new(), HashMap::new())).collect();
@@ -1166,33 +1313,21 @@ fn statistics(state: &State, titles: &HashMap<(String, String), Known>, names: &
             shown.insert("category".into(), json!(category));
             count_into(&mut cards, key.clone(), shown, rec);
         }
-        let values = [&rec.model, &rec.settings[0], &rec.settings[1], &rec.settings[2], &rec.settings[3]];
-        for (at, value) in values.into_iter().enumerate() {
-            let Some(value) = value else { continue };
-            if value.is_null() || value == &Value::String(String::new()) {
-                continue;
-            }
-            let value = match (at, value) {
-                (0, _) => Value::String(model_file(&py_str(value))),
-                (_, Value::String(text)) => {
-                    Value::String(names.get(keys[at]).and_then(|table| table.get(text)).cloned().unwrap_or_else(|| text.clone()))
-                }
-                _ => value.clone(),
-            };
+        for (at, key) in keys.iter().enumerate() {
+            let Some(value) = setting_shown(rec, key, names) else { continue };
             let mut shown = Map::new();
             shown.insert("value".into(), value.clone());
             count_into(&mut settings[at], key_of(&value), shown, rec);
         }
-        let mut shown = Map::new();
-        shown.insert("value".into(), json!(rec.size));
-        count_into(&mut settings[5], Key::Text(rec.size.clone()), shown, rec);
     }
     let mut by_key = Map::new();
     for (at, key) in keys.iter().enumerate() {
         by_key.insert(key.to_string(), Value::Array(ranked(&settings[at])));
     }
     json!({"pictures": drafts.len(), "picked": drafts.iter().filter(|rec| rec.picked).count(),
-           "rejected": drafts.iter().filter(|rec| rec.rejected).count(), "cards": ranked(&cards), "settings": by_key})
+           "rejected": drafts.iter().filter(|rec| rec.rejected).count(), "cards": ranked(&cards), "settings": by_key,
+           "all": {"pictures": every.len(), "models": values_of(&every, "model", names),
+                   "sources": SOURCES.iter().filter(|source| every.iter().any(|rec| rec.source == **source)).collect::<Vec<_>>()}})
 }
 
 fn plain_path(path: &Path) -> PathBuf {
