@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, QrCode, Search } from 'lucide-react'
+import { ArrowLeft, ImagePlus, QrCode, Search } from 'lucide-react'
 
 import { api } from '@/api'
 import { Select, Slider } from '@/components/ui/controls'
@@ -50,10 +50,36 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     }
   }
+  // A picture held over the page: the zone says it takes it, rather than have its settings read.
+  const [over, setOver] = useState(false)
+  const takeFiles = (files: File[]) => {
+    for (const picked of files) void addReference(picked)
+  }
   const full = chosen.length >= 3
   const noWay = goingOn || (regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0)
   return (
-    <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
+    <div
+      className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
+      onDragOver={(event) => {
+        // A picture is this page's to take, anything else (a recipe) is left to the whole page.
+        if (!Array.from(event.dataTransfer.items).some((item) => item.kind === 'file' && item.type.startsWith('image/'))) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (useStore.getState().dragging) useStore.setState({ dragging: false })
+        setOver(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(event) => {
+        setOver(false)
+        const pictures = Array.from(event.dataTransfer.files).filter((entry) => entry.type.startsWith('image/'))
+        if (!pictures.length) return
+        event.preventDefault()
+        event.stopPropagation()
+        takeFiles(pictures)
+      }}
+    >
       {picking && (
         <div className="mb-3 flex items-center gap-3">
           <button
@@ -72,69 +98,83 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
       )}
       {!picking && goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
       {!picking && !goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">{t('Not with regions: a Pose reference only.')}</p>}
-      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-        <input
-          ref={file}
-          type="file"
-          accept="image/*"
-          multiple
-          className="hidden"
-          onChange={(event) => {
-            for (const picked of Array.from(event.target.files ?? [])) void addReference(picked)
-            event.target.value = ''
-          }}
-        />
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          takeFiles(Array.from(event.target.files ?? []))
+          event.target.value = ''
+        }}
+      />
+      {/* One place for files; the other two ways are small beside it. It fills the page while there are no pictures. */}
+      <div
+        className={cn(
+          'mb-3 flex shrink-0 rounded-lg border border-dashed',
+          cards.length ? 'flex-wrap items-center justify-between gap-2 p-2' : 'min-h-[260px] flex-col items-center justify-center gap-4 p-6 text-center',
+          over ? 'border-chosen bg-chosen/10' : 'border-input',
+        )}
+      >
         <button
           type="button"
           onClick={() => file.current?.click()}
-          className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          className={cn(
+            'flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            !cards.length && 'flex-col gap-3 px-6 py-4',
+          )}
         >
-          <span className="text-xl leading-none">+</span>
-          {t('Add a picture')}</button>
-        {!picking && (
+          <ImagePlus className={cn('shrink-0 text-muted-foreground', cards.length ? 'size-4' : 'size-8')} aria-hidden />
+          {t('Drop a picture here, or choose a file')}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!picking && (
+            <button
+              type="button"
+              onClick={() => setFinding(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <Search className="size-3.5" aria-hidden />
+              {t('Find on Openverse')}</button>
+          )}
           <button
             type="button"
-            onClick={() => setFinding(true)}
-            className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-center text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-          >
-            <Search className="size-5" aria-hidden />
-            {t('Find on Openverse')}</button>
-        )}
-        {qr === null ? (
-          <button
-            type="button"
-            onClick={() => setQr('')}
+            aria-expanded={qr !== null}
+            onClick={() => setQr(qr === null ? '' : null)}
             title={t('A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned')}
-            className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-center text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <QrCode className="size-5" aria-hidden />
+            <QrCode className="size-3.5" aria-hidden />
             {t('A QR code')}</button>
-        ) : (
-          <form
-            className="flex aspect-[3/4] flex-col justify-center gap-2 rounded-md border border-input p-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void makeQr()
-            }}
-          >
-            <label className="text-xs text-muted-foreground" htmlFor="qr-text">{t('What the code says: a link or a few words')}</label>
-            <textarea
-              id="qr-text"
-              autoFocus
-              rows={3}
-              value={qr}
-              maxLength={1000}
-              onChange={(event) => setQr(event.target.value)}
-              className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-            />
-            <div className="flex gap-1.5">
-              <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground">
-                {t('Make the QR code')}</button>
-              <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
-                {t('Cancel')}</button>
-            </div>
-          </form>
-        )}
+        </div>
+      </div>
+      {qr !== null && (
+        <form
+          className="mb-3 flex max-w-md flex-col gap-2 rounded-md border border-input p-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void makeQr()
+          }}
+        >
+          <label className="text-xs text-muted-foreground" htmlFor="qr-text">{t('What the code says: a link or a few words')}</label>
+          <textarea
+            id="qr-text"
+            autoFocus
+            rows={3}
+            value={qr}
+            maxLength={1000}
+            onChange={(event) => setQr(event.target.value)}
+            className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          />
+          <div className="flex gap-1.5">
+            <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground">
+              {t('Make the QR code')}</button>
+            <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
+              {t('Cancel')}</button>
+          </div>
+        </form>
+      )}
+      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(180px, 100%), 1fr))' }}>
         {cards.map((card) => {
           const on = !picking && chosen.some((pick) => pick.id === card.id)
           return (

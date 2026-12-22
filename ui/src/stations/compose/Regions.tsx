@@ -1,6 +1,6 @@
 import { WordsField } from '@/components/WordsField'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, Rows2 } from 'lucide-react'
+import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { HintScope, HintStrip, Hinted } from '@/components/Hint'
@@ -57,10 +57,12 @@ const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
-const KINDS: { layout: RegionLayout; label: string; Icon: typeof Columns2 }[] = [
-  { layout: 'bands', label: t('Bands'), Icon: Columns2 },
+/** The ways to split, by Regional Prompter's own names. Columns and rows are one layout, `bands`, either way round. */
+const KINDS: { layout: RegionLayout; across?: boolean; label: string; Icon: typeof Columns2 }[] = [
+  { layout: 'bands', across: true, label: t('Columns'), Icon: Columns2 },
+  { layout: 'bands', across: false, label: t('Rows'), Icon: Rows2 },
   { layout: 'grid', label: t('Grid 2 × 2'), Icon: Grid2x2 },
-  { layout: 'paint', label: t('Paint'), Icon: Brush },
+  { layout: 'paint', label: t('Mask'), Icon: Brush },
 ]
 const GRID_LIMITS = [10, 90]
 const BRUSH = { min: 8, max: 200, start: 48 }
@@ -227,17 +229,18 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           aria-label={t('Open the regions: {0}', splitLine(regions))}
           className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          <SplitPicture regions={regions} />
+          {!open && <SplitPicture regions={regions} />}
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-[13px] font-semibold tabular-nums">{splitLine(regions)}</span>
-            <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
+            {/* One line while the editor is open: the prompts are there. */}
+            {!open && <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
               {regions.prompts.map((words, index) => (
                 <span key={index} className="flex min-w-0 shrink items-center gap-1">
                   <Badge index={index} size={14} />
                   <span className="truncate">{words.trim() || t('no prompt')}</span>
                 </span>
               ))}
-            </span>
+            </span>}
           </span>
         </button>
         <button
@@ -306,6 +309,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   // The grip being dragged, read by the pointer's moves before the page has drawn it.
   const drag = useRef<number | 'x' | 'y' | 'both' | null>(null)
   const [againstOpen, setAgainstOpen] = useState<boolean[]>([])
+  // The regions whose prompt was left: only those are marked while empty, none at opening.
+  const [visited, setVisited] = useState<boolean[]>([])
 
   // Paint: the map as it is painted, the part being painted, the brush, the strokes to undo.
   const [paint, setPaint] = useState<PaintMap | null>(null)
@@ -426,10 +431,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   }
 
   /** Another kind of regions: every part's words, negative and cards stay by position. */
-  const setLayout = async (next: RegionLayout) => {
-    if (next === layout) return
+  const setLayout = async (next: RegionLayout, across?: boolean) => {
+    if (next === layout) {
+      if (across !== undefined && across !== regions.across) change({ across })
+      return
+    }
     const before = regions
-    let made: Regions = { ...regions, layout: next }
+    let made: Regions = { ...regions, layout: next, ...(across === undefined ? {} : { across }) }
     const notices: string[] = []
     if (next === 'grid') {
       if (count < 4) {
@@ -447,7 +455,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     }
     if (next !== 'paint') {
       delete made.map
-      if (layout === 'paint') notices.unshift(t('The painting is gone.'))
+      if (layout === 'paint') notices.unshift(t('The mask is gone.'))
     }
     setRegions(made)
     if (notices.length) noticeWithUndo(notices.join(' '), before)
@@ -457,6 +465,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     if (next === count) return
     const before = regions
     const gone = lostParts(regions, next)
+    // A region taken out and added again is a new one.
+    setVisited((now) => now.slice(0, next))
     const made = withCount(regions, next)
     if (layout === 'paint') {
       // The ground of the parts taken out is no part's; a part added has nothing painted yet.
@@ -585,7 +595,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     undo.current = [...undo.current, paint.data.slice()].slice(-MOST_STROKES)
     const map = emptyMap(paint.width, paint.height)
     setPaint(map)
-    void savePaint(map).then(() => noticeWithUndo(t('Paint cleared.'), before))
+    void savePaint(map).then(() => noticeWithUndo(t('Mask cleared.'), before))
   }
 
   // A painted part's share is its painted area; a grid's, its cell's.
@@ -643,88 +653,77 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
           {t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">{t('Regional Prompter · {0} {0|region|regions}', count)}</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {t('the main prompt and styles apply to the whole frame; each region adds its own prompt · changes apply at once')}</span>
+          {t('the main prompt and styles apply to the whole frame; each region adds its own prompt')}</span>
       </div>
-      <div className="flex min-h-0 flex-1 gap-4 p-4">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[10px]">
-          <div role="toolbar" aria-label={t('How the frame is split')} className="flex shrink-0 flex-wrap items-center gap-2">
-            {KINDS.map(({ layout: kind, label, Icon }) => (
+      <div role="toolbar" aria-label={t('Regional Prompter')} className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3">
+        <div role="group" aria-label={t('How the frame is split')} className="flex shrink-0 items-center gap-1">
+          {KINDS.map(({ layout: kind, across, label, Icon }) => {
+            const on = layout === kind && (across === undefined || across === (regions.across !== false))
+            return (
               <button
-                key={kind}
+                key={label}
                 type="button"
-                aria-pressed={layout === kind}
+                aria-pressed={on}
                 disabled={poseBusy}
-                onClick={() => void setLayout(kind)}
-                className={cn(CHIP, layout === kind ? CHIP_ON : CHIP_OFF)}
+                onClick={() => void setLayout(kind, across)}
+                className={cn(CHIP, on ? CHIP_ON : CHIP_OFF)}
               >
                 <Icon className="size-3.5" aria-hidden />
                 {label}
               </button>
-            ))}
+            )
+          })}
+        </div>
+        {layout !== 'grid' && (
+          <>
             <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-            <button
-              type="button"
-              disabled={!pose || poseBusy}
-              title={pose ? t('One region for each figure of the Pose reference') : t('Add a Pose reference first.')}
-              onClick={() => void fromPose()}
-              className={cn(CHIP, CHIP_OFF, !pose && 'pointer-events-auto cursor-not-allowed')}
-            >
-              {poseBusy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <PersonStanding className="size-3.5" aria-hidden />}
-              {t('From the pose')}</button>
-            <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-            {layout === 'bands' &&
-              ([true, false] as const).map((across) => {
-                const Icon = across ? Columns2 : Rows2
-                return (
-                  <button
-                    key={String(across)}
-                    type="button"
-                    aria-pressed={regions.across === across}
-                    disabled={poseBusy}
-                    onClick={() => change({ across })}
-                    className={cn(CHIP, regions.across === across ? CHIP_ON : CHIP_OFF)}
-                  >
-                    <Icon className="size-3.5" aria-hidden />
-                    {across ? t('Side by side') : t('One above the other')}
-                  </button>
-                )
-              })}
-            {layout !== 'grid' && (
-              <>
-                {layout === 'bands' && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
-                <span className="text-xs text-muted-foreground">{t('Regions')}</span>
-                {[2, 3, 4].map((number) => (
-                  <button
-                    key={number}
-                    type="button"
-                    aria-pressed={count === number}
-                    aria-label={t('{0} {0|region|regions}', number)}
-                    disabled={poseBusy}
-                    onClick={() => setCount(number)}
-                    className={cn(CHIP, 'w-7 justify-center px-0 tabular-nums', count === number ? CHIP_ON : CHIP_OFF)}
-                  >
-                    {number}
-                  </button>
-                ))}
-              </>
-            )}
-            {layout !== 'paint' && (
-              <>
-                {layout === 'bands' && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
+            <div role="group" aria-label={t('How many regions')} className="flex shrink-0 items-center gap-1">
+              <span className="mr-1 text-xs text-muted-foreground">{t('Regions')}</span>
+              {[2, 3, 4].map((number) => (
                 <button
+                  key={number}
                   type="button"
-                  disabled={poseBusy || (layout === 'grid' ? left === 50 && top === 50 : isEqual(shares))}
-                  onClick={() => change({ ratios: layout === 'grid' ? [0.5, 0.5] : equalShares(count) })}
-                  className={cn(CHIP, 'border-input text-foreground hover:bg-accent')}
+                  aria-pressed={count === number}
+                  aria-label={t('{0} {0|region|regions}', number)}
+                  disabled={poseBusy}
+                  onClick={() => setCount(number)}
+                  className={cn(CHIP, 'w-7 justify-center px-0 tabular-nums', count === number ? CHIP_ON : CHIP_OFF)}
                 >
-                  {t('Make them equal')}</button>
-              </>
-            )}
-          </div>
+                  {number}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {layout !== 'paint' && (
+          <button
+            type="button"
+            aria-label={t('Make them equal')}
+            title={t('Make them equal')}
+            disabled={poseBusy || (layout === 'grid' ? left === 50 && top === 50 : isEqual(shares))}
+            onClick={() => change({ ratios: layout === 'grid' ? [0.5, 0.5] : equalShares(count) })}
+            className={cn(CHIP, 'w-7 justify-center border-input px-0 text-foreground hover:bg-accent')}
+          >
+            <RotateCcw className="size-3.5" aria-hidden />
+          </button>
+        )}
+        <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+        <button
+          type="button"
+          disabled={!pose || poseBusy}
+          title={pose ? t('One region for each figure of the Pose reference') : t('Add a Pose reference first.')}
+          onClick={() => void fromPose()}
+          className={cn(CHIP, CHIP_OFF, !pose && 'pointer-events-auto cursor-not-allowed')}
+        >
+          {poseBusy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <PersonStanding className="size-3.5" aria-hidden />}
+          {t('From the pose')}</button>
+      </div>
+      <div className="flex min-h-0 flex-1 gap-4 px-4 pb-4 pt-3">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[10px]">
           {poseError && <p className="shrink-0 text-xs text-destructive">{poseError}</p>}
           {layout === 'paint' && (
-            <div role="toolbar" aria-label={t('Paint')} className="flex min-h-[30px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-xs text-muted-foreground">{t('Paint')}</span>
+            <div role="toolbar" aria-label={t('Mask brush')} className="flex min-h-[30px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-xs text-muted-foreground">{t('Mask brush')}</span>
               {regions.prompts.map((_, index) => {
                 const on = !erasing && current === index
                 return (
@@ -749,7 +748,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 {t('Erase')}</button>
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />
               <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
-                {t('Brush')}<Slider
+                {t('Size')}<Slider
                   min={BRUSH.min}
                   max={BRUSH.max}
                   value={[brush]}
@@ -766,14 +765,14 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 </label>
               )}
               <button type="button" onClick={clearPaint} className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline">
-                {t('Clear the paint')}</button>
+                {t('Clear the mask')}</button>
             </div>
           )}
-          <div ref={area} className="min-h-0 flex-1">
+          <div ref={area} className="flex min-h-0 flex-1 items-center justify-center">
             <div
               ref={frame}
               className={cn(
-                'relative overflow-hidden rounded-[6px] border border-border bg-canvas',
+                'relative shrink-0 overflow-hidden rounded-[6px] border border-border bg-canvas',
                 dragging !== null && typeof dragging === 'number' && (regions.across ? 'cursor-ew-resize' : 'cursor-ns-resize'),
                 layout === 'paint' && 'cursor-none touch-none',
               )}
@@ -937,7 +936,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 return (
                   <div
                     key={index}
-                    className={cn('relative flex shrink-0 flex-col gap-1.5 overflow-hidden rounded-lg border bg-background p-2 pl-3', empty || unpainted ? 'border-destructive' : 'border-border')}
+                    className={cn('relative flex shrink-0 flex-col gap-1.5 overflow-hidden rounded-lg border bg-background p-2 pl-3', (empty && visited[index]) || unpainted ? 'border-destructive' : 'border-border')}
                   >
                     <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: regionColor(index) }} />
                     <div className="flex items-center gap-2">
@@ -947,6 +946,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     </div>
                     <Hinted hint={{ name: t('{0}: its prompt', names[index]), entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
                       <WordsField
+                        onBlur={() => setVisited((now) => Object.assign([...now], { [index]: true }))}
                         areaRef={(element) => {
                           words.current[index] = element
                         }}
@@ -976,6 +976,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       </button>
                     </p>
                     {unpainted && <p className="text-xs leading-snug text-destructive">{t('Region')}{' '}{index + 1} {' '}{t('has nothing painted.')}</p>}
+                    {empty && visited[index] && <p className="text-xs leading-snug text-destructive">{t('Region {0} has no prompt.', index + 1)}</p>}
                     {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
                     {showAgainst ? (
                       <Hinted hint={{ name: t('Not in this region'), entry: fields?.region_negative }}>
@@ -1004,11 +1005,11 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
               })}
               <hr className="border-border" />
               {NO_STRENGTH.has(family) ? (
-                <p className="text-xs leading-snug text-muted-foreground">{t('How firmly each region holds is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
+                <p className="text-xs leading-snug text-muted-foreground">{t('Region prompt strength is not used with {0} models.', familyName(family))}</p>
               ) : (
-                <Hinted className="flex flex-col gap-1" hint={{ name: t('Region strength'), value: strength.toFixed(2), entry: fields?.region_strength }}>
+                <Hinted className="flex flex-col gap-1" hint={{ name: t('Region prompt strength'), value: strength.toFixed(2), entry: fields?.region_strength }}>
                   <SliderField
-                    label={t('Region strength')}
+                    label={t('Region prompt strength')}
                     value={strength}
                     min={0}
                     max={2}
@@ -1016,16 +1017,16 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     format={(number) => number.toFixed(2)}
                     onChange={(number) => change({ strength: number })}
                   />
-                  <p className="text-xs leading-snug text-muted-foreground">{t('Against the main prompt inside it. 0 is usually right.')}</p>
+                  <p className="text-xs leading-snug text-muted-foreground">{t('How much the prompt of a region outweighs the main one inside it. 0 is usually right.')}</p>
                 </Hinted>
               )}
               {dit ? (
-                <p className="text-xs leading-snug text-muted-foreground">{t('Keeping the regions apart is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
+                <p className="text-xs leading-snug text-muted-foreground">{t('Region isolation is not used with {0} models.', familyName(family))}</p>
               ) : (
                 <>
-                  <Hinted className="flex flex-col gap-1" hint={{ name: t('Keep the regions apart'), value: bound.toFixed(1), entry: fields?.region_bound }}>
+                  <Hinted className="flex flex-col gap-1" hint={{ name: t('Region isolation'), value: bound.toFixed(1), entry: fields?.region_bound }}>
                     <SliderField
-                      label={t('Keep the regions apart')}
+                      label={t('Region isolation')}
                       value={bound}
                       min={0}
                       max={10}
@@ -1038,9 +1039,9 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     </p>
                   </Hinted>
                   {bound > 0 && (
-                    <Hinted hint={{ name: t('Share of the steps'), value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
+                    <Hinted hint={{ name: t('Isolation: share of the steps'), value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
                       <SliderField
-                        label={t('Share of the steps')}
+                        label={t('Isolation: share of the steps')}
                         value={until}
                         min={0}
                         max={1}

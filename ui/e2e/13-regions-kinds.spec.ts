@@ -21,7 +21,7 @@ async function split(page: Page) {
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
 }
 
-test('kinds: a grid has four parts and a cross, paint starts from it, bands take it back', async ({ page }) => {
+test('kinds: a grid has four parts and a cross, the mask starts from it, columns take it back', async ({ page }) => {
   await split(page)
   await panel(page).getByLabel('Prompt', { exact: true }).fill('four friends at a table')
   await words(page, 1).fill('red hair')
@@ -37,7 +37,7 @@ test('kinds: a grid has four parts and a cross, paint starts from it, bands take
   for (const name of ['Top left', 'Top right', 'Bottom left', 'Bottom right']) await expect(page.getByText(name, { exact: true })).toBeVisible()
   await expect(words(page, 1)).toHaveValue('red hair')
   await expect(panel(page)).toContainText('Grid · 50 : 50 across, 50 : 50 down')
-  await expect(page.getByRole('button', { name: 'Side by side' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Columns' })).toHaveAttribute('aria-pressed', 'false')
 
   // The cross moves both shares, 10 % at the least.
   const cross = page.getByRole('slider', { name: 'The cross of the grid' })
@@ -54,11 +54,11 @@ test('kinds: a grid has four parts and a cross, paint starts from it, bands take
   await page.getByRole('button', { name: 'Make them equal' }).click()
   await expect(panel(page)).toContainText('Grid · 50 : 50 across, 50 : 50 down')
 
-  // Paint: the map is the grid's, every part painted a quarter.
+  // Mask: the map is the grid's, every part painted a quarter.
   await words(page, 3).fill('green hair')
   await words(page, 4).fill('white hair')
-  await page.getByRole('button', { name: 'Paint', exact: true }).click()
-  await expect(panel(page)).toContainText('Painted · 4 regions')
+  await page.getByRole('button', { name: 'Mask', exact: true }).click()
+  await expect(panel(page)).toContainText('Mask · 4 regions')
   await expect(page.getByText('Region 3', { exact: true })).toBeVisible()
   await expect(page.getByText('Region 1', { exact: true }).locator('xpath=..')).toContainText('25%')
 
@@ -73,9 +73,9 @@ test('kinds: a grid has four parts and a cross, paint starts from it, bands take
   await page.keyboard.press('Control+z')
   await expect(page.getByText('Region 1', { exact: true }).locator('xpath=..')).toContainText('25%')
 
-  // Clear the paint: nothing painted stops the sheet; Undo brings the painting back.
-  await page.getByRole('button', { name: 'Clear the paint' }).click()
-  await expect(notice(page)).toContainText('Paint cleared.')
+  // Clear the mask: nothing painted stops the sheet; Undo brings the painting back.
+  await page.getByRole('button', { name: 'Clear the mask' }).click()
+  await expect(notice(page)).toContainText('Mask cleared.')
   await expect(page.getByText('Region 1 has nothing painted.').first()).toBeVisible()
   await expect(sheetButton(page)).toBeDisabled()
   await notice(page).getByRole('button', { name: 'Undo' }).click()
@@ -84,7 +84,7 @@ test('kinds: a grid has four parts and a cross, paint starts from it, bands take
 
   // The painted request as it is sent: the map a grayscale PNG the server takes.
   await page.keyboard.press('Escape')
-  await expect(panel(page).getByRole('button', { name: /^Generation settings: / })).toContainText('· regions 4, painted')
+  await expect(panel(page).getByRole('button', { name: /^Generation settings: / })).toContainText('· regions 4, mask')
   const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
   await sheetButton(page).click()
   const answer = await sent
@@ -93,14 +93,14 @@ test('kinds: a grid has four parts and a cross, paint starts from it, bands take
   expect(body.request.regions.layout).toBe('paint')
   expect(Buffer.from(body.request.regions.map, 'base64').subarray(1, 4).toString()).toBe('PNG')
 
-  // Back to bands: the painting is gone, with Undo; the four parts stay.
+  // Back to columns: the mask is gone, with Undo; the four parts stay.
   await goTo(page, 'Generate')
   await panel(page).getByRole('button', { name: /^Open the regions:/ }).click()
-  await page.getByRole('button', { name: 'Bands' }).click()
-  await expect(notice(page)).toContainText('The painting is gone.')
-  await expect(panel(page)).toContainText('Side by side · 25 : 25 : 25 : 25')
+  await page.getByRole('button', { name: 'Columns' }).click()
+  await expect(notice(page)).toContainText('The mask is gone.')
+  await expect(panel(page)).toContainText('Columns · 25 : 25 : 25 : 25')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(panel(page)).toContainText('Painted · 4 regions')
+  await expect(panel(page)).toContainText('Mask · 4 regions')
 })
 
 test('cards go to a part: badges on the tile, a row in the panel, the part\'s words composed', async ({ page }) => {
