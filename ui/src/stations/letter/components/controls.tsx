@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { SectionHead, Slider as PageSlider } from '@/components/ui/controls'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { SectionHead, Select as PageSelect, SliderField } from '@/components/ui/controls'
+import { word } from '../words'
 import { t } from '@/lib/i18n'
 
 export function Label({ children }: { children: ReactNode }) {
@@ -111,12 +112,15 @@ export function IconButton({
   onClick,
   disabled,
   active,
+  small,
   children,
 }: {
   label: string
   onClick?: () => void
   disabled?: boolean
   active?: boolean
+  /** For a row of a list. */
+  small?: boolean
   children: ReactNode
 }) {
   return (
@@ -126,7 +130,7 @@ export function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded disabled:text-disabled-foreground ${buttonLook('quiet', active)}`}
+      className={`inline-flex ${small ? 'h-6 w-6' : 'h-7 w-7'} shrink-0 items-center justify-center rounded disabled:text-disabled-foreground ${buttonLook('quiet', active)}`}
     >
       {children}
     </button>
@@ -190,17 +194,14 @@ export function Toggle({
   )
 }
 
-/** An entry of a list as shown: the core's names stay as they are, the page spells them its way (handoff 29). */
-const SPELT: Record<string, string> = { gray: 'grey', center: 'centre' }
-export const shown = (option: string) => SPELT[option] ?? option
-
-/** A list that can draw each entry in its own font. Closes on a second click, Escape or a click outside. */
+/** A list to choose from, worded by the page (words.ts); it can draw each entry in its own font. */
 export function Select({
   label,
   value,
   options,
   onChange,
   fontOf,
+  nameOf = word,
   ariaLabel,
   detail,
 }: {
@@ -211,80 +212,38 @@ export function Select({
   options: string[]
   onChange: (value: string) => void
   fontOf?: (option: string) => string | undefined
+  /** What an entry is called; a font is called by its own name. */
+  nameOf?: (option: string) => string
   /** Lines under an option in the open list: what it means (NyxDiffusion's descriptions). */
   detail?: (option: string) => ReactNode
 }) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const close = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', key, true)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', key, true)
-    }
-  }, [open])
-
   return (
-    <div ref={root} className="relative min-w-0">
+    <div className="min-w-0 space-y-1">
       {label !== undefined && <Label>{label}</Label>}
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={label === undefined ? ariaLabel : undefined}
-        onClick={() => setOpen(!open)}
-        className={`${label === undefined ? '' : 'mt-0.5 '}flex h-7 w-full items-center justify-between gap-1 rounded border border-cl-border bg-cl-raised px-2 text-left text-xs hover:border-cl-muted`}
-      >
-        <span className="truncate" style={{ fontFamily: fontOf?.(value) }}>
-          {shown(value)}
-        </span>
-        <span className="text-cl-muted" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-      {open && (
-        <ul
-          role="listbox"
-          className="absolute left-0 right-0 z-20 mt-1 max-h-64 overflow-auto rounded border border-cl-border bg-cl-raised py-1 shadow-lg"
-        >
-          {options.map((option) => (
-            <li
-              key={option}
-              role="option"
-              aria-selected={option === value}
-              onClick={() => {
-                setOpen(false)
-                if (option !== value) onChange(option)
-              }}
-              style={{ fontFamily: fontOf?.(option) }}
-              className={`cursor-pointer px-2 py-1 ${detail ? 'flex flex-col gap-0.5' : 'truncate'} ${fontOf ? 'text-base' : 'text-xs'} ${
-                option === value ? 'bg-cl-accent/20 text-cl-accent-text' : 'hover:bg-cl-border/60'
-              }`}
-            >
-              {detail ? <span className="truncate font-semibold">{shown(option)}</span> : shown(option)}
-              {detail?.(option)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <PageSelect
+        small
+        label={label ?? ariaLabel}
+        value={value}
+        options={options.includes(value) ? options : [value, ...options]}
+        onValueChange={onChange}
+        detail={detail}
+        renderOption={(option) => (fontOf ? <span style={{ fontFamily: fontOf(option) }}>{nameOf(option)}</span> : nameOf(option))}
+      />
     </div>
   )
 }
 
-/** A slider with its number, in one line. The value is reported while dragging; `onCommit` fires when it is let go.
- * The label is short and may be cut off: `hint` says it in full, on hover and to a screen reader. */
+/** What a slider counts in, and how that is said. */
+export type Unit = 'percent' | 'height' | 'degrees' | 'pixels'
+const UNITS: Record<Unit, (value: number) => string> = {
+  percent: (value) => `${value}%`,
+  height: (value) => t('{0}% of height', value),
+  degrees: (value) => `${value}°`,
+  pixels: (value) => t('{0} px', value),
+}
+
+/** A setting's name and value in one line, its slider under them. The value is reported while
+ * dragging; `onCommit` fires when it is let go. */
 export function Slider({
   label,
   hint,
@@ -292,6 +251,8 @@ export function Slider({
   min,
   max,
   step,
+  unit,
+  usual,
   onChange,
   onCommit,
 }: {
@@ -301,51 +262,14 @@ export function Slider({
   min: number
   max: number
   step: number
+  unit?: Unit
+  /** The value it starts with: a double-click on the name sets it again. */
+  usual?: number
   onChange: (value: number) => void
   onCommit: () => void
 }) {
-  const rangeId = useId()
-  const hintId = useId()
-  const clamp = (raw: number) => Math.min(max, Math.max(min, raw))
   return (
-    <div className="grid h-[22px] min-w-0 grid-cols-[minmax(0,1fr)_96px_48px] items-center gap-2">
-      <label htmlFor={rangeId} className="truncate text-xs text-cl-text" title={hint ?? label}>
-        {label}
-        {hint && (
-          <span id={hintId} className="sr-only">
-            {hint}
-          </span>
-        )}
-      </label>
-      <PageSlider
-        id={rangeId}
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        label={label}
-        describedBy={hint ? hintId : undefined}
-        onValueChange={([next]) => onChange(next)}
-        onValueCommit={onCommit}
-      />
-      <input
-        type="number"
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        aria-label={t('{0}, as a number', label)}
-        onChange={(event) => {
-          const parsed = Number(event.target.value)
-          if (!Number.isNaN(parsed)) onChange(clamp(parsed))
-        }}
-        onBlur={onCommit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') onCommit()
-        }}
-        className="h-5 w-12 rounded border border-cl-border bg-cl-raised px-1 text-right text-xs"
-      />
-    </div>
+    <SliderField label={label} hint={hint} value={value} min={min} max={max} step={step} usual={usual} format={unit && UNITS[unit]} onChange={onChange} onCommit={onCommit} />
   )
 }
 
@@ -403,13 +327,13 @@ export function ColorField({
           />
           {!picked && <span className="cl-checker pointer-events-none absolute inset-px rounded-sm" aria-hidden="true" />}
         </span>
-        <span className="w-[88px]">
+        <span className="min-w-[88px]">
           <Segmented
             compact
             value={picked ? 'pick' : 'auto'}
             options={[
-              { value: 'auto', label: 'auto' },
-              { value: 'pick', label: 'pick…' },
+              { value: 'auto', label: t('Auto') },
+              { value: 'pick', label: t('Own') },
             ]}
             onChange={(next) => {
               if (next === 'auto') {

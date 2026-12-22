@@ -63,3 +63,38 @@ export function lineFates(text: string, applied: string | null, items: SceneItem
     return { kind: 'bubble', number: index + 1 }
   })
 }
+
+const SIZE_MARK = /^\[\s*(\d+(?:[.,]\d+)?)\s*%?\s*\]\s*/
+
+/** A line of the Bubbles field as it is typed in its bubble: its own largest font size, if it
+ * asks for one, and its text with a line break where the line has "|". */
+export function readLine(line: string): { size: number | null; text: string } {
+  const mark = SIZE_MARK.exec(line.trim())
+  const rest = mark ? line.trim().slice(mark[0].length) : line.trim()
+  return { size: mark ? Number(mark[1].replace(',', '.')) : null, text: rest.split('|').map((part) => part.trim()).join('\n') }
+}
+
+/** The other way round; '' for no text, whatever its size. */
+export function writeLine(size: number | null, text: string): string {
+  const said = text.replace(/\r/g, '').split('\n').map((part) => part.trim()).filter(Boolean).join('|')
+  return said && size !== null ? `[${size}] ${said}` : said
+}
+
+/** The Bubbles field with another line for the bubble numbered `bubble` (from 0). A bubble no
+ * line went to yet gets one put in, after the line of the bubble before it: the bubbles in
+ * between are left empty by empty lines. */
+export function putLine(text: string, fates: LineFate[], bubble: number, line: string): string {
+  const lines = bubbleLines(text)
+  const numberOf = (fate: LineFate | undefined) => (fate && 'number' in fate ? fate.number : 0)
+  const at = fates.findIndex((fate) => numberOf(fate) === bubble + 1)
+  if (at >= 0) lines[at] = line
+  else if (line) {
+    let before = -1
+    fates.forEach((fate, index) => {
+      if (numberOf(fate) && numberOf(fate) <= bubble) before = index
+    })
+    const empty = new Array<string>(bubble - numberOf(fates[before])).fill('')
+    lines.splice(before + 1, 0, ...empty, line)
+  }
+  return bubbleLines(lines.join('\n')).join('\n')
+}

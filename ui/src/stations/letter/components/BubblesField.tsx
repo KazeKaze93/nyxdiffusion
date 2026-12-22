@@ -113,6 +113,7 @@ export function BubblesField({
           rows={rows}
           placeholder={placeholder}
           spellCheck={false}
+          aria-label={t('Bubbles')}
           aria-describedby={summaryId}
           onFocus={onFocus}
           onChange={(event) => onChange(event.target.value)}

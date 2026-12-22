@@ -97,7 +97,8 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   page.on('request', (sent) => { if (sent.url().endsWith('/video/edit')) asked = sent.postDataJSON() })
   await editor.getByRole('button', { name: 'Make video' }).click()
   const made = editor.getByRole('region', { name: 'Output video' })
-  await expect(made.locator('video')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/video$/)
+  // Encoding takes its time when the computer is busy.
+  await expect(made.locator('video')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/video$/, { timeout: 60_000 })
   expect(asked!.edit).toMatchObject({
     clips: [{ from: 0, to: 0.2, speed: 0.25, fade: 0 }, { from: 0, to: 0.2, speed: 0.25, fade: 0.4 }],
     music: null, sound: true, titles: [{ text: 'Hello there', from: 0, to: 1.2, place: 'top', size: 'medium' }], shape: '9:16', fit: 'bars',

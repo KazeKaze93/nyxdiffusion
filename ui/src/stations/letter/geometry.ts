@@ -229,6 +229,89 @@ export function tailEnd(template: BubbleTemplate): [number, number] | null {
   return turned([end], cx, cy, template.angle ?? 0, 1)[0]
 }
 
+/** The body an area is moved, resized and turned by: a template bubble's own box and tilt,
+ * without its tail; the box around everything else. */
+export function bodyOf(region: Region): { box: Box; angle: number } | null {
+  if (region.template) return { box: region.template.box, angle: region.template.angle ?? 0 }
+  const box = boxOf(region.shapes)
+  return box && { box, angle: 0 }
+}
+
+/** What was painted on a bubble made from a template beyond its own outline: strokes, and rubbing out. */
+export function extraShapes(region: Region): Shape[] {
+  return region.template ? region.shapes.slice(bubbleShapes(region.template).length) : []
+}
+
+export type Side = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+/** The least a side of a body can be dragged down to, in image pixels. */
+const LEAST = 16
+
+/** A body with one of its sides or corners dragged by (dx, dy): the opposite one stays where it
+ * is, whichever way the body is turned. `even`: its proportions stay. */
+export function draggedBox(box: Box, angle: number, side: Side, dx: number, dy: number, even: boolean): Box {
+  const turn = (-angle * Math.PI) / 180
+  const along = dx * Math.cos(turn) - dy * Math.sin(turn)
+  const across = dx * Math.sin(turn) + dy * Math.cos(turn)
+  const wide = box[2] - box[0]
+  const tall = box[3] - box[1]
+  const east = side.includes('e') ? 1 : side.includes('w') ? -1 : 0
+  const south = side.includes('s') ? 1 : side.includes('n') ? -1 : 0
+  let width = east ? Math.max(LEAST, wide + east * along) : wide
+  let height = south ? Math.max(LEAST, tall + south * across) : tall
+  if (even) {
+    const factor = east && south ? Math.max(width / wide, height / tall) : east ? width / wide : height / tall
+    width = wide * factor
+    height = tall * factor
+  }
+  // The middle goes half of what was added, toward the side dragged, in the body's own directions.
+  const cx = (box[0] + box[2]) / 2
+  const cy = (box[1] + box[3]) / 2
+  const [mx, my] = turned([[cx + (east * (width - wide)) / 2, cy + (south * (height - tall)) / 2]], cx, cy, angle, 1)[0]
+  return [mx - width / 2, my - height / 2, mx + width / 2, my + height / 2]
+}
+
+/** An area brought from the body it has into another box: what is painted on it goes along. */
+export function fitted(region: Region, box: Box): Partial<Region> {
+  const from = bodyOf(region)
+  if (!from) return {}
+  const [x0, y0, x1, y1] = from.box
+  const sx = (box[2] - box[0]) / Math.max(1, x1 - x0)
+  const sy = (box[3] - box[1]) / Math.max(1, y1 - y0)
+  const round = (value: number) => Math.round(value * 10) / 10
+  const brought = (shape: Shape): Shape => {
+    const points = shape.points.map(([x, y]) => [round(box[0] + (x - x0) * sx), round(box[1] + (y - y0) * sy)] as [number, number])
+    return shape.type === 'polygon' ? { ...shape, points } : { ...shape, points, width: Math.max(2, shape.width * Math.sqrt(sx * sy)) }
+  }
+  if (!region.template) return { shapes: region.shapes.map(brought) }
+  const template = { ...region.template, box }
+  return { template, shapes: [...bubbleShapes(template), ...extraShapes(region).map(brought)] }
+}
+
+/** A bubble's template with its tail led to a point, or with none when the point is in the bubble. */
+export function tailTo(template: BubbleTemplate, tip: [number, number] | null): BubbleTemplate {
+  const [x0, y0, x1, y1] = template.box
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const { tip: _, ...rest } = template
+  if (!tip) return { ...rest, tail: 'none' }
+  const [x, y] = turned([tip], cx, cy, -(template.angle ?? 0), 1)[0]
+  if (Math.hypot((x - cx) / Math.max(4, (x1 - x0) / 2), (y - cy) / Math.max(4, (y1 - y0) / 2)) <= 1) return { ...rest, tail: 'none' }
+  // The side it leaves by, for the shapes whose tail knows only sides.
+  const angle = ((Math.atan2(y - cy, x - cx) * 180) / Math.PI + 360) % 360
+  const sides = Object.entries(TAIL_ANGLES) as [Exclude<BubbleTail, 'none'>, number][]
+  const away = (side: number) => Math.min(Math.abs(side - angle), 360 - Math.abs(side - angle))
+  const tail = sides.reduce((best, side) => (away(side[1]) < away(best[1]) ? side : best))[0]
+  return { ...rest, tail, tip }
+}
+
+/** Where the handle that pulls a tail out of a bubble stands: just under its body, left of the middle. */
+export function tailStart(template: BubbleTemplate): [number, number] | null {
+  if (template.tail !== 'none' || template.shape === 'soft' || template.shape === 'message') return null
+  const [x0, y0, x1, y1] = template.box
+  return turned([[x0 + (x1 - x0) * 0.3, y1]], (x0 + x1) / 2, (y0 + y1) / 2, template.angle ?? 0, 1)[0]
+}
+
 /** Points turned clockwise by an angle in degrees about a middle, and moved away from it by a factor. */
 export function turned(points: [number, number][], cx: number, cy: number, angle: number, factor: number): [number, number][] {
   const cos = Math.cos((angle * Math.PI) / 180) * factor
@@ -240,21 +323,19 @@ export function turned(points: [number, number][], cx: number, cy: number, angle
 }
 
 export type KnobSide = 'top' | 'bottom' | 'right' | 'left'
-export type CornerSide = 'br' | 'bl' | 'tr' | 'tl'
 
-/** Where a frame's turn knob and resize corner go, so that both can always be reached.
+/** Where a frame's turn knob goes, so that it can always be reached; null for a frame without one.
  *
- * Why: a handle at a fixed place fails in two ways. A frame near an edge of the canvas pushes
- * its knob out of sight (over the top bar), and a frame beside another one puts its corner on
- * the neighbour's frame, where a press takes hold of the wrong thing. Turning and resizing are
- * worked out from the frame's middle, so a handle does the same job from any side: it only
- * needs a side where it is seen and stands on nothing else.
+ * Why: a knob at a fixed place fails in two ways. A frame near an edge of the canvas pushes it
+ * out of sight (over the top bar), and a frame under another one puts it on the neighbour, where
+ * a press takes hold of the wrong thing. Turning is worked out from the frame's middle, so the
+ * knob does the same job from any side: it only needs one where it is seen and stands on nothing else.
  *
  * Everything is in screen pixels relative to the picture. `angle` is the frame's rotation as
  * CSS draws it (degrees, clockwise). `knobReach` is how far the knob's middle stands from the
  * frame's edge; 0 or less means the frame has no knob. `viewport` is the part of the canvas
  * that can be seen; `obstacles` are the boxes of the other frames and of the bubbles found. */
-export function placeHandles(args: {
+export function placeKnob(args: {
   center: [number, number]
   size: [number, number]
   angle: number
@@ -262,7 +343,7 @@ export function placeHandles(args: {
   viewport: { left: number; top: number; right: number; bottom: number }
   obstacles: Array<[number, number, number, number]>
   margin: number
-}): { knob: KnobSide | null; corner: CornerSide } {
+}): KnobSide | null {
   const { center, size, angle, knobReach, viewport, obstacles, margin } = args
   const halfWide = size[0] / 2
   const halfTall = size[1] / 2
@@ -271,41 +352,21 @@ export function placeHandles(args: {
   const inside = (box: Box) => box[0] >= viewport.left && box[1] >= viewport.top && box[2] <= viewport.right && box[3] <= viewport.bottom
   const clear = (box: Box) =>
     !obstacles.some((other) => box[0] < other[2] + margin && other[0] - margin < box[2] && box[1] < other[3] + margin && other[1] - margin < box[3])
-  const choose = <T extends string>(candidates: [T, Box][], fallback: T): T =>
-    (candidates.find(([, box]) => inside(box) && clear(box)) ?? candidates.find(([, box]) => inside(box)))?.[0] ?? fallback
-
-  let knob: KnobSide | null = null
-  if (knobReach > 0) {
-    // The knob with its stem: from the frame's edge out to the knob, which is 20 pixels across.
-    const reach = (edge: [number, number], middle: [number, number]): Box => [
-      Math.min(edge[0], middle[0]) - 10,
-      Math.min(edge[1], middle[1]) - 10,
-      Math.max(edge[0], middle[0]) + 10,
-      Math.max(edge[1], middle[1]) + 10,
-    ]
-    knob = choose<KnobSide>(
-      [
-        ['top', reach(at(0, -halfTall), at(0, -halfTall - knobReach))],
-        ['bottom', reach(at(0, halfTall), at(0, halfTall + knobReach))],
-        ['right', reach(at(halfWide, 0), at(halfWide + knobReach, 0))],
-        ['left', reach(at(-halfWide, 0), at(-halfWide - knobReach, 0))],
-      ],
-      'top',
-    )
-  }
-  // The corner is 12 pixels across.
-  const around = ([x, y]: [number, number]): Box => [x - 6, y - 6, x + 6, y + 6]
-  const corner = choose<CornerSide>(
-    [
-      ['br', around(at(halfWide, halfTall))],
-      ['bl', around(at(-halfWide, halfTall))],
-      ['tr', around(at(halfWide, -halfTall))],
-      ['tl', around(at(-halfWide, -halfTall))],
-    ],
-    'br',
-  )
-  return { knob, corner }
+  if (knobReach <= 0) return null
+  // The knob with its stem: from the frame's edge out to the knob, which is 20 pixels across.
+  const reach = (edge: [number, number], middle: [number, number]): Box => [
+    Math.min(edge[0], middle[0]) - 10,
+    Math.min(edge[1], middle[1]) - 10,
+    Math.max(edge[0], middle[0]) + 10,
+    Math.max(edge[1], middle[1]) + 10,
+  ]
+  const sides: [KnobSide, Box][] = [
+    ['top', reach(at(0, -halfTall), at(0, -halfTall - knobReach))],
+    ['bottom', reach(at(0, halfTall), at(0, halfTall + knobReach))],
+    ['right', reach(at(halfWide, 0), at(halfWide + knobReach, 0))],
+    ['left', reach(at(-halfWide, 0), at(-halfWide - knobReach, 0))],
+  ]
+  return (sides.find(([, box]) => inside(box) && clear(box)) ?? sides.find(([, box]) => inside(box)))?.[0] ?? 'top'
 }
 
 export const BUBBLE_SHAPES: BubbleShape[] = ['oval', 'box', 'label', 'torn', 'message', 'soft', 'cloud', 'burst', 'thought', 'wavy', 'jagged', 'drip']
-export const BUBBLE_TAILS: BubbleTail[] = ['none', 'down-left', 'down', 'down-right', 'left', 'right', 'up-left', 'up', 'up-right']
