@@ -26,21 +26,21 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   await goTo(page, 'Library')
   await page.getByRole('search', { name: 'Search the library' }).getByRole('textbox', { name: 'Prompt' }).fill('export lighthouse')
   await expect(page.locator('[data-found]')).toHaveCount(3)
-  await page.getByRole('button', { name: 'Export the 3 shown…' }).click()
+  await page.getByRole('button', { name: 'Export all found (3)' }).click()
   await expect(dialog(page).getByRole('heading', { name: 'Export 3 pictures' })).toBeVisible()
 
   // Nothing goes out before the settings are kept or taken off.
   const go = dialog(page).getByRole('button', { name: 'Export 3' })
   await expect(go).toBeDisabled()
   await expect(dialog(page).getByRole('status')).toHaveText('Say whether the generation settings go with the pictures.')
-  await expect(dialog(page).locator('[data-export-size]')).toHaveText('The first of them: 512 × 768 px')
+  await expect(dialog(page).locator('[data-export-size]')).toHaveText('1 of 3 · 512 × 768 px')
 
   // JPEG; made smaller to a long side of 2048, a 768 picture is not made larger.
   await dialog(page).getByRole('radio', { name: 'JPEG' }).click()
   await expect(dialog(page).getByText('Quality')).toBeVisible()
   await dialog(page).getByRole('switch', { name: 'Smaller' }).click()
   await expect(dialog(page).getByText('2048 px')).toBeVisible()
-  await expect(dialog(page).locator('[data-export-size]')).toHaveText('The first of them: 512 × 768 px')
+  await expect(dialog(page).locator('[data-export-size]')).toHaveText('1 of 3 · 512 × 768 px')
   await dialog(page).getByRole('switch', { name: 'Smaller' }).click()
 
   // A text watermark, in the top left.
@@ -77,8 +77,8 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
     await expect(dialog(page).getByRole('radio', { name: 'Remove them' })).toHaveAttribute('aria-checked', 'true')
     await dialog(page).getByRole('radio', { name: 'PNG' }).click()
     await dialog(page).getByRole('radio', { name: 'None' }).first().click()
-    await dialog(page).getByRole('radio', { name: 'Keep them' }).click()
-    await dialog(page).getByRole('radio', { name: 'Into a folder' }).click()
+    await dialog(page).getByRole('radio', { name: 'Keep the prompt and settings' }).click()
+    await dialog(page).getByRole('radio', { name: 'To a folder' }).click()
     await dialog(page).getByRole('textbox', { name: 'Folder' }).fill(folder)
     await dialog(page).getByRole('button', { name: 'Export', exact: true }).click()
     await expect(dialog(page).getByRole('status')).toHaveText(`1 file written into ${folder}.`)

@@ -21,7 +21,11 @@ export const modelFile = (name: unknown) =>
     .pop()!
     .replace(/\.(safetensors|ckpt|gguf|sft)$/i, '')
 
-export const seedOf = (picture: Pick<Picture, 'params'>) => String(picture.params.subseed ?? picture.params.seed ?? '')
+/** The seed it was made with; '' when it is not known (an imported picture says -1). */
+export const seedOf = (picture: Pick<Picture, 'params'>) => {
+  const seed = picture.params.subseed ?? picture.params.seed
+  return seed === undefined || seed === null || Number(seed) < 0 ? '' : String(seed)
+}
 
 const time = (seconds: number, day: boolean) =>
   new Date(seconds * 1000).toLocaleString(storedLanguage(), { ...(day ? { day: 'numeric', month: 'short' } : {}), hour: '2-digit', minute: '2-digit' })
