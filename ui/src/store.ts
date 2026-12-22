@@ -20,6 +20,7 @@ import { exampleRequest } from './lib/civitai'
 import { readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
+import type { Held } from '@/lib/sizes'
 import type {
   AxisForm,
   CardMarkInfo,
@@ -155,6 +156,8 @@ interface State {
   setSampling: (name: string, value: true | Record<string, number | boolean | string> | null) => void
   /** Whether the request form's sampling options are open: for this page's life only. */
   samplingOpen: boolean
+  /** The shape held while a side of the size is changed (lib/sizes.ts), or null. */
+  heldSize: Held | null
   /** Whether the request form shows the fields the setup hides: for this page's life only. */
   formAll: boolean
   setFormAll: (all: boolean) => void
@@ -1289,6 +1292,7 @@ ${one.name}`, one])) } }))
     },
 
     samplingOpen: false,
+    heldSize: null,
     formAll: false,
     setFormAll: (formAll) => set({ formAll }),
     setSamplingOpen: (samplingOpen) => set({ samplingOpen }),

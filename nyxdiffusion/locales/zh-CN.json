@@ -4520,6 +4520,18 @@
   "rejected, press to pick": "已拒绝，按下可选中",
   "step {0} of {1}": "第 {0} 步，共 {1} 步",
   "The newest batch as large as it fits, the older ones small": "最新一批尽可能放大，较早的缩小显示",
-  "getting ready": "准备中"
+  "getting ready": "准备中",
+  "Advanced": "高级",
+  "Aspect ratio": "宽高比",
+  "Back to the prompt (Esc)": "返回提示词 (Esc)",
+  "Close the settings": "关闭设置",
+  "Lock the aspect ratio": "锁定宽高比",
+  "Lock the aspect ratio: change one side and the other follows": "锁定宽高比：修改一边，另一边随之变化",
+  "Own ratio": "自定义",
+  "Performance": "性能",
+  "Sampling": "采样",
+  "Size tools": "尺寸工具",
+  "Swap width and height": "交换宽高",
+  "Model sizes": "模型尺寸"
  }
 }

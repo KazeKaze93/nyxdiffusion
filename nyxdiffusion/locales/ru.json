@@ -4520,6 +4520,18 @@
   "rejected, press to pick": "отклонена, нажмите, чтобы выбрать",
   "step {0} of {1}": "шаг {0} из {1}",
   "The newest batch as large as it fits, the older ones small": "Последняя серия так крупно, как помещается, прежние мелко",
-  "getting ready": "подготовка"
+  "getting ready": "подготовка",
+  "Advanced": "Дополнительно",
+  "Aspect ratio": "Соотношение сторон",
+  "Back to the prompt (Esc)": "Назад к промпту (Esc)",
+  "Close the settings": "Закрыть настройки",
+  "Lock the aspect ratio": "Закрепить пропорции",
+  "Lock the aspect ratio: change one side and the other follows": "Закрепить пропорции: меняете одну сторону, вторая подстраивается",
+  "Own ratio": "Своё",
+  "Performance": "Производительность",
+  "Sampling": "Сэмплинг",
+  "Size tools": "Инструменты размера",
+  "Swap width and height": "Поменять ширину и высоту местами",
+  "Model sizes": "Размеры модели"
  }
 }

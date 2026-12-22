@@ -7,7 +7,7 @@ import { goTo, open, settled } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
-const form = (page: Page) => page.getByRole('dialog', { name: 'Prompt and settings' })
+const form = (page: Page) => page.getByRole('region', { name: 'Generation settings' })
 const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
 const makeButton = (page: Page) => page.getByRole('button', { name: /^Generate / })
 
