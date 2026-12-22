@@ -3090,6 +3090,11 @@ class ComfyHost(Host):
         path = folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None
         return merging.blocks_of(path) if path else []
 
+    def merge_source(self, name):
+        import folder_paths
+
+        return (folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None) or ""
+
     def merge_path(self, kind, name, near):
         # type: (str, str, str) -> str
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") of that name goes:
