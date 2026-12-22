@@ -136,6 +136,38 @@ pub fn clean(given: &Value, fallback_name: &str) -> Option<Map<String, Value>> {
     Some(made)
 }
 
+/// POST /themes/import?name=…, the file as the body: a theme put into the data folder's themes,
+/// under a name of its own when that one is taken. It is kept as it was given (its comments and
+/// sounds too), once it reads as a theme.
+pub fn answer_import(data: &Path, name: &str, bytes: &[u8]) -> (u16, Value) {
+    let refuse = |why: &str| (400, serde_json::json!({"error": why}));
+    let base = name.replace('\\', "/");
+    let base = base.rsplit('/').next().unwrap_or("");
+    let given = base.strip_suffix(".json").unwrap_or(base);
+    let stem: String = given.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '-' }).take(60).collect();
+    let stem = Some(stem.trim().trim_matches('-').to_string()).filter(|stem| !stem.is_empty()).unwrap_or_else(|| "theme".into());
+    if bytes.len() as u64 > MOST_BYTES {
+        return refuse("That file is too large.");
+    }
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if serde_json::from_slice::<Value>(text).ok().and_then(|given| clean(&given, &stem)).is_none() {
+        return refuse("This file is not a theme: a theme is a .json file with its colours under \"tokens\".");
+    }
+    let folder = data.join("themes");
+    let mut place = folder.join(format!("{stem}.json"));
+    let mut again = 2;
+    while place.exists() {
+        place = folder.join(format!("{stem}-{again}.json"));
+        again += 1;
+    }
+    if std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&place, text)).is_err() {
+        return (500, serde_json::json!({"error": "The theme could not be saved."}));
+    }
+    let file = place.clone();
+    let added = found(data).into_iter().find(|one| one["id"].as_str() == file.file_stem().and_then(|stem| stem.to_str()));
+    (200, serde_json::json!({"theme": added}))
+}
+
 /// `themes._read`: a theme file, or None.
 pub fn read(path: &Path) -> Option<Map<String, Value>> {
     clean(&read_json(path, MOST_BYTES)?, &stem(path))

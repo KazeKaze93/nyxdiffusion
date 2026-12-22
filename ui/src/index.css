@@ -432,3 +432,39 @@
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* A setting found by the search of Settings, lit for a moment. */
+.nx-found {
+  border-radius: 6px;
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 4px;
+}
+
+/* The start screens drawn small in Settings: played once when shown. */
+.nx-start-step {
+  animation: nx-start-step 300ms ease-out both;
+}
+.nx-start-line {
+  animation: nx-start-line 1500ms ease-in-out both;
+}
+.nx-start-spark {
+  animation: nx-start-spark 1500ms ease-in-out both;
+}
+@keyframes nx-start-step {
+  from {
+    opacity: 0.15;
+  }
+}
+@keyframes nx-start-line {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+@keyframes nx-start-spark {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}

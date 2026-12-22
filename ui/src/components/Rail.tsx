@@ -5,7 +5,7 @@ import {
 import { Popover } from 'radix-ui'
 
 import { AddonFolder, StationSign } from '@/components/AddonFolder'
-import { Mark } from '@/components/Mark'
+import { LayoutSwitch } from '@/components/LayoutSwitch'
 import { folderRows, type StationRow } from '@/lib/addonStations'
 import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -208,14 +208,7 @@ export function Rail() {
   const line = <span aria-hidden className="my-1.5 h-px w-8 shrink-0 bg-divider" />
   return (
     <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-0.5 py-2">
-      <span
-        aria-label={t('NyxDiffusion')}
-        title={t('NyxDiffusion')}
-        role="img"
-        className="mb-2 flex size-9 shrink-0 items-center justify-center"
-      >
-        <Mark className="size-8" />
-      </span>
+      <LayoutSwitch />
       <div data-group="path" className="flex flex-col items-center gap-0.5">{group('path').map(item)}</div>
       {group('beside').length > 0 && line}
       <div data-group="beside" className="flex flex-col items-center gap-0.5">{group('beside').map(item)}</div>

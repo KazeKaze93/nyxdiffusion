@@ -361,6 +361,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(models_preview).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/tags/list"), get(tags_list))
+        .route(&format!("{PREFIX}/tags/sources"), get(tags_sources))
+        .route(&format!("{PREFIX}/tags/sources/switch"), axum::routing::post(tags_switch))
+        .route(&format!("{PREFIX}/tags/sources/add"), axum::routing::post(tags_add).layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)))
+        .route(&format!("{PREFIX}/themes/import"), axum::routing::post(theme_import))
+        .route(&format!("{PREFIX}/folder/open/{{which}}"), axum::routing::post(open_named_folder))
+        .route(&format!("{PREFIX}/fonts/sample"), get(font_sample))
         .route(&format!("{PREFIX}/tags/refresh"), get(tags_refresh).post(tags_refresh_start))
         .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
         .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
@@ -642,6 +648,21 @@ fn opened(done: std::io::Result<()>) -> Response {
 /// Opens the data folder, and only it: nothing in the request names a path.
 async fn open_data_folder(State(shared): State<Shared>) -> Response {
     opened(on_files(move || open_folder(&shared.config.data)).await)
+}
+
+/// The folders of the data folder that Settings speaks of; one is made first when there is none.
+const NAMED_FOLDERS: [&str; 4] = ["themes", "tags", "fonts", "locales"];
+
+async fn open_named_folder(State(shared): State<Shared>, axum::extract::Path(which): axum::extract::Path<String>) -> Response {
+    if !NAMED_FOLDERS.contains(&which.as_str()) {
+        return answered(404, json!({"error": "No such folder."}));
+    }
+    opened(on_files(move || {
+        let folder = shared.config.data.join(which);
+        std::fs::create_dir_all(&folder)?;
+        open_folder(&folder)
+    })
+    .await)
 }
 
 /// Opens the folder of the add-ons, made first when there is none.
@@ -1341,6 +1362,43 @@ async fn tags_list(State(shared): State<Shared>) -> Response {
     };
     let body = on_files(move || shared.tags.answer(&facts, &shared.config.data)).await;
     ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], body).into_response()
+}
+
+/// The lists those tags come from, one switched off or on, and one added (tags.rs).
+async fn tags_sources(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = on_files(move || shared.tags.answer_sources(&facts, &shared.config.data)).await;
+    answered(status, answer)
+}
+
+async fn tags_switch(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.tags.answer_switch(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+async fn tags_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let (status, answer) = on_files(move || shared.tags.answer_add(&shared.config.data, &name, &body)).await;
+    answered(status, answer)
+}
+
+/// A theme file taken into the data folder (themes.rs).
+async fn theme_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let (status, answer) = on_files(move || themes::answer_import(&shared.config.data, &name, &body)).await;
+    answered(status, answer)
+}
+
+/// A small cut of a font to show its name in (fontsource.rs).
+async fn font_sample(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    match fontsource::answer_sample(&shared.config.data, &card_answers::query_of(pairs)).await {
+        Ok(font) => ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "private, max-age=604800")], font).into_response(),
+        Err((status, answer)) => answered(status, answer),
+    }
 }
 
 /// What may be shown of the Civitai key (civitai.rs, Works.answer_civitai_key).

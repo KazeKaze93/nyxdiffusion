@@ -218,6 +218,34 @@ pub fn tagger_list(facts: &Value, data: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The lists of the tags folder, in name order.
+fn csv_files(folder: &Path) -> Vec<PathBuf> {
+    names_in(folder).into_iter().filter(|name| name.to_lowercase().ends_with(".csv")).map(|name| folder.join(name)).filter(|path| path.is_file()).collect()
+}
+
+/// Which lists are switched off, in the tags folder beside them; absent, all are on.
+const OFF_FILE: &str = "off.json";
+const TAGGER_KEY: &str = "tagger:";
+
+fn source_key(name: &str, tagger: bool) -> String {
+    if tagger { TAGGER_KEY.into() } else { format!("file:{}", name.to_lowercase()) }
+}
+
+fn switched_off(data: &Path) -> HashSet<String> {
+    std::fs::read(data.join("tags").join(OFF_FILE)).ok()
+        .and_then(|raw| serde_json::from_slice::<Vec<String>>(&raw).ok())
+        .map(|names| names.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn keep_off(data: &Path, off: &HashSet<String>) -> std::io::Result<()> {
+    let folder = data.join("tags");
+    std::fs::create_dir_all(&folder)?;
+    let mut names: Vec<&String> = off.iter().collect();
+    names.sort();
+    std::fs::write(folder.join(OFF_FILE), serde_json::to_vec(&names)?)
+}
+
 // ------------------------------------------------------------------ the list, kept
 
 type Stamp = Vec<(PathBuf, Option<SystemTime>, u64)>;
@@ -239,11 +267,14 @@ impl TagList {
     /// (tags, the file names they come from) from the tagger's list and the .csv files of
     /// `folder`.
     pub fn get(&self, tagger: Option<&Path>, folder: &Path) -> (Arc<Vec<Tag>>, Vec<String>) {
+        self.get_but(tagger, folder, &HashSet::new())
+    }
+
+    /// The same without the lists that are switched off.
+    fn get_but(&self, tagger: Option<&Path>, folder: &Path, off: &HashSet<String>) -> (Arc<Vec<Tag>>, Vec<String>) {
         let mut paths: Vec<PathBuf> = tagger.filter(|path| path.is_file()).map(Path::to_path_buf).into_iter().collect();
-        if folder.is_dir() {
-            paths.extend(names_in(folder).into_iter().filter(|name| name.to_lowercase().ends_with(".csv")).map(|name| folder.join(name))
-                .filter(|path| path.is_file()));
-        }
+        paths.extend(csv_files(folder).into_iter()
+            .filter(|path| path.file_name().is_none_or(|name| !off.contains(&source_key(&name.to_string_lossy(), false)))));
         let stamp: Stamp = paths.iter().map(|path| {
             let about = std::fs::metadata(path).ok();
             (path.clone(), about.as_ref().and_then(|about| about.modified().ok()), about.map(|about| about.len()).unwrap_or(0))
@@ -263,10 +294,94 @@ impl TagList {
         (tags, sources)
     }
 
+    /// GET /tags/sources: every list there is, in the order it is read, each with how many tags it
+    /// holds, when it was written and whether it is on. `null` tags: the file could not be read.
+    pub fn answer_sources(&self, facts: &Value, data: &Path) -> (u16, Value) {
+        let off = switched_off(data);
+        let row = |path: &Path, tagger: bool| {
+            let about = std::fs::metadata(path).ok();
+            let read = if tagger { read_tagger(path) } else { read_list(path) };
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            serde_json::json!({
+                "name": name, "path": path.to_string_lossy(), "tagger": tagger,
+                "tags": read.ok().map(|tags| tags.len()),
+                "changed": about.and_then(|about| about.modified().ok()).and_then(|when| when.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|age| age.as_secs()),
+                "on": !off.contains(&source_key(&name, tagger)),
+            })
+        };
+        let folder = data.join("tags");
+        let mut sources: Vec<Value> = tagger_list(facts, data).iter().map(|path| row(path, true)).collect();
+        sources.extend(csv_files(&folder).iter().map(|path| row(path, false)));
+        (200, serde_json::json!({"sources": sources, "folder": folder.to_string_lossy()}))
+    }
+
+    /// POST /tags/sources/switch {"name", "tagger", "on"}: a list offered or not; its file stays.
+    pub fn answer_switch(&self, data: &Path, body: &serde_json::Map<String, Value>) -> (u16, Value) {
+        let (Some(name), Some(on)) = (body.get("name").and_then(Value::as_str), body.get("on").and_then(Value::as_bool)) else {
+            return (400, serde_json::json!({"error": "Which list, and on or off?"}));
+        };
+        let tagger = body.get("tagger").and_then(Value::as_bool).unwrap_or(false);
+        // The tagger's list and one of the folder may both be selected_tags.csv: told apart.
+        if !tagger && !csv_files(&data.join("tags")).iter().any(|path| path.file_name().is_some_and(|one| one.to_string_lossy() == name)) {
+            return (404, serde_json::json!({"error": "No such tag list."}));
+        }
+        let mut off = switched_off(data);
+        let key = source_key(name, tagger);
+        if on { off.remove(&key); } else { off.insert(key); }
+        match keep_off(data, &off) {
+            Ok(()) => (200, serde_json::json!({"ok": true})),
+            Err(_) => (500, serde_json::json!({"error": "The choice could not be saved."})),
+        }
+    }
+
+    /// POST /tags/sources/add?name=…, the file as the body: a list of one's own put into the
+    /// tags folder, under a name of its own when that one is taken.
+    pub fn answer_add(&self, data: &Path, name: &str, bytes: &[u8]) -> (u16, Value) {
+        let refuse = |why: &str| (400, serde_json::json!({"error": why}));
+        let base = name.replace('\\', "/");
+        let base = base.rsplit('/').next().unwrap_or("").trim();
+        let stem: String = base.strip_suffix(".csv").or_else(|| base.strip_suffix(".CSV")).unwrap_or("").chars()
+            .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(80).collect();
+        let stem = stem.trim().trim_end_matches('.').to_string();
+        if stem.is_empty() {
+            return refuse("A tag list is a .csv file.");
+        }
+        let folder = data.join("tags");
+        if std::fs::create_dir_all(&folder).is_err() {
+            return (500, serde_json::json!({"error": "The tag list could not be saved."}));
+        }
+        // Read from beside its place first, so that a file that is no list never stands in the folder.
+        let coming = folder.join(".coming");
+        let saved = std::fs::write(&coming, bytes);
+        let count = saved.is_ok().then(|| read_list(&coming).map(|tags| tags.len()).unwrap_or(0));
+        let done = match count {
+            None => Err((500, serde_json::json!({"error": "The tag list could not be saved."}))),
+            Some(0) => Err(refuse("No tags in this file. Each line is: name, category, count, \"aliases\".")),
+            Some(count) => {
+                let mut place = folder.join(format!("{stem}.csv"));
+                let mut again = 2;
+                while place.exists() {
+                    place = folder.join(format!("{stem} {again}.csv"));
+                    again += 1;
+                }
+                std::fs::rename(&coming, &place)
+                    .map(|_| serde_json::json!({"name": place.file_name().map(|one| one.to_string_lossy().into_owned()), "tags": count}))
+                    .map_err(|_| (500, serde_json::json!({"error": "The tag list could not be saved."})))
+            }
+        };
+        let _ = std::fs::remove_file(&coming);
+        match done {
+            Ok(answer) => (200, answer),
+            Err(refused) => refused,
+        }
+    }
+
     /// GET /tags/list's answer as JSON: {"tags", "sources", "folder"} (Works.answer_tag_list).
     pub fn answer(&self, facts: &Value, data: &Path) -> Vec<u8> {
         let folder = data.join("tags");
-        let (tags, sources) = self.get(tagger_list(facts, data).as_deref(), &folder);
+        let off = switched_off(data);
+        let tagger = tagger_list(facts, data).filter(|_| !off.contains(TAGGER_KEY));
+        let (tags, sources) = self.get_but(tagger.as_deref(), &folder, &off);
         serde_json::to_vec(&Answer { tags: &tags, sources, folder: folder.to_string_lossy().into_owned() }).unwrap_or_default()
     }
 }
@@ -289,6 +404,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_list_is_added_switched_off_and_on_again() {
+        let data = folder("sources");
+        let lists = TagList::default();
+        let facts = serde_json::json!({});
+        let names = |answer: &Value| answer["sources"].as_array().unwrap().iter().map(|one| (one["name"].as_str().unwrap().to_string(), one["on"] == true, one["tags"].as_u64())).collect::<Vec<_>>();
+        assert_eq!(names(&lists.answer_sources(&facts, &data).1), []);
+        // Two of one name both stand; a path in the name is only a name.
+        assert_eq!(lists.answer_add(&data, "C:\\my\\../mine.csv", b"cat_ears,0,50,\"nekomimi\"\nsmile,0,9,\n").1, serde_json::json!({"name": "mine.csv", "tags": 2}));
+        assert_eq!(lists.answer_add(&data, "mine.csv", b"dog_ears,0,40,\n").1["name"], "mine 2.csv");
+        assert_eq!(names(&lists.answer_sources(&facts, &data).1), [("mine 2.csv".into(), true, Some(1)), ("mine.csv".into(), true, Some(2))]);
+        // No list, or not a .csv: refused, and nothing is left in the folder.
+        for (name, bytes) in [("words.csv", &b""[..]), ("words.txt", &b"a,0,1,\n"[..]), (".csv", &b"a,0,1,\n"[..]), ("", &b"a,0,1,\n"[..])] {
+            assert_eq!(lists.answer_add(&data, name, bytes).0, 400, "{name}");
+        }
+        assert_eq!(names_in(&data.join("tags")), ["mine 2.csv", "mine.csv"]);
+
+        let offered = |lists: &TagList| -> Vec<String> {
+            let answer: Value = serde_json::from_slice(&lists.answer(&facts, &data)).unwrap();
+            answer["tags"].as_array().unwrap().iter().map(|tag| tag[0].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(offered(&lists), ["cat_ears", "dog_ears", "smile"]);
+        let switch = |name: &str, on: bool| lists.answer_switch(&data, serde_json::json!({"name": name, "on": on}).as_object().unwrap()).0;
+        assert_eq!(switch("mine.csv", false), 200);
+        assert_eq!(offered(&lists), ["dog_ears"]);
+        // Kept in the folder: another server reads the same.
+        assert_eq!(offered(&TagList::default()), ["dog_ears"]);
+        assert_eq!(names(&lists.answer_sources(&facts, &data).1), [("mine 2.csv".into(), true, Some(1)), ("mine.csv".into(), false, Some(2))]);
+        assert_eq!(switch("mine.csv", true), 200);
+        assert_eq!(offered(&lists), ["cat_ears", "dog_ears", "smile"]);
+        assert_eq!(switch("gone.csv", false), 404);
+        assert_eq!(lists.answer_switch(&data, &serde_json::Map::new()).0, 400);
+        // The tagger's list, told apart from one of the folder with its name.
+        write(&data.join("taggers/wd/model.onnx"), b"x");
+        write(&data.join("taggers/wd/selected_tags.csv"), b"tag_id,name,category,count\n1,hat,0,70\n");
+        assert_eq!(offered(&lists)[0], "hat");
+        assert_eq!(lists.answer_switch(&data, serde_json::json!({"name": "selected_tags.csv", "tagger": true, "on": false}).as_object().unwrap()).0, 200);
+        assert_eq!(offered(&lists), ["cat_ears", "dog_ears", "smile"]);
+        assert_eq!(names(&lists.answer_sources(&facts, &data).1)[0], ("selected_tags.csv".into(), false, Some(1)));
+        // What the choice file holds is no list: everything is on.
+        write(&data.join("tags").join(OFF_FILE), b"{broken");
+        assert_eq!(offered(&lists)[0], "hat");
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

@@ -110,6 +110,9 @@ async function unwrap<T>(response: Response): Promise<T> {
 }
 
 /** Danbooru's tags fetched again (GET /tags/refresh). `updated`: when danbooru.csv was written, in seconds. */
+/** A list the tags offered come from: the tagger's own, or a .csv of the tags folder. */
+export type TagSource = { name: string; path: string; tagger: boolean; tags: number | null; changed: number | null; on: boolean }
+
 export type TagRefresh = {
   state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
   phase: '' | 'tags' | 'aliases' | 'writing'
@@ -186,7 +189,7 @@ export const api = {
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
-  fontCatalog: (query: { q: string; category: string; subset: string }, signal?: AbortSignal) =>
+  fontCatalog: (query: Record<string, string>, signal?: AbortSignal) =>
     fetch(`${BASE}/fonts/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ fonts: CatalogFont[]; total: number }>(response)),
   fetchFont: (id: string) => post<{ family: string; folder: string; jobs: CivitaiDownload[] }>('/fonts/download', { id }),
   hdriCatalog: (query: { q: string; category: string }, signal?: AbortSignal) =>
@@ -533,6 +536,16 @@ export const api = {
   libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number }>('/library/search', { ...query, ids: true }),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
+  /** One of the data folder's own: made first when there is none. */
+  openNamedFolder: (which: 'themes' | 'tags' | 'fonts' | 'locales') => post<Record<string, never>>(`/folder/open/${which}`, {}),
+  importTheme: (file: File) =>
+    fetch(`${BASE}/themes/import?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file }).then((response) => unwrap<{ theme: Theme | null }>(response)),
+  tagSources: () => get<{ sources: TagSource[]; folder: string }>('/tags/sources'),
+  switchTagSource: (source: TagSource, on: boolean) => post<{ ok: true }>('/tags/sources/switch', { name: source.name, tagger: source.tagger, on }),
+  addTagSource: (file: File) =>
+    fetch(`${BASE}/tags/sources/add?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file }).then((response) => unwrap<{ name: string; tags: number }>(response)),
+  /** A small cut of a font, of one script, to show its name in. */
+  fontSampleUrl: (id: string, subset: string) => `${BASE}/fonts/sample?${new URLSearchParams({ id, subset })}`,
   /** Add-ons: the folders of data here, which are on, and what is in each. */
   addons: () => get<{ addons: Addon[] }>('/addons'),
   /** A .zip of an add-on, unpacked and checked; nothing is in until confirmAddon(token). */
