@@ -68,8 +68,6 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   await makeSheet(request, 'a calm face', 1)
   const picture = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seed = String(tray.find((one: { id: string }) => one.id === picture).params.seed)
 
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
@@ -84,7 +82,7 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   const { sound } = await (await taking).json()
   await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveText('File: my song')
   await expect(form.locator('input[type=file][aria-label="A voice file"]')).toHaveValue('')
-  await putFrame(page, 'The picture that speaks', seed)
+  await putFrame(page, 'The picture that speaks', picture)
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   await form.getByRole('button', { name: 'Generate 1 video' }).click()
   expect((await asking).postDataJSON().voice).toBe(sound.id)

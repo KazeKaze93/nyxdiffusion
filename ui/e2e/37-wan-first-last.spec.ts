@@ -10,8 +10,6 @@ test('a Wan film from one picture to another', async ({ page, request }) => {
   await makeSheet(request, 'two squares', 2)
   const ids = (await sheets(request))[0].pictures.map((picture) => picture.id)
   for (const id of ids) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seeds = ids.map((id) => String(tray.find((one: { id: string }) => one.id === id).params.seed))
 
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
@@ -26,8 +24,8 @@ test('a Wan film from one picture to another', async ({ page, request }) => {
   await pick('fake-wan-flf2v.safetensors')
   await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveCount(0)
   await form.getByLabel('Prompt', { exact: true }).fill('one square turns into the other')
-  await putFrame(page, 'First frame', seeds[0])
-  await putFrame(page, 'Last frame', seeds[1])
+  await putFrame(page, 'First frame', ids[0])
+  await putFrame(page, 'Last frame', ids[1])
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
