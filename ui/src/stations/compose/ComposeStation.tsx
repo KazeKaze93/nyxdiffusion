@@ -1,16 +1,19 @@
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Braces, ChevronDown, ChevronRight, ImageOff, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
+import { Braces, ChevronDown, ImageOff, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { TileSizes, ToggleGroup } from '@/components/ui/controls'
+import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
+import { keptWidth, PullEdge } from '@/components/PullEdge'
+import { useSayPlace } from '@/lib/headerPlace'
+import { packName } from '@/lib/packName'
 import { ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets } from '@/components/Sheet'
 import { active, counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
 import { arrive } from '@/lib/motion'
-import { settingsSentence } from '@/lib/loras'
+import { makesPictures, settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
@@ -52,8 +55,29 @@ const shelfKind = (source: string) => (source.startsWith(MODELS) ? (source.slice
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
 const keyOf = (card: CardRef) => `${card.source}\n${card.name}`
-/** A pack is called by its file, without what every pack's file has. */
-const packName = (source: string) => source.replace(/\.csv$/i, '').replace(/^styles[_-]?/i, '') || source
+
+/** The pack and the category last chosen, kept in the browser: the list works in that pack until
+ * another is chosen (remark 11). */
+const PACK_KEY = 'nyxdiffusion.pack'
+const keptPack = (): { source: string; category: string } => {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(PACK_KEY) ?? 'null') as { source?: unknown; category?: unknown } | null
+    return { source: typeof kept?.source === 'string' ? kept.source : '', category: typeof kept?.category === 'string' ? kept.category : '' }
+  } catch {
+    return { source: '', category: '' }
+  }
+}
+const keepPack = (source: string, category: string) => {
+  try {
+    window.localStorage.setItem(PACK_KEY, JSON.stringify({ source, category }))
+  } catch {
+    // A browser that keeps nothing: the choice holds until the page is left.
+  }
+}
+/** In place of a pack's name in the choice of packs: every pack. */
+const ALL_PACKS = '*'
+
+const LIST = keptWidth('nyxdiffusion.styleList', { least: 176, usual: 224, most: 420 })
 
 /** The card under the mouse or the keyboard, for the line under the grid. It is kept apart from
  * the station's own state, so that pointing at a card redraws that one line and not the grid. */
@@ -129,16 +153,14 @@ function RowMore({ label, item, hint, off, onPick, className, children }: { labe
   )
 }
 
-/** Which packs and categories there are. A pack row has two targets, each with one job:
- * - its chevron folds or unfolds the pack's categories, and changes nothing else;
- * - its name chooses the pack: a pack not chosen is chosen and unfolded; the chosen pack with
- *   one of its categories as the filter goes back to the whole pack; the chosen pack with no
- *   category folds or unfolds. */
+/** What there is to choose from: models, reference images, favourites and presets; then one pack
+ * (or all of them), chosen once and kept, with its categories under it. */
 function PackList({
   packs,
   total,
   references,
   favourites,
+  pack,
   source,
   category,
   choose,
@@ -148,17 +170,18 @@ function PackList({
   total: number
   references: number
   favourites: number | null
+  /** The pack worked in, '' for all of them; `source` is what the grid shows, which may be none. */
+  pack: string
   source: string
   category: string
   choose: (source: string, category: string) => void
   /** Make pictures for a pack or for the favourites. */
   make: (ask: MakeAsk) => void
 }) {
-  /** The packs whose categories are shown. */
-  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES && source !== PRESETS && !shelfKind(source) ? [source] : []))
   // How many models of each kind there are, once that kind was read.
   const counts = useStore((state) => state.models)
   const presets = usePresetCount()
+  const width = LIST.useWidth((state) => state.width)
   // Each kind is read once, so the three entries have their counts before one is opened.
   useEffect(() => {
     for (const kind of KINDS) {
@@ -168,21 +191,22 @@ function PackList({
         .catch(() => undefined)
     }
   }, [])
-  const fold = (pack: string, open: boolean) =>
-    setUnfolded((now) => {
-      const next = new Set(now)
-      if (open) next.add(pack)
-      else next.delete(pack)
-      return next
-    })
-  const row = (label: string, count: number | null, on: boolean, onClick: () => void, inner = false) => (
+  const chosen = packs.find((entry) => entry.source === pack)
+  // All packs: a category several packs have is one row.
+  const categories = useMemo(() => {
+    if (chosen) return chosen.categories
+    const sum = new Map<string, number>()
+    for (const entry of packs) for (const one of entry.categories) sum.set(one.name, (sum.get(one.name) ?? 0) + one.count)
+    return [...sum].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+  }, [packs, chosen])
+  const row = (id: string, label: string, count: number | null, on: boolean, onClick: () => void) => (
     <button
-      key={`${inner ? 'c' : 'p'}:${label}`}
+      key={id}
       type="button"
       aria-pressed={on}
       onClick={onClick}
       // pr-8: the count ends where it ends on the rows with a "…" button, one column for every count (remark 3).
-      className={cn(ROW, 'pr-8', inner && 'pl-8', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+      className={cn(ROW, 'pr-8', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
     >
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
@@ -190,86 +214,68 @@ function PackList({
       {count !== null && <span className="shrink-0 tabular-nums opacity-70">{count}</span>}
     </button>
   )
+  const inPack = source === pack
+  const whole = inPack && category === ''
   return (
-    <nav aria-label={t('Style packs')} className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
-      <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
-      {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
-      <hr className="my-1" />
-      {row(t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
-      <RowMore
-        label={t('Favourites')}
-        item={t('Make previews…')}
-        hint={t('One preview for each favourite style, made in the background.')}
-        off={favourites === 0 ? t('No favourite styles yet: star a style first.') : undefined}
-        onPick={() => make({ kind: 'favourites' })}
-        className={source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
-      >
-        <button
-          type="button"
-          aria-pressed={source === FAVOURITES}
-          onClick={() => choose(FAVOURITES, '')}
-          className={cn(ROW, 'min-w-0 flex-1 items-center', source !== FAVOURITES && 'hover:bg-accent hover:text-foreground')}
+    <div className="relative flex min-h-0 max-w-[40%] shrink-0" style={{ width }}>
+      <nav aria-label={t('Style packs')} className="scroll-thin flex w-full min-w-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
+        <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
+        {KINDS.map((kind) => row(kind, KIND_NAMES[kind].many, counts[kind]?.filter(makesPictures).length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
+        <hr className="my-1" />
+        {row('references', t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
+        <RowMore
+          label={t('Favourites')}
+          item={t('Make previews…')}
+          hint={t('One preview for each favourite style, made in the background.')}
+          off={favourites === 0 ? t('No favourite styles yet: star a style first.') : undefined}
+          onPick={() => make({ kind: 'favourites' })}
+          className={source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
         >
-          <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('Favourites')}</span>
-          {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
-        </button>
-      </RowMore>
-      {row(t('Presets'), presets, source === PRESETS, () => choose(PRESETS, ''))}
-      <hr className="my-1" />
-      {row(t('All packs'), total, source === '', () => choose('', ''))}
-      {packs.map((pack) => {
-        const name = packName(pack.source)
-        const chosen = source === pack.source
-        const open = unfolded.has(pack.source)
-        // A folded pack with one of its categories as the filter still shows it is on.
-        const on = chosen && (category === '' || !open)
-        return (
-          <div key={pack.source} className="flex flex-col gap-0.5">
-            <RowMore
-              label={name}
-              item={t('Make previews…')}
-              hint={t('One preview for each style of this pack, made in the background.')}
-              onPick={() => make({ kind: 'pack', source: pack.source, name })}
-              className={on ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
-            >
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-label={open ? t('Hide the categories of {0}', name) : t('Show the categories of {0}', name)}
-                onClick={() => fold(pack.source, !open)}
-                className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-              >
-                <ChevronRight aria-hidden className={cn('size-3 transition-transform', open && 'rotate-90')} />
-              </button>
-              <button
-                type="button"
-                aria-pressed={on}
-                onClick={() => {
-                  if (!chosen) {
-                    choose(pack.source, '')
-                    fold(pack.source, true)
-                  } else if (category !== '') {
-                    choose(pack.source, '')
-                    fold(pack.source, true)
-                  } else fold(pack.source, !open)
-                }}
-                className={cn(ROW, 'min-w-0 flex-1 pl-1', !on && 'hover:bg-accent hover:text-foreground')}
-              >
-                <span className="min-w-0 flex-1 truncate" title={name}>
-                  {name}
-                </span>
-                <span className="shrink-0 tabular-nums opacity-70">{pack.count}</span>
-              </button>
-            </RowMore>
-            {open &&
-              pack.categories.map((entry) =>
-                row(categoryName(entry.name), entry.count, chosen && category === entry.name, () => choose(pack.source, entry.name), true),
-              )}
-          </div>
-        )
-      })}
-    </nav>
+          <button
+            type="button"
+            aria-pressed={source === FAVOURITES}
+            onClick={() => choose(FAVOURITES, '')}
+            className={cn(ROW, 'min-w-0 flex-1 items-center', source !== FAVOURITES && 'hover:bg-accent hover:text-foreground')}
+          >
+            <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t('Favourites')}</span>
+            {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
+          </button>
+        </RowMore>
+        {row('presets', t('Presets'), presets, source === PRESETS, () => choose(PRESETS, ''))}
+        <hr className="my-1" />
+        <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Styles')}</h3>
+        {packs.length > 0 && (
+          <Select
+            label={t('Style pack')}
+            title={pack || undefined}
+            className="mb-1"
+            value={pack || ALL_PACKS}
+            onValueChange={(next) => choose(next === ALL_PACKS ? '' : next, '')}
+            items={[{ value: ALL_PACKS, label: t('All packs') }, ...packs.map((entry) => ({ value: entry.source, label: packName(entry.source) }))]}
+            detail={(value) => (value === ALL_PACKS ? t('{0} {0|style|styles}', total) : `${t('{0} {0|style|styles}', packs.find((entry) => entry.source === value)?.count ?? 0)} · ${value}`)}
+          />
+        )}
+        {chosen ? (
+          <RowMore
+            label={packName(pack)}
+            item={t('Make previews…')}
+            hint={t('One preview for each style of this pack, made in the background.')}
+            onPick={() => make({ kind: 'pack', source: pack, name: packName(pack) })}
+            className={whole ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
+          >
+            <button type="button" aria-pressed={whole} onClick={() => choose(pack, '')} className={cn(ROW, 'min-w-0 flex-1', !whole && 'hover:bg-accent hover:text-foreground')}>
+              <span className="min-w-0 flex-1 truncate">{t('All categories')}</span>
+              <span className="shrink-0 tabular-nums opacity-70">{chosen.count}</span>
+            </button>
+          </RowMore>
+        ) : (
+          row('all', t('All categories'), total, whole, () => choose('', ''))
+        )}
+        {categories.map((entry) => row(`c:${entry.name}`, categoryName(entry.name), entry.count, inPack && category === entry.name, () => choose(pack, entry.name)))}
+      </nav>
+      <PullEdge side="right" label={t('Width of the list')} width={width} kept={LIST} />
+    </div>
   )
 }
 
@@ -698,8 +704,10 @@ export function ComposeStation() {
   const { setRequest, toggleCard, makeSheet } = useStore.getState()
   const [packs, setPacks] = useState<Pack[] | null>(null)
   const [total, setTotal] = useState(0)
-  const [source, setSource] = useState('')
-  const [category, setCategory] = useState('')
+  const [source, setSource] = useState(() => keptPack().source)
+  const [category, setCategory] = useState(() => keptPack().category)
+  // The pack worked in: it stays while the models, the favourites or the presets are looked at.
+  const [pack, setPack] = useState(() => keptPack().source)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Found>({ total: 0, cards: [], groups: [] })
   // How many favourite cards there are, null until read.
@@ -787,6 +795,23 @@ export function ComposeStation() {
     setRegionsOpen(false)
     setGuideView({ mode: 'none' })
   }
+  useSayPlace(
+    regionsOpen
+      ? 'Regional Prompter'
+      : guideView.mode !== 'none'
+        ? 'ControlNet'
+        : middle === 'results'
+          ? ''
+          : shelfKind(source)
+            ? KIND_NAMES[shelfKind(source) as ModelKind].many
+            : source === REFERENCES
+              ? t('Reference images')
+              : source === FAVOURITES
+                ? t('Favourites')
+                : source === PRESETS
+                  ? t('Presets')
+                  : [source ? packName(source) : t('All packs'), category && categoryName(category)].filter(Boolean).join(' · '),
+  )
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
   const openGuides = (view: GuideView) => {
     setRegionsOpen(false)
@@ -819,6 +844,18 @@ export function ComposeStation() {
       .then((answer) => {
         setPacks(answer.packs)
         setTotal(answer.total)
+        // The pack kept is gone (or lost its category): the choice falls back to what is there.
+        const kept = keptPack()
+        const there = answer.packs.filter((entry) => !kept.source || entry.source === kept.source)
+        const lost = !there.length
+        if (lost || (kept.category && !there.some((entry) => entry.categories.some((one) => one.name === kept.category)))) {
+          if (lost) {
+            setPack('')
+            setSource((now) => (now === kept.source ? '' : now))
+          }
+          setCategory((now) => (now === kept.category ? '' : now))
+          keepPack(lost ? '' : kept.source, '')
+        }
       })
       .catch((error: Error) => setFailed(error.message))
     api
@@ -1104,12 +1141,17 @@ export function ComposeStation() {
           total={total}
           references={refCount}
           favourites={favourites}
+          pack={pack}
           source={source}
           category={category}
           make={setMakeAsk}
           choose={(nextSource, nextCategory) => {
             setSource(nextSource)
             setCategory(nextCategory)
+            if (![REFERENCES, FAVOURITES, PRESETS].includes(nextSource) && !shelfKind(nextSource)) {
+              setPack(nextSource)
+              keepPack(nextSource, nextCategory)
+            }
             setShelfSelect('')
             setMiddle('styles')
             gridTop.current = 0

@@ -905,7 +905,7 @@ export function VideoStation() {
         {talking && (
           <p className="text-xs text-muted-foreground">{t('The picture speaks or sings in the voice: lips, face and body move with it, {1} frames a second. The video lasts as long as the voice, up to {0} s, and keeps its sound.', video.seconds[1], family.talkFps ?? 25)}</p>
         )}
-        <div className="sticky bottom-0 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
+        <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
         <Button onClick={() => void make()} disabled={!form.prompt.trim() || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>

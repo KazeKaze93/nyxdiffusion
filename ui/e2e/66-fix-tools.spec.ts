@@ -452,3 +452,45 @@ test('no words run out of their button, in Russian and in the narrowest panel to
     }
   }
 })
+
+test('Text: an area found that is no text is excluded, and all of them come back', async ({ page, request }) => {
+  // The search of the fake engine finds nothing: two areas are put into its answer.
+  const area = (x: number, y: number) => ({ outline: [[x, y], [x + 160, y], [x + 160, y + 60], [x, y + 60]], quad: [[x, y], [x + 160, y], [x + 160, y + 60], [x, y + 60]], corners: [[x, y], [x + 160, y], [x + 160, y + 60], [x, y + 60]], bend: 0, color: '#222222', width: 160, height: 60 })
+  await page.route('**/nyxdiffusion/text/session**', async (route) => {
+    const answer = await route.fetch()
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), found: [area(60, 100), area(60, 400)] } })
+  })
+  await opened(page, request, 660020, 'Text')
+  const line = side(page).locator('[data-found-areas]')
+  await expect(line).toHaveText('Possible text areas: 2')
+  const box = (await canvas(page).locator('svg.size-full').boundingBox())!
+  const over = (x: number, y: number) => page.mouse.move(box.x + (x / 512) * box.width, box.y + (y / 768) * box.height)
+  const exclude = page.getByRole('button', { name: 'Not text: exclude this area' })
+  await expect(exclude).toHaveCount(0)
+  await over(140, 130)
+  await exclude.click()
+  await expect(line).toContainText('Possible text areas: 1')
+  // Put aside: pointed at again it is nothing, the other one still can be.
+  await over(300, 300)
+  await over(140, 130)
+  await expect(exclude).toHaveCount(0)
+  await over(140, 430)
+  await exclude.click()
+  await expect(line).toContainText('Possible text areas: 0')
+  await side(page).getByRole('button', { name: 'Bring back the excluded: 2' }).click()
+  await expect(line).toHaveText('Possible text areas: 2')
+})
+
+test('img2img says what of the picture’s making it does not use', async ({ page, request }) => {
+  // The picture is told to have been made with two regions and a Pose reference.
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const body = await answer.json()
+    const told = JSON.parse(JSON.stringify(body), (key, value) =>
+      key === 'params' && value && typeof value === 'object' ? { ...value, regions: { split: 'columns', prompts: ['a cat', 'a dog'], ratios: [1, 1] }, refs: [{ id: 'one' }] } : value,
+    )
+    await route.fulfill({ response: answer, json: told })
+  })
+  await opened(page, request, 660021, 'img2img')
+  await expect(side(page).locator('[data-left-out]')).toHaveText('Not used here from how the picture was made: 2 regions, 1 reference image.')
+})

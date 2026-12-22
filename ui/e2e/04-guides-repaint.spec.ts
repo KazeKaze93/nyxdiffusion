@@ -44,7 +44,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await expect(page.getByText('Who leads')).toHaveCount(0)
 
   // The kinds are the host's; depth's reader has its one setting, and who leads has two parts.
-  await page.getByRole('combobox').first().click()
+  await page.getByRole('main').getByRole('combobox').first().click()
   await expect(page.getByRole('option')).toHaveText([/^Pose · /, /^Depth · /])
   await page.getByRole('option', { name: /^Depth · / }).click()
   await expect(page.getByRole('radio', { name: 'Prompt' })).toBeVisible()
@@ -67,7 +67,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   expect(decodeURIComponent(asked[0])).toContain('"near"')
 
   // Read as none: the right picture is the card itself.
-  await page.getByRole('combobox').nth(1).click()
+  await page.getByRole('main').getByRole('combobox').nth(1).click()
   await page.getByRole('option', { name: /^none · / }).click()
   await expect(page.getByText('The picture as it is')).toBeVisible()
 

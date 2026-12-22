@@ -332,7 +332,7 @@ export function CompareStation() {
                 void makeMatrix(shape)
               }}
             >
-              {total > 0 && !wrong ? t('Generate {0} {0|picture|pictures}', total) : t('Generate')}
+              {total > 0 && !wrong ? t('Generate {0} {0|picture|pictures}', total) : t('Generate pictures')}
             </Button>
             {problem && <p className="text-xs leading-snug text-muted-foreground">{problem}</p>}
             {job && (

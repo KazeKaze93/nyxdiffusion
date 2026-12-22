@@ -9,6 +9,7 @@ import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { SliderField } from '@/components/ui/controls'
 import { cardTitle, tokensOf } from '@/lib/tokens'
+import { categoryName } from '@/lib/category'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -42,7 +43,7 @@ const startWords = (picture: Picture | undefined) => (drewCards(picture) ? (pict
 /** The cards drawn for a picture in one line: up to three, then how many more. */
 function drawnLine(picture: Picture | undefined) {
   const drawn = picture?.params.drawn ?? []
-  const named = drawn.slice(0, 3).map((card) => `${card.category} → ${cardTitle(card.name)}`)
+  const named = drawn.slice(0, 3).map((card) => `${categoryName(card.category)} → ${cardTitle(card.name)}`)
   return t('Styles drawn for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
 }
 

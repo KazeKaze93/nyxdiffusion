@@ -19,7 +19,6 @@ import json
 import os
 from typing import Any, Dict, Optional
 
-from .model_index import LINE_NAMES
 from .shared import Guard
 
 KINDS = ("checkpoints", "loras", "embeddings")
@@ -28,6 +27,7 @@ MOST_TRIGGERS = 50
 MOST_TRIGGER = 200
 MOST_NOTE = 2000
 MOST_NAME = 80
+MOST_LINE = 40
 DEFAULT_LIMITS = {"steps": (1, 150), "cfg": (1.0, 30.0), "width": (256, 2048), "height": (256, 2048),
                   "scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 FIELDS = ("favourite", "weight", "triggers", "note", "defaults")
@@ -62,8 +62,10 @@ def clean_defaults(given):
     for key in ("sampler", "scheduler", "upscaler"):
         if isinstance(given.get(key), str) and given[key].strip():
             made[key] = given[key].strip()[:MOST_NAME]
-    if given.get("line") in LINE_NAMES:
-        made["line"] = given["line"]
+    # A family of checkpoints is any name: the user may write one of their own.
+    line = given.get("line")
+    if isinstance(line, str) and line.strip():
+        made["line"] = line.strip()[:MOST_LINE]
     return made
 
 

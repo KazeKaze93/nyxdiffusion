@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, makeSheet, onResults, open, results, settled, sheets } from './helpers'
+import { choose, current, goTo, makeSheet, onResults, open, results, settled, sheets } from './helpers'
 
 // The shell of the redesign: the rail of stations at the left, the station's bar on top, and the
 // palette of Fix's tools at the left of the picture.
@@ -27,7 +27,8 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
 
   await goTo(page, 'Generate')
   await expect(page.locator('header h1')).toHaveText('Generate')
-  await expect(page.locator('header')).toContainText('Prompt, styles and settings; the results beside them')
+  // What the station is for is the tooltip of its name; the line beside it says where one is (remark 2d).
+  await expect(page.locator('header h1')).toHaveAttribute('title', 'Prompt, styles and settings; the results beside them')
   // A place of what is kept, pressed again, leads back to Pick.
   await goTo(page, 'Library')
   await rail(page).getByRole('button', { name: 'Library', exact: true }).click()
@@ -156,7 +157,7 @@ test('one of each control: no list or slider of the browser anywhere, one disabl
 test('Compose: a card without a picture is a neutral tile with its words; chosen, a blue edge and its number', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All categories \d+$/ }).click()
   // Categories are not in capitals, with a round dot.
   const heading = page.locator('main h3').filter({ hasText: /^Creature/ })
   await expect(heading).toBeVisible()
@@ -287,10 +288,10 @@ test('Compose: a card without a picture offers to make it; one pack shown offers
   // All packs: no pack-wide button; one pack: the button, opening the dialog for that pack.
   const packWide = page.getByRole('button', { name: 'Make previews for the pack…' })
   await expect(packWide).toHaveCount(0)
-  await page.getByRole('button', { name: /^adventure\b/ }).first().click()
+  await choose(page, page.getByRole('combobox', { name: 'Style pack' }), /^Adventure/)
   await expect(packWide).toBeVisible()
   await packWide.click()
-  await expect(dialog.getByRole('heading', { name: /^Make previews for .*adventure/ })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: /^Make previews for .*adventure/i })).toBeVisible()
   await dialog.getByRole('button', { name: /^Make \d+ previews?$/ }).click()
   // While the run goes, a card to come says so at its foot, under its name, not over it.
   const waiting = page.locator('[data-cell] [data-waiting]').first()
@@ -449,4 +450,74 @@ test('a finished picture opened in Fix or Letter has its own size in the top bar
     await expect(bar).toContainText(`seed 515151 · ${finished}`)
     await page.locator('header').getByRole('button', { name: 'Close', exact: true }).click()
   }
+})
+
+test('opened before the engine is ready, the page says so and opens by itself once it is', async ({ page }) => {
+  let asked = 0
+  await page.route('**/nyxdiffusion/options', (route) => (++asked <= 2 ? route.fulfill({ status: 503, json: { error: 'The engine is not running.' } }) : route.continue()))
+  await page.goto('/nyxdiffusion/ui')
+  await expect(page.getByRole('alert')).toContainText('The engine is not running. This page opens by itself once it is ready.')
+  await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Generate' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(asked).toBe(3)
+})
+
+test('Video, Audio and 3D: nothing of the form shows under the button that stays at its foot', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 560 })
+  await open(page)
+  for (const name of ['Video', 'Audio', '3D']) {
+    await goTo(page, name)
+    const foot = page.locator('.sticky').filter({ has: page.getByRole('button', { name: /^(Generate|Create)/ }) })
+    await expect(foot).toBeVisible()
+    const gap = await foot.evaluate((bar) => {
+      let box = bar.parentElement!
+      while (!/auto|scroll/.test(bar.ownerDocument.defaultView!.getComputedStyle(box).overflowY)) box = box.parentElement!
+      return { gap: Math.abs(box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom), long: box.scrollHeight > box.clientHeight }
+    })
+    expect(gap.long).toBe(true)
+    expect(gap.gap).toBeLessThanOrEqual(1)
+  }
+})
+
+test('a notice leaves by itself, not while pointed at; one with Undo later; an error stays', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('a quiet harbour')
+  const saved = page.getByRole('status').filter({ hasText: 'Saved the recipe' })
+  const save = async (name: string) => {
+    await goTo(page, 'Recipes')
+    await page.getByLabel('Name', { exact: true }).fill(name)
+    await page.getByRole('button', { name: 'Save as a recipe', exact: true }).click()
+    await expect(saved).toBeVisible()
+  }
+  await save('Notice one')
+  await page.clock.runFor(7000)
+  await expect(saved).toBeVisible()
+  await saved.hover()
+  await page.clock.runFor(30000)
+  await expect(saved).toBeVisible()
+  await page.mouse.move(2, 2)
+  await page.clock.runFor(8500)
+  await expect(saved).toHaveCount(0)
+  // One that can be undone stays longer: a star taken off under Favourites.
+  await goTo(page, 'Generate')
+  await page.getByRole('button', { name: /^LoRAs \d/ }).first().click()
+  await page.getByRole('button', { name: 'Star pony_look' }).click()
+  await page.getByRole('button', { name: 'Favourites', exact: true }).click()
+  await page.getByRole('button', { name: 'Remove pony_look from favourites' }).click()
+  const undo = page.getByRole('status').getByRole('button', { name: 'Undo' })
+  await expect(undo).toBeVisible()
+  await page.mouse.move(2, 2)
+  await page.clock.runFor(12000)
+  await expect(undo).toBeVisible()
+  await page.clock.runFor(9000)
+  await expect(undo).toHaveCount(0)
+  // An error waits to be read.
+  await goTo(page, 'Recipes')
+  await page.route('**/nyxdiffusion/recipes/save', (route) => route.fulfill({ status: 500, json: { error: 'The disk is full.' } }))
+  await page.getByLabel('Name', { exact: true }).fill('Notice two')
+  await page.getByRole('button', { name: 'Save as a recipe', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('The disk is full.')
+  await page.clock.runFor(60000)
+  await expect(page.getByRole('alert')).toContainText('The disk is full.')
 })

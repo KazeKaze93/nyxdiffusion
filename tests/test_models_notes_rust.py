@@ -77,7 +77,7 @@ class NotesTest(ModelFolders):
                          {"steps": 2.5, "cfg": 30.5, "width": 1000, "height": 100, "scale": 2.345, "denoise": 0.555},
                          {"steps": 3.5, "cfg": True, "width": "1024", "height": None, "scale": float("1e400") if False else 4.0},
                          {"sampler": "  euler  ", "scheduler": "", "upscaler": 5, "line": "Pony"},
-                         {"sampler": "s" * 100, "scheduler": "  karras", "upscaler": " 4x ", "line": "pony"},
+                         {"sampler": "s" * 100, "scheduler": "  karras", "upscaler": " 4x ", "line": " My own family %s " % ("x" * 40)},
                          {"line": 5, "steps": [1]}, {}, "not an object", None,
                          {"steps": 30, "cfg": 5, "width": 896, "height": 1152, "sampler": "Euler a", "line": "NoobAI"}):
             self.ask(dict(one, defaults=defaults))

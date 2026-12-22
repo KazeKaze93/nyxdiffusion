@@ -332,3 +332,15 @@ test('Statistics: numbers ascending, two rates, a row opens its pictures in the 
   await expect(page.getByRole('group', { name: 'Filters in use' })).toHaveCount(0)
   await expect(notice(page)).toHaveCount(0)
 })
+
+test('Statistics: a category in capitals is written as everywhere on the page', async ({ page }) => {
+  await page.route(/\/nyxdiffusion\/stats/, async (route) => {
+    const answer = await (await route.fetch()).json()
+    answer.cards = [{ source: 'styles_x.csv', name: 'HAIR_COLOUR_Red', title: 'Red', category: 'HAIR_COLOUR', count: 4, made: 4, picked: 1, rejected: 0 }]
+    await route.fulfill({ json: { ...answer, pictures: 4, all: { models: [], sources: [], ...answer.all, pictures: 4 } } })
+  })
+  await open(page)
+  await goTo(page, 'Statistics')
+  await expect(page.locator('tr').filter({ hasText: 'Red' })).toContainText('Hair colour ·')
+  await expect(page.getByText('HAIR_COLOUR')).toHaveCount(0)
+})

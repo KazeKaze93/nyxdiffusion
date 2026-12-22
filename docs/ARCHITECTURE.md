@@ -2,6 +2,20 @@
 
 NyxDiffusion is a desktop app. A shell written in Rust (Tauri) owns the window, the tray and the first start; its own server (Rust, axum) serves the page and passes every route it does not answer itself on to NyxDiffusion's engine, a Python process that loads a pinned copy of ComfyUI's core as a library; the page is a React app shown in the shell's window.
 
+**Names in the code and on the page.** The code, the routes and the records keep older names than the page shows, so that kept libraries and recipes stay readable:
+
+| In the code | On the page |
+|---|---|
+| sheet | a batch of `Generate` |
+| card, pack of cards | a style, a style pack |
+| reference card | a reference image |
+| guide, control | a ControlNet unit |
+| finish | `Hires fix` with its details |
+| compose, pick | the station `Generate`: its styles and its results |
+| compare, matrix, axes | `X/Y/Z plot` |
+| repaint, redraw, extend | `Inpaint`, `img2img`, `Outpaint` in `Fix` |
+| setup | a layout of the page |
+
 ## Layers
 
 | Layer | Where | What it is |
@@ -101,7 +115,7 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 | `style_grid/` | The copy of the ComfyUI Style Grid's packs and thumbnails (`--style-grid`) |
 | `letter-settings.json`, `text-settings.json`, `anatomy-settings.json` | The settings of the Letter station, the text tool and the anatomy tool |
 
-The library keeps the drafts of the newest `KEEP_SHEETS` sheets (12, what Pick shows; `library.newest_first` is the one order both use). When it is opened and each time a new sheet begins, the other drafts lose their files; their records stay in the index marked `"gone"`, so that `Statistics` counts them, and are left out of everything else. A draft that is picked, or that is the parent of a final or a variant, is never thrown away.
+The library keeps the drafts of the newest `KEEP_SHEETS` sheets (12, what the results show; `library.newest_first` is the one order both use). When it is opened and each time a new sheet begins, the other drafts lose their files; their records stay in the index marked `"gone"`, so that `Statistics` counts them, and are left out of everything else. A draft that is picked, or that is the parent of a final or a variant, is never thrown away.
 
 Every reading and change of an index goes through a `Guard` (`shared.py`): one writer at a time, and the index is read again when another process has changed the file.
 

@@ -97,7 +97,7 @@ test('X/Y/Z plot, Recipes and Statistics open', async ({ page }) => {
   await open(page)
   await goTo(page, 'X/Y/Z plot')
   await expect(page.getByRole('combobox', { name: 'X axis' })).toBeVisible()
-  await expect(page.locator('aside').getByRole('button', { name: 'Generate', exact: true })).toBeVisible()
+  await expect(page.locator('aside').getByRole('button', { name: 'Generate pictures', exact: true })).toBeVisible()
   await goTo(page, 'Recipes')
   await expect(page.getByRole('button', { name: 'Save as a recipe' })).toBeVisible()
   await goTo(page, 'Statistics')
