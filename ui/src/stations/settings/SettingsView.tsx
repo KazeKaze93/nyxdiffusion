@@ -19,11 +19,12 @@ import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
 import { ModelsSection } from './ModelsSection'
 import { SoundsSection } from './SoundsSection'
+import { StorageSection } from './StorageSection'
 import { TagsSection } from './TagsSection'
 import { UpdatesSection, desktopInvoke } from './UpdatesSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'updates' | 'developer'
+type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'storage' | 'updates' | 'developer'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -379,7 +380,8 @@ function SetupsSection() {
 
 /** The page's settings: how it is laid out, and setups to keep and hand to others. */
 export function SettingsView() {
-  const [section, setSection] = useState<Section>('look')
+  const [section, setSection] = useState<Section>(() => (useStore.getState().settingsAsk as Section) || 'look')
+  useEffect(() => useStore.setState({ settingsAsk: '' }), [])
   const sections: [Section, string][] = [
     ['look', t('Look')],
     ['stations', t('Stations')],
@@ -389,6 +391,7 @@ export function SettingsView() {
     ['fixPanel', t('Fix panel')],
     ['setups', t('Setups')],
     ['models', t('Optional models')],
+    ['storage', t('Storage')],
     ['tags', t('Tag suggestions')],
     ['fonts', t('Fonts')],
     ['sounds', t('Sounds')],
@@ -432,6 +435,8 @@ export function SettingsView() {
             <FontsSection />
           ) : section === 'models' ? (
             <ModelsSection />
+          ) : section === 'storage' ? (
+            <StorageSection />
           ) : section === 'sounds' ? (
             <SoundsSection />
           ) : section === 'updates' ? (

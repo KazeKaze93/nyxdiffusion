@@ -120,12 +120,14 @@ pub fn regions_as_written(given: Option<&Value>) -> Value {
     Value::Object(made)
 }
 
-fn kept_answer(recipes: &Recipes, recipe: Map<String, Value>) -> (u16, Value) {
-    let saved = recipes.save(&Value::Object(recipe), None).map_or(Value::Null, Value::Object);
+fn kept_answer(recipes: &Recipes, recipe: Map<String, Value>, id: Option<&str>) -> (u16, Value) {
+    let saved = recipes.save(&Value::Object(recipe), id).map_or(Value::Null, Value::Object);
     (200, json!({"recipe": saved, "recipes": recipes.list()}))
 }
 
-/// POST /recipes/save: body["name"], body["note"], body["request"], body["finish"], body["axes"].
+/// POST /recipes/save: body["name"], body["note"], body["request"], body["finish"], body["axes"],
+/// body["parts"] (what of it is kept, all without it); with body["id"], in place of that recipe,
+/// which keeps its name, its note and its day.
 pub fn answer_save(recipes: &Recipes, body: &Map<String, Value>, here: &Here) -> (u16, Value) {
     let field = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
     let mut recipe = Map::new();
@@ -135,7 +137,18 @@ pub fn answer_save(recipes: &Recipes, body: &Map<String, Value>, here: &Here) ->
     recipe.insert("request".into(), here.recipe_request(&here.clean(&field("request"))));
     recipe.insert("finish".into(), request::clean_finish(&field("finish"), here.facts));
     recipe.insert("axes".into(), field("axes"));
-    kept_answer(recipes, recipe)
+    recipe.insert("parts".into(), field("parts"));
+    let id = crate::py::id_text(body.get("id"));
+    if id.is_empty() {
+        return kept_answer(recipes, recipe, None);
+    }
+    let Some(old) = recipes.get(&id).filter(|old| !old.contains_key("addon")) else {
+        return (404, json!({"error": "There is no such recipe."}));
+    };
+    for key in ["name", "note", "created"] {
+        recipe.insert(key.into(), old.get(key).cloned().unwrap_or(Value::Null));
+    }
+    kept_answer(recipes, recipe, Some(&id))
 }
 
 /// POST /recipes/from: a recipe of how a picture of a sheet was made, body["id"], body["name"],
@@ -196,5 +209,5 @@ pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Valu
             }
         }
     }
-    Ok(kept_answer(recipes, recipe))
+    Ok(kept_answer(recipes, recipe, None))
 }

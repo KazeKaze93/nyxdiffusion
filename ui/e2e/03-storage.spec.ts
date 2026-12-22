@@ -70,15 +70,16 @@ test('a click on a picture deleted a moment ago is a calm notice, not an error',
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('Statistics says what is on disk and how many drafts were deleted', async ({ page, request }) => {
+test('Settings, opened from Statistics, says what is on disk and how many drafts were deleted', async ({ page, request }) => {
   await open(page)
   await goTo(page, 'Statistics')
   const { disk } = await (await request.get('/nyxdiffusion/stats')).json()
-  const block = page.getByRole('heading', { name: 'On disk' }).locator('..')
+  await page.getByRole('button', { name: 'On disk' }).click()
+  const block = page.getByRole('heading', { name: 'Storage' }).locator('..')
   await expect(block).toContainText(`${disk.files} files`)
   await expect(block).toContainText(disk.folder)
   expect(disk.gone).toBeGreaterThan(0)
-  await expect(block).toContainText(`${disk.gone} older draft`)
+  await expect(block).toContainText(`${disk.gone} draft`)
   // The page is opened from this machine: the folder can be opened from here.
   expect(disk.open).toBe(true)
   await expect(block.getByRole('button', { name: 'Open folder' })).toBeVisible()

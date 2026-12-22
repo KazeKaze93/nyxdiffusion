@@ -754,7 +754,10 @@ export interface Recipe {
   request: Partial<Omit<SheetRequest, 'cards'>> & { cards: Card[] }
   finish?: Partial<FinishHow>
   axes?: { x?: AxisForm; y?: AxisForm; z?: AxisForm }
+  /** What it holds; absent: everything (recipes made before there was a choice). */
+  parts?: RecipePart[]
 }
+export type RecipePart = 'prompt' | 'styles' | 'model' | 'settings' | 'seed' | 'finish' | 'axes'
 
 /** How often something was made and how often it was then picked or rejected. */
 export interface Tally {
@@ -773,6 +776,19 @@ export interface LibraryQuery {
   since?: number | null
   until?: number | null
   mark?: '' | 'picked' | 'rejected' | 'unmarked'
+  shape?: string
+  /** What it was made by: 'sheet' | 'plot' | 'similar' | 'imported'. */
+  source?: string
+  /** 'draft' (nothing made of it) | 'finished' (hires fix) | 'fixed'. */
+  stage?: string
+  seed?: string
+  /** Settings as Statistics shows them. */
+  size?: string
+  sampler?: string
+  scheduler?: string
+  steps?: string
+  cfg?: string
+  sort?: string
   offset?: number
   limit?: number
 }
@@ -780,7 +796,7 @@ export interface LibraryQuery {
 /** What a search over the library found: a page of pictures, the newest first. */
 export interface LibraryFound {
   /** Each the picture of its sheet; `final` the newest version made of a picked one, or ''. */
-  pictures: (Picture & { final: string })[]
+  pictures: (Picture & { final: string; /** The versions made of it, in order. */ made?: string[] })[]
   total: number
   /** How many matched but were thrown away with their old sheets. */
   gone: number
@@ -791,6 +807,9 @@ export interface LibraryFound {
     cards: { source: string; name: string; title: string; category: string; count: number }[]
     first: number | null
     last: number | null
+    sources?: { name: string; count: number }[]
+    sizes?: { name: string; count: number }[]
+    samplers?: { name: string; count: number }[]
   }
 }
 
@@ -800,6 +819,8 @@ export interface Stats {
   rejected: number
   cards: (Tally & { source: string; name: string; title: string; category: string })[]
   settings: Record<string, (Tally & { value: string | number })[]>
+  /** What the whole library has, whatever is counted now. */
+  all?: { pictures: number; models: { name: string; count: number }[]; sources: string[] }
   disk?: Disk
 }
 

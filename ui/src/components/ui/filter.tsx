@@ -32,7 +32,7 @@ function ClearFilter({ name, onClear }: { name: string; onClear: () => void }) {
   )
 }
 
-/** One filter of a search, as a button that says it and what it is set to ("Checkpoint Any ▾").
+/** One filter of a search, as a button that says its name, and what it is set to when it is.
  * In use it turns blue and gets an ×. Its list opens under it; a long list has a search on top.
  * '' is "any". */
 export function FilterChip({
@@ -62,9 +62,9 @@ export function FilterChip({
     <div className={cn('flex min-w-0', className)}>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
-          <button type="button" aria-label={t('{0}: {1}', name, current?.label ?? t('Any'))} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
+          <button type="button" aria-label={t('{0}: {1}', name, current?.label ?? (on ? value.split('\n').pop() : t('Any')))} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
             <span className="shrink-0">{name}</span>
-            <span className="min-w-0 truncate font-semibold text-foreground">{current?.label ?? t('Any')}</span>
+            {on && <span className="min-w-0 truncate font-semibold text-foreground">{current?.label ?? value.split('\n').pop()}</span>}
             <ChevronDown className="size-3.5 shrink-0" aria-hidden />
           </button>
         </Popover.Trigger>
@@ -166,7 +166,7 @@ export function DateRangeChip({
           <button type="button" aria-label={t('{0}: {1}', name, said)} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
             <Calendar className="size-3.5 shrink-0" aria-hidden />
             <span className="shrink-0">{name}</span>
-            <span className="min-w-0 truncate font-semibold text-foreground">{said}</span>
+            {on && <span className="min-w-0 truncate font-semibold text-foreground">{said}</span>}
           </button>
         </Popover.Trigger>
         <Popover.Portal>
