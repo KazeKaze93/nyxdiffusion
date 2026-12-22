@@ -444,7 +444,7 @@ export async function hostOpened(message: HostMessage) {
   set({ tab: message.tab || 'txt2img' })
   document.documentElement.classList.toggle('dark', message.theme !== 'light')
   if (message.node) {
-    set({ busy: true, status: 'Opening the image…', error: '', node: message.node.id })
+    set({ busy: true, status: t('Opening the image…'), error: '', node: message.node.id })
     try {
       const session = await api.node(message.node.id)
       if (mine !== opened) return
@@ -456,10 +456,10 @@ export async function hostOpened(message: HostMessage) {
     return
   }
   if (!message.image) {
-    set({ status: 'Generate an image first, or open one from the gallery.' })
+    set({ status: t('Generate an image first, or open one from the gallery.') })
     return
   }
-  set({ busy: true, status: 'Opening the image…', error: '' })
+  set({ busy: true, status: t('Opening the image…'), error: '' })
   try {
     const blob = await fetch(message.image.url).then((response) => {
       if (!response.ok) throw new Error(t('Could not read the gallery image ({0}).', response.status))
@@ -474,7 +474,7 @@ export async function hostOpened(message: HostMessage) {
 }
 
 export async function openFile(file: File) {
-  set({ busy: true, status: 'Opening the image…', error: '' })
+  set({ busy: true, status: t('Opening the image…'), error: '' })
   try {
     opened_(await api.upload(file, file.name))
   } catch (error) {
@@ -572,7 +572,7 @@ export async function goOn() {
   if (!session || !(await useVariant())) return
   try {
     opened_(await api.apply(session.session))
-    set({ status: 'Going on from the chosen variant. Undo image brings the old one back.' })
+    set({ status: t('Going on from the chosen variant. Undo image brings the old one back.') })
   } catch (error) {
     fail(error)
   }

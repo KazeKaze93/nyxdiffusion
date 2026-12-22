@@ -235,7 +235,7 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
             <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
           </div>
           {lineDefault && shownFilters.bases.length > 0 && loaded && (
-            <span className="text-[11px] text-muted-foreground">{t('Set from')}{' '}{shortName(loaded)}{t('’s line.')}</span>
+            <span className="text-2xs text-muted-foreground">{t('Set from')}{' '}{shortName(loaded)}{t('’s line.')}</span>
           )}
         </div>
 
@@ -405,19 +405,19 @@ function Tile({ item, tag, selected, onSelect }: { item: CivitaiItem; tag: strin
         {tag && (
           <span
             className={cn(
-              'absolute bottom-1.5 left-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold',
+              'absolute bottom-1.5 left-1.5 rounded px-1.5 py-0.5 text-2xs font-semibold',
               tag === 'installed'
                 ? 'bg-chosen text-canvas'
                 : 'bg-[hsl(var(--canvas)/0.85)] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.6)]',
             )}
           >
-            {tag}
+            {tag === 'installed' ? t('installed') : t('newer version')}
           </span>
         )}
       </div>
       <span className="truncate text-xs font-semibold">{item.name}</span>
-      <span className="truncate text-[11px] text-muted-foreground">{[item.type, item.baseModel].filter(Boolean).join(' · ')}</span>
-      <span className="truncate text-[11px] text-muted-foreground">
+      <span className="truncate text-2xs text-muted-foreground">{[item.type, item.baseModel].filter(Boolean).join(' · ')}</span>
+      <span className="truncate text-2xs text-muted-foreground">
         {item.creator} · ↓ {shortCount(item.stats.downloadCount)}
       </span>
     </div>

@@ -118,7 +118,7 @@ export function DraftPost() {
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[760px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-baseline gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">
+            <Dialog.Title className="flex-1 text-md font-bold">
               {step === 'write' ? t('A draft post on Civitai') : step === 'sent' ? t('The draft is made') : t('What will be sent')}
             </Dialog.Title>
             {step !== 'sent' && <span className="text-xs text-muted-foreground">{step === 'write' ? t('1 · choose and write') : t('2 · look, then make it')}</span>}
@@ -217,7 +217,7 @@ export function DraftPost() {
                 <label className="flex items-center justify-between gap-3 text-xs">
                   {t('Send the prompt each picture was made with')}<Switch aria-label={t('Send the prompt each picture was made with')} checked={words} onCheckedChange={setWords} className="data-[state=checked]:bg-foreground" />
                 </label>
-                <p className="-mt-2 text-[11px] text-muted-foreground">{t('They go inside each PNG, where Civitai reads them. Off: the pictures alone.')}</p>
+                <p className="-mt-2 text-2xs text-muted-foreground">{t('They go inside each PNG, where Civitai reads them. Off: the pictures alone.')}</p>
               </div>
             </div>
           )}
@@ -245,7 +245,7 @@ export function DraftPost() {
                             {picture.width} × {picture.height} · {shortSize(picture.bytes)}
                           </span>
                           {preview.words && (
-                            <span className="truncate text-[11px] text-muted-foreground" title={picture.words}>
+                            <span className="truncate text-2xs text-muted-foreground" title={picture.words}>
                               {picture.words || t('no prompt in this picture')}
                             </span>
                           )}
@@ -253,7 +253,7 @@ export function DraftPost() {
                       </li>
                     ))}
                   </ul>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-2xs text-muted-foreground">
                     {t('{0} {0|picture|pictures}', preview.pictures.length)} · {shortSize(total)} {' '}{t('· sent one by one, this takes a while')}</p>
                 </>
               )}
@@ -271,7 +271,7 @@ export function DraftPost() {
               <div className="h-0.5 overflow-hidden rounded bg-secondary">
                 <div className="nx-moving h-full w-1/3 bg-foreground" />
               </div>
-              <span className="text-[11px] text-muted-foreground">{t('Uploading pictures one by one; the upload cannot be stopped.')}</span>
+              <span className="text-2xs text-muted-foreground">{t('Uploading pictures one by one; the upload cannot be stopped.')}</span>
             </div>
           )}
 

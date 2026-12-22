@@ -132,7 +132,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
               className="absolute inset-0 h-full w-full"
               style={{ imageRendering: crisp(scale) }}
             />
-            {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-[11px] text-muted-foreground">{t('Working…')}</span>}
+            {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>

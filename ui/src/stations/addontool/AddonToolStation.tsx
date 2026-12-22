@@ -282,7 +282,7 @@ export function AddonToolStation() {
         )}
       </div>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-2xs leading-snug text-muted-foreground">
           {tool.description ? t('{0} From the add-on “{1}”.', tool.description, tool.addon) : t('From the add-on “{0}”.', tool.addon)}
         </p>
         {tool.mask && (
@@ -311,7 +311,7 @@ export function AddonToolStation() {
         ))}
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
@@ -327,8 +327,8 @@ export function AddonToolStation() {
               {t('{0} · {1} {1|variant|variants}', tool.label, count)}
             </Button>
           </div>
-          {needsSpot && <p className="text-[11px] text-muted-foreground">{t('Paint over the spot first.')}</p>}
-          {tool.model && <p className="text-[11px] text-muted-foreground">{t('It runs the model: the engine must be running.')}</p>}
+          {needsSpot && <p className="text-2xs text-muted-foreground">{t('Paint over the spot first.')}</p>}
+          {tool.model && <p className="text-2xs text-muted-foreground">{t('It runs the model: the engine must be running.')}</p>}
         </div>
       </aside>
     </div>

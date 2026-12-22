@@ -318,7 +318,7 @@ function Framing({ picture }: { picture: Picture }) {
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         {lettered && (
-          <p className="rounded-md bg-secondary px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+          <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">
             {t('The lettering is framed with the picture: Letter cannot move it afterwards.')}</p>
         )}
         <section className="flex flex-col gap-2">
@@ -337,7 +337,7 @@ function Framing({ picture }: { picture: Picture }) {
               <FlipVertical2 className="size-3.5" aria-hidden />
               {t('Upside down')}</button>
           </div>
-          <p className="text-[11px] leading-snug text-muted-foreground">{t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')}</p>
+          <p className="text-2xs leading-snug text-muted-foreground">{t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')}</p>
         </section>
         <section className="flex flex-col gap-2" onPointerDown={() => {
             sliding.current = { held: true, stepped: false }
@@ -365,7 +365,7 @@ function Framing({ picture }: { picture: Picture }) {
             }}
           />
           {frame.angle !== 0 && (
-            <button type="button" className="self-start text-[11px] text-muted-foreground underline-offset-2 hover:underline" onClick={() => reshaped({ ...frame, angle: 0 })}>
+            <button type="button" className="self-start text-2xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => reshaped({ ...frame, angle: 0 })}>
               {t('Back to level')}</button>
           )}
         </section>
@@ -388,7 +388,7 @@ function Framing({ picture }: { picture: Picture }) {
             ))}
           </div>
           {Array.isArray(chosen.ratio) && chosen.ratio[0] !== chosen.ratio[1] && (
-            <button type="button" className="self-start text-[11px] text-muted-foreground underline-offset-2 hover:underline" onClick={() => chooseRatio(ratioId, !upright)}>
+            <button type="button" className="self-start text-2xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => chooseRatio(ratioId, !upright)}>
               {t('Turn the shape: {0}', upright ? `${chosen.ratio[1]}:${chosen.ratio[0]}` : `${chosen.ratio[0]}:${chosen.ratio[1]}`)}</button>
           )}
           <div className="flex items-center gap-2">
@@ -396,13 +396,13 @@ function Framing({ picture }: { picture: Picture }) {
               <ScanSearch className="size-3.5" aria-hidden />
               {fitting ? t('Finding the subject…') : t('Fit the subject')}</button>
             {!changesNothing({ ...NEUTRAL, crop: frame.crop }) && (
-              <button type="button" className="text-[11px] text-muted-foreground underline-offset-2 hover:underline" onClick={() => change({ ...frame, crop: WHOLE })}>
+              <button type="button" className="text-2xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => change({ ...frame, crop: WHOLE })}>
                 {t('Whole picture')}</button>
             )}
           </div>
-          {found && <p role="status" className="text-[11px] leading-snug text-muted-foreground">{BY[found] ?? ''}</p>}
+          {found && <p role="status" className="text-2xs leading-snug text-muted-foreground">{BY[found] ?? ''}</p>}
           {result && (
-            <p className="text-[11px] text-muted-foreground" data-frame-size>
+            <p className="text-2xs text-muted-foreground" data-frame-size>
               {t('{0} × {1} px', result.width, result.height)}</p>
           )}
         </section>

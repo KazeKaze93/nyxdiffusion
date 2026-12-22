@@ -11,7 +11,7 @@ const RING = 'outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 /** The heading of a block: its name, how many are in it, and what can be done, at the right. */
 export function BlockHead({ label, count, title, children }: { label: string; count?: ReactNode; title?: string; children?: ReactNode }) {
   return (
-    <div className="flex min-h-[26px] items-center gap-2 text-[13px]" title={title}>
+    <div className="flex min-h-[26px] items-center gap-2 text-sm" title={title}>
       <span className="font-medium">
         {label}
         {count !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{count}</span>}
@@ -70,7 +70,7 @@ export function Fold({ keep, label, summary, children }: { keep: string; label: 
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={toggle}
-        className={cn('-mx-1 flex min-h-[26px] items-center gap-1.5 rounded px-1 text-left text-[13px] hover:bg-accent', RING)}
+        className={cn('-mx-1 flex min-h-[26px] items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-accent', RING)}
       >
         <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} aria-hidden />
         <span className="shrink-0 font-medium">{label}</span>

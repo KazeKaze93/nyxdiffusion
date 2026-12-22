@@ -76,16 +76,16 @@ export function DownloadsPart() {
                 <span className={cn('min-w-0 flex-1 truncate text-xs font-semibold', job.state === 'failed' && 'text-destructive')} title={job.file}>
                   {job.name}
                 </span>
-                {job.state === 'waiting' && <span className="shrink-0 text-[11px] text-muted-foreground">{t('waiting')}</span>}
+                {job.state === 'waiting' && <span className="shrink-0 text-2xs text-muted-foreground">{t('waiting')}</span>}
                 {job.state === 'running' && (
                   <button type="button" className={QUIET_LINK} onClick={() => void api.civitaiCancel(job.id).then(() => useStore.getState().readDownloads())}>
                     {t('Cancel')}</button>
                 )}
-                {job.state === 'done' && <Check aria-label="done" className="size-3.5 shrink-0" />}
-                {job.state === 'failed' && <span className="shrink-0 text-[11px] text-destructive">{t('failed')}</span>}
-                {job.state === 'cancelled' && <span className="shrink-0 text-[11px] text-muted-foreground">{t('cancelled')}</span>}
+                {job.state === 'done' && <Check aria-label={t('done')} className="size-3.5 shrink-0" />}
+                {job.state === 'failed' && <span className="shrink-0 text-2xs text-destructive">{t('failed')}</span>}
+                {job.state === 'cancelled' && <span className="shrink-0 text-2xs text-muted-foreground">{t('cancelled')}</span>}
               </div>
-              {job.state === 'waiting' && <span className="text-[11px] text-muted-foreground">{t('after the one running ·')}{' '}{shortSize(job.size ?? 0)}</span>}
+              {job.state === 'waiting' && <span className="text-2xs text-muted-foreground">{t('after the one running ·')}{' '}{shortSize(job.size ?? 0)}</span>}
               {job.state === 'running' && (
                 <>
                   <div
@@ -98,14 +98,14 @@ export function DownloadsPart() {
                   >
                     <div className="nx-fill h-full bg-foreground" style={{ transform: `scaleX(${job.size ? Math.min(1, job.done / job.size) : 0})` }} />
                   </div>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                  <span className="text-2xs tabular-nums text-muted-foreground">
                     {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size ?? 0)} {' '}{t('· into')}{' '}{folderOf(job)}
                   </span>
                 </>
               )}
               {job.state === 'done' && (
                 <>
-                  <span className="break-all text-[11px] text-muted-foreground">{job.path}</span>
+                  <span className="break-all text-2xs text-muted-foreground">{job.path}</span>
                   {LISTED.includes(job.kind) && <button
                     type="button"
                     className={cn(QUIET_LINK, 'self-start')}
@@ -122,7 +122,7 @@ export function DownloadsPart() {
               )}
               {job.state === 'failed' && (
                 <>
-                  <span className="text-[11px] text-destructive">{job.error}</span>
+                  <span className="text-2xs text-destructive">{job.error}</span>
                   <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => void again(job)}>
                     {t('Try again')}</button>
                 </>
@@ -131,7 +131,7 @@ export function DownloadsPart() {
           ))}
         </ul>
       )}
-      <span className="text-[11px] text-muted-foreground">{t('Two at a time, in order. The list stays until the engine restarts.')}</span>
+      <span className="text-2xs text-muted-foreground">{t('Two at a time, in order. The list stays until the engine restarts.')}</span>
     </div>
   )
 }
@@ -189,9 +189,9 @@ export function UpdatesPart({
           <div className="h-full w-1/3 nx-moving bg-foreground" />
         </div>
       )}
-      <span className="text-[11px] text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
+      <span className="text-2xs text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
       {reading > 0 && !asking && (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-2xs text-muted-foreground">
           {t('{0} model files are still being checked for hashes. Try again shortly to include them.', reading)}
         </span>
       )}

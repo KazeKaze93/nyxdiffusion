@@ -147,7 +147,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
         playsInline
         className="size-full object-cover"
       />
-      <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-[11px] text-foreground">
+      <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-2xs text-foreground">
         <span className="flex-1 truncate">
           {film.params.edit ? t('edited') : `${t('seed')} ${film.params.seed}`} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
           {film.params.enlarged ? ` · ×${film.params.enlarged.scale}` : ''}
@@ -283,7 +283,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">{film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
+            <Dialog.Title className="flex-1 text-md font-bold">{film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
             {film.finished && (
               <div role="group" aria-label={t('Which version')} className="flex gap-1">
                 {[

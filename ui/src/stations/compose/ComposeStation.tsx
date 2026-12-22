@@ -110,7 +110,7 @@ function RowMore({ label, item, hint, off, onPick, className, children }: { labe
                 role="menuitem"
                 disabled={!!off}
                 aria-describedby={`${hintId}`}
-                className="flex w-full flex-col gap-0.5 rounded px-2 py-1.5 text-left text-[13px] outline-none enabled:hover:bg-accent enabled:focus-visible:bg-accent disabled:text-muted-foreground"
+                className="flex w-full flex-col gap-0.5 rounded px-2 py-1.5 text-left text-sm outline-none enabled:hover:bg-accent enabled:focus-visible:bg-accent disabled:text-muted-foreground"
                 onClick={() => {
                   setOpen(false)
                   onPick()
@@ -192,7 +192,7 @@ function PackList({
   )
   return (
     <nav aria-label={t('Style packs')} className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
-      <h3 className="px-2 pb-1 pt-1.5 text-[13px] font-semibold text-foreground">{t('Models')}</h3>
+      <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
       {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
       <hr className="my-1" />
       {row(t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
@@ -377,11 +377,11 @@ const CardTile = memo(function CardTile({
         {/* A card that adds nothing and only holds back: the one thing about a card that
             changes what a click on it does, so it is said on the tile itself. */}
         {!card.prompt && !!card.negative && (
-          <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+          <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-sm font-semibold text-muted-foreground">
             −
           </span>
         )}
-        <span ref={name} className={cn('min-w-0 flex-1 whitespace-nowrap text-[13px] font-semibold', !wide && 'truncate')}>
+        <span ref={name} className={cn('min-w-0 flex-1 whitespace-nowrap text-sm font-semibold', !wide && 'truncate')}>
           {card.title}
         </span>
         {place > 0 && <Place place={place} />}
@@ -390,7 +390,7 @@ const CardTile = memo(function CardTile({
             {parts.split('').map((number) => (
               <span
                 key={number}
-                className="flex size-[18px] items-center justify-center rounded-full text-[11px] font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
+                className="flex size-[18px] items-center justify-center rounded-full text-2xs font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
                 style={{ background: regionColor(Number(number) - 1) }}
               >
                 {number}
@@ -486,11 +486,11 @@ const PictureTile = memo(function PictureTile({
               style={{ background: 'linear-gradient(to top, hsl(var(--canvas) / 0.88), hsl(var(--canvas) / 0))' }}
             >
               {holds && (
-                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
+                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-xs font-semibold text-muted-foreground">
                   −
                 </span>
               )}
-              <span className="line-clamp-2 min-w-0 flex-1 break-words text-[12px] font-semibold leading-tight">{card.title}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-semibold leading-tight">{card.title}</span>
             </span>
           </>
         ) : (
@@ -529,7 +529,7 @@ const PictureTile = memo(function PictureTile({
                 {parts.split('').map((number) => (
                   <span
                     key={number}
-                    className="flex size-4 items-center justify-center rounded-full text-[10px] font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
+                    className="flex size-4 items-center justify-center rounded-full text-2xs font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
                     style={{ background: regionColor(Number(number) - 1) }}
                   >
                     {number}
@@ -546,7 +546,7 @@ const PictureTile = memo(function PictureTile({
         )}
         {!making && waiting && (
           // At the foot, right: the card's name and words at the top stay readable.
-          <span data-waiting className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
+          <span data-waiting className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-2xs text-muted-foreground">{waiting}</span>
         )}
       </button>
       {/* A card without a picture offers to make it, over the foot of the tile; beside the tile's
@@ -607,7 +607,7 @@ function InfoLine() {
     <p aria-live="polite" className="mx-4 mb-2 flex h-9 shrink-0 items-center gap-3 overflow-hidden rounded-[6px] bg-card px-3 text-xs">
       {card ? (
         <>
-          <span className="shrink-0 text-[13px] font-semibold">{card.title}</span>
+          <span className="shrink-0 text-sm font-semibold">{card.title}</span>
           <span className="shrink-0 text-muted-foreground">
             {categoryName(card.category)} · {packName(card.source)}
             {!card.prompt && card.negative ? t(' · negative prompt only') : ''}
@@ -665,7 +665,7 @@ function Marked({ text }: { text: string }) {
     <>
       {parts.map((part, index) =>
         index % 2 ? (
-          <mark key={index} className="rounded-[4px] border border-input bg-secondary px-[5px] py-px font-mono text-[12px] text-foreground">
+          <mark key={index} className="rounded-[4px] border border-input bg-secondary px-[5px] py-px font-mono text-xs text-foreground">
             {part}
           </mark>
         ) : (
@@ -1064,7 +1064,7 @@ export function ComposeStation() {
         <h3 key={`group:${group}`} className="col-span-full mt-3 flex h-7 items-center gap-2 text-xs text-muted-foreground first:mt-0">
           <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
           <span className="text-base font-semibold text-foreground">{categoryName(card.category)}</span>
-          <span className="text-[13px] tabular-nums">{sizes.get(group) ?? ''}</span>
+          <span className="text-sm tabular-nums">{sizes.get(group) ?? ''}</span>
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
           <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
           {/* At the far end: it makes the previews of the tiles, and changes nothing in the prompt. */}
@@ -1444,7 +1444,7 @@ export function ComposeStation() {
               words: (
                 <>
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="compose-prompt" className="text-[13px] font-medium" title={t('Goes before the styles. You can write everything here without using styles.')}>
+                  <label htmlFor="compose-prompt" className="text-sm font-medium" title={t('Goes before the styles. You can write everything here without using styles.')}>
                     {t('Prompt')}
                   </label>
                     <TagDrop>
@@ -1473,7 +1473,7 @@ export function ComposeStation() {
                     {t('Write it out')}</button>
                 )}
                 {tokenLines.length > 0 && (
-                  <ul aria-label={t('The wildcards in the prompt')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
+                  <ul aria-label={t('The wildcards in the prompt')} className="-mt-2 flex flex-col gap-0.5 text-2xs leading-snug text-muted-foreground">
                     {tokenLines.slice(0, 3).map((line) => (
                       <li key={line.text} className="break-words">
                         {line.text}
@@ -1599,7 +1599,7 @@ export function ComposeStation() {
             <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               {t('Pictures')}<input
                 type="number"
-                className="h-9 w-11 rounded-md border border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+                className="h-9 w-11 rounded-md border border-input bg-background text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
                 min={limits?.[0]}
                 max={limits?.[1]}
                 value={request.count}

@@ -151,7 +151,7 @@ function Pixelating({ picture }: { picture: Picture }) {
               ) : (
                 <img src={preview} alt={t('The picture as pixel art')} className="absolute inset-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
               )}
-              {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-[11px] text-muted-foreground">{t('Working…')}</span>}
+              {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
             </div>
           )
         ) : (
@@ -202,7 +202,7 @@ function Pixelating({ picture }: { picture: Picture }) {
             className="self-start"
           />
           {result && !tooSmall && (
-            <p className="text-[11px] text-muted-foreground" data-pixel-size>
+            <p className="text-2xs text-muted-foreground" data-pixel-size>
               {t('{0} × {1} px', result.width, result.height)}</p>
           )}
         </section>

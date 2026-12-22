@@ -487,7 +487,7 @@ export const useStore = create<State>((set, get) => {
             ? answer.warning
               ? { text: answer.warning + left, tone: 'warning' }
               : { text: done + left, tone: 'success' }
-            : { text: (answer.warning || 'The model pass failed.') + left, tone: 'warning' },
+            : { text: (answer.warning || t('The model pass failed.')) + left, tone: 'warning' },
         }))
       } catch (error) {
         fail(error)

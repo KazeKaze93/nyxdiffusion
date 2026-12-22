@@ -3,7 +3,7 @@ import type { LineFate } from '../lines'
 import { t } from '@/lib/i18n'
 
 const MARK = 18 // a marker's height, in pixels
-const PILL = 'flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none'
+const PILL = 'flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-2xs font-bold leading-none'
 
 /** What stands in the gutter beside a line. */
 function Marker({ fate }: { fate: LineFate }) {
@@ -11,8 +11,8 @@ function Marker({ fate }: { fate: LineFate }) {
   // The bubble is left empty on purpose: its number, hollow.
   if (fate.kind === 'skip') return <span className={`${PILL} border border-dashed border-cl-accent text-cl-accent-text`}>{fate.number}</span>
   if (fate.kind === 'pending') return <span className={`${PILL} border border-dashed border-cl-border text-cl-muted`}>{fate.number}</span>
-  if (fate.kind === 'caption') return <span className="flex h-[18px] items-center text-[10px] text-cl-muted">{t('cap')}</span>
-  return <span className="flex h-[18px] items-center px-1 text-[10px] text-cl-warning">—</span>
+  if (fate.kind === 'caption') return <span className="flex h-[18px] items-center text-2xs text-cl-muted">{t('cap')}</span>
+  return <span className="flex h-[18px] items-center px-1 text-2xs text-cl-warning">—</span>
 }
 
 /** The same, said in words for someone who cannot see the gutter. */
@@ -149,7 +149,7 @@ export function BubblesField({
           ))}
         </div>
       </div>
-      {explain && <p className="mt-1 text-[11px] leading-snug text-cl-muted">{t('cap: went to the caption · —: did not fit any bubble')}</p>}
+      {explain && <p className="mt-1 text-2xs leading-snug text-cl-muted">{t('cap: went to the caption · —: did not fit any bubble')}</p>}
       <span id={summaryId} className="sr-only" aria-live="polite">
         {fates.map((fate, index) => spoken(fate, index + 1)).join(' ')}
       </span>

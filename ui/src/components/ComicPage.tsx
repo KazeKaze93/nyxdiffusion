@@ -100,7 +100,7 @@ export function ComicPage() {
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[760px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Make a comic page')}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('Make a comic page')}</Dialog.Title>
           <div className="flex min-h-0 gap-4">
             <div className="flex w-[344px] shrink-0 flex-col gap-2">
               <div className="flex items-center gap-3 text-xs">
@@ -126,7 +126,7 @@ export function ComicPage() {
                     >
                       <img src={api.imageUrl(cleanOf(picture), 'thumb')} alt="" className="h-full w-full object-cover" />
                       {place >= 0 && (
-                        <span className="absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-[11px] font-bold tabular-nums text-canvas">
+                        <span className="absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-2xs font-bold tabular-nums text-canvas">
                           {place + 1}
                         </span>
                       )}
@@ -134,14 +134,14 @@ export function ComicPage() {
                   )
                 })}
               </div>
-              <p className={cn('text-[11px] leading-snug', full ? 'text-destructive' : 'text-muted-foreground')} aria-live="polite">
+              <p className={cn('text-2xs leading-snug', full ? 'text-destructive' : 'text-muted-foreground')} aria-live="polite">
                 {full ? t('A page holds up to 4 pictures.') : t('The order you choose them in is the order of the panels. Up to 4.')}
               </p>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <span className="text-xs text-muted-foreground">{t('Panels · for')}{' '}{count === 1 ? '1 picture' : t('{0} {0|picture|pictures}', count)}</span>
               {!count || !layout ? (
-                <p className="text-[11px] text-muted-foreground">{t('Choose pictures first.')}</p>
+                <p className="text-2xs text-muted-foreground">{t('Choose pictures first.')}</p>
               ) : (
                 <>
                   <div role="radiogroup" aria-label={t('Layouts')} className="flex flex-wrap gap-1.5">
@@ -173,7 +173,7 @@ export function ComicPage() {
             </p>
           )}
           <div className="flex items-center justify-end gap-2">
-            {filled && <span className="mr-auto text-[11px] text-muted-foreground">{t('This replaces the open page in Letter. Undo restores it.')}</span>}
+            {filled && <span className="mr-auto text-2xs text-muted-foreground">{t('This replaces the open page in Letter. Undo restores it.')}</span>}
             <Button variant="ghost" onClick={close}>
               {t('Cancel')}</Button>
             <Button className={DISABLED} disabled={!count || !layout || opening} onClick={() => void openInLetter()}>
@@ -209,7 +209,7 @@ function Preview({ layout, pictures }: { layout: Parameters<typeof layoutRects>[
               style={{ left: x0 * scale, top: y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }}
             >
               {picture && <img src={api.imageUrl(cleanOf(picture), 'thumb')} alt="" className="h-full w-full object-cover object-center" />}
-              <span className="absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-[11px] font-bold tabular-nums">{index + 1}</span>
+              <span className="absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-2xs font-bold tabular-nums">{index + 1}</span>
             </div>
           )
         })}

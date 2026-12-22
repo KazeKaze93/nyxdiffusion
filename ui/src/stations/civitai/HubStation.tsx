@@ -202,7 +202,7 @@ export function HubStation({ source, onSource }: { source: Source; onSource: (so
                 <span className="truncate">{item.id}</span>
                 {item.gated && <Lock aria-label={t('gated')} className="size-3 shrink-0 text-muted-foreground" />}
               </span>
-              <span className="truncate text-[11px] text-muted-foreground">
+              <span className="truncate text-2xs text-muted-foreground">
                 {[item.pipeline, `↓ ${shortCount(item.downloads)}`, `♥ ${shortCount(item.likes)}`, item.updated.slice(0, 10)].filter(Boolean).join(' · ')}
               </span>
             </li>
@@ -243,10 +243,10 @@ function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
   return (
     <>
       <h2 className="break-all text-sm font-semibold">{model.id}</h2>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-2xs text-muted-foreground">
         {[model.pipeline, model.license && t('licence {0}', model.license), `↓ ${shortCount(model.downloads)}`, `♥ ${shortCount(model.likes)}`].filter(Boolean).join(' · ')}
       </p>
-      {model.tags.length > 0 && <p className="text-[11px] text-muted-foreground">{model.tags.join(', ')}</p>}
+      {model.tags.length > 0 && <p className="text-2xs text-muted-foreground">{model.tags.join(', ')}</p>}
       <a href={link} target="_blank" rel="noreferrer" className={cn(QUIET_LINK, 'self-start')}>
         {t('Its page on Hugging Face')}</a>
       {model.gated && (
@@ -269,7 +269,7 @@ function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
           ))}
         </ul>
       )}
-      <p className="text-[11px] text-muted-foreground">{t('Check the licence on its page before you use a model.')}</p>
+      <p className="text-2xs text-muted-foreground">{t('Check the licence on its page before you use a model.')}</p>
     </>
   )
 }
@@ -292,11 +292,11 @@ function FileRow({ id, file }: { id: string; file: HubFile }) {
   return (
     <li className="flex flex-col gap-1">
       <span className="break-all text-xs">{file.path}</span>
-      <span className="text-[11px] text-muted-foreground">
+      <span className="text-2xs text-muted-foreground">
         {[file.size !== null ? shortSize(file.size) : '', file.sha256 ? 'sha256' : t('checked by size')].filter(Boolean).join(' · ')}
       </span>
       {file.split ? (
-        <span className="text-[11px] text-muted-foreground">{t('One part of a model split in several: not taken.')}</span>
+        <span className="text-2xs text-muted-foreground">{t('One part of a model split in several: not taken.')}</span>
       ) : (
         <div className="flex items-center gap-2">
           <Select
@@ -311,7 +311,7 @@ function FileRow({ id, file }: { id: string; file: HubFile }) {
             {busy ? t('Queued') : t('Download')}</button>
         </div>
       )}
-      {problem && <span className="text-[11px] text-destructive">{problem}</span>}
+      {problem && <span className="text-2xs text-destructive">{problem}</span>}
     </li>
   )
 }

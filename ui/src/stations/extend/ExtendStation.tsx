@@ -509,7 +509,7 @@ export function ExtendStation() {
         {fitModel && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
-              <span className="text-[13px]">{t('Fit what is around')}</span>
+              <span className="text-sm">{t('Fit what is around')}</span>
               <span className="break-words text-xs leading-snug text-muted-foreground">{t('Uses')}{' '}{fitModel}{t('. The new margins extend the picture at its edges.')}</span>
             </span>
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
@@ -523,7 +523,7 @@ export function ExtendStation() {
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
@@ -545,7 +545,7 @@ export function ExtendStation() {
               {grown ? t('Extend to {0} × {1}', width, height) : t('Extend')} · {t('{0} {0|variant|variants}', count)}
             </Button>
           </div>
-          {!grown && <span className="text-[11px] text-muted-foreground">{t('Extend a side first: drag an edge or pick a shape.')}</span>}
+          {!grown && <span className="text-2xs text-muted-foreground">{t('Extend a side first: drag an edge or pick a shape.')}</span>}
         </div>
       </aside>
     </div>

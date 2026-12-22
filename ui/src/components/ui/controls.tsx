@@ -272,7 +272,7 @@ export function SectionHead({
 }) {
   const Chevron = open ? ChevronDown : ChevronRight
   return (
-    <div className="flex h-[22px] items-center gap-1.5 text-[13px] font-semibold">
+    <div className="flex h-[22px] items-center gap-1.5 text-sm font-semibold">
       <button
         type="button"
         aria-expanded={open}

@@ -29,7 +29,7 @@ export function Attribution({ card, className }: { card: ReferenceCard; classNam
   const licence = licenceName(source.license, source.licenseVersion)
   return (
     // The creator's name gives way, the licence always shows.
-    <span className={cn('flex min-w-0 gap-1 whitespace-nowrap text-[10px] leading-tight text-muted-foreground', className)} title={source.attribution}>
+    <span className={cn('flex min-w-0 gap-1 whitespace-nowrap text-2xs leading-tight text-muted-foreground', className)} title={source.attribution}>
       {source.landing ? (
         <a href={source.landing} target="_blank" rel="noreferrer" className="min-w-0 truncate underline-offset-2 hover:underline">
           {source.creator || t('Unknown')}</a>
@@ -148,7 +148,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
           className="fixed left-1/2 top-1/2 z-50 flex h-[calc(100vh-96px)] w-[1040px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-3">
-            <Dialog.Title className="mr-auto text-[15px] font-bold">{t('Reference images from Openverse')}</Dialog.Title>
+            <Dialog.Title className="mr-auto text-md font-bold">{t('Reference images from Openverse')}</Dialog.Title>
             <Dialog.Close
               aria-label={t('Close')}
               title={t('Close')}
@@ -193,7 +193,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
                     <li key={picture.id} aria-label={picture.title || t('Picture')} className="flex min-w-0 flex-col gap-1">
                       <Thumb picture={picture} />
                       <span className="truncate text-xs">{picture.title || t('Picture')}</span>
-                      <span className="flex min-w-0 gap-1 whitespace-nowrap text-[10px] text-muted-foreground">
+                      <span className="flex min-w-0 gap-1 whitespace-nowrap text-2xs text-muted-foreground">
                         <span className="min-w-0 truncate">{picture.creator || t('Unknown')}</span>
                         <span aria-hidden>·</span>
                         <span className="shrink-0">{licenceName(picture.license, picture.licenseVersion)}</span>
@@ -209,7 +209,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
             )}
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] text-muted-foreground">{t('Made using Openverse; not endorsed or certified by Openverse.')}</span>
+            <span className="text-2xs text-muted-foreground">{t('Made using Openverse; not endorsed or certified by Openverse.')}</span>
             {found && found.pages > 1 && (
               <div className="flex items-center gap-2 text-xs">
                 <Button size="sm" variant="outline" className="h-7" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('Back')}</Button>

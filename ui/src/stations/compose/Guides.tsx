@@ -125,7 +125,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
             >
               <img src={api.referenceUrl(guide.ref, 'thumb')} alt="" className="h-[46px] w-9 shrink-0 rounded object-cover" title={card?.name} />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[13px] font-semibold">{kindName(guide.type)}</span>
+                <span className="truncate text-sm font-semibold">{kindName(guide.type)}</span>
                 <span className="truncate text-xs tabular-nums text-muted-foreground">{lineOf(guide, modes)}</span>
               </span>
             </button>
@@ -302,7 +302,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   const picture = (label: string, source: string, dim: boolean, overlay?: ReactNode) => (
     <div className="relative shrink-0 overflow-hidden rounded-md bg-canvas" style={{ width, height }}>
       {source && <img src={source} alt="" className={cn('h-full w-full object-contain', dim && 'opacity-40')} />}
-      <span className="absolute left-1.5 top-1.5 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-[11px]">{label}</span>
+      <span className="absolute left-1.5 top-1.5 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-2xs">{label}</span>
       {overlay}
     </div>
   )
@@ -354,7 +354,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
               <div className="flex h-[154px] w-[120px] shrink-0 items-center justify-center rounded bg-secondary text-xs text-muted-foreground">{t('Mask')}</div>
             )}
             <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-[13px] font-bold">{t('Only where a mask is white')}</span>
+              <span className="text-sm font-bold">{t('Only where a mask is white')}</span>
               <span className="text-xs leading-snug text-muted-foreground">
                 {t('No mask: the ControlNet acts on the whole picture. Choose a black-and-white picture to limit it to the white part.')}</span>
               <div className="mt-1 flex gap-2">

@@ -70,7 +70,7 @@ function Picture({ entry, className, whole, onBroken }: { entry: ModelEntry; cla
     <span aria-hidden className={cn('flex flex-col items-center justify-center gap-1.5 rounded-[6px] bg-card text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))]', className)}>
       <Icon className="size-6" />
       <span className="text-xs">{entry.base || t('base unknown')}</span>
-      <span className="text-[11px] tabular-nums">{megabytes(entry.size)}</span>
+      <span className="text-2xs tabular-nums">{megabytes(entry.size)}</span>
     </span>
   )
 }
@@ -156,7 +156,7 @@ function Tile({
   onStar: () => void
 }) {
   const Icon = KIND_ICONS[entry.kind]
-  const sign = tag && <span className="rounded bg-chosen px-1.5 py-px text-[11px] font-semibold text-[hsl(var(--canvas))]">{tag}</span>
+  const sign = tag && <span className="rounded bg-chosen px-1.5 py-px text-2xs font-semibold text-[hsl(var(--canvas))]">{tag}</span>
   // A row has less room: its base and size first, how often it was used only where it was.
   const line = compact
     ? [other || baseLine(entry), megabytes(entry.size), entry.use?.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : ''].filter(Boolean).join(' · ')
@@ -194,7 +194,7 @@ function Tile({
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn('text-[13px] font-semibold leading-snug', compact ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate')} title={entry.name}>
+        <span className={cn('text-sm font-semibold leading-snug', compact ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate')} title={entry.name}>
           {entry.name}
         </span>
         <span className="flex min-w-0 items-center gap-1.5">
@@ -614,7 +614,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         {grouped && (
           <h3 className={cn('flex items-baseline gap-2', index > 0 && 'mt-3')}>
             <span className="text-base font-semibold text-foreground">{group.folder || t('In the folder itself')}</span>
-            <span className="text-[13px] tabular-nums text-muted-foreground">{group.entries.length}</span>
+            <span className="text-sm tabular-nums text-muted-foreground">{group.entries.length}</span>
           </h3>
         )}
         <div className={cn('grid', compact(group.entries) ? 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>

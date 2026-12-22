@@ -1053,7 +1053,7 @@ export const useStore = create<State>((set, get) => {
       try {
         // Saved the way the host saves a generation of the tab the editor was opened from.
         const saved = await api.save(slot.session, get().hostImage?.tab ?? 'txt2img')
-        set({ status: `Saved to ${saved.path}`, warning: false, error: null })
+        set({ status: t('Saved to {0}', saved.path), warning: false, error: null })
       } catch (error) {
         fail(error)
       }
@@ -1091,7 +1091,7 @@ export const useStore = create<State>((set, get) => {
       const tray = withTray(page.tray, [image])
       if (!target) {
         changePageDoc({ tray }, false)
-        set({ status: 'Every panel has an image: pick one to put this image in.', warning: true })
+        set({ status: t('Every panel has an image: pick one to put this image in.'), warning: true })
         return
       }
       const panels = { ...page.panels, [target]: { ...image } }
@@ -1146,7 +1146,7 @@ export const useStore = create<State>((set, get) => {
           // the grid image of a batch, or an image the host no longer keeps
         }
       }
-      set({ busy: false, status: added.length ? `${added.length} images of the last generation are in Images.` : 'The host keeps no images of the last generation.' })
+      set({ busy: false, status: added.length ? t('{0} images of the last generation are in Images.', added.length) : t('The host keeps no images of the last generation.') })
       if (added.length) changePageDoc({ tray: withTray(get().page.tray, added) }, false)
     },
 

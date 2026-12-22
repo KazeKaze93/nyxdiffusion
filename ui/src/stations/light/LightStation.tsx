@@ -469,7 +469,7 @@ export function LightStation() {
                 </button>
               </div>
             )}
-            {strokes.length >= MOST_STROKES && <p className="text-[11px] text-muted-foreground">{t('Stroke limit reached: undo one to paint more.')}</p>}
+            {strokes.length >= MOST_STROKES && <p className="text-2xs text-muted-foreground">{t('Stroke limit reached: undo one to paint more.')}</p>}
           </div>
         </Field>
         <button type="button" disabled={!touched} onClick={() => {
@@ -480,7 +480,7 @@ export function LightStation() {
           }} className={cn(QUIET, 'px-3')}>
           {t('Start again')}</button>
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-2xs leading-snug text-muted-foreground">
           {t('The preview lights shapes based on their estimated depth, without a model. The edit model then makes the light believable, with shadows and reflections.')}
         </p>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
@@ -489,7 +489,7 @@ export function LightStation() {
               <Select label={t('Edit model')} value={chosen} onValueChange={setModel} options={models} renderOption={plain} />
             </Field>
           ) : models.length === 1 ? (
-            <p className="text-[11px] text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
+            <p className="text-2xs text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
           ) : (
             <p role="note" className="text-xs leading-snug text-muted-foreground">
               {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
@@ -510,12 +510,12 @@ export function LightStation() {
                     <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
                   </button>
                 ))}
-                {besides.length === 0 && <p className="text-[11px] text-muted-foreground">{t('Put the background picture in the tray first.')}</p>}
+                {besides.length === 0 && <p className="text-2xs text-muted-foreground">{t('Put the background picture in the tray first.')}</p>}
               </div>
             </Field>
           )}
           {running && job && (
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
@@ -543,7 +543,7 @@ export function LightStation() {
             >
               {t('Hold to see original')}</button>
           )}
-          {!touched && !asked && <p className="text-[11px] text-muted-foreground">{t('Move the light to see it on the picture.')}</p>}
+          {!touched && !asked && <p className="text-2xs text-muted-foreground">{t('Move the light to see it on the picture.')}</p>}
         </div>
       </aside>
     </div>

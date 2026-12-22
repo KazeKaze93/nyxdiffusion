@@ -74,7 +74,7 @@ function ToneSliders({ which, title }: { which: 'shadows' | 'highlights'; title:
   const start = which === 'shadows' ? 215 : 40
   return (
     <>
-      <p className="text-[11px] text-muted-foreground">{title}</p>
+      <p className="text-2xs text-muted-foreground">{title}</p>
       <Slider label={t('Hue')} dot={hueColour(tone.hue)} value={tone.hue} min={0} max={359} neutral={start} track="hue" format={(value) => `${value}°`} entry={hueWords} {...hue} />
       <Slider label={t('Amount')} value={tone.amount} min={0} max={100} neutral={0} entry={amountWords} {...amount} />
     </>

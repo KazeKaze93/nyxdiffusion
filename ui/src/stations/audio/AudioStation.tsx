@@ -60,7 +60,7 @@ function SoundRow({ sound }: { sound: Picture }) {
       <div className="flex items-center gap-2">
         <audio controls preload="none" src={api.soundUrl(sound.id)} aria-label={imported ? t('Sound {0}', imported) : t('Sound of seed {0}', String(sound.params.seed ?? ''))}
           className="h-8 min-w-0 flex-1" />
-        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
           <span className="inline-block max-w-40 truncate align-bottom">{soundName(sound)}</span> · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
         </span>
         <a
