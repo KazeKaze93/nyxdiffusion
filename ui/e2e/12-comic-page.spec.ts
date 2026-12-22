@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, makeSheet, open, sheets } from './helpers'
+import { current, makeSheet, open, settled, sheets } from './helpers'
 
 // Handoff 16: a comic page made from the tray, opened in Letter, kept so that it opens again as a page.
 test.describe.configure({ mode: 'serial' })
@@ -22,6 +22,12 @@ async function fivePicked(page: Page) {
   const [second, first] = await sheets(page.request)
   const ids = [...first.pictures, ...second.pictures].map((picture) => picture.id)
   for (const id of ids) expect((await page.request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  // One of them after hires fix: the page takes its newest version, which has an id of its own.
+  const { settings } = (await (await page.request.get('/nyxdiffusion/options')).json()) as { settings: { finish?: unknown } }
+  expect((await page.request.post('/nyxdiffusion/finish', { data: { ids: [ids[0]], how: settings.finish ?? {} } })).ok()).toBe(true)
+  await settled(page.request)
+  const done = (await (await page.request.get('/nyxdiffusion/library')).json()) as { tray: { id: string; clean: string }[] }
+  expect(done.tray.find((entry) => entry.id === ids[0])!.clean).not.toBe(ids[0])
   return ids
 }
 

@@ -79,7 +79,8 @@ export function ComicPage() {
       const chosen = ids.map((id) => {
         const found = images.find((image) => image.id === id)
         const picture = tray.find((entry) => entry.id === id)
-        return { id, path: found?.path ?? '', name: found?.name ?? t('seed {0}', String(picture?.params.seed ?? '')) }
+        // By the version that goes on the page: the list beside the page knows it by that one.
+        return { id: picture ? cleanOf(picture) : id, path: found?.path ?? '', name: found?.name ?? t('seed {0}', String(picture?.params.seed ?? '')) }
       })
       useLetter.getState().requestPage({ kind: 'start', pictures: chosen, layoutId: layout.id })
       close()
