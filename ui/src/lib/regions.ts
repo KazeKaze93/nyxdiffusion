@@ -94,21 +94,21 @@ export function areaPercents(regions: Regions): number[] {
 /** Two parts side by side at 50 : 50, no words: what `Split the frame` makes. */
 export const newRegions = (): Regions => ({ across: true, ratios: [50, 50], prompts: ['', ''], negatives: ['', ''], strength: 0, bound: 0, until: 0.4 })
 
-/** The split as the panel's row says it: `Side by side · 50 : 50`, `Grid · 50 : 50 across, 55 : 45 down`, `Painted · 3 parts`. */
+/** The split as the panel's row says it: `Columns · 50 : 50`, `Grid · 50 : 50 across, 55 : 45 down`, `Mask · 3 regions`. */
 export function splitLine(regions: Regions) {
   const layout = layoutOf(regions)
   if (layout === 'grid') return t('Grid · {0}', gridLine(regions, ', '))
-  if (layout === 'paint') return t('Painted · {0} regions', regions.prompts.length)
-  return `${regions.across ? t('Side by side') : t('One above the other')} · ${percents(regions.ratios).join(' : ')}`
+  if (layout === 'paint') return t('Mask · {0} {0|region|regions}', regions.prompts.length)
+  return `${regions.across ? t('Columns') : t('Rows')} · ${percents(regions.ratios).join(' : ')}`
 }
 
-/** The regions in the settings sentence: `regions 4, grid`, `regions 3, painted`; bands as `regions 2, side by side`. */
+/** The regions in the settings sentence: `regions 4, grid`, `regions 3, mask`; bands as `regions 2, columns`. */
 export function regionsWords(regions: Regions, bandsWord = true) {
   const layout = layoutOf(regions)
   const count = regions.prompts.length
   if (layout === 'grid') return t('regions {0}, grid', count)
-  if (layout === 'paint') return t('regions {0}, painted', count)
-  return bandsWord ? regions.across ? t('regions {0}, side by side', count) : t('regions {0}, one above the other', count) : t('regions {0}', count)
+  if (layout === 'paint') return t('regions {0}, mask', count)
+  return bandsWord ? regions.across ? t('regions {0}, columns', count) : t('regions {0}, rows', count) : t('regions {0}', count)
 }
 
 /** A part's cards, by position. */
@@ -149,7 +149,7 @@ export function regionsBlock(request: SheetRequest | null, family: string): stri
   const empty = regions.prompts.findIndex((words, index) => !words.trim() && !partCards(regions, index).length)
   if (empty >= 0) return t('Region {0} has no prompt.', empty + 1)
   if (layoutOf(regions) === 'paint') {
-    if (!regions.map) return t('The parts are not painted yet.')
+    if (!regions.map) return t('Paint the mask of the regions first.')
     const thin = unpaintedPart(regions)
     if (thin >= 0) return t('Region {0} has nothing painted.', thin + 1)
   }
