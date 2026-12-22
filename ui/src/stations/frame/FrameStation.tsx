@@ -1,7 +1,8 @@
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, ScanSearch } from 'lucide-react'
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { CanvasFrame } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { crisp } from '@/lib/fit'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
 import { SliderField } from '@/components/ui/controls'
@@ -17,6 +18,9 @@ import { baseSize, centred, changesNothing, dragged, framedSize, NEUTRAL, refitt
 /* Frame, a tool of Fix (ROADMAP 6c, iteration 26): flip, turn, straighten and crop, no model.
  * The page draws the frame itself; Keep makes it at full size on the server (frame.rs) as a
  * new version. "Fit the subject" asks the server for a crop of the ratio on the subject. */
+
+/** The most pixels a side of the framed picture is drawn with. */
+const MOST_DRAWN = 4096
 
 const QUIET =
   'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
@@ -151,23 +155,15 @@ function Framing({ picture }: { picture: Picture }) {
   }
 
   // ---- the room and the picture drawn
-  const area = useRef<HTMLDivElement | null>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const element = area.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  const scale = base ? fitScale(room.width, room.height, base.width, base.height) : 0
-  const shown = base ? { width: Math.max(1, Math.round(base.width * scale)), height: Math.max(1, Math.round(base.height * scale)) } : { width: 0, height: 0 }
+  const view = useCanvasView(base)
+  const { scale, shown } = view
 
   const canvas = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => {
     const element = canvas.current
     if (!element || !image || !size || !shown.width) return
-    const ratioDevice = window.devicePixelRatio || 1
+    // Zoomed in, the canvas is drawn no larger than this and stretched by the page.
+    const ratioDevice = Math.min(window.devicePixelRatio || 1, MOST_DRAWN / Math.max(shown.width, shown.height))
     element.width = Math.round(shown.width * ratioDevice)
     element.height = Math.round(shown.height * ratioDevice)
     const context = element.getContext('2d')!
@@ -240,7 +236,7 @@ function Framing({ picture }: { picture: Picture }) {
       useStore.setState({ error: said(error) })
     }
   }
-  useUnkept(t('Frame has unsaved changes'), canKeep ? JSON.stringify(frame) : '')
+  useUnkept(t('Crop has unsaved changes'), canKeep ? JSON.stringify(frame) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: result ? `${result.width} × ${result.height}` : sizeOf(picture),
@@ -263,11 +259,11 @@ function Framing({ picture }: { picture: Picture }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
+      <CanvasFrame view={view} size={base}>
         {base && shown.width > 0 ? (
           <div
             className="relative shrink-0 touch-none select-none"
-            style={{ width: shown.width, height: shown.height }}
+            style={view.style}
             data-frame-shown={`${base.width}x${base.height}`}
             onPointerMove={move}
             onPointerUp={up}
@@ -314,8 +310,7 @@ function Framing({ picture }: { picture: Picture }) {
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-        {base && <SizeChip width={base.width} height={base.height} scale={scale} className="absolute bottom-3 right-3" />}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         {lettered && (
           <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">

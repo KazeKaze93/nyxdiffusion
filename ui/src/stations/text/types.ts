@@ -62,7 +62,7 @@ export interface Variants {
   version: number
 }
 
-export type View = 'result' | 'image' | 'compare'
+export type View = 'result' | 'image'
 
 export type Point = [number, number]
 

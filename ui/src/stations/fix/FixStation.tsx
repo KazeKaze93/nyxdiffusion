@@ -9,7 +9,7 @@ import { useStore as useWorks } from '@/store'
 
 import { onEditorMessage } from './bridge'
 import { Canvas } from './components/Canvas'
-import { TOOLS, ToolRail, TopBar, VariantStrip } from './components/Bars'
+import { TOOLS, ToolRail, VariantStrip } from './components/Bars'
 import { SidePanel } from './components/SidePanel'
 import { close, hostOpened, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
 import { t } from '@/lib/i18n'
@@ -57,7 +57,8 @@ export function FixStation() {
   useUnkept(t('Anatomy has unsaved marks'), marked || drawn ? `${marked}:${drawn}` : '')
   // In the top bar of the page: what the tool's own row had before, and every tool has.
   const undone = useStore((s) => s.future.length)
-  const opened = useStore((s) => !!s.session)
+  // Something to keep: a variant chosen, or a picture gone on from one.
+  const changed = useStore((s) => !!s.session && (s.seed !== null || s.session.history > 0))
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
@@ -68,8 +69,8 @@ export function FixStation() {
     undoHint: t('Undo (Ctrl+Z)'),
     redoHint: t('Redo (Ctrl+Y)'),
     keep: () => void toGallery(),
-    canKeep: opened,
-    keepHint: t('Keep the chosen variant (or original picture). It replaces the current picture in the tray.'),
+    canKeep: changed,
+    keepHint: changed ? t('Keep the chosen variant. It replaces the current picture in the tray.') : t('Nothing to keep yet: mark a spot, make variants and choose one.'),
     close,
   })
 
@@ -135,17 +136,9 @@ export function FixStation() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
-        <TopBar />
         <div className="flex min-h-0 flex-1">
           <ToolRail />
-          <div className="relative flex min-w-0 flex-1 flex-col">
-            <div className="relative flex min-h-0 flex-1">
-              <Canvas />
-              <Empty />
-            </div>
-            <VariantStrip />
-            <StatusLine />
-          </div>
+          <Canvas empty={<Empty />} strip={<><VariantStrip /><StatusLine /></>} />
           <SidePanel />
         </div>
       </div>

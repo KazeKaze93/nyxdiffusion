@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Select, Slider, SwitchField } from '@/components/ui/controls'
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
-import { useHoldKey } from '@/lib/holdKey'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { VariantStrip } from '@/components/VariantStrip'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -25,8 +27,6 @@ import { Segmented } from '../adjust/controls'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
-const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
@@ -85,18 +85,8 @@ export function AddonToolStation() {
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
-  const [original, setOriginal] = useState(false)
-  const [box, setBox] = useState({ width: 0, height: 0 })
-  const watching = useRef<ResizeObserver | null>(null)
   const svg = useRef<SVGSVGElement | null>(null)
   const drawing = useRef(false)
-
-  const room = useCallback((element: HTMLDivElement | null) => {
-    watching.current?.disconnect()
-    if (!element) return
-    watching.current = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }))
-    watching.current.observe(element)
-  }, [])
 
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
@@ -143,10 +133,19 @@ export function AddonToolStation() {
     if (shown) await useStore.getState().promote(shown, t('changed'))
   }
 
+  const history = useHistory({ settings, strokes }, (next) => {
+    setSettings(next.settings)
+    setStrokes(next.strokes)
+    setShown(null)
+  }, { of: `${fixTool}:${source}` })
   useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo && !running,
+    canRedo: history.canRedo && !running,
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
@@ -161,9 +160,6 @@ export function AddonToolStation() {
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
         event.preventDefault()
         void run()
-      } else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ' && !typing(event.target)) {
-        event.preventDefault()
-        setStrokes((list) => list.slice(0, -1))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -171,7 +167,8 @@ export function AddonToolStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, settings, words, strokes, count])
 
-  useHoldKey(setOriginal, !!shown)
+  const compare = useCompare(!!shown)
+  const view = useCanvasView(size, { columns: compare.columns, grab: !tool?.mask || !!shown })
 
   /** Where the pointer is, in the pixels of the picture. */
   const at = (event: PointerEvent): [number, number] | null => {
@@ -191,25 +188,20 @@ export function AddonToolStation() {
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
-  const onShow = shown && !original ? shown : source
-  const scale = size ? fitScale(box.width, box.height, size.width, size.height) : 0
-  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div ref={room} className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          {size && <SizeChip width={size.width} height={size.height} scale={scale} className="absolute bottom-3 right-3 z-10" />}
-          {size ? (
+      <CanvasFrame view={view} size={size} compare={compare} className={!tool.mask || shown ? 'cursor-grab' : undefined}
+        strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} />}>
+        {size ? (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')}>
             <svg
               ref={svg}
               aria-label={t('The picture')}
               viewBox={`0 0 ${size.width} ${size.height}`}
               preserveAspectRatio="xMidYMid meet"
-              className={scale ? 'shrink-0' : 'h-full w-full'}
-              width={scale ? size.width * scale : undefined}
-              height={scale ? size.height * scale : undefined}
-              style={{ cursor: painting ? 'crosshair' : 'default', touchAction: 'none' }}
+              className="absolute inset-0 h-full w-full"
+              style={{ cursor: painting ? 'crosshair' : undefined, touchAction: 'none' }}
               onPointerDown={(event) => {
                 const point = at(event)
                 if (!painting || !point || event.button !== 0) return
@@ -228,8 +220,7 @@ export function AddonToolStation() {
               onPointerUp={() => (drawing.current = false)}
               onPointerCancel={() => (drawing.current = false)}
             >
-              <image href={api.imageUrl(onShow, 'full')} width={size.width} height={size.height} style={{ imageRendering: crisp(scale) }} />
-              {(!shown || original) &&
+              {!shown &&
                 strokes.map((stroke, index) =>
                   stroke.points.length > 1 ? (
                     <polyline
@@ -247,40 +238,11 @@ export function AddonToolStation() {
                   ),
                 )}
             </svg>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
-          )}
-        </div>
-        {asked > 0 && (
-          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture as it is')}>
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>{t('Picture')}</span>
-            </button>
-            {variants.map((id, index) => (
-              <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                <span className={LABEL}>{index + 1}</span>
-              </button>
-            ))}
-            {Array.from({ length: coming }, (_, place) => (
-              <div key={`coming-${place}`} className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground">
-                {variants.length + place + 1}
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={!shown}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setOriginal(true)}
-              onPointerUp={() => setOriginal(false)}
-              onPointerLeave={() => setOriginal(false)}
-              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
-            >
-              {t('Hold to see original')}</button>
-          </div>
+          </Compared>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
         <p className="text-2xs leading-snug text-muted-foreground">
           {tool.description ? t('{0} From the add-on “{1}”.', tool.description, tool.addon) : t('From the add-on “{0}”.', tool.addon)}

@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { useHistory } from '@/lib/history'
 import { api } from '@/api'
 import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
@@ -9,7 +11,6 @@ import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
-import { useHoldKey } from '@/lib/holdKey'
 
 /* Pixel art, a tool of Fix (ROADMAP 369): large pixels and few colours, no model. The server
  * makes it (pixel.rs): the preview comes back at its small size, one pixel a block, and is drawn
@@ -49,7 +50,6 @@ function Pixelating({ picture }: { picture: Picture }) {
   const [settings, setSettings] = useState<PixelSettings>(USUAL)
   const [preview, setPreview] = useState('')
   const [working, setWorking] = useState(false)
-  const [comparing, setComparing] = useState(false)
   const made = useRef('')
 
   useEffect(() => {
@@ -95,19 +95,7 @@ function Pixelating({ picture }: { picture: Picture }) {
   const change = (next: Partial<PixelSettings>) => setSettings((now) => ({ ...now, ...next }))
 
   // ---- the room and the picture drawn: the small picture drawn at the picture's size
-  const area = useRef<HTMLDivElement | null>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const element = area.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
   const drawn = small && small.width > 0 ? { width: small.width * settings.block, height: small.height * settings.block } : size
-  const scale = drawn ? fitScale(room.width, room.height, drawn.width, drawn.height) : 0
-  const shown = drawn ? { width: Math.max(1, Math.round(drawn.width * scale)), height: Math.max(1, Math.round(drawn.height * scale)) } : { width: 0, height: 0 }
-
   // ---- keep
   const canKeep = !!size && !tooSmall
   const keep = async () => {
@@ -119,10 +107,15 @@ function Pixelating({ picture }: { picture: Picture }) {
       useStore.setState({ error: said(error) })
     }
   }
+  const history = useHistory(settings, setSettings, { of: source })
   useUnkept(t('Pixel art has unsaved changes'), canKeep ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: result ? `${result.width} × ${result.height}` : sizeOf(picture),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
     keep: () => void keep(),
     canKeep,
     keepHint: t('Keep this: it takes the place of this picture in the tray'),
@@ -136,29 +129,22 @@ function Pixelating({ picture }: { picture: Picture }) {
     { value: 'grey', label: t('Greys'), hint: t('Greys from black to white') },
   ]
 
-  useHoldKey(setComparing, !!preview && !tooSmall)
+  const compare = useCompare(!!preview && !tooSmall)
+  const view = useCanvasView(tooSmall ? null : drawn, { columns: compare.columns, grab: true })
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
-        {size && shown.width > 0 ? (
-          tooSmall ? (
-            <p className="max-w-sm text-center text-sm text-muted-foreground">{t('Blocks that large leave too small a picture: take smaller blocks.')}</p>
-          ) : (
-            <div className="relative shrink-0 overflow-hidden" style={{ width: shown.width, height: shown.height }} data-pixel-shown>
-              {comparing || !preview ? (
-                // The picture as it was, at the same scale: its edge past the last whole block is cut off.
-                <img src={api.imageUrl(source, 'full')} alt={t('The picture as it was')} className="absolute left-0 top-0 max-w-none" style={{ width: size.width * scale, height: size.height * scale, imageRendering: crisp(scale) }} />
-              ) : (
-                <img src={preview} alt={t('The picture as pixel art')} className="absolute inset-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
-              )}
-              {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
-            </div>
-          )
+      <CanvasFrame view={view} size={size} compare={compare} className="cursor-grab">
+        {tooSmall ? (
+          <p className="max-w-sm text-center text-sm text-muted-foreground">{t('Blocks that large leave too small a picture: take smaller blocks.')}</p>
+        ) : size ? (
+          // The original at the same scale: its edge past the last whole block is cut off.
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={preview || null} pixelated
+            beforeBox={{ left: 0, top: 0, ...size }} alt={{ before: t('The picture as it was'), after: t('The picture as pixel art') }} />
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-        {drawn && !tooSmall && <SizeChip width={drawn.width} height={drawn.height} scale={scale} className="absolute bottom-3 right-3" />}
-      </div>
+        {working && <span role="status" className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <SliderField
           label={t('Pixel size')}
@@ -206,16 +192,6 @@ function Pixelating({ picture }: { picture: Picture }) {
               {t('{0} × {1} px', result.width, result.height)}</p>
           )}
         </section>
-        <button
-          type="button"
-          className="inline-flex h-8 items-center self-start rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
-          disabled={!preview || tooSmall}
-          title={t('Or hold the \\ key')}
-          onPointerDown={() => setComparing(true)}
-          onPointerUp={() => setComparing(false)}
-          onPointerLeave={() => setComparing(false)}
-        >
-          {t('Hold to see original')}</button>
       </aside>
     </div>
   )

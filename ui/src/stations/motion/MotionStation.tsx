@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
+import { CanvasFrame } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { useHistory } from '@/lib/history'
+import { usePictureSize } from '@/lib/pictureSize'
+import { crisp } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
@@ -248,16 +252,6 @@ function Filming({ picture }: { picture: Picture }) {
     ...(looking ? [{ value: 'eyes' as const, label: t('The eyes'), hint: t('The eyes that blink or look aside') }] : []),
   ]
   const how: Stroke['how'] = brushes.some((one) => one.value === brush.how) ? brush.how : brushes[0]?.value ?? 'flow'
-  // The space the picture is shown in, to fit it and the strokes drawn over it.
-  const stage = useRef<HTMLDivElement>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useEffect(() => {
-    const element = stage.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
   const setMotion = (changes: Partial<Motion>) =>
     setMotionState((was) => {
       const next = { ...was, ...changes }
@@ -327,9 +321,17 @@ function Filming({ picture }: { picture: Picture }) {
       setKeeping(false)
     }
   }
+  const history = useHistory({ motion, strokes }, (next) => {
+    setMotion(next.motion)
+    setStrokes(next.strokes)
+  }, { of: source })
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: size ? `${size.width} × ${size.height}` : sizeOf(picture),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo && !keeping,
+    canRedo: history.canRedo && !keeping,
     keep: () => void keep(),
     canKeep: !!film && !error && !keeping && !waiting,
     keepHint: t('Keep this video. It appears in Video; the picture stays as it is.'),
@@ -337,9 +339,13 @@ function Filming({ picture }: { picture: Picture }) {
   })
 
   const byDepth = BY_DEPTH.includes(motion.move)
-  const scale = fitScale(room.width, room.height, width, height)
-  const shown = scale ? { width: Math.round(width * scale), height: Math.round(height * scale) } : null
-  const media = film ? (
+  const compare = useCompare(!!film, { modes: ['result'] })
+  const own = usePictureSize(source) ?? { width, height }
+  const view = useCanvasView(own)
+  const { scale, shown } = view
+  const playing = film && !compare.held
+  const hint = unpainted ? t('Draw on the moving areas, following their motion.') : partless ? t('Paint over the part that moves.') : eyeless ? t('Paint over the eyes.') : undefined
+  const media = playing ? (
     <video
       key={film}
       src={film}
@@ -348,21 +354,20 @@ function Filming({ picture }: { picture: Picture }) {
       loop
       muted
       playsInline
-      className={shown ? 'h-full w-full rounded-sm object-contain' : 'max-h-full max-w-full rounded-sm object-contain'}
+      className="h-full w-full rounded-sm object-contain"
       style={{ imageRendering: crisp(scale) }}
     />
   ) : (
     <img src={api.imageUrl(source, 'full')} alt={t('The picture')}
-      className={cn(shown ? 'h-full w-full object-contain' : 'max-h-full max-w-full object-contain', !painting && 'opacity-60')} style={{ imageRendering: crisp(scale) }} />
+      draggable={false} className="h-full w-full max-w-none object-contain" style={{ imageRendering: crisp(scale) }} />
   )
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={stage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
-        <SizeChip width={width} height={height} scale={scale} className="absolute bottom-3 right-3 z-10" />
-        {shown ? (
-          <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
+      <CanvasFrame view={view} size={own} compare={compare} hint={hint}>
+        {scale > 0 && (
+          <div className="relative shrink-0" style={view.style}>
             {media}
-            {drawing && (brush.shown || waiting) && (
+            {drawing && (brush.shown || waiting) && !compare.held && (
               <StrokeLayer strokes={used} size={shown} drawing brush={{ how, width: brush.width }}
                 onStroke={(stroke) => {
                   // The kind just painted stays the brush's when more kinds are offered later.
@@ -371,24 +376,12 @@ function Filming({ picture }: { picture: Picture }) {
                 }} />
             )}
           </div>
-        ) : media}
-        {unpainted && (
-          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
-            {t('Draw on the moving areas, following their motion.')}</p>
-        )}
-        {partless && !unpainted && (
-          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
-            {t('Paint over the part that moves.')}</p>
-        )}
-        {eyeless && !unpainted && !partless && (
-          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
-            {t('Paint over the eyes.')}</p>
         )}
         {(making || keeping) && (
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
             {keeping ? t('Making the full-size video…') : t('Making the preview…')}</p>
         )}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Move')}</h3>

@@ -34,7 +34,7 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   await expect(shown).toHaveCount(0)
   await page.keyboard.up('\\')
   await expect(shown).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Hold to see original' })).toHaveAttribute('title', 'Or hold the \\ key')
+  await expect(page.getByRole('button', { name: /^Original/ })).toHaveAttribute('title', 'Hold to see the original, or hold the \\ key')
   expect(await shown.evaluate((image) => [(image as unknown as Natural).naturalWidth, (image as unknown as Natural).naturalHeight])).toEqual([64, 96])
 
   // One pixel each: the small picture's size.

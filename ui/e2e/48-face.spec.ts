@@ -40,7 +40,7 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await open(page)
   await expect(current(page)).toHaveText('Fix')
-  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Face', exact: true }).click()
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'LivePortrait', exact: true }).click()
 
   const make = panel(page).getByRole('button', { name: 'Make video' })
   await expect(make).toBeDisabled()

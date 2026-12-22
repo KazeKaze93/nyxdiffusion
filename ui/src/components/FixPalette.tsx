@@ -11,20 +11,20 @@ import { t } from '@/lib/i18n'
 
 /** Every tool of Fix: its name, a line of what it does, and its sign. */
 export const FIX_TOOLS: Record<ToolId, { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
-  anatomy: { label: t('Anatomy'), hint: t('Fingers, limbs, eyes, teeth: mark the spot and pick the tool'), icon: Hand },
-  text: { label: t('Text'), hint: t('Replace unreadable text on clothes, signs and equipment'), icon: Type },
-  repaint: { label: t('Repaint'), hint: t('Any spot: paint over it and say what should be there'), icon: Brush },
-  extend: { label: t('Extend'), hint: t('Extend the picture on any side: the model draws the new margins'), icon: Expand },
-  redraw: { label: t('Redraw'), hint: t('The whole picture again, with a new prompt: new light and colours, or a new scene'), icon: Repeat2 },
-  instruct: { label: t('Change'), hint: t('Say what to change, as to a person: "make it night", "turn her head", "a red coat". An edit model draws it'), icon: MessageSquareText },
-  light: { label: t('Relight'), hint: t('Relight the picture from any side, with any colour. An edit model can make the lighting realistic.'), icon: Sun },
-  colour: { label: t('Colour'), hint: t('A black-and-white photo coloured by a model'), icon: Palette },
-  face: { label: t('Face'), hint: t('A video in which the face follows a video of your own: expressions, eyes, mouth and head movements'), icon: ScanFace },
-  adjust: { label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model'), icon: SlidersHorizontal },
-  frame: { label: t('Frame'), hint: t('Crop, straighten, rotate and flip. Crop to fit the subject in a site\'s required shape'), icon: Crop },
-  motion: { label: t('Motion'), hint: t('A looping video from a still: the camera moves using picture depth, without a model'), icon: Clapperboard },
-  warp: { label: t('Warp'), hint: t('Pins on a cut-out part: drag them to change a pose by hand, or make a looping video from poses. No model'), icon: Spline },
-  pixel: { label: t('Pixel art'), hint: t('Large pixels and a few colours, as old games drew them. No model'), icon: Grid3x3 },
+  anatomy: { label: t('Anatomy'), hint: t('Fingers, limbs, eyes and teeth'), icon: Hand },
+  text: { label: t('Text'), hint: t('New words in place of broken lettering'), icon: Type },
+  repaint: { label: t('Inpaint'), hint: t('Redraw a painted spot by a prompt'), icon: Brush },
+  extend: { label: t('Outpaint'), hint: t('New margins on any side'), icon: Expand },
+  redraw: { label: t('img2img'), hint: t('The whole picture again, by a prompt'), icon: Repeat2 },
+  instruct: { label: t('Change'), hint: t('Say what to change in plain words'), icon: MessageSquareText },
+  light: { label: t('Relight'), hint: t('New light from any side'), icon: Sun },
+  colour: { label: t('Colorize'), hint: t('Colour for a black-and-white photo'), icon: Palette },
+  adjust: { label: t('Adjust'), hint: t('Tone, colour and sharpness'), icon: SlidersHorizontal },
+  frame: { label: t('Crop'), hint: t('Crop, straighten, rotate and flip'), icon: Crop },
+  pixel: { label: t('Pixel art'), hint: t('Large pixels and few colours'), icon: Grid3x3 },
+  motion: { label: t('Motion'), hint: t('A looping video from a still'), icon: Clapperboard },
+  warp: { label: t('Puppet warp'), hint: t('Bend a part with pins'), icon: Spline },
+  face: { label: t('LivePortrait'), hint: t('The face follows a video of yours'), icon: ScanFace },
 }
 
 /** The signs a tool of an add-on may name (nyxdiffusion/addons.py ICONS); any other: a puzzle piece. */
@@ -33,11 +33,12 @@ export const ADDON_ICONS: Record<string, ComponentType<{ className?: string }>> 
 }
 const NO_ADDONS: FixAddonTool[] = []
 
-/** The three groups of the tools (lib/layout.ts TOOL_GROUP), each with its caption. */
+/** The groups of the tools by what one comes to do (lib/layout.ts TOOL_GROUP), each with its caption. */
 export const TOOL_GROUPS: [ToolGroup, string][] = [
-  ['mend', t('Fix with a model')],
-  ['change', t('Change with a model')],
-  ['hand', t('By hand, no model')],
+  ['mend', t('Fixing')],
+  ['change', t('Transform')],
+  ['hand', t('Editing')],
+  ['move', t('Animation')],
 ]
 
 /** Below this width of the window the palette shows the signs alone, the names in tips. */
@@ -73,7 +74,7 @@ export function FixPalette() {
   const order = shown('fixTools', setup) as ToolId[]
   type Entry = { id: FixTool; label: string; hint: string; icon: ComponentType<{ className?: string }> }
   const groups: [string, Entry[]][] = TOOL_GROUPS.map(([group, caption]) => [caption, order.filter((id) => TOOL_GROUP[id] === group).map((id) => ({ id, ...FIX_TOOLS[id] }))] as [string, Entry[]])
-  // The tools the add-ons that are on bring, in a group of their own after the three.
+  // The tools the add-ons that are on bring, in a group of their own after these.
   groups.push([t('From add-ons'), addons.map((tool) => ({ id: tool.tool, label: tool.label, hint: tool.description || t('From the add-on “{0}”.', tool.addon), icon: ADDON_ICONS[tool.icon] ?? Puzzle }))])
   const filled = groups.filter(([, entries]) => entries.length > 0)
 
