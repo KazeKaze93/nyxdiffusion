@@ -1,6 +1,6 @@
 //! Reference images found on Openverse (ROADMAP 3a): openly licensed pictures searched by
 //! words, and one the user picks kept as a reference card with its attribution in the card.
-//! GET /openverse/search, POST /openverse/take.
+//! GET /openverse/search, GET /openverse/thumb, POST /openverse/take.
 //!
 //! - Openverse's terms (checked 2026-12-14): no key needed (100 requests a minute and 1000 a day
 //!   for each address), no scraping of its catalogue (only what the user searches and picks is
@@ -10,6 +10,9 @@
 //!   asked for (CC0, public domain, BY, BY-SA; Openverse's own "modification" filter lets
 //!   non-commercial ones through). The card keeps the title, creator, licence and source page,
 //!   and the page shows them under it.
+//! - The thumbnails go by way of this server: Openverse's site turns away the page's own requests
+//!   (403, found 2026-12-22) and answers an app that says its name. It has none for most pictures
+//!   of Wikimedia (424): those are asked of the picture's own site, small where the site has it.
 //! - Pictures marked mature are left out. The picture itself comes from the provider's own
 //!   site (Flickr, Wikimedia...), up to references::MAX_BYTES.
 //! - For tests, the address: NYXD_OPENVERSE.
@@ -103,8 +106,95 @@ pub async fn answer_search(query: &std::collections::HashMap<String, String>) ->
     };
     let Some(results) = found["results"].as_array() else { return Trouble::Remote(UNREADABLE.into()).answer() };
     let pictures: Vec<Value> = results.iter().filter_map(shown).collect();
+    remember(&pictures);
     let pages = found["page_count"].as_u64().unwrap_or(0).min(MOST_PAGES);
     (200, json!({"pictures": pictures, "page": page, "pages": pages, "count": found["result_count"].as_u64().unwrap_or(0)}))
+}
+
+/// The most a thumbnail may weigh; Openverse's own are 600 pixels wide.
+const THUMB_BYTES: usize = 4 * 1024 * 1024;
+
+/// What a picture's first bytes say it is: only what a page shows is passed on.
+fn kind_of(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// GET /openverse/thumb?id: the thumbnail of a found picture and its kind.
+pub async fn answer_thumb(query: &std::collections::HashMap<String, String>) -> Result<(Vec<u8>, &'static str), (u16, Value)> {
+    let id = query.get("id").map(|id| id.to_lowercase()).unwrap_or_default();
+    if !id_ok(&id) {
+        return Err((400, json!({"error": WHICH})));
+    }
+    match fetch(format!("{}/v1/images/{id}/thumb/", base()), &site(false), THUMB_BYTES).await {
+        Ok(data) => {
+            if let Some(kind) = kind_of(&data) {
+                return Ok((data, kind));
+            }
+        }
+        Err(trouble @ Trouble::Missing(_)) => return Err(trouble.answer()),
+        Err(_) => {}
+    }
+    from_its_site(&id).await.map(|data| (data, "image/jpeg")).map_err(Trouble::answer)
+}
+
+/// Where the pictures of the last searches are, by id: a thumbnail Openverse lacks is asked of
+/// the picture's site without asking Openverse about each (it counts what an address asks).
+static FOUND: std::sync::Mutex<std::collections::VecDeque<(String, String, u64)>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+const REMEMBERED: usize = 400;
+/// Few at a time: the sites count too.
+static AT_ONCE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+fn remember(pictures: &[Value]) {
+    let mut found = FOUND.lock().unwrap_or_else(|broken| broken.into_inner());
+    for one in pictures {
+        let (Some(id), Some(url)) = (one["id"].as_str(), one["url"].as_str()) else { continue };
+        let id = id.to_lowercase();
+        found.retain(|known| known.0 != id);
+        found.push_back((id, url.to_string(), one["width"].as_u64().unwrap_or(0)));
+    }
+    while found.len() > REMEMBERED {
+        found.pop_front();
+    }
+}
+
+/// The side of a thumbnail made here, and the width asked of Wikimedia (one of those it keeps).
+const SMALL: u32 = 500;
+
+/// A Wikimedia picture's small copy on its own site; any other address as it is.
+fn small_of(url: &str, width: u64) -> String {
+    let start = "https://upload.wikimedia.org/wikipedia/";
+    let parts: Vec<&str> = url.strip_prefix(start).map(|rest| rest.split(['?', '#']).next().unwrap_or(rest).split('/').collect()).unwrap_or_default();
+    match parts[..] {
+        [wiki, a, ab, name] if a != "thumb" && width > u64::from(SMALL) => {
+            let kind = if name.to_lowercase().ends_with(".svg") { ".png" } else { "" };
+            format!("{start}{wiki}/thumb/{a}/{ab}/{name}/{SMALL}px-{name}{kind}")
+        }
+        _ => url.to_string(),
+    }
+}
+
+async fn from_its_site(id: &str) -> Done<Vec<u8>> {
+    let known = FOUND.lock().unwrap_or_else(|broken| broken.into_inner()).iter().find(|one| one.0 == id).cloned();
+    let (url, width) = match known {
+        Some((_, url, width)) => (url, width),
+        None => {
+            let about = shown(&fetch_json(format!("{}/v1/images/{id}/", base())).await?).ok_or_else(|| Trouble::Remote(UNREADABLE.into()))?;
+            (about["url"].as_str().unwrap_or("").to_string(), about["width"].as_u64().unwrap_or(0))
+        }
+    };
+    let _turn = AT_ONCE.acquire().await.map_err(|_| Trouble::Remote(UNREADABLE.into()))?;
+    let bytes = fetch(small_of(&url, width), &Site { json: false, ..Site::web("The picture's site") }, references::MAX_BYTES).await?;
+    tokio::task::spawn_blocking(move || pictures::open(&bytes).map(|opened| pictures::jpeg(&pictures::thumbnail(&opened.rgb, SMALL), 85)))
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| Trouble::Remote(UNREADABLE.into()))
 }
 
 /// POST /openverse/take {"id"}: the picture kept as a reference card, its attribution with it.
@@ -151,6 +241,38 @@ async fn take(data: &Path, body: &Map<String, Value>) -> Done<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_pictures_are_passed_on() {
+        for (data, kind) in [(&b"\xFF\xD8\xFF\xE0"[..], Some("image/jpeg")), (b"\x89PNG\r\n", Some("image/png")), (b"GIF89a", Some("image/gif")),
+                             (b"RIFF\0\0\0\0WEBPVP8 ", Some("image/webp")), (b"RIFF\0\0\0\0WAVE", None), (b"<svg onload=1>", None), (b"<html>", None), (b"", None)] {
+            assert_eq!(kind_of(data), kind, "{data:?}");
+        }
+    }
+
+    #[test]
+    fn a_small_copy_of_a_wikimedia_picture() {
+        let whole = "https://upload.wikimedia.org/wikipedia/commons/7/7d/A%20b.jpg";
+        assert_eq!(small_of(whole, 2448), "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7d/A%20b.jpg/500px-A%20b.jpg");
+        assert_eq!(small_of("https://upload.wikimedia.org/wikipedia/commons/7/7d/A.SVG", 900), "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7d/A.SVG/500px-A.SVG.png");
+        assert_eq!(small_of(&format!("{whole}?utm_source=commons.wikimedia.org&utm_campaign=a/b"), 2448), small_of(whole, 2448));
+        // Small already, of unknown width, a thumbnail as it is, or on another site.
+        for (url, width) in [(whole, 500), (whole, 0), ("https://upload.wikimedia.org/wikipedia/commons/thumb/7/7d/A.jpg/500px-A.jpg", 900),
+                             ("https://upload.wikimedia.org/wikipedia/commons/A.jpg", 900), ("https://live.staticflickr.com/7/7d/1/A.jpg", 900)] {
+            assert_eq!(small_of(url, width), url);
+        }
+    }
+
+    #[test]
+    fn the_last_found_are_remembered() {
+        let one = |n: usize| json!({"id": format!("{n:08}-F870-47f7-bdec-49cd2eb5f173"), "url": format!("https://x/{n}.jpg"), "width": n});
+        remember(&(0..REMEMBERED + 5).map(one).collect::<Vec<_>>());
+        remember(&[one(REMEMBERED), json!({"id": 5})]);
+        let found = FOUND.lock().unwrap();
+        assert_eq!(found.len(), REMEMBERED);
+        assert_eq!(found.back().unwrap().0, format!("{REMEMBERED:08}-f870-47f7-bdec-49cd2eb5f173"));
+        assert!(!found.iter().any(|known| known.1 == "https://x/4.jpg"));
+    }
 
     #[test]
     fn ids_and_what_is_offered() {

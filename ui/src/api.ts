@@ -193,6 +193,8 @@ export const api = {
     fetch(`${BASE}/openverse/search?${new URLSearchParams(query)}`, { signal }).then((response) =>
       unwrap<{ pictures: OpenversePicture[]; page: number; pages: number; count: number }>(response),
     ),
+  /** A found picture's thumbnail; `attempt` above 0 asks anew. */
+  openverseThumb: (id: string, attempt = 0) => `${BASE}/openverse/thumb?id=${id}${attempt ? `&again=${attempt}` : ''}`,
   openverseTake: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/openverse/take', { id }),
   tagRefresh: () => get<TagRefresh>('/tags/refresh'),
   startTagRefresh: (most: number) => post<TagRefresh>('/tags/refresh', { most }),

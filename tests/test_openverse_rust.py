@@ -1,5 +1,5 @@
 """Reference images found on Openverse (app/server/src/openverse.rs), against a stand-in
-Openverse and a stand-in picture site: GET /openverse/search and POST /openverse/take, whose card
+Openverse and a stand-in picture site: GET /openverse/search, GET /openverse/thumb and POST /openverse/take, whose card
 is listed by GET /references with where it came from.
 
 Held: what is asked (the words quoted, twenty a page, only the licences that allow changes and
@@ -11,7 +11,9 @@ import io
 import os
 import sys
 import unittest
+import urllib.error
 import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -121,6 +123,66 @@ class OpenverseTest(CivitaiRig):
             self.assertEqual(self.ask("GET", "/openverse/search?q=sea"), said, answer)
         Stand.script[("GET", "/v1/images/")] = ok({"results": [], "page_count": 0})
         self.assertEqual(self.ask("GET", "/openverse/search?q=sea"), (200, {"pictures": [], "page": 1, "pages": 0, "count": 0}))
+
+    # ------------------------------------------------------------ the thumbnails
+
+    def thumb(self, query):
+        """(status, kind, cache, bytes) of one thumbnail."""
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/openverse/thumb%s" % (self.port, query), timeout=30) as answer:
+                return answer.status, answer.headers["Content-Type"], answer.headers["Cache-Control"], answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.headers["Content-Type"], error.headers["Cache-Control"], error.read()
+
+    def test_a_thumbnail_goes_by_way_of_the_server(self):
+        def handler(handler):
+            self.agents.append(handler.headers.get("User-Agent"))
+            # The kind the site says is not what is passed on.
+            return (200, {"Content-Type": "text/html"}, self.picture)
+        Stand.script[("GET", "/v1/images/%s/thumb/" % ID)] = handler
+        for query in ("?id=" + ID, "?id=" + ID.upper() + "&again=1"):
+            self.assertEqual(self.thumb(query), (200, "image/png", "private, max-age=86400", self.picture))
+        self.assertEqual(self.paths(), ["/v1/images/%s/thumb/" % ID] * 2)
+        self.assertEqual(self.agents, [AGENT] * 2)
+
+    def test_thumbnails_that_are_not_passed_on(self):
+        for query in ("", "?id=", "?id=x", "?id=../../secret", "?id=" + ID + "0"):
+            self.assertEqual(self.ask("GET", "/openverse/thumb" + query), (400, {"error": "Which picture? Give its Openverse id."}), query)
+        self.assertEqual(Stand.seen, [])
+        # No such picture, and one neither Openverse nor its own site gives.
+        path = ("GET", "/v1/images/%s/thumb/" % ID)
+        for answer, whole, status in (((404, {}, b""), (200, {}, self.picture), 404), ((424, {}, b""), (404, {}, b""), 404),
+                                      ((424, {}, b""), (200, {}, b"<html>"), 502), ((500, {}, b""), (500, {}, b""), 502)):
+            Stand.script[path] = answer
+            Stand.script[("GET", "/pictures/lighthouse.png")] = whole
+            got, kind, cache, data = self.thumb("?id=" + ID)
+            self.assertEqual((got, kind, cache), (status, "application/json", "no-store"), data[:200])
+
+    def test_a_thumbnail_openverse_lacks_is_made_from_the_picture(self):
+        self.picture = png(1000, 500)
+        self.script()
+        path = ("GET", "/v1/images/%s/thumb/" % ID)
+        about = "/v1/images/%s/" % ID
+        for answer in ((424, {}, {"detail": "Thumbnail unavailable from provider."}), (403, {}, b""), (429, {}, b""), (200, {}, b"<html><script>"),
+                       (200, {}, b""), (200, {}, png() + b"0" * (4 * 1024 * 1024))):
+            Stand.script[path] = answer
+            Stand.seen[:] = []
+            status, kind, cache, data = self.thumb("?id=" + ID)
+            self.assertEqual((status, kind, cache), (200, "image/jpeg", "private, max-age=86400"), data[:200])
+            self.assertEqual(Image.open(io.BytesIO(data)).size, (500, 250))
+            self.assertEqual(self.paths(), [path[1], about, "/pictures/lighthouse.png"])
+        # After a search Openverse is not asked about each.
+        self.assertEqual(self.ask("GET", "/openverse/search?q=sea")[0], 200)
+        Stand.seen[:] = []
+        self.assertEqual(self.thumb("?id=" + ID)[0], 200)
+        self.assertEqual(self.paths(), [path[1], "/pictures/lighthouse.png"])
+        # A picture whose licence does not fit is not fetched.
+        self.script(about=self.result(OTHER, license="by-nd"))
+        Stand.script[("GET", "/v1/images/%s/" % OTHER)] = ok(self.result(OTHER, license="by-nd"))
+        Stand.script[("GET", "/v1/images/%s/thumb/" % OTHER)] = (424, {}, b"")
+        Stand.seen[:] = []
+        self.assertEqual(self.thumb("?id=" + OTHER)[0], 502)
+        self.assertEqual(self.paths(), ["/v1/images/%s/thumb/" % OTHER, "/v1/images/%s/" % OTHER])
 
     # ------------------------------------------------------------ taking one
 

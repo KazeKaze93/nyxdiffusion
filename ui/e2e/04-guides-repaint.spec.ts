@@ -253,8 +253,8 @@ test('a reference picture found on Openverse is kept as a card with who made it 
   await expect(dialog).toContainText('Page 2 of 3')
   expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '2' })
 
-  await found.nth(0).getByRole('button', { name: 'Keep as a reference image' }).click()
-  await expect(found.nth(0).getByRole('button', { name: 'Kept as a reference image' })).toBeDisabled()
+  await found.nth(0).getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(found.nth(0).getByRole('button', { name: 'Added' })).toBeDisabled()
   expect(taken).toEqual([{ id: one.id }])
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
