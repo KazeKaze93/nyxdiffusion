@@ -4,7 +4,7 @@ import copy
 import math
 import random
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -116,6 +116,10 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
     letters are about as tall as the brush is wide. "flip" turns that direction round.
     A shape {"type": "erase", "points": [...], "width": w} rubs out what the shapes before
     it painted.
+    A look of its own, each part optional: "font" and "mood" (names as in Style), "ink" the
+    color of its letters, and for one painted as a bubble "body" its fill, "line" the color of
+    its outline and "line_width" how thick that is (1 by default, 0 for none). "soft" (0 to 1)
+    fades the edge of a cover or a tone, as a soft brush does.
     kind "voice": the text in a box for a speaker outside the panel; kind "narration": the
     narrator's box (pale yellow, capitals); kind "card": a form,
     its first line the header and each next line "LABEL: value". Both are drawn as large as
@@ -152,17 +156,19 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
         lines.pop()
     caption = (caption or "").replace("\r", "").strip()
     effects = [line.strip() for line in (sfx or "").replace("\r", "").split("\n") if line.strip()]
+    rgb = np.array(image.convert("RGB"))
+    height = rgb.shape[0]
+    bubbles = _in_panels(detect_bubbles(rgb, white_threshold, rtl=rtl), scene["panels"])  # also so nothing lands on them
+    info["bubbles_found"] = len(bubbles)
+    # Said without a word asked for too: the page shows what there is to type in.
+    scene["bubbles"] = [[int(v) for v in bubble.bbox()] for bubble in bubbles]  # x0, y0, x1, y1, in reading order
     if not lines and not caption and not numbers and not effects and not any(area["text"] or area["kind"] in PAINTED
                                                                                for area in areas):
         scene["empty"] = True  # nothing asked for: draw() hands the image back untouched
         return scene
     style = _with_letters(style, [] if numbers else lines, caption, effects, areas, info["warnings"])
+    _own_fonts(style, areas, info["warnings"])
     scene["style"] = dict(vars(style))
-    rgb = np.array(image.convert("RGB"))
-    height = rgb.shape[0]
-    bubbles = _in_panels(detect_bubbles(rgb, white_threshold, rtl=rtl), scene["panels"])  # also so nothing lands on them
-    info["bubbles_found"] = len(bubbles)
-    scene["bubbles"] = [[int(v) for v in bubble.bbox()] for bubble in bubbles]  # x0, y0, x1, y1, in reading order
     strict = bool(spill)
     if numbers:
         lines = [str(i + 1) for i in range(len(bubbles))]
@@ -181,7 +187,7 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
 
     plans, rest = _assign(lines, len(bubbles), fit)
     for index, ((laid_out, size, cx, cy), breaks_kept), line in plans:
-        items.append({"kind": "bubble", "bubble": index, "text": line, "lines": _plain(laid_out),
+        items.append({"kind": "bubble", "id": "bubble:%d" % index, "bubble": index, "text": line, "lines": _plain(laid_out),
                       "size": int(size), "cx": float(cx), "cy": float(cy)})
         info["font_sizes"].append(size)
         info["bubbles_filled"] += 1
@@ -217,12 +223,13 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
             items.append(_place_mark(area, mask, number))
             info["regions"] = info.get("regions", 0) + 1
         elif line is not None:
-            item = _place_along(area, line, number, style, accent)
+            item = _place_along(area, line, number, _area_style(style, area), accent)
             items.append(item)
             info["font_sizes"].append(item["size"])
             info["regions"] = info.get("regions", 0) + 1
         elif area["kind"] == "text":
-            item = _place_region(height, area, mask, number, style, palette(style, "caption", accent))
+            own = _area_style(style, area)
+            item = _place_region(height, area, mask, number, own, palette(own, "caption", accent))
             items.append(item)
             info["font_sizes"].append(item["size"])
             info["regions"] = info.get("regions", 0) + 1
@@ -269,9 +276,10 @@ def _letters_of(text, uppercase):
 
 def _region_text(areas, kind, filled=None):
     # type: (List[Dict], str, Optional[bool]) -> str
-    """The texts of the regions of one kind, one per line; filled: only those painted as a bubble (True) or not (False)."""
+    """The texts of the regions of one kind, one per line; filled: only those painted as a bubble (True) or not (False).
+    A region with a font of its own is looked at by itself, see _own_fonts."""
     return "\n".join(area["text"] for area in areas
-                     if area["kind"] == kind and (filled is None or (area["fill"] != "none") == filled))
+                     if area["kind"] == kind and not area.get("font") and (filled is None or (area["fill"] != "none") == filled))
 
 
 def _with_letters(style, lines, caption, effects, areas, warnings):
@@ -305,15 +313,59 @@ def _with_letters(style, lines, caption, effects, areas, warnings):
     return look
 
 
+def _own_fonts(style, areas, warnings):
+    # type: (Style, List[Dict], List[str]) -> None
+    """The same for regions with a font of their own: one that lacks letters gives way to the default font."""
+    for area in areas:
+        name = area.get("font")
+        missing = missing_glyphs(name, _letters_of(area["text"], style.uppercase)) if name else []
+        if not missing:
+            continue
+        shown = " ".join(missing[:SHOWN_LETTERS]) + (u" …" if len(missing) > SHOWN_LETTERS else "")
+        if name != DEFAULT_FONT and DEFAULT_FONT in list_fonts() and not missing_glyphs(DEFAULT_FONT, missing):
+            area["font"] = DEFAULT_FONT
+            warnings.append(FONT_REPLACED % (name, shown, DEFAULT_FONT, "area"))
+        else:
+            warnings.append(FONT_BOXES % (name, shown, "area"))
+
+
+def _area_style(style, area):
+    # type: (Style, Dict) -> Style
+    """The style a region's text is set in: everybody's, with the font, mood and ink the region has of its own."""
+    if not (area.get("font") or area.get("mood") or area.get("ink")):
+        return style
+    own = copy.copy(style)
+    if area.get("font"):
+        own.font = own.caption_font = own.sfx_font = area["font"]
+    if area.get("mood"):
+        own.bubble_mood = own.caption_mood = own.sfx_mood = area["mood"]
+    if area.get("ink"):
+        if own.caption_colors != "custom":
+            own.stroke_color = "auto"  # it counts with custom colors alone, and those were not asked for
+        own.bubble_colors = own.caption_colors = own.sfx_colors = "custom"
+        own.text_color = own.sfx_color = area["ink"]
+        own.text_color2 = own.sfx_color2 = "auto"
+    return own
+
+
+def _dark_body(area):
+    # type: (Dict) -> bool
+    """Is a region painted as a bubble dark, so that its text is light?"""
+    body = _optional_color(area.get("body") or "")
+    return area["fill"] in DARK_FILLS if body is None else _brightness(body) <= 128
+
+
 def draw(image, scene):
     # type: (Image.Image, Dict) -> Image.Image
-    """Draw a scene made by arrange() onto the image it was made for."""
+    """Draw a scene made by arrange() onto the image it was made for. scene["hidden"]: the ids of
+    items to leave out; everything else stays where it was placed with them."""
     if scene.get("empty"):
         return image
     style = Style()
     for key, value in scene["style"].items():
         setattr(style, key, value)
-    items = scene["items"]
+    hidden = set(scene.get("hidden") or [])
+    items = [item for item in scene["items"] if item.get("id") not in hidden]
     rgb = np.array(image.convert("RGB"))
     height, width = rgb.shape[:2]
     panels = scene.get("panels") or []
@@ -342,10 +394,12 @@ def draw(image, scene):
         before = out
         if item["kind"] == "region":
             if item["region"] < len(masks):
-                out = _draw_region(out, item, masks[item["region"]], style, accent)
+                area = areas[item["region"]]
+                out = _draw_region(out, item, masks[item["region"]], _area_style(style, area), accent, area)
         elif item["kind"] == "path":
             if item["region"] < len(masks):
-                out = _draw_along(out, item, masks[item["region"]], style, accent)
+                area = areas[item["region"]]
+                out = _draw_along(out, item, masks[item["region"]], _area_style(style, area), accent, area)
         elif item["kind"] == "box":
             out = _draw_box(out, item)
         elif item["kind"] == "mark":
@@ -357,7 +411,8 @@ def draw(image, scene):
             out = _draw_balloon(out, item, style, palette(style, "caption", accent), precious)
             _reserve(taken, item["box"])
         elif item["kind"] == "sfx":
-            out = _draw_sfx(out, item, static, taken, style, palette(style, "sfx", accent), width, height)
+            own = next((_area_style(style, area) for area in areas if area["id"] == item.get("region")), style)
+            out = _draw_sfx(out, item, static, taken, own, palette(own, "sfx", accent), width, height)
             _reserve(taken, item["room"])
         if panels and out is not before:
             out = _clipped(before, out, panels, _item_middle(item, masks, areas))
@@ -379,6 +434,8 @@ REGION_KINDS = ("text", "sfx", "keepout", "censor", "mark", "tone", "lines", "fr
 BOXES = ("voice", "card", "narration")  # regions drawn as a box of the page composer: an off-screen speaker, a form, narration
 PANEL_INSET = 0.012        # of the page height: a band inside each panel that automatic placement keeps off
 PAINTED = ("censor", "tone", "lines", "frame")  # regions that are painted on the art, under the lettering
+SOFT_KINDS = ("censor", "tone")                 # painted regions whose edge may fade
+SOFT_REACH = 0.25                               # of the region's shorter side: how far the softest edge fades
 TEXTLESS = ("keepout",) + PAINTED               # regions that carry no text
 INKED = ("mark", "tone", "lines", "frame")      # regions that may have a color of their own
 CENSOR_LOOKS = ("bar", "white", "mosaic", "blur", "ghost")  # the first is the default
@@ -479,6 +536,19 @@ def _lay_region(image, area, mask, seed):
     return Image.alpha_composite(image.convert("RGBA"), layer).convert("RGB")
 
 
+def _faded(mask, soft):
+    # type: (np.ndarray, float) -> Image.Image
+    """A mask whose edge fades inward: solid in its middle, clear at its outline."""
+    if mask.all():
+        return Image.new("L", (mask.shape[1], mask.shape[0]), 255)  # the whole image: there is no edge to fade
+    ys, xs = np.nonzero(mask)
+    side = min(xs.max() - xs.min() + 1, ys.max() - ys.min() + 1)
+    reach = max(1.0, SOFT_REACH * side * soft)
+    # Room around, so that the edge of the image is no edge of the area.
+    inside = ndi.distance_transform_edt(np.pad(mask, 1, mode="edge"))[1:-1, 1:-1]
+    return Image.fromarray((np.clip(inside / (2.0 * reach), 0.0, 1.0) * 255).astype(np.uint8), "L")
+
+
 def _paint_areas(image, areas, seed, panels=None):
     # type: (Image.Image, List[Dict], int, Optional[List]) -> Image.Image
     """The image with every painted region (censor, tone, lines, frame) laid on it, in the order
@@ -490,6 +560,8 @@ def _paint_areas(image, areas, seed, panels=None):
     for number, (area, mask) in enumerate(zip(shown, _region_masks(shown, out.width, out.height))):
         if mask.any():
             laid = _lay_region(out, area, mask, seed + number)
+            if area.get("soft"):
+                laid = Image.composite(laid, out, _faded(mask, area["soft"]))
             out = _clipped(out, laid, panels, _mask_middle(mask)) if panels else laid
     return out
 
@@ -706,6 +778,7 @@ def _regions(regions):
                       "flip": region.get("flip") is True,
                       "look": _look_of(kind, region.get("look")),
                       "color": region.get("color") if kind in INKED and HEX_COLOR.match(str(region.get("color"))) else ""})
+        clean[-1].update(_own_look(region, kind, clean[-1]["fill"] != "none", number_of))
         box = (region.get("template") or {}).get("box") if isinstance(region.get("template"), dict) else None
         if isinstance(box, list) and len(box) == 4 and all(_is_number(v) for v in box):
             # A bubble made from a template: its body's middle says which panel it is in, not its tail.
@@ -713,6 +786,23 @@ def _regions(regions):
         if len(clean) >= 40:
             break
     return clean
+
+
+def _own_look(region, kind, filled, number_of):
+    # type: (Dict, str, bool, Callable) -> Dict
+    """What a region has of its own look, only the parts that count for its kind; see arrange()."""
+    def color(key):
+        return region.get(key) if HEX_COLOR.match(str(region.get(key))) else ""
+
+    own = {}  # type: Dict
+    if kind in ("text", "sfx"):
+        own = {"font": region.get("font") if region.get("font") in list_fonts() else "",
+               "mood": region.get("mood") if region.get("mood") in MOODS else "", "ink": color("ink")}
+    if filled:
+        own.update({"body": color("body"), "line": color("line"), "line_width": number_of("line_width", 0.0, 6.0, None)})
+    if kind in SOFT_KINDS:
+        own["soft"] = number_of("soft", 0.0, 1.0, 0.0)
+    return dict((key, value) for key, value in own.items() if value not in ("", None) and (key != "soft" or value))
 
 
 def _region_masks(areas, width, height, static=None, precious=None):
@@ -868,14 +958,14 @@ def _place_along(area, line, number, style, accent):
             "path": [[round(float(x), 2), round(float(y), 2)] for x, y in points]}
 
 
-def _draw_along(image, item, mask, style, accent):
+def _draw_along(image, item, mask, style, accent, area):
     """Draw a text bent along its stroke: the straight text is cut into thin slices and
     each slice is set on the line, turned the way the line runs there."""
     size, voice_name = item["size"], item["voice"]
     if voice_name == "bubble":
-        image = _paint_area(image, mask, item["fill"], style, size)
+        image = _paint_area(image, mask, item["fill"], style, size, area)
         pal = palette(style, "bubble", accent)
-        dark = item["fill"] in DARK_FILLS
+        dark = _dark_body(area)
         plain = (255, 255, 255) if dark else (0, 0, 0)
         ink = (pal["fill"] if dark else pal["ink"]) if pal else _own_color(style, "bubble", style.text_color, plain)
         paint = _fill_paint(style, ink, size, not dark, _own_second(style, "bubble", style.text_color2))
@@ -920,20 +1010,31 @@ def _draw_along(image, item, mask, style, accent):
     return Image.alpha_composite(image.convert("RGBA"), bent)
 
 
-def _paint_area(image, mask, fill, style=None, size=0):
+def _paint_area(image, mask, fill, style=None, size=0, area=None):
     """Paint a region as a bubble: a body with an outline around it. fill: "light", "dark" (a
     light outline), "black", "gray" or "blue" (an outline of the body's own color, so none
     shows), or "soft" (a blurred, half-clear patch with no outline). With style.bubble_glow,
-    a glow round the bubble first, reaching out in proportion to the text size."""
+    a glow round the bubble first, reaching out in proportion to the text size. area: the region,
+    for a fill and an outline of its own."""
+    area = area or {}
     if fill == "soft":
         patch = Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(max(3.0, SOFT_AREA_BLUR * image.height)))
-        return Image.alpha_composite(image.convert("RGBA"), _solid(SOFT_BODY, patch.point(lambda v: int(v * SOFT_AREA_ALPHA))))
+        return Image.alpha_composite(image.convert("RGBA"), _solid(parse_color(area.get("body"), SOFT_BODY), patch.point(lambda v: int(v * SOFT_AREA_ALPHA))))
     if fill in FLAT_THEMES:
         body, line = THEME_BODIES[fill], THEME_BODIES[fill]
     else:
         body, line = ((14, 14, 18), (245, 245, 245)) if fill == "dark" else ((250, 250, 250), (15, 15, 15))
     wide = max(2, int(round(0.004 * image.height)))
-    edge = Image.fromarray((ndi.binary_dilation(mask, iterations=wide) * 255).astype(np.uint8))
+    thick = area.get("line_width")
+    if thick is not None:
+        wide = int(round(wide * thick))
+    if area.get("body"):
+        body = parse_color(area["body"], body)
+        if fill in FLAT_THEMES:
+            line = body  # these have no outline of their own: none shows on another fill either
+    line = parse_color(area.get("line"), line)
+    # binary_dilation takes 0 for "until nothing changes": no outline is the mask itself.
+    edge = Image.fromarray(((ndi.binary_dilation(mask, iterations=wide) if wide > 0 else mask) * 255).astype(np.uint8))
     if style is not None and style.bubble_glow > 0:
         auto = body if fill in ("gray", "blue") else (255, 255, 255)
         reach = max(2.0, GLOW_REACH * max(size, MARK_FLOOR) * style.bubble_glow)
@@ -946,7 +1047,7 @@ def _paint_area(image, mask, fill, style=None, size=0):
     return Image.alpha_composite(image.convert("RGBA"), painted)
 
 
-def _draw_region(image, item, mask, style, accent):
+def _draw_region(image, item, mask, style, accent, area):
     size = item["size"]
     if item["fill"] == "none":
         pal = palette(style, "caption", accent)
@@ -954,8 +1055,8 @@ def _draw_region(image, item, mask, style, accent):
         look.rotation = item.get("rotation", look.rotation)
         paint = _paint(style, "caption", pal, size, look.font)
         return paste_centered(image, render_block(_lines(item), size, look, paint), item["cx"], item["cy"])
-    dark = item["fill"] in DARK_FILLS
-    image = _paint_area(image, mask, item["fill"], style, size)
+    dark = _dark_body(area)
+    image = _paint_area(image, mask, item["fill"], style, size, area)
     pal = palette(style, "bubble", accent)
     plain = (255, 255, 255) if dark else (0, 0, 0)
     ink = (pal["fill"] if dark else pal["ink"]) if pal else _own_color(style, "bubble", style.text_color, plain)
