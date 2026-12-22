@@ -247,6 +247,26 @@ test('section 12: model files still being read for their hash are counted under 
   await expect(line).toHaveCount(0)
 })
 
+test('a language model on Hugging Face: said plainly, no place guessed for its files', async ({ page }) => {
+  await civitai(page, [])
+  await page.route('**/nyxdiffusion/hf/search?*', (route: Route) =>
+    route.fulfill({ json: { models: [{ id: 'maker/chat', downloads: 9, likes: 1, pipeline: 'text-generation', tags: ['gguf'], gated: false, updated: '' }], next: null } }))
+  await page.route('**/nyxdiffusion/hf/model?*', (route: Route) =>
+    route.fulfill({
+      json: {
+        id: 'maker/chat', rev: 'a'.repeat(40), gated: false, pipeline: 'text-generation', language: true, tags: ['gguf'], license: 'mit', downloads: 9, likes: 1, token: false,
+        files: [{ path: 'chat-Q4.gguf', size: 2048, sha256: '', kind: '', split: false }],
+      },
+    }))
+  await open(page)
+  await goTo(page, 'Civitai')
+  await page.getByRole('group', { name: 'Source' }).getByRole('button', { name: 'Hugging Face' }).click()
+  await page.getByRole('option', { name: /maker\/chat/ }).click()
+  const side = page.getByRole('complementary', { name: 'The model on Hugging Face' })
+  await expect(side.getByRole('note')).toContainText('This is a language model: it writes text, not pictures')
+  await expect(side.getByRole('button', { name: 'Download' })).toBeDisabled()
+})
+
 test('section 3a: Hugging Face beside Civitai: its search, a model’s files, where each goes, a download', async ({ page }) => {
   await civitai(page, [])
   const searched: URLSearchParams[] = []

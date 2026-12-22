@@ -259,6 +259,11 @@ function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
           )}
         </p>
       )}
+      {model.language && (
+        <p role="note" className="text-xs leading-snug">
+          {t('This is a language model: it writes text, not pictures, and NyxDiffusion does not run it. Download a file only if an image model names it as its text encoder.')}
+        </p>
+      )}
       <div className={LINE} />
       {model.files.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t('No model files in it.')}</p>

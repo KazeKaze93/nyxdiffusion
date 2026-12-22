@@ -4,6 +4,7 @@ import { Clapperboard, Upload } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Field, Select, SliderField, SwitchField } from '@/components/ui/controls'
+import { KitStation, useFaceMissing } from '@/components/KitInstall'
 import { SizeChip } from '@/components/ui/size-chip'
 import { jobLine } from '@/components/Shell'
 import { crisp, fitScale } from '@/lib/fit'
@@ -34,18 +35,15 @@ function Refusal({ picture, words }: { picture: Picture | undefined; words: stri
 export function FaceStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
-  const [missing, setMissing] = useState<string | null>(null)
-  useEffect(() => {
-    let live = true
-    api.portraitState().then((state) => live && setMissing(state.missing), (error) => live && setMissing(said(error)))
-    return () => {
-      live = false
-    }
-  }, [])
+  const missing = useFaceMissing()
+  const ready = useStore((state) => state.kits?.find((kit) => kit.id === 'face')?.ready)
   if (!fixing || !picture) return <Refusal picture={picture} words={t('Pick a picture and send it here from the tray.')} />
   if (picture.params.page) return <Refusal picture={picture} words={COMIC_PAGE} />
   if (missing === null) return <Refusal picture={picture} words={t('Opening the picture…')} />
-  if (missing) return <Refusal picture={picture} words={missing} />
+  if (missing) {
+    // Every file is here and it still cannot run: then its own words say why.
+    return ready ? <Refusal picture={picture} words={missing} /> : <KitStation id="face" picture={picture} />
+  }
   return <Moving key={`${picture.id}|${picture.final || picture.id}`} picture={picture} />
 }
 

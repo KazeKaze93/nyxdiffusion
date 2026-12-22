@@ -165,7 +165,8 @@ interface State {
   matchFonts: (key: string) => Promise<void>
   setSearch: (search: Search) => Promise<void>
   setReadOld: (readOld: boolean) => void
-  downloadModels: (choice: 'light' | 'full') => Promise<void>
+  /** A detector was installed (KitInstall): it is used from now on. */
+  detectorCame: () => Promise<void>
   applyPreset: (name: string) => void
   savePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
@@ -674,17 +675,9 @@ export const useStore = create<State>((set, get) => {
       void api.saveSettings({ look, model, reach, showFound, search, readOld }).catch(() => undefined)
     },
 
-    downloadModels: async (choice) => {
+    detectorCame: async () => {
       try {
-        let state = await api.models('download', choice)
-        set({ models: state, status: { text: t('Fetching the detector’s models…'), tone: 'info' } })
-        while (state.download.running) {
-          await new Promise((done) => window.setTimeout(done, 700))
-          state = await api.models('status')
-          set({ models: state })
-        }
-        if (state.download.error) throw new Error(t('The download failed: {0}', state.download.error))
-        set({ status: { text: t('The detector is installed. Find text with it now.'), tone: 'success' } })
+        set({ models: await api.models('status'), status: { text: t('The detector is installed. Find text with it now.'), tone: 'success' } })
         if (get().session) await get().findAgain()
       } catch (error) {
         fail(error)

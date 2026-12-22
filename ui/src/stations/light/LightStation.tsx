@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { FittedPicture } from '@/components/FittedPicture'
 import { api } from '@/api'
+import { KitInstall } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Field, Select, SliderField } from '@/components/ui/controls'
@@ -491,9 +492,7 @@ export function LightStation() {
           ) : models.length === 1 ? (
             <p className="text-2xs text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
           ) : (
-            <p role="note" className="text-xs leading-snug text-muted-foreground">
-              {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
-            </p>
+            <KitInstall id="edit" />
           )}
           {byBackground && (
             <Field label={t('Background')} hint={t('This IC-Light places the person on a tray picture and matches its lighting. The dial and painted light are not used.')}>

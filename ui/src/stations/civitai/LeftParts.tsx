@@ -22,6 +22,7 @@ const LISTED = ['checkpoints', 'loras', 'embeddings']
 const folderOf = (job: CivitaiDownload) => {
   if (job.kind === 'fonts') return `${t('Fonts')}/${job.name}/`
   if (job.kind === 'hdris') return 'HDRI/'
+  if (job.kind === 'kit') return `${job.folder.replace(/\\/g, '/').split('/').at(-1)}/`
   if (!LISTED.includes(job.kind)) return `${HUB_KIND_WORDS[job.kind]}/`
   const parts = job.folder.replace(/\\/g, '/').split('/')
   // The kind's folder and what is under it, as the shelf calls them.
@@ -39,7 +40,8 @@ export function DownloadsPart() {
   const again = async (job: CivitaiDownload) => {
     try {
       cleared.add(job.id)
-      if (job.kind === 'fonts') await api.fetchFont(String(job.model))
+      if (job.kind === 'kit') await api.installKit(job.kit!)
+      else if (job.kind === 'fonts') await api.fetchFont(String(job.model))
       else if (job.kind === 'hdris') await api.fetchHdri(String(job.model), job.remote ?? '1k')
       else if (job.source === 'huggingface') await api.hfDownload(String(job.model), job.remote ?? '', job.kind)
       else await api.civitaiDownload(job.version ?? 0, 0, '')

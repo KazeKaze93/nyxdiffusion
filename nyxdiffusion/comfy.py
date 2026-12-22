@@ -1449,6 +1449,25 @@ class ComfyHost(Host):
                 found[kind] = []
         return found
 
+    def kit_folders(self):
+        """ComfyUI's own folders of each kind, or where it would look for one it does not list."""
+        from .host import KIT_KINDS
+        try:
+            import folder_paths
+        except ImportError:
+            return {}
+        own = {"ultralytics_bbox": os.path.join("ultralytics", "bbox")}
+        found = {}
+        for kind in KIT_KINDS:
+            try:
+                found[kind] = [folder for folder in folder_paths.get_folder_paths(kind) if folder]
+            except Exception:
+                found[kind] = []
+            base = getattr(folder_paths, "models_dir", "")
+            if not found[kind] and base:
+                found[kind] = [os.path.join(base, own.get(kind, kind))]
+        return found
+
     def samplers(self):
         try:
             import comfy.samplers

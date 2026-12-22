@@ -15,6 +15,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 # The parts a model loaded in parts is made of, by the host's folder for each.
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
+# The host's kinds of folder the optional tools' models go to (kit_folders).
+KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model")
 
 
 def inpaint_controlnet(names):
@@ -66,6 +68,14 @@ class Host(object):
         # type: () -> Dict[str, List[str]]
         """Where the parts of a model loaded in parts are kept, for downloads into them:
         {"diffusion_models": [folder, ...], "text_encoders": [...], "vae": [...]}."""
+        return {}
+
+    def kit_folders(self):
+        # type: () -> Dict[str, List[str]]
+        """Where the host reads the models of the optional tools from (the server's kits.rs), those
+        that are kinds of folder of its own: {"colorization": [folder, ...], "liveportrait": [...],
+        "ultralytics_bbox": [...], "background_removal": [...], "controlnet": [...], ...}. A folder
+        need not be there yet."""
         return {}
 
     def make_room(self, size):
@@ -611,6 +621,11 @@ class FakeHost(Host):
         if not self.models_folder:
             return {}
         return dict((kind, [os.path.join(self.models_folder, kind)]) for kind in PART_KINDS)
+
+    def kit_folders(self):
+        if not self.models_folder:
+            return {}
+        return dict((kind, [os.path.join(self.models_folder, kind)]) for kind in KIT_KINDS)
 
     def samplers(self):
         return ["Euler a", "Euler"]

@@ -115,7 +115,7 @@ export function LibraryView() {
       <div role="search" aria-label={t('Search the library')} className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
         <div className="relative w-[260px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-          <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('In the prompt or the negative prompt')} aria-label={t('Prompt')} className="pl-8" />
+          <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('Prompt or negative prompt')} aria-label={t('Prompt')} className="pl-8" />
         </div>
         <FilterChip
           name={t('Checkpoint')}

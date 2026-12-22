@@ -5,11 +5,11 @@ Optional. Without the model files everything works as before, with the search by
 heavy, faint and hand-written lettering, and the old letters are read, as a start for the
 new text. Both hosts already ship onnxruntime and OpenCV: nothing is installed.
 
-The models (Apache-2.0) are downloaded by the editor's button into the host's models folder.
+The models (Apache-2.0) are installed by the server into the folder set_model_dir names
+(app/server/src/kits.json, the sets text-light and text-full).
 """
 import os
 import threading
-import urllib.request
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
@@ -17,16 +17,12 @@ import numpy as np
 
 from .core import Selection, _looks_like_text, _selection
 
-# name: (file, address, size in bytes)
+# name: (file, size in bytes)
 MODELS = {
-    "det-light": ("det_v4_mobile.onnx",
-                  "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_infer.onnx", 4745517),
-    "det-full": ("det_v5.onnx", "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/detection/v5/det.onnx",
-                 88030804),
-    "rec": ("rec_en_v5.onnx", "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx",
-            7830888),
-    "dict": ("rec_en_v5_dict.txt",
-             "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/dict.txt", 1416),
+    "det-light": ("det_v4_mobile.onnx", 4745517),
+    "det-full": ("det_v5.onnx", 88030804),
+    "rec": ("rec_en_v5.onnx", 7830888),
+    "dict": ("rec_en_v5_dict.txt", 1416),
 }
 # What each choice of the editor needs.
 NEEDS = {"light": ("det-light", "rec", "dict"), "full": ("det-full", "rec", "dict")}
@@ -51,7 +47,7 @@ def path_of(name):
 
 def present(name):
     path = path_of(name)
-    return os.path.isfile(path) and os.path.getsize(path) == MODELS[name][2]
+    return os.path.isfile(path) and os.path.getsize(path) == MODELS[name][1]
 
 
 def ready(choice):
@@ -77,60 +73,6 @@ def _session(name):
             options.log_severity_level = 3
             _sessions[name] = ort.InferenceSession(path_of(name), sess_options=options, providers=wanted)
         return _sessions[name]
-
-
-# ---------------------------------------------------------------- downloading
-
-DOWNLOAD = {"running": False, "done": 0, "total": 0, "current": "", "error": ""}
-
-
-def download(choice):
-    """Fetch the files a choice needs that are not here yet, one after the other, in a thread
-    of its own. Each goes to a .part file first and keeps its name only when complete."""
-    names = [name for name in NEEDS.get(choice, ()) if not present(name)]
-    with _lock:
-        if DOWNLOAD["running"]:
-            return dict(DOWNLOAD)
-        DOWNLOAD.update({"running": True, "done": 0, "total": sum(MODELS[n][2] for n in names), "current": "",
-                         "error": ""})
-
-    def run():
-        try:
-            os.makedirs(_model_dir, exist_ok=True)
-            for name in names:
-                file, address, size = MODELS[name]
-                with _lock:
-                    DOWNLOAD["current"] = file
-                part = path_of(name) + ".part"
-                request = urllib.request.Request(address, headers={"User-Agent": "sd-text-fix"})
-                with urllib.request.urlopen(request, timeout=60) as response, open(part, "wb") as handle:
-                    while True:
-                        chunk = response.read(1 << 16)
-                        if not chunk:
-                            break
-                        handle.write(chunk)
-                        with _lock:
-                            DOWNLOAD["done"] += len(chunk)
-                if os.path.getsize(part) != size:
-                    os.remove(part)
-                    raise IOError("%s came in at a different size than expected" % file)
-                os.replace(part, path_of(name))
-        except Exception as error:
-            with _lock:
-                DOWNLOAD["error"] = str(error)
-        finally:
-            with _lock:
-                DOWNLOAD["running"] = False
-                DOWNLOAD["current"] = ""
-
-    threading.Thread(target=run, name="text_fix_models", daemon=True).start()
-    with _lock:
-        return dict(DOWNLOAD)
-
-
-def download_state():
-    with _lock:
-        return dict(DOWNLOAD)
 
 
 # ---------------------------------------------------------------- detection (DBNet)
