@@ -5095,6 +5095,9 @@
   "The starting checkpoint, the same with the extracted LoRA, and the trained one": "起始模型、加上提取的 LoRA 后的模型，以及训练后的模型",
   "These checkpoints are of different kinds ({0}): their weights do not fit each other.": "这些模型属于不同类型（{0}）：它们的权重互不匹配。",
   "With the LoRAs": "使用 LoRA",
-  "With the prompt and settings of Generate; nothing is saved.": "使用生成页的提示词和设置；不会保存文件。"
+  "With the prompt and settings of Generate; nothing is saved.": "使用生成页的提示词和设置；不会保存文件。",
+  "by {0}": "作者：{0}",
+  "Not checked yet": "尚未检查",
+  "Newer versions of your models will be listed here.": "您的模型的新版本将在此列出。"
  }
 }
