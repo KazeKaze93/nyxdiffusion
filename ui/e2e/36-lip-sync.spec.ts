@@ -10,8 +10,6 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await makeSheet(request, 'a calm face', 1)
   const picture = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seed = String(tray.find((one: { id: string }) => one.id === picture).params.seed)
   const asked = await request.post('/nyxdiffusion/audio', {
     data: { prompt: 'a soft hum', model: 'fake-sounds.safetensors', count: 1, seed: 41, seconds: 2 },
   })
@@ -46,7 +44,7 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await expect(form.getByText('Duration', { exact: true })).toHaveCount(0)
   await expect(form.getByText(/The picture speaks or sings in the voice/)).toBeVisible()
   await expect(make).toBeDisabled()
-  await putFrame(page, 'The picture that speaks', seed)
+  await putFrame(page, 'The picture that speaks', picture)
   await expect(make).toBeEnabled()
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')

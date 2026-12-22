@@ -12,7 +12,6 @@ const note = (page: Page) => page.getByRole('note', { name: 'What will be made' 
 const asked = (page: Page) => page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
 
 let ids: string[] = []
-let seeds: string[] = []
 
 async function station(page: Page) {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
@@ -33,12 +32,10 @@ test('the frames say what will be made; swapped, dropped on, taken out', async (
   await makeSheet(request, 'two lanterns', 2)
   ids = (await sheets(request))[0].pictures.map((picture) => picture.id)
   for (const id of ids) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  seeds = ids.map((id) => String(tray.find((one: { id: string }) => one.id === id).params.seed))
   await station(page)
   await expect(note(page)).toContainText(/^Text to video · \d+ × \d+ · \d+\.\d s · 24 FPS · with sound$/)
   await expect(page.getByRole('button', { name: 'Swap the first and the last frame' })).toHaveCount(0)
-  await putFrame(page, 'First frame', seeds[0])
+  await putFrame(page, 'First frame', ids[0])
   await expect(note(page)).toContainText('Image to video')
   // The only frame swapped over: the video ends on it.
   await page.getByRole('button', { name: 'Swap the first and the last frame' }).click()
@@ -69,7 +66,7 @@ test('a picture is chosen from the whole library too, by its words', async ({ pa
 
 test('which part of a picture of another shape is kept is chosen here and sent', async ({ page, request }) => {
   await station(page)
-  await putFrame(page, 'First frame', seeds[0])
+  await putFrame(page, 'First frame', ids[0])
   const picture = frameSlot(page, 'First frame').locator('img')
   await expect(picture).toHaveCSS('object-position', '50% 50%')
   // An upright picture in a wide video: up and down only.
