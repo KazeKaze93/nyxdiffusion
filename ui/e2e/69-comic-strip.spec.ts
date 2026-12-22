@@ -1,0 +1,275 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { goTo, makeSheet, open, sheets } from './helpers'
+
+// The comic page of Letter: the strip of a comic's pages, the pictures for its panels, the
+// layouts, and what can be exported. The pages are the real ones, built and saved by the server.
+const strip = (page: Page) => page.getByRole('region', { name: 'Pages of the comic' })
+const tiles = (page: Page) => strip(page).getByRole('button', { name: /^Page \d+/ })
+const tile = (page: Page, number: number) => strip(page).getByRole('button', { name: new RegExp(`^Page ${number}(,|$)`) })
+const filled = (page: Page) => page.getByRole('group', { name: /^Panel \d+: / })
+const empty = (page: Page) => page.getByRole('group', { name: /^Panel \d+ is empty/ })
+const thumbs = (page: Page) => page.locator('footer').getByRole('button', { name: /^Seed \d+/ })
+const layout = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Layouts' }).getByRole('radio', { name, exact: true })
+
+/** Letter on a comic page of its own, in a comic of this name with nothing in it yet. */
+async function comic(page: Page, name: string, pictures = 3) {
+  await makeSheet(page.request, `for ${name}`, pictures)
+  const [sheet] = await sheets(page.request)
+  for (const { id } of sheet.pictures) expect((await page.request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await open(page)
+  await thumbs(page).first().hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect(empty(page)).toHaveCount(2)
+  await choose(page, name)
+  return sheet.pictures.map((picture: { id: string }) => picture.id)
+}
+
+async function choose(page: Page, name: string) {
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await page.getByRole('textbox', { name: 'Name of a new comic' }).fill(name)
+  await page.getByRole('menu', { name: 'Comics' }).getByRole('button', { name: 'New', exact: true }).click()
+  await expect(strip(page).getByRole('button', { name: `Comic: ${name.replaceAll(' ', '_')}` })).toBeVisible()
+}
+
+/** A picture of the open tab into the next empty panel. */
+async function put(page: Page, index: number) {
+  const before = await filled(page).count()
+  await page.locator('#cl-pictures-body').getByRole('button', { name: /^seed / }).nth(index).click()
+  await expect(filled(page)).toHaveCount(before + 1)
+}
+
+async function act(page: Page, number: number, what: string) {
+  await tile(page, number).hover()
+  await strip(page).getByRole('button', { name: `What to do with page ${number}` }).click()
+  await page.getByRole('menuitem', { name: what, exact: true }).click()
+}
+
+const saved = async (page: Page, project: string) =>
+  ((await (await page.request.get('/nyxdiffusion/letter/page/saved')).json()) as { pages: { project: string; number: number }[] }).pages
+    .filter((entry) => entry.project === project)
+    .map((entry) => entry.number)
+    .sort((a, b) => a - b)
+
+test('the strip: pages added, opened, copied, moved, deleted and brought back, nothing lost between them', async ({ page }) => {
+  await comic(page, 'Strip')
+  // Not in the comic until it is added.
+  await expect(tiles(page)).toHaveCount(0)
+  await put(page, 0)
+  expect(await saved(page, 'Strip')).toEqual([])
+  await strip(page).getByRole('button', { name: 'Add this page to the comic' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+
+  // A new page is empty and saved at once; the first is as it was, and what is changed on it is
+  // saved by going away: its cut, a text, the words of all texts.
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(empty(page)).toHaveCount(2)
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(1)
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await layout(page, 'Three rows').click()
+  await expect(empty(page)).toHaveCount(2)
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await page.keyboard.press('v')
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await page.getByRole('textbox', { name: 'Caption' }).fill('Meanwhile')
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(empty(page)).toHaveCount(2)
+  await expect(filled(page)).toHaveCount(0)
+  await page.keyboard.press('v')
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption' })).toHaveValue('')
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(1)
+  await expect(empty(page)).toHaveCount(2)
+  await page.keyboard.press('v')
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption' })).toHaveValue('Meanwhile')
+
+  // A copy stands after its page and is open; the empty page is the third now.
+  await act(page, 1, 'Duplicate')
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(1)
+
+  // Moved: the open page keeps being the open one, in its new place.
+  await act(page, 2, 'Move right')
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await tile(page, 3).dragTo(tile(page, 1), { targetPosition: { x: 4, y: 30 } })
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(1)
+  await tile(page, 3).click()
+  await expect(filled(page)).toHaveCount(0)
+
+  // Deleted while open: its neighbour opens. Brought back, it is where it was.
+  await act(page, 3, 'Delete')
+  await expect(tiles(page)).toHaveCount(2)
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(1)
+  expect(await saved(page, 'Strip')).toEqual([1, 2])
+  await strip(page).getByRole('button', { name: 'Bring the page back' }).click()
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(0)
+  await expect(strip(page).getByRole('button', { name: 'Bring the page back' })).toHaveCount(0)
+
+  // Undo goes back to the page that was open, and it is still that page of the comic.
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(1)
+  await page.locator('header').getByRole('button', { name: 'Undo' }).click()
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(0)
+  expect(await saved(page, 'Strip')).toEqual([1, 2, 3])
+})
+
+test('the panels: an empty one asks for a picture; from the tray, the library, a file; the layouts by their panels', async ({ page }) => {
+  const ids = await comic(page, 'Panels', 2)
+  // No grey box: the words stand on the page's own colour.
+  await expect(empty(page).first()).toContainText('+ Add image')
+  await expect(empty(page).first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(empty(page).first().locator('> div').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(empty(page).first().locator('> div').first()).toHaveCSS('color', 'rgb(0, 0, 0)')
+
+  // Dragged from the row of the tray at the bottom of the page.
+  await thumbs(page).first().dragTo(empty(page).nth(1))
+  await expect(page.getByRole('group', { name: /^Panel 2: seed / })).toBeVisible()
+  await expect(page.getByLabel('In panel 2')).toHaveCount(1)
+
+  // The library, by the words of the prompt.
+  await page.getByRole('tab', { name: 'Library' }).click()
+  const found = page.locator('#cl-pictures-body').getByRole('button', { name: /^seed / })
+  await page.getByRole('searchbox', { name: 'Search the library' }).fill('for Panels')
+  await expect(found).toHaveCount(ids.length)
+  await page.getByRole('searchbox', { name: 'Search the library' }).fill('no such words anywhere')
+  await expect(page.getByText('Nothing in the library has these words.')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search the library' }).fill('for Panels')
+  await empty(page).getByRole('button', { name: '+ Add image' }).click()
+  await found.first().click()
+  await expect(filled(page)).toHaveCount(2)
+
+  // The layouts of one number of panels; the one in use is marked, and pictures stay.
+  await expect(layout(page, 'Two rows')).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('tab', { name: '5+' }).click()
+  await expect(layout(page, 'Two rows')).toHaveCount(0)
+  await layout(page, 'Three rows of two').click()
+  await expect(layout(page, 'Three rows of two')).toHaveAttribute('aria-checked', 'true')
+  await expect(filled(page)).toHaveCount(2)
+  await expect(empty(page)).toHaveCount(4)
+  await page.getByRole('tab', { name: '3', exact: true }).click()
+  await expect(page.getByRole('radiogroup', { name: 'Layouts' }).getByRole('radio')).toHaveCount(5)
+
+  // A file: chosen, and dropped onto a panel.
+  const picture = await (await page.request.get(`/nyxdiffusion/image/${ids[0]}/full`)).body()
+  await page.getByRole('tab', { name: 'Files' }).click()
+  await page.locator('#cl-pictures-body input[type=file]').setInputFiles({ name: 'mine.png', mimeType: 'image/png', buffer: picture })
+  await expect(page.getByRole('group', { name: /: mine\.png/ })).toHaveCount(1)
+  // In words, as the tests know no types of the page.
+  const carried = await page.evaluateHandle(`(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([Uint8Array.from(atob('${picture.toString('base64')}'), (c) => c.charCodeAt(0))], 'dropped.png', { type: 'image/png' }))
+    return transfer
+  })()`)
+  await empty(page).last().dispatchEvent('drop', { dataTransfer: carried })
+  await expect(page.getByRole('group', { name: /^Panel 6: dropped\.png/ })).toHaveCount(1)
+})
+
+test('exported: a page into the tray, followed when it moves; the whole comic as a file', async ({ page }) => {
+  await comic(page, 'Out')
+  await put(page, 0)
+  const pages = async () =>
+    ((await (await page.request.get('/nyxdiffusion/library')).json()) as { tray: { id: string; params: { page?: { project: string; number: number | null } } }[] }).tray
+      .filter((entry) => entry.params.page?.project === 'Out')
+      .map((entry) => entry.params.page!.number)
+  const exported = async (what: string) => {
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    await page.getByRole('menuitem', { name: what }).click()
+  }
+  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled()
+  await exported('Into the tray')
+  await expect.poll(pages).toEqual([1])
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+
+  let file = page.waitForEvent('download')
+  await exported('PNG file')
+  expect((await file).suggestedFilename()).toBe('Out_01.png')
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  for (const [what, name] of [['PDF', 'Out.pdf'], ['CBZ, for comic readers', 'Out.cbz'], ['PNG pages in a ZIP', 'Out.zip']]) {
+    file = page.waitForEvent('download')
+    await exported(what)
+    expect((await file).suggestedFilename()).toBe(name)
+  }
+
+  // The picture in the tray opens its page wherever the page went.
+  await act(page, 1, 'Move right')
+  await expect.poll(pages).toEqual([2])
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  const kept = page.locator('footer').getByRole('button', { name: /^Seed.*lettered/ }).first()
+  await kept.hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Open the page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(1)
+
+  // Its page deleted, there is nothing to open; brought back, there is.
+  await act(page, 2, 'Delete')
+  await expect.poll(pages).toEqual([null])
+  await expect(tiles(page)).toHaveCount(1)
+  await page.mouse.move(5, 5)
+  await kept.hover()
+  await expect(page.locator('[data-tray-panel]').getByRole('button', { name: 'Remove from tray' })).toBeVisible()
+  await expect(page.locator('[data-tray-panel]').getByRole('button', { name: 'Open the page' })).toHaveCount(0)
+  await page.mouse.move(5, 5)
+  await strip(page).getByRole('button', { name: 'Bring the page back' }).click()
+  await expect.poll(pages).toEqual([2])
+})
+
+test('comics by name: a page not saved goes into the one chosen, a saved one stays in its own', async ({ page }) => {
+  await comic(page, 'First')
+  await put(page, 0)
+  await choose(page, 'Моя книга')
+  await expect(filled(page)).toHaveCount(1) // the page came along
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  expect([await saved(page, 'First'), await saved(page, 'Моя_книга')]).toEqual([[], [1]])
+
+  // Saved now: another comic opens empty, and coming back finds the page.
+  await choose(page, 'Second')
+  await expect(filled(page)).toHaveCount(0)
+  await expect(tiles(page)).toHaveCount(0)
+  await strip(page).getByRole('button', { name: 'Comic: Second' }).click()
+  await page.getByRole('menuitem', { name: /Моя_книга/ }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(1)
+  expect(await saved(page, 'Second')).toEqual([])
+
+  // After a reload the page is still that page: saving it makes no second one.
+  await page.waitForTimeout(600) // the page is kept in the browser a moment after a change
+  await page.reload()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect(filled(page)).toHaveCount(1)
+  await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await saved(page, 'Моя_книга')).toEqual([1])
+
+  // The files for developers are asked for in the settings, not on the page.
+  const asks = async () => {
+    const sent = page.waitForRequest((request) => request.url().endsWith('/letter/page/export'))
+    await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+    return ((await sent).postDataJSON() as { debug: boolean }).debug
+  }
+  expect(await asks()).toBe(false)
+  await expect(page.getByText('Debug files', { exact: false })).toHaveCount(0)
+  await goTo(page, 'Settings')
+  await page.getByRole('button', { name: 'Developer' }).click()
+  await page.getByRole('switch', { name: 'Write debug files of comic pages' }).click()
+  await page.reload()
+  await goTo(page, 'Letter')
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
+  expect(await asks()).toBe(true)
+})

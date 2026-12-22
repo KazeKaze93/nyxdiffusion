@@ -741,7 +741,8 @@ def answer_page_compose(body):
 
 
 def _slug(text, default):
-    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", str(text or "")).strip("_")[:60]
+    # Letters and digits of any alphabet (the server's comics.rs and the page name it the same way).
+    slug = re.sub(r"[^\w-]+", "_", str(text or "")).strip("_")[:60]
     return slug or default
 
 
@@ -829,12 +830,16 @@ def save_edit(root, project, number, doc, lettering):
             image.save(path, "PNG")
         panels[str(ident)] = {"source": "sources/" + name, "name": str(fill.get("name") or source["name"] or "image"),
                               "cx": fill.get("cx"), "cy": fill.get("cy"), "zoom": fill.get("zoom")}
+        if isinstance(fill.get("picture"), str):
+            panels[str(ident)]["picture"] = fill["picture"]
     keep = dict((key, doc.get(key)) for key in ("size", "margin", "gutter", "border", "background", "layout", "font"))
     keep.update({"panels": panels, "project": doc.get("project"), "number": number})
     lettering = lettering if isinstance(lettering, dict) else {}
     data = {"version": 1, "page": keep,
             "lettering": {"pins": lettering.get("pins") or {}, "regions": lettering.get("regions") or [],
                           "flags": lettering.get("flags") or {}}}
+    if isinstance(lettering.get("texts"), dict):  # the words of the bubbles found in the art, the caption, the effects
+        data["lettering"]["texts"] = dict((key, str(lettering["texts"].get(key) or "")) for key in ("text", "caption", "sfx"))
     path = os.path.join(folder, "page_%02d.json" % number)
     with io.open(path, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(data, ensure_ascii=False, indent=1))
@@ -891,7 +896,7 @@ def answer_page_load(body, root):
                 missing.append(ident)
                 continue
             image = _opened(source, fill.get("name") or "image", opened)
-            panels[ident] = dict(image, **dict((key, fill.get(key)) for key in ("cx", "cy", "zoom") if fill.get(key) is not None))
+            panels[ident] = dict(image, **dict((key, fill.get(key)) for key in ("cx", "cy", "zoom", "picture") if fill.get(key) is not None))
         page["panels"] = panels
         page["project"], page["number"] = project, number
         return 200, {"page": page, "lettering": data.get("lettering") or {"pins": {}, "regions": []},

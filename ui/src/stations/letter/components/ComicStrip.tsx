@@ -1,0 +1,318 @@
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { Popover } from 'radix-ui'
+import { ArrowLeft, ArrowRight, ChevronDown, Copy, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+
+import { t } from '@/lib/i18n'
+import { useStore as useWorks } from '@/store'
+
+import { api } from '../api'
+import { comicPages, folderName, pageChanged, useStore } from '../store'
+import type { ComicPageEntry } from '../types'
+import { Button } from './controls'
+
+/* The pages of the open comic in a row under the page: what a comic is made of, in its order.
+ * Going to another page saves the open one first (store.ts), so nothing asks before a click. */
+
+/** What a page dragged along the strip carries: its number. */
+const PAGE_DRAG = 'application/x-nyxdiffusion-comic-page'
+const MENU = 'z-50 flex min-w-44 flex-col rounded-panel border bg-popover p-1 text-foreground shadow-elevation-3 outline-none'
+const TILE = 'h-[72px] shrink-0 overflow-hidden rounded border outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+
+export function MenuItem({ icon, children, onClick, disabled, danger, title }: { icon?: ReactNode; children: ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean; title?: string }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+      className={`flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground ${danger ? 'text-cl-danger' : ''}`}
+    >
+      {icon}
+      {children}
+    </button>
+  )
+}
+
+/** A saved page: a click opens it, a drag moves it, its menu does the rest. */
+function PageTile({ entry, index, count, open, changed }: { entry: ComicPageEntry; index: number; count: number; open: boolean; changed: boolean }) {
+  const [menu, setMenu] = useState(false)
+  // On which side of this page a dragged one would go.
+  const [side, setSide] = useState<'before' | 'after' | null>(null)
+  const size = useStore((state) => state.page.size)
+  const { openComicPage, duplicatePage, movePage, deletePage } = useStore.getState()
+  const place = (event: DragEvent) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return event.clientX < box.left + box.width / 2 ? 'before' : 'after'
+  }
+  const act = (work: () => void) => () => {
+    setMenu(false)
+    work()
+  }
+  return (
+    <div
+      className="group relative shrink-0"
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes(PAGE_DRAG)) return
+        event.preventDefault()
+        setSide(place(event))
+      }}
+      onDragLeave={() => setSide(null)}
+      onDrop={(event) => {
+        const number = Number(event.dataTransfer.getData(PAGE_DRAG))
+        if (!number) return
+        event.preventDefault()
+        event.stopPropagation()
+        const after = place(event) === 'after'
+        setSide(null)
+        const from = comicPages(useStore.getState()).findIndex((page) => page.number === number)
+        const to = index + (after ? 1 : 0)
+        void movePage(number, from < to ? to - 1 : to)
+      }}
+    >
+      {side && <span className={`pointer-events-none absolute inset-y-0 w-0.5 bg-cl-accent ${side === 'before' ? '-left-[5px]' : '-right-[5px]'}`} />}
+      <button
+        type="button"
+        draggable
+        aria-current={open ? 'page' : undefined}
+        aria-label={open && changed ? t('Page {0}, changed since it was saved', index + 1) : t('Page {0}', index + 1)}
+        onDragStart={(event) => {
+          event.dataTransfer.setData(PAGE_DRAG, String(entry.number))
+          event.dataTransfer.effectAllowed = 'move'
+        }}
+        onClick={() => !open && void openComicPage(entry.number)}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          setMenu(true)
+        }}
+        className={`${TILE} block bg-cl-raised ${open ? 'border-cl-accent ring-1 ring-cl-accent' : 'border-cl-border hover:border-cl-muted'}`}
+        style={{ minWidth: Math.min(96, (72 * size[0]) / size[1]) }}
+      >
+        <img src={api.comicThumbUrl(entry)} alt="" draggable={false} className="h-full w-auto" />
+      </button>
+      <span className="pointer-events-none absolute bottom-1 left-1 flex items-center gap-1 rounded bg-cl-bg/85 px-1 text-2xs leading-4 tabular-nums text-cl-text">
+        {index + 1}
+        {open && changed && <span className="size-1.5 rounded-full bg-cl-warning" />}
+      </span>
+      <Popover.Root open={menu} onOpenChange={setMenu}>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label={t('What to do with page {0}', index + 1)}
+            aria-haspopup="menu"
+            className={`absolute right-0.5 top-0.5 flex size-5 items-center justify-center rounded bg-cl-bg/85 text-cl-text outline-none hover:bg-cl-bg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100 ${menu ? '' : 'opacity-0'}`}
+          >
+            <MoreHorizontal className="size-3.5" aria-hidden />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content role="menu" aria-label={t('Page {0}', index + 1)} side="top" align="start" sideOffset={6} collisionPadding={8} className={MENU}>
+            <MenuItem icon={<Copy className="size-3.5" aria-hidden />} onClick={act(() => void duplicatePage(entry.number))}>
+              {t('Duplicate')}</MenuItem>
+            <MenuItem icon={<ArrowLeft className="size-3.5" aria-hidden />} disabled={index === 0} onClick={act(() => void movePage(entry.number, index - 1))}>
+              {t('Move left')}</MenuItem>
+            <MenuItem icon={<ArrowRight className="size-3.5" aria-hidden />} disabled={index === count - 1} onClick={act(() => void movePage(entry.number, index + 1))}>
+              {t('Move right')}</MenuItem>
+            <MenuItem danger icon={<Trash2 className="size-3.5" aria-hidden />} onClick={act(() => void deletePage(entry.number))}>
+              {t('Delete')}</MenuItem>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  )
+}
+
+/** Which comic it is: the saved ones to open, and a field to start another. */
+function ComicName() {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const project = useStore((state) => folderName(state.page.project))
+  const comics = useStore((state) => state.comics)
+  const names = [...new Set((comics ?? []).map((entry) => entry.project))]
+  const choose = (chosen: string) => {
+    setOpen(false)
+    setName('')
+    if (chosen !== project) void useStore.getState().chooseComic(chosen)
+  }
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-label={t('Comic: {0}', project)}
+          title={t('Open another comic, or start a new one')}
+          className="flex h-7 w-full items-center gap-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text outline-none hover:border-cl-muted focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <span className="min-w-0 flex-1 truncate text-left">{project}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-cl-muted" aria-hidden />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content role="menu" aria-label={t('Comics')} side="top" align="start" sideOffset={6} collisionPadding={8} className={`${MENU} w-60`}>
+          <div className="scroll-thin flex max-h-60 flex-col overflow-y-auto">
+            {names.map((entry) => (
+              <MenuItem key={entry} onClick={() => choose(entry)}>
+                <span className={`min-w-0 flex-1 truncate ${entry === project ? 'font-semibold' : ''}`}>{entry}</span>
+                <span className="text-2xs tabular-nums text-muted-foreground">{(comics ?? []).filter((page) => page.project === entry).length}</span>
+              </MenuItem>
+            ))}
+          </div>
+          <form
+            className={`flex items-center gap-1.5 p-1 ${names.length ? 'mt-1 border-t border-border pt-2' : ''}`}
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (name.trim()) choose(folderName(name))
+            }}
+          >
+            <input
+              value={name}
+              maxLength={60}
+              aria-label={t('Name of a new comic')}
+              placeholder={t('Name of a new comic')}
+              spellCheck={false}
+              onChange={(event) => setName(event.target.value)}
+              className="h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint"
+            />
+            <button type="submit" disabled={!name.trim()} className="h-7 shrink-0 rounded border border-cl-border bg-cl-raised px-2 text-xs hover:border-cl-muted disabled:text-disabled-foreground">
+              {t('New')}</button>
+          </form>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+export function ComicStrip() {
+  const page = useStore((state) => state.page)
+  const comics = useStore((state) => state.comics)
+  const savedAs = useStore((state) => state.savedAs)
+  const changed = useStore(pageChanged)
+  const deletedFrom = useStore((state) => state.deletedFrom)
+  const built = useStore((state) => state.slots.page !== null)
+  const { loadComics, newPage, savePage, restorePage } = useStore.getState()
+  useEffect(() => {
+    void useStore.getState().loadComics()
+    // A page moved or deleted: the pictures of pages in the tray name them by number.
+    const follow = () => void useWorks.getState().loadLibraryAgain()
+    window.addEventListener('nyx:comic-pages', follow)
+    return () => window.removeEventListener('nyx:comic-pages', follow)
+  }, [loadComics])
+  if (comics === null) return null
+  const pages = comicPages({ comics, page })
+  const saved = savedAs !== null && pages.some((entry) => entry.number === savedAs.number)
+  return (
+    <section aria-label={t('Pages of the comic')} className="flex shrink-0 items-center gap-3 border-t border-cl-border bg-cl-surface px-3 py-2">
+      <div className="flex w-36 shrink-0 flex-col gap-1">
+        <ComicName />
+        <span className="flex h-6 items-center text-2xs text-cl-muted">
+          {deletedFrom === folderName(page.project) ? (
+            <Button variant="quiet" onClick={() => void restorePage()} title={t('Put the page deleted last back in its place')}>
+              {t('Bring the page back')}</Button>
+          ) : (
+            t('{0} {0|page|pages}', pages.length)
+          )}
+        </span>
+      </div>
+      <div className="scroll-thin flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-1">
+        {pages.map((entry, index) => (
+          <PageTile key={entry.number} entry={entry} index={index} count={pages.length} open={saved && savedAs?.number === entry.number} changed={changed} />
+        ))}
+        {/* The open page while it is not in the comic: here it would go. */}
+        {!saved && built && (
+          <button
+            type="button"
+            onClick={() => void savePage()}
+            title={t('Save the open page as the last page of this comic')}
+            className={`${TILE} flex w-28 flex-col items-center justify-center gap-1 border-dashed border-cl-accent px-1 text-center text-2xs text-cl-text hover:bg-cl-accent/10`}
+          >
+            <Plus className="size-4" aria-hidden />
+            {t('Add this page to the comic')}</button>
+        )}
+        {saved && (
+          <button
+            type="button"
+            aria-label={t('New page')}
+            title={t('A new empty page after the last one')}
+            onClick={() => void newPage()}
+            className={`${TILE} flex w-[54px] items-center justify-center border-dashed border-cl-border text-cl-muted hover:border-cl-muted hover:text-cl-text`}
+          >
+            <Plus className="size-5" aria-hidden />
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** Save a file the page holds under this name. */
+function download(blob: Blob, name: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
+/** The page as a finished picture, or the whole comic as one file. */
+export function ExportMenu() {
+  const [open, setOpen] = useState(false)
+  const busy = useStore((state) => state.busy)
+  const built = useStore((state) => state.slots.page !== null)
+  const count = useStore((state) => comicPages(state).length)
+  const say = (error: unknown) => useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+  const run = (work: () => Promise<void>) => () => {
+    setOpen(false)
+    void work().catch(say)
+  }
+  const toTray = run(async () => {
+    // Saved first, so that the picture in the tray opens as a page again.
+    if (!(await useStore.getState().savePage())) return
+    const { page, slots } = useStore.getState()
+    if (!slots.page) return
+    const name = t('{0} page {1}', page.project, String(page.number).padStart(2, '0'))
+    await useWorks.getState().keepPage(slots.page.session, name, { project: page.project, number: page.number })
+  })
+  const toFile = run(async () => {
+    if (!(await useStore.getState().savePage())) return
+    const { page, slots } = useStore.getState()
+    if (!slots.page) return
+    const answer = await fetch(api.imageUrl(slots.page.session, 'result', slots.page.version))
+    if (!answer.ok) throw new Error(t('The page could not be read.'))
+    download(await answer.blob(), `${folderName(page.project)}_${String(page.number).padStart(2, '0')}.png`)
+  })
+  const whole = (as: 'pdf' | 'cbz' | 'zip') =>
+    run(async () => {
+      if (!(await useStore.getState().keepOpen())) return
+      const project = folderName(useStore.getState().page.project)
+      download(await api.exportComic(project, as), `${project}.${as}`)
+      useStore.setState({ status: t('The comic was exported: {0}', `${project}.${as}`), warning: false, error: null })
+    })
+  const head = 'px-2 pb-0.5 pt-1.5 text-2xs text-muted-foreground'
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          disabled={!built || busy}
+          className="flex h-7 shrink-0 items-center gap-1 rounded border border-cl-border bg-cl-raised px-2 text-xs outline-none hover:border-cl-muted focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground"
+        >
+          {t('Export')}
+          <ChevronDown className="size-3.5 text-cl-muted" aria-hidden />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content role="menu" aria-label={t('Export')} align="end" sideOffset={6} collisionPadding={8} className={`${MENU} w-60`}>
+          <span className={head}>{t('This page as a picture')}</span>
+          <MenuItem onClick={toTray}>{t('Into the tray')}</MenuItem>
+          <MenuItem onClick={toFile}>{t('PNG file')}</MenuItem>
+          <span className={`${head} mt-1 border-t border-border`}>{t('The whole comic, {0} {0|page|pages}', count)}</span>
+          <MenuItem disabled={!count} onClick={whole('pdf')}>{t('PDF')}</MenuItem>
+          <MenuItem disabled={!count} onClick={whole('cbz')}>{t('CBZ, for comic readers')}</MenuItem>
+          <MenuItem disabled={!count} onClick={whole('zip')}>{t('PNG pages in a ZIP')}</MenuItem>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}

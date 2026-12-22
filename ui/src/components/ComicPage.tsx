@@ -9,15 +9,14 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { api as letterApi } from '@/stations/letter/api'
 import { TemplateIcon } from '@/stations/letter/components/PageSection'
-import { layoutRects, panelIds, readingOrder, TEMPLATES } from '@/stations/letter/pageLayout'
-import { useStore as useLetter } from '@/stations/letter/store'
+import { layoutRects, MOST_PANELS, panelIds, readingOrder, TEMPLATES } from '@/stations/letter/pageLayout'
+import { pageChanged, useStore as useLetter } from '@/stations/letter/store'
 import type { Picture } from '@/types'
 import { t } from '@/lib/i18n'
 
 /* Make a comic page (handoff 16, CP2): pictures in work chosen in order, the order being the
  * order of the panels; Letter's layouts for that many; a preview; then Letter opens on the page. */
 
-const MOST = 4
 const QUIET =
   'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60'
 const PREVIEW_HEIGHT = 324
@@ -28,8 +27,7 @@ const cleanOf = (picture: Picture) => picture.clean || picture.id
 export function ComicPage() {
   const open = useStore((state) => state.comicOpen)
   const tray = useStore((state) => state.tray)
-  const page = useLetter((state) => state.page)
-  const filled = Object.keys(page.panels).length > 0
+  const filled = useLetter(pageChanged)
   const pictures = useMemo(() => tray.filter(pageable), [tray])
   const [ids, setIds] = useState<string[]>([])
   const [layoutId, setLayoutId] = useState('')
@@ -50,7 +48,9 @@ export function ComicPage() {
   useEffect(() => () => clearTimeout(fullTimer.current), [])
 
   const count = ids.length
-  const layouts = TEMPLATES.filter((template) => panelIds(template.layout).length === count)
+  // Those of that many panels; with none such, the next bigger ones, a panel left empty.
+  const panels = Math.min(...TEMPLATES.map((template) => panelIds(template.layout).length).filter((size) => size >= count))
+  const layouts = TEMPLATES.filter((template) => panelIds(template.layout).length === panels)
   // The first layout for that many is chosen when the count changes; a click chooses another.
   const layout = layouts.find((template) => template.id === layoutId) ?? layouts[0]
   const close = () => useStore.getState().setComicOpen(false)
@@ -60,7 +60,7 @@ export function ComicPage() {
       setIds(ids.filter((one) => one !== id))
       return
     }
-    if (ids.length >= MOST) {
+    if (ids.length >= MOST_PANELS || !TEMPLATES.some((template) => panelIds(template.layout).length > ids.length)) {
       setFull(true)
       clearTimeout(fullTimer.current)
       fullTimer.current = setTimeout(() => setFull(false), 3000)
@@ -135,7 +135,7 @@ export function ComicPage() {
                 })}
               </div>
               <p className={cn('text-2xs leading-snug', full ? 'text-destructive' : 'text-muted-foreground')} aria-live="polite">
-                {full ? t('A page holds up to 4 pictures.') : t('The order you choose them in is the order of the panels. Up to 4.')}
+                {full ? t('A page holds up to {0} pictures.', MOST_PANELS) : t('The order you choose them in is the order of the panels. Up to {0}.', MOST_PANELS)}
               </p>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -173,7 +173,7 @@ export function ComicPage() {
             </p>
           )}
           <div className="flex items-center justify-end gap-2">
-            {filled && <span className="mr-auto text-2xs text-muted-foreground">{t('This replaces the open page in Letter. Undo restores it.')}</span>}
+            {filled && <span className="mr-auto text-2xs text-muted-foreground">{t('The page open in Letter is saved into its comic first.')}</span>}
             <Button variant="ghost" onClick={close}>
               {t('Cancel')}</Button>
             <Button className={DISABLED} disabled={!count || !layout || opening} onClick={() => void openInLetter()}>
@@ -205,7 +205,7 @@ function Preview({ layout, pictures }: { layout: Parameters<typeof layoutRects>[
           return (
             <div
               key={id}
-              className="absolute overflow-hidden bg-secondary"
+              className="absolute overflow-hidden outline outline-1 outline-border"
               style={{ left: x0 * scale, top: y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }}
             >
               {picture && <img src={api.imageUrl(cleanOf(picture), 'thumb')} alt="" className="h-full w-full object-cover object-center" />}
