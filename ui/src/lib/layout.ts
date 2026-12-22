@@ -6,7 +6,7 @@
  * is shown where it stands here, so a new feature is never hidden by a setup made before it.
  * Parts the setup names that are not here (taken away since) are left out. Some parts are
  * fixed: they are always shown, and a group of the stations (the path) keeps its order. */
-import type { Setup } from '@/types'
+import type { Setup } from '../types'
 
 export const SETUP_MARK = 'nyxdiffusion-setup'
 export const SETUP_VERSION = 1

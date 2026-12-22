@@ -32,10 +32,8 @@ export function SizeTools() {
   const mine = options.checkpointDefaults?.[model]
   const own = mine?.width && mine?.height ? { width: mine.width, height: mine.height } : family ? { width: family.width, height: family.height } : null
   const sizes = recommended(madeFor(options, model, checkpoints ?? []).base, own, options.limits)
-  const put = (size: Size) => {
-    useStore.getState().setRequest({ width: size.width, height: size.height })
-    if (held) useStore.setState({ heldSize: hold(size) })
-  }
+  // Held, the shape follows: alongside() sees that the size came from elsewhere.
+  const put = (size: Size) => useStore.getState().setRequest({ width: size.width, height: size.height })
   const shape = ratioName(now)
   const fitting = sizes.find((size) => size.width === now.width && size.height === now.height)
   return (
