@@ -57,7 +57,8 @@ export default {
       },
       borderRadius: { lg: 'var(--radius)', md: 'calc(var(--radius) - 2px)', sm: 'calc(var(--radius) - 4px)', panel: 'var(--radius-panel)' },
       fontFamily: { sans: 'var(--font-sans)', display: 'var(--font-display)', mono: 'var(--font-mono)' },
-      // Six sizes (the redesign's type scale); 14 px is gone, fields and buttons are 13.
+      // Six sizes, 12 px the least: captions 12, secondary text 13, body and fields 14, panel titles 16,
+      // station titles 18. No sizes in px in the components.
       fontSize: {
         '2xs': ['var(--text-2xs)', 'var(--leading-2xs)'],
         xs: ['var(--text-xs)', 'var(--leading-xs)'],

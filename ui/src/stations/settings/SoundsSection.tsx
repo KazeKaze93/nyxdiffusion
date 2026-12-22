@@ -54,7 +54,7 @@ export function SoundsSection() {
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-muted-foreground">{t('A theme made by others may bring sounds of its own; the others stay the app’s.')}</p>
+      <p className="text-2xs text-muted-foreground">{t('A theme made by others may bring sounds of its own; the others stay the app’s.')}</p>
     </section>
   )
 }

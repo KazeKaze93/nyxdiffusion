@@ -102,7 +102,7 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[360px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Save as a look')}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('Save as a look')}</Dialog.Title>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t('Name')}<input
               autoFocus
@@ -117,7 +117,7 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
             />
           </label>
           {brushes.length > 0 && (
-            <p className="text-[11px] leading-snug text-muted-foreground">
+            <p className="text-2xs leading-snug text-muted-foreground">
               {t('Left out:')}{' '}{brushes.map((part) => part.name).join(', ')}{t('. A painted part belongs to this picture only.')}</p>
           )}
           {asking && taken && <p className="text-xs">{t('Replace the look “')}{taken.name}”?</p>}
@@ -163,7 +163,7 @@ function RenameDialog({ name, onClose }: { name: string | null; onClose: () => v
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[360px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Rename the look “')}{name}”</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('Rename the look “')}{name}”</Dialog.Title>
           <input autoFocus aria-label={t('New name')} className={FIELD} maxLength={40} value={to} onChange={(event) => setTo(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && void rename()} />
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex justify-end gap-2">
@@ -207,7 +207,7 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on every picture in the tray')}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('Put “')}{look?.name}{t('” on every picture in the tray')}</Dialog.Title>
           <div className="scroll-thin flex max-h-[40vh] flex-wrap gap-2 overflow-y-auto">
             {pictures.map((picture) => (
               <img key={picture.id} src={api.imageUrl(picture.clean || picture.id, 'thumb')} alt="" className="h-[72px] w-14 rounded object-cover" />
@@ -290,7 +290,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
             {t('All pictures in a folder on the engine\'s computer are added to Results as one new batch. Each gets a version with this look. Original files are only read.')}</p>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -302,9 +302,9 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}
             />
-            <span className="text-[11px]">{t('Type or paste its path: the browser cannot provide it.')}</span>
+            <span className="text-2xs">{t('Type or paste its path: the browser cannot provide it.')}</span>
           </label>
-          <p className="text-[11px] leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
+          <p className="text-2xs leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>

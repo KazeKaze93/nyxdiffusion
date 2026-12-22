@@ -218,7 +218,7 @@ export function InstructStation() {
               key={example}
               type="button"
               onClick={() => setWords(example)}
-              className="rounded-full border border-input px-2 py-0.5 text-[11px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="rounded-full border border-input px-2 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               {example}</button>
           ))}
@@ -255,18 +255,18 @@ export function InstructStation() {
             <Select label={t('Edit model')} value={chosen} onValueChange={setModel} options={models} renderOption={plain} />
           </Field>
         ) : models.length === 1 ? (
-          <p className="text-[11px] text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
+          <p className="text-2xs text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
         ) : (
           <p role="note" className="text-xs leading-snug text-muted-foreground">
             {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
           </p>
         )}
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-2xs leading-snug text-muted-foreground">
           {t('The model redraws the whole picture at about a million pixels. Areas you didn\'t ask to change should stay the same, but small details may shift.')}
         </p>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
@@ -282,7 +282,7 @@ export function InstructStation() {
               {t('Change · {0} {0|variant|variants}', count)}
             </Button>
           </div>
-          {!words.trim() && models.length > 0 && <p className="text-[11px] text-muted-foreground">{t('Write what to change.')}</p>}
+          {!words.trim() && models.length > 0 && <p className="text-2xs text-muted-foreground">{t('Write what to change.')}</p>}
           {views.length > 0 && models.length > 0 && (
             <Button variant="outline" className="h-9 w-full shrink-0" onClick={() => void makeSheet()} disabled={!source || !chosen || running}
               title={t('The same character from each side, one variant per side, laid out side by side as one picture')}>

@@ -74,7 +74,7 @@ export function VariantsField({ value, onChange, most = MOST_VARIANTS, disabled,
           onKeyDown={(event) => {
             if (event.key === 'Enter') setTyped(null)
           }}
-          className="h-9 w-10 border-x border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+          className="h-9 w-10 border-x border-input bg-background text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button type="button" aria-label={t('One variant more')} disabled={disabled || value >= most} onClick={() => onChange(value + 1)} className={STEP}>
           <Plus className="size-3.5" aria-hidden />

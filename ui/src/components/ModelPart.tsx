@@ -77,7 +77,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
   useClosing(open, () => setOpen(false), inside)
   const [off, setOff] = useState<Set<string>>(new Set())
   const [line, setLine] = useState('')
-  const lineTarget = useHintTarget({ name: t('Family'), value: line || fileLine || 'not set', entry: lineEntry })
+  const lineTarget = useHintTarget({ name: t('Family'), value: line || fileLine || t('not set'), entry: lineEntry })
   if (!request) return null
   const name = shortName(model)
   const boxes = boxesOf(request, finish)
@@ -184,7 +184,7 @@ function SecondModel() {
   const fields = options?.descriptions?.fields
   const target = useHintTarget({
     name: t('A second model'),
-    value: request?.switch ? `Go on with ${shortName(request.switch.model)}` : request?.mix ? `Mix in ${shortName(request.mix.model)}` : 'None',
+    value: request?.switch ? t('Go on with {0}', shortName(request.switch.model)) : request?.mix ? t('Mix in {0}', shortName(request.mix.model)) : t('None'),
     entry: request?.mix ? fields?.second_mix : fields?.second_switch,
   })
   if (!options || !request) return null

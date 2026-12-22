@@ -37,7 +37,7 @@ function OnDisk({ disk }: { disk: Disk }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-sm font-bold">{t('On disk')}</h2>
-      <dl className="grid grid-cols-[96px_1fr] items-start gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-[13px]">
+      <dl className="grid grid-cols-[96px_1fr] items-start gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-sm">
         <dt className="text-xs leading-5 text-muted-foreground">{t('Pictures')}</dt>
         <dd className="tabular-nums">
           {t('{0} {0|file|files}', disk.files)} · {size(disk.bytes)}
@@ -119,7 +119,7 @@ function Table({ title, first, children }: { title: string; first: string; child
   return (
     <section className="flex flex-col gap-1">
       <h2 className="text-sm font-bold">{title}</h2>
-      <table className="w-full table-fixed text-[13px]">
+      <table className="w-full table-fixed text-sm">
         <colgroup>
           <col />
           <col className="w-14" />
@@ -179,14 +179,14 @@ export function StatsView() {
     <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="flex flex-col gap-4 px-6 pb-6 pt-4">
         <div>
-          <p className="text-[15px]">
+          <p className="text-md">
             <b className="tabular-nums">{stats.pictures}</b> {' '}{t('pictures in the results,')}{' '}<b className="tabular-nums">{stats.picked}</b> {' '}{t('picked')}{stats.rejected ? (
               <>
                 , <b className="tabular-nums">{stats.rejected}</b> {' '}{t('rejected')}</>
             ) : null}
             .
           </p>
-          <p className="text-[13px] text-muted-foreground">{t('Pictures taken in from outside are not counted.')}</p>
+          <p className="text-sm text-muted-foreground">{t('Pictures taken in from outside are not counted.')}</p>
         </div>
         {never.length > 0 && (
           <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
@@ -224,7 +224,7 @@ ${card.name}`}>
             {single.length > 0 && (
               <section className="flex flex-col gap-2">
                 <h2 className="text-sm font-bold">{t('Settings')}</h2>
-                <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-[13px]">
+                <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-sm">
                   {single.map(([key, title]) => (
                     <div key={key} className="contents">
                       <dt className="text-xs leading-5 text-muted-foreground">{title}</dt>

@@ -5,6 +5,7 @@ import {
 import { Popover } from 'radix-ui'
 
 import { AddonFolder, StationSign } from '@/components/AddonFolder'
+import { Mark } from '@/components/Mark'
 import { folderRows, type StationRow } from '@/lib/addonStations'
 import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -33,7 +34,7 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
 export const FOLD_HEIGHT = 860
 
 const ITEM =
-  'relative flex w-[70px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
+  'relative flex w-[78px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
 /** The station on the page: a raised pill and a bar at the rail's edge, no accent colour. */
 const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
 const AWAY = 'text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -73,7 +74,7 @@ export function Rail() {
     (id) => (id !== 'merge' || canMerge) && (id !== 'audio' || hasSounds) && (id !== 'mesh' || hasShapes),
   ) as StationId[]
   const group = (name: 'path' | 'beside' | 'side') => ids.filter((id) => STATION_GROUP[id] === name)
-  const dot = <span aria-label="downloading" className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-primary" />
+  const dot = <span aria-label={t('downloading')} className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-primary" />
 
   const item = (id: StationId | 'settings') => {
     const { label, hint, icon: Icon } = STATIONS[id]
@@ -93,7 +94,7 @@ export function Rail() {
         className={cn(ITEM, here ? HERE : AWAY, !open && 'cursor-not-allowed opacity-45 hover:bg-transparent')}
       >
         <Icon className="size-[18px] shrink-0" aria-hidden />
-        <span className="w-full break-words hyphens-auto leading-[13px]">{label}</span>
+        <span className="w-full leading-[14px]">{label}</span>
         {id === 'civitai' && downloading && dot}
       </button>
     )
@@ -139,7 +140,7 @@ export function Rail() {
         <span aria-hidden className="absolute right-2 top-0.5 flex size-3.5 items-center justify-center rounded-full bg-rail">
           <Puzzle className="size-2.5 text-muted-foreground" />
         </span>
-        <span className="line-clamp-2 w-full break-words hyphens-auto leading-[13px]">{entry.label}</span>
+        <span className="line-clamp-2 w-full break-words leading-[14px]">{entry.label}</span>
       </button>
     )
   }
@@ -160,7 +161,7 @@ export function Rail() {
             const Icon = inPlace ? STATIONS[station as StationId].icon : Archive
             return <Icon className="size-[18px] shrink-0" aria-hidden />
           })()}
-          <span className="w-full break-words hyphens-auto leading-[13px]">{inPlace ? STATIONS[station as StationId].label : t('Kept')}</span>
+          <span className="w-full break-words leading-[14px]">{inPlace ? STATIONS[station as StationId].label : t('Kept')}</span>
           {downloading && dot}
         </button>
       </Popover.Trigger>
@@ -210,9 +211,10 @@ export function Rail() {
       <span
         aria-label={t('NyxDiffusion')}
         title={t('NyxDiffusion')}
-        className="mb-2 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary font-display text-md font-bold text-primary-foreground"
+        role="img"
+        className="mb-2 flex size-9 shrink-0 items-center justify-center"
       >
-        N
+        <Mark className="size-8" />
       </span>
       <div data-group="path" className="flex flex-col items-center gap-0.5">{group('path').map(item)}</div>
       {group('beside').length > 0 && line}

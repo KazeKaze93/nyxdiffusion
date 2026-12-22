@@ -372,6 +372,17 @@ fn set_look(state: tauri::State<AppState>, theme: String, motion: String, splash
     let _ = std::fs::write(state.places.root.join("look.txt"), format!("{theme} {motion} {splash} {figure}"));
 }
 
+/// The size of the page the setting allows, as a zoom of the window: 50 to 200 %, else 100.
+fn zoom_of(percent: f64) -> f64 {
+    if (50.0..=200.0).contains(&percent) { percent / 100.0 } else { 1.0 }
+}
+
+/// From the engine's page: how large it is shown (Settings, Look), as a browser zooms a page.
+#[tauri::command]
+fn set_scale(window: tauri::WebviewWindow, percent: f64) -> Result<(), String> {
+    window.set_zoom(zoom_of(percent)).map_err(|error| error.to_string())
+}
+
 /// For the app's own page: the look the engine's page had last.
 #[tauri::command]
 fn look(state: tauri::State<AppState>) -> (String, String, String, String) {
@@ -638,6 +649,7 @@ fn main() {
             page_state,
             set_language,
             set_look,
+            set_scale,
             look,
             words,
             update_state,
@@ -651,7 +663,14 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::look_of;
+    use super::{look_of, zoom_of};
+
+    #[test]
+    fn the_size_of_the_page_stays_in_its_bounds() {
+        assert_eq!([50.0, 100.0, 125.0, 200.0].map(zoom_of), [0.5, 1.0, 1.25, 2.0]);
+        // Out of bounds, or not a number: as it was made.
+        assert_eq!([49.0, 201.0, 0.0, -100.0, f64::NAN, f64::INFINITY].map(zoom_of), [1.0; 6]);
+    }
 
     #[test]
     fn the_look_is_read_with_defaults_for_anything_else() {

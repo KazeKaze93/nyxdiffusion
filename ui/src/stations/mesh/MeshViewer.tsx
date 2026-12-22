@@ -287,9 +287,9 @@ export function MeshViewer({ url, className }: { url: string; className?: string
             void readHdris().then(() => setLight(file))
           }}
         />
-        {lit === 'failed' && <span role="alert" className="text-[11px] text-destructive">{t('That HDRI could not be read; the studio’s lamps are on.')}</span>}
+        {lit === 'failed' && <span role="alert" className="text-2xs text-destructive">{t('That HDRI could not be read; the studio’s lamps are on.')}</span>}
         {hdri && lit !== 'failed' && <PoweredBy />}
-        <span className="ml-1 text-[11px] tabular-nums text-muted-foreground">
+        <span className="ml-1 text-2xs tabular-nums text-muted-foreground">
           {state === 'shown' ? t('{0} faces · drag to rotate, scroll to zoom', faces.toLocaleString()) : ''}
         </span>
       </div>

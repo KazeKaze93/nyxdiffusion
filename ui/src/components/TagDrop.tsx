@@ -52,7 +52,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
     <div ref={box} className="flex flex-col gap-1">
       {children}
       {dragging && !tagger && (
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-2xs leading-snug text-muted-foreground">
           {t('No tagger on disk. A picture dropped here is imported normally. To read its tags, put a WD tagger folder (model.onnx and selected_tags.csv) in Taggers beside the models.')}</p>
       )}
       {shown &&

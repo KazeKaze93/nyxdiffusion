@@ -99,10 +99,10 @@
     --font-display: "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
     --font-mono: "Cascadia Mono", Consolas, "Roboto Mono", monospace;
 
-    --text-2xs: 11px;  --leading-2xs: 14px;   /* captions on pictures, counts, kbd */
-    --text-xs: 12px;   --leading-xs: 16px;    /* labels, hints, tray, panel body */
-    --text-sm: 13px;   --leading-sm: 18px;    /* body, fields, buttons, nav */
-    --text-md: 15px;   --leading-md: 20px;    /* panel and section titles */
+    --text-2xs: 12px;  --leading-2xs: 16px;   /* captions on pictures, counts, kbd */
+    --text-xs: 13px;   --leading-xs: 18px;    /* labels, hints, tray, panel body */
+    --text-sm: 14px;   --leading-sm: 20px;    /* body, fields, buttons, nav */
+    --text-md: 16px;   --leading-md: 22px;    /* panel and section titles */
     --text-lg: 18px;   --leading-lg: 24px;    /* screen headings, empty states */
     --text-xl: 24px;   --leading-xl: 30px;    /* rare: totals in Statistics, first-run */
 
@@ -125,7 +125,7 @@
     --ease-in-out: cubic-bezier(.4, 0, .2, 1);
     --ease-spring: cubic-bezier(.3, 1.3, .5, 1);
 
-    --rail-width: 76px;
+    --rail-width: 84px;
     --bar-height: 44px;
     --tray-height: 64px;
     --panel-width: 320px;
@@ -146,8 +146,8 @@
     --popover-foreground: 220 16% 93%;
 
     --muted: 224 11% 14%;
-    --muted-foreground: 222 10% 64%;      /* 6.7:1 on card */
-    --faint: 222 8% 44%;                  /* 3.4:1 on card */
+    --muted-foreground: 222 10% 69%;      /* 7.7:1 on card */
+    --faint: 222 8% 52%;                  /* 4.5:1 on card */
 
     --secondary: 224 11% 17%;
     --secondary-foreground: 220 16% 93%;

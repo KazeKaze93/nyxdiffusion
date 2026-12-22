@@ -98,7 +98,7 @@ function Lines() {
         items.length > 0 && (
           <div className="flex items-center gap-1">
             {items.length > 1 && (
-              <Tooltip content="Take all the selected lines as one block, as in a speech bubble or a sign: one text with line breaks">
+              <Tooltip content={t('Take all the selected lines as one block, as in a speech bubble or a sign: one text with line breaks')}>
                 <Button variant="ghost" size="sm" onClick={() => void joinItems()} className="h-6 px-2 text-muted-foreground">
                   <Combine className="size-3.5" /> {' '}{t('Join')}</Button>
               </Tooltip>
@@ -143,9 +143,9 @@ function Lines() {
                     onChange={(event) => setText(item.key, event.target.value)}
                     placeholder={item.erase ? t('Erased: nothing is written here') : item.recipe.join ? t('One line per line of the block') : t('New text')}
                     style={{ fontFamily: fontFamilyOf(look.font) }}
-                    className="min-h-8 resize-none py-1 text-[15px] leading-snug"
+                    className="min-h-8 resize-none py-1 text-md leading-snug"
                   />
-                  <Tooltip content={`Old letters: ${item.shape.color}, ${item.shape.width} × ${item.shape.height} px`}>
+                  <Tooltip content={t('Old letters: {0}, {1} × {2} px', item.shape.color, item.shape.width, item.shape.height)}>
                     <span
                       className="mt-1.5 size-5 shrink-0 rounded border"
                       style={{ background: look.ownColor ? item.shape.color : look.color }}
@@ -161,7 +161,7 @@ function Lines() {
                   </Button>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1 pl-8">
-                  <Tooltip content="Erase the old letters and write nothing in their place">
+                  <Tooltip content={t('Erase the old letters and write nothing in their place')}>
                     <Button
                       variant={item.erase ? 'destructive' : 'ghost'}
                       size="sm"
@@ -171,32 +171,32 @@ function Lines() {
                       <Eraser className="size-3" /> {' '}{t('Erase only')}</Button>
                   </Tooltip>
                   {item.recipe.shape && (
-                    <Tooltip content="Put the place for the new text back where the letters gave it">
+                    <Tooltip content={t('Put the place for the new text back where the letters gave it')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void resetShape(item.key)}>
                         <RotateCcw className="size-3" /> {' '}{t('Shape')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.paint && (
-                    <Tooltip content="Remove the brush strokes of this line">
+                    <Tooltip content={t('Remove the brush strokes of this line')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void clearStrokes(item.key)}>
                         <Brush className="size-3" /> {' '}{t('Strokes')}{' '}{item.recipe.paint.length}
                       </Button>
                     </Tooltip>
                   )}
                   {item.recipe.path && (
-                    <Tooltip content="Write the new text where the old one was again, not along the drawn path">
+                    <Tooltip content={t('Write the new text where the old one was again, not along the drawn path')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void clearPath(item.key)}>
                         <PenTool className="size-3" /> {' '}{t('Path')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.warp && (
-                    <Tooltip content="Undo the hand warp of the letters">
+                    <Tooltip content={t('Undo the hand warp of the letters')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void clearWarp(item.key)}>
                         <Grid3x3 className="size-3" /> {' '}{t('Warp')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.join && (
-                    <Tooltip content="Take the block apart into its lines again">
+                    <Tooltip content={t('Take the block apart into its lines again')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void splitItem(item.key)}>
                         <Split className="size-3" /> {' '}{t('Split')}{' '}{item.recipe.join.length}
                       </Button>
@@ -343,7 +343,7 @@ function Presets() {
           placeholder={names.length ? t('Pick a saved look') : t('No presets yet')}
         />
       </div>
-      <Tooltip content="Save the look as it is now under a name">
+      <Tooltip content={t('Save the look as it is now under a name')}>
         <Button variant="outline" size="sm" className="h-8" onClick={() => setNaming(names.includes(preset) ? preset : '')}>
           <Save /> {' '}{t('Save')}</Button>
       </Tooltip>
@@ -386,7 +386,7 @@ function Letters() {
               renderOption={(font) => <span style={{ fontFamily: fontFamilyOf(font) }}>{font}</span>}
             />
           </div>
-          <Tooltip content="Find the fonts most like the old letters of the active line">
+          <Tooltip content={t('Find the fonts most like the old letters of the active line')}>
             <Button
               variant="outline"
               size="sm"
@@ -405,7 +405,7 @@ function Letters() {
               key={match.name}
               variant={match.name === look.font ? 'secondary' : 'ghost'}
               size="sm"
-              className="h-7 border px-2 text-[13px]"
+              className="h-7 border px-2 text-sm"
               style={{ fontFamily: fontFamilyOf(match.name) }}
               onClick={() => setLook({ font: match.name })}
             >
@@ -507,7 +507,7 @@ function Letters() {
           step={0.05}
           format={percent}
         />
-        <Tooltip content="Another roll of the dice for the unevenness">
+        <Tooltip content={t('Another roll of the dice for the unevenness')}>
           <Button
             variant="outline"
             size="sm"
@@ -849,7 +849,7 @@ export function SidePanel() {
             </Button>
           </div>
           {!ready && (
-            <p className="text-[11px] leading-snug text-muted-foreground">
+            <p className="text-2xs leading-snug text-muted-foreground">
               {session ? t('Type new text for a line, or erase one, first.') : t('Open an image first.')}
             </p>
           )}

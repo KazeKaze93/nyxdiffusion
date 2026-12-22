@@ -150,7 +150,7 @@ export function Collage() {
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[960px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">{t('Make a collage')}</Dialog.Title>
+            <Dialog.Title className="flex-1 text-md font-bold">{t('Make a collage')}</Dialog.Title>
             <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
@@ -251,7 +251,7 @@ export function Collage() {
                     {t('Press a picture on the left to lay it here; drag it to move it.')}</span>
                 )}
               </div>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-2xs text-muted-foreground">
                 {size.width} × {size.height} · {pieces.length} {' '}{t('of')}{' '}{MOST} {' '}{t('pictures')}</span>
             </div>
             <div className="flex w-[200px] shrink-0 flex-col gap-3">

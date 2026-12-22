@@ -79,7 +79,7 @@ export function SplitView({
   const layer = 'pointer-events-none absolute inset-0 flex items-center justify-center'
   const image = 'max-h-full max-w-full select-none'
   const style = transform ? { transform, transformOrigin: 'center' } : undefined
-  const tag = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-[11px]'
+  const tag = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-2xs'
 
   return (
     <div ref={root} className="pointer-events-none relative min-h-0 min-w-0 flex-1 overflow-hidden bg-canvas">

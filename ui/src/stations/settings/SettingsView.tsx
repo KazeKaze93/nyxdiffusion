@@ -403,7 +403,7 @@ export function SettingsView() {
             aria-current={section === id ? 'page' : undefined}
             onClick={() => setSection(id)}
             className={cn(
-              'flex h-8 items-center rounded-md px-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              'flex h-8 items-center rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
               section === id ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
             )}
           >

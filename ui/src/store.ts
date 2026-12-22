@@ -719,8 +719,8 @@ export const useStore = create<State>((set, get) => {
           // A merge saved or a LoRA taken out: the lists of models read again, and it is said where it went.
           if ((job.kind === 'merge_save' || job.kind === 'lora_extract') && was && was.state !== job.state) {
             if (job.state === 'done') {
-              const where = job.notes?.kind === 'loras' ? 'LoRAs' : 'checkpoints'
-              set({ notice: t('Saved {0} in {1}.', job.notes?.file ?? 'the file', where), noticeUndo: null })
+              const where = job.notes?.kind === 'loras' ? t('LoRAs') : t('Checkpoints')
+              set({ notice: t('Saved {0} in {1}.', job.notes?.file ?? t('the file'), where), noticeUndo: null })
               void get().reloadOptions()
               void get().readModels(job.notes?.kind === 'loras' ? 'loras' : 'checkpoints', true).catch(() => [])
             } else if (job.state === 'failed') set({ error: job.error || t('It could not be saved.'), notice: '' })

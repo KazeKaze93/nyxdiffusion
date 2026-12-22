@@ -170,7 +170,7 @@ export function LibraryView() {
         ) : (
           <>
             <div className="mb-3 flex items-start gap-3">
-            <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground">
               {found.total === 0
                 ? filtered
                   ? t('No saved picture matches.')
@@ -250,15 +250,15 @@ function FoundTile({ picture, ids, index, onPicked }: { picture: Found; ids: str
           <Check className="size-3" strokeWidth={3} aria-hidden />
         </span>
       )}
-      <p className="mt-1 truncate text-[11px] text-muted-foreground">{line}</p>
+      <p className="mt-1 truncate text-2xs text-muted-foreground">{line}</p>
       <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-        <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={takeSettings} disabled={busy} title={t('Read how it was made, to take its settings into the form')}>
+        <Button size="sm" variant="secondary" className="h-6 px-2 text-2xs" onClick={takeSettings} disabled={busy} title={t('Read how it was made, to take its settings into the form')}>
           {t('Settings')}</Button>
         {picture.picked ? (
-          <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={() => openFix(picture.id)} title={t('Open it in Fix')}>
+          <Button size="sm" variant="secondary" className="h-6 px-2 text-2xs" onClick={() => openFix(picture.id)} title={t('Open it in Fix')}>
             {t('Fix')}</Button>
         ) : (
-          <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={pick} title={t('Pick it: it goes to the tray and is kept for good')}>
+          <Button size="sm" variant="secondary" className="h-6 px-2 text-2xs" onClick={pick} title={t('Pick it: it goes to the tray and is kept for good')}>
             {t('Pick')}</Button>
         )}
       </div>

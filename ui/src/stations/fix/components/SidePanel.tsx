@@ -361,7 +361,7 @@ function RunButton() {
           </Button>
         </div>
       )}
-      {reason && !running && <p className="text-[11px] leading-snug text-muted-foreground">{reason}</p>}
+      {reason && !running && <p className="text-2xs leading-snug text-muted-foreground">{reason}</p>}
     </div>
   )
 }
@@ -388,7 +388,7 @@ function GuideSection() {
   return (
     <Section title={t('ControlNet')} defaultOpen={false}>
       <p className="text-xs text-muted-foreground">{t('Drawn from the same marks: no need to draw anything again.')}</p>
-      <Hinted hint={{ name: t('ControlNet'), value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
+      <Hinted hint={{ name: t('ControlNet'), value: kind === 'none' ? t('Off') : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
       <ToggleGroup
         value={kind}
         onValueChange={(value) => setGuide({ kind: value as GuideKind | 'none' })}

@@ -137,7 +137,7 @@ export function FontsSection() {
         <p className="text-xs text-muted-foreground">{t('No font matches.')}</p>
       ) : (
         <>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-2xs text-muted-foreground">
             {total > fonts.length ? t('The first {0} of {1}: enter more of the name to find others.', fonts.length, counted(total)) : t('{0} fonts', fonts.length)}</p>
           <ul aria-label={t('Fonts')} className="flex flex-col divide-y rounded-md border">
             {fonts.map((font) => {
@@ -147,10 +147,10 @@ export function FontsSection() {
                 <li key={font.id} aria-label={font.family} className="flex items-center gap-3 px-3 py-2">
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm">{font.family}</span>
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-2xs text-muted-foreground">
                       {[KINDS.find((one) => one.value === font.category)?.label ?? font.category, font.subsets.map((one) => SCRIPT_WORDS[one] ?? one).join(', '), font.license].join(' · ')}
                     </span>
-                    {broke && <span className="text-[11px] text-destructive">{broke.error}</span>}
+                    {broke && <span className="text-2xs text-destructive">{broke.error}</span>}
                   </div>
                   {font.fetched ? (
                     <span className="text-xs text-muted-foreground">{t('Fetched')}</span>
@@ -164,7 +164,7 @@ export function FontsSection() {
           </ul>
         </>
       )}
-      <p className="text-[11px] text-muted-foreground">{t('The list is Fontsource’s; the files come from Google’s fonts repository on GitHub.')}</p>
+      <p className="text-2xs text-muted-foreground">{t('The list is Fontsource’s; the files come from Google’s fonts repository on GitHub.')}</p>
     </div>
   )
 }

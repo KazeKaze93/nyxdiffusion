@@ -61,7 +61,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }
 
 export const Muted = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <p className={cn('text-[11px] leading-snug text-muted-foreground', className)}>{children}</p>
+  <p className={cn('text-2xs leading-snug text-muted-foreground', className)}>{children}</p>
 )
 
 /** A sub-heading inside a section (White balance, Vignette). */

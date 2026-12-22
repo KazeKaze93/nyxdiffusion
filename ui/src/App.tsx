@@ -9,6 +9,7 @@ import { useOwnThemeAtStart } from './stations/settings/LookSection'
 import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
 import { FileReading } from './components/FileReading'
+import { Tips } from './components/Tips'
 import { Viewer } from './components/Viewer'
 import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
@@ -176,6 +177,7 @@ export default function App() {
       {!TRAYLESS.includes(station) && <Tray />}
       </div>
       <Viewer />
+      <Tips />
       {ready && <DraftPost />}
       {ready && <FileReading />}
       {ready && <ComicPage />}

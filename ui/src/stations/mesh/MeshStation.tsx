@@ -64,7 +64,7 @@ function ShapeTile({ shape, onOpen }: { shape: Picture; onOpen: () => void }) {
       className="group relative aspect-square overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
     >
       <img src={api.imageUrl(shape.id, 'thumb')} alt="" className="size-full object-cover" />
-      <span className="absolute bottom-1 left-1 rounded bg-background/80 px-1.5 py-0.5 text-[11px] tabular-nums">
+      <span className="absolute bottom-1 left-1 rounded bg-background/80 px-1.5 py-0.5 text-2xs tabular-nums">
         {t('seed')} {shape.params.seed} · {t('{0} faces', (shape.mesh?.faces ?? 0).toLocaleString())}
       </span>
     </button>
@@ -83,7 +83,7 @@ function Viewer({ shape, onClose }: { shape: Picture; onClose: () => void }) {
           className="fixed left-1/2 top-1/2 z-50 flex h-[88vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">{t('3D model of seed {0}', String(shape.params.seed ?? ''))}</Dialog.Title>
+            <Dialog.Title className="flex-1 text-md font-bold">{t('3D model of seed {0}', String(shape.params.seed ?? ''))}</Dialog.Title>
             <a
               href={api.meshUrl(shape.id)}
               download={`model-${shape.params.seed ?? ''}.glb`}
@@ -100,7 +100,7 @@ function Viewer({ shape, onClose }: { shape: Picture; onClose: () => void }) {
             {from && (
               <figure className="flex w-56 shrink-0 flex-col gap-1.5">
                 <img src={api.imageUrl(from, 'thumb')} alt="" className="w-full rounded-md border object-contain" />
-                <figcaption className="text-[11px] text-muted-foreground">{t('Made from this picture')}</figcaption>
+                <figcaption className="text-2xs text-muted-foreground">{t('Made from this picture')}</figcaption>
               </figure>
             )}
           </div>
@@ -188,7 +188,7 @@ export function MeshStation() {
               ))}
             </div>
           )}
-          <p className="text-[11px] text-muted-foreground">{t('Works best with one object, seen whole, on a plain background.')}</p>
+          <p className="text-2xs text-muted-foreground">{t('Works best with one object, seen whole, on a plain background.')}</p>
         </div>
         {shapes.models.length > 1 && (
           <Field label={t('Model')}>

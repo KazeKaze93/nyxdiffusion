@@ -509,7 +509,7 @@ function Warping({ picture }: { picture: Picture }) {
                 {t('Undo the last stroke')}</Button>
               <Button size="sm" variant="outline" disabled={warp.cut.length === 0} onClick={() => change({ ...EMPTY })}>{t('Clear')}</Button>
             </div>
-            <p className="text-[11px] leading-snug text-muted-foreground">
+            <p className="text-2xs leading-snug text-muted-foreground">
               {t('Cover the whole part that moves, a little past its edge: an arm, a head, a tail. What it uncovers is filled from around it.')}</p>
           </section>
         )}
@@ -521,7 +521,7 @@ function Warping({ picture }: { picture: Picture }) {
             }}
               items={[{ value: 'pin', label: t('Pins'), hint: t('Click on the part to put a pin; drag one to move it; double-click one to take it away') },
                 { value: 'bone', label: t('Bones'), hint: t('Click two pins to join them with a bone, or to take the bone away') }]} />
-            <p className="text-[11px] leading-snug text-muted-foreground">
+            <p className="text-2xs leading-snug text-muted-foreground">
               {pinTool === 'pin'
                 ? t('A pin fixes the part where it is placed. One moves the whole part; two rotate it; more bend it between them. Double-click a pin to remove it.')
                 : t('A bone keeps the part between two pins straight and as long as it is: drag one end and it turns round the other, like a limb round its joint.')}</p>
@@ -534,12 +534,12 @@ function Warping({ picture }: { picture: Picture }) {
           <>
             <section aria-label={t('Pose')} className="flex flex-col gap-2">
               <Button size="sm" variant="outline" disabled={!moved} onClick={() => change({ ...warp, to: warp.pins })}>{t('Back to where the pins were')}</Button>
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-2xs leading-snug text-muted-foreground">
                 {t('The preview is small; Keep warps the full-size picture and saves it as a new version.')}</p>
             </section>
             <section aria-label={t('Poses for video')} className="flex flex-col gap-2">
               <h3 className="text-xs font-semibold">{t('Poses for video')}</h3>
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Keep two or more poses. The video moves through them and back, slowing smoothly at each, and loops.')}</p>
               <div className="flex flex-wrap gap-1.5">
                 {warp.poses.map((pose, index) => (

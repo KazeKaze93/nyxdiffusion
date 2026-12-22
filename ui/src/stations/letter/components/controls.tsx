@@ -47,7 +47,7 @@ export function Section({
           open ? (
             actions && <span className="flex shrink-0 items-center gap-1">{actions}</span>
           ) : (
-            summary && <span className="min-w-0 truncate text-[11px] text-cl-muted">{summary}</span>
+            summary && <span className="min-w-0 truncate text-2xs text-cl-muted">{summary}</span>
           )
         }
       />
@@ -146,7 +146,7 @@ export function Segmented<T extends string>({
   compact?: boolean
 }) {
   return (
-    <div className={`flex overflow-hidden rounded border border-cl-border ${compact ? 'h-[22px] text-[11px]' : 'text-xs'}`} role="tablist">
+    <div className={`flex overflow-hidden rounded border border-cl-border ${compact ? 'h-[22px] text-2xs' : 'text-xs'}`} role="tablist">
       {options.map((option) => (
         <button
           key={option.value}
@@ -391,7 +391,7 @@ export function ColorField({
         {label}
       </span>
       <span className="flex items-center gap-1.5">
-        {picked && <span className="text-[11px] text-cl-muted">{value.toLowerCase()}</span>}
+        {picked && <span className="text-2xs text-cl-muted">{value.toLowerCase()}</span>}
         <span className="relative h-[22px] w-[22px] shrink-0">
           <input
             ref={input}
