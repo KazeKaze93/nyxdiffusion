@@ -12,6 +12,7 @@ import { familyOf, sendable, useStore, type AxisKey } from '@/store'
 import type { SamplingOption } from '@/types'
 
 import { KIND_LABELS, kindItems } from './axisKinds'
+import { EmotionFace } from './EmotionFace'
 import { ValueChips, type Known } from './ValueChips'
 
 const NO_NAMES: string[] = []
@@ -141,7 +142,7 @@ function Emotions({ label, which }: { label: string; which: AxisKey }) {
   const put = (next: string[]) => setAxis(which, { values: next.join('\n') })
   return (
     <div className="flex flex-col gap-1.5">
-      <div role="group" aria-label={t('{0}: emotions', label)} className="flex flex-wrap gap-1">
+      <div role="group" aria-label={t('{0}: emotions', label)} className="grid grid-cols-4 gap-1">
         {known.map((name) => (
           <button
             key={name}
@@ -149,9 +150,10 @@ function Emotions({ label, which }: { label: string; which: AxisKey }) {
             aria-pressed={has(name)}
             title={name}
             onClick={() => put(has(name) ? values.filter((value) => value.toLowerCase() !== name) : [...values, name])}
-            className="h-7 rounded-full border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:border-primary aria-pressed:bg-accent"
+            className="flex min-w-0 flex-col items-center gap-0.5 rounded-md border border-input px-0.5 py-1.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-foreground"
           >
-            {EMOTIONS[name] ?? name}
+            <EmotionFace name={name} />
+            <span className="w-full truncate text-center">{EMOTIONS[name] ?? name}</span>
           </button>
         ))}
       </div>

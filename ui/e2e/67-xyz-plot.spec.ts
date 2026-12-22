@@ -260,3 +260,78 @@ test('a plot again with a new seed, the missing ones made into it after a reload
   expect(bytes.getUint32(20)).toBeGreaterThan(height)
   expect(bytes.getUint32(20)).toBeLessThan(height * 1.5)
 })
+
+test('every picture of a plot is zoomed at the same place, moved together, and whole again', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await plot(page, 'a harbour wall')
+  await put(page, 'X', 'CFG', '3, 5')
+  await run(page).click()
+  await settled(request)
+  const made = page.getByRole('region', { name: 'CFG', exact: true }).first()
+  const cells = made.locator('[data-tile]')
+  await expect(cells).toHaveCount(2)
+  /** What part of its picture a cell shows: how large, and where its left top corner is. */
+  const seen = async (index: number) => {
+    const cell = (await cells.nth(index).boundingBox())!
+    const picture = (await cells.nth(index).locator('img').boundingBox())!
+    return { scale: picture.width / cell.width, left: (cell.x - picture.x) / picture.width, top: (cell.y - picture.y) / picture.height }
+  }
+  const alike = async () => {
+    const [a, b] = [await seen(0), await seen(1)]
+    for (const key of ['scale', 'left', 'top'] as const) expect(Math.abs(a[key] - b[key]), key).toBeLessThan(0.01)
+    return a
+  }
+  expect((await alike()).scale).toBeCloseTo(1, 1)
+  const box = (await cells.first().boundingBox())!
+  // The wheel alone scrolls the page; with Ctrl it zooms about the pointer.
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.25)
+  await page.mouse.wheel(0, -100)
+  expect((await alike()).scale).toBeCloseTo(1, 1)
+  await page.keyboard.down('Control')
+  for (let step = 0; step < 4; step++) await page.mouse.wheel(0, -100)
+  await page.keyboard.up('Control')
+  await expect(made.getByRole('button', { name: 'Whole · 244%' })).toHaveAttribute('aria-pressed', 'true')
+  const near = await alike()
+  expect(near.scale).toBeCloseTo(1.25 ** 4, 1)
+  expect(near.left + 0.25 / near.scale).toBeCloseTo(0.25, 1)
+  // A drag in one moves both, and picks neither.
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.1, { steps: 5 })
+  await page.mouse.up()
+  const moved = await alike()
+  expect(moved.left).toBeGreaterThan(near.left + 0.05)
+  await expect(cells.first()).toHaveAttribute('aria-pressed', 'false')
+  await expect(cells.nth(1)).toHaveAttribute('aria-pressed', 'false')
+  // Never past the edge of the picture.
+  await page.mouse.down()
+  await page.mouse.move(box.x - box.width * 4, box.y - 200, { steps: 5 })
+  await page.mouse.up()
+  const edge = await alike()
+  expect(edge.left).toBeCloseTo(1 - 1 / edge.scale, 1)
+  // A click without a drag still picks.
+  await cells.first().click()
+  await expect(cells.first()).toHaveAttribute('aria-pressed', 'true')
+  await made.getByRole('button', { name: /^Whole/ }).click()
+  expect((await alike()).scale).toBeCloseTo(1, 1)
+  // The button alone, without a wheel.
+  await made.getByRole('button', { name: 'Zoom all' }).click()
+  expect((await alike()).scale).toBeCloseTo(2, 1)
+})
+
+test('emotions: a drawn face each, chosen by a press, and one of one’s own', async ({ page }) => {
+  await plot(page)
+  await choose(page, axis(page, 'X'), 'Emotions of one character')
+  const faces = page.getByRole('group', { name: /: emotions$/ })
+  const all = await faces.getByRole('button').count()
+  expect(all).toBeGreaterThan(5)
+  await expect(faces.locator('svg[data-face]')).toHaveCount(all)
+  // No two are the same drawing.
+  const drawn = await faces.locator('svg[data-face] path').evaluateAll((paths) => paths.map((path) => path.getAttribute('d')))
+  expect(new Set(drawn).size).toBe(all)
+  await faces.getByRole('button', { name: 'sad' }).click()
+  await expect(faces.getByRole('button', { name: 'sad' })).toHaveAttribute('aria-pressed', 'true')
+  await add(page, 'X').fill('bored')
+  await add(page, 'X').press('Enter')
+  await expect(faces.getByRole('button', { name: 'sad' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: 'Preview of the plot' }).getByRole('columnheader')).toHaveText(['sad', 'bored'])
+})

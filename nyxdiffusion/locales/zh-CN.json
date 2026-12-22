@@ -1124,7 +1124,6 @@
   "Hid Style Grid’s picture of {0}.": "已隐藏 {0} 的 Style Grid 图片。",
   "Hide banding, give a filmic texture.": "掩盖色带，带来胶片质感。",
   "Hide each block": "隐藏各块",
-  "Hide the categories of {0}": "隐藏 {0} 的分类",
   "Hide the whole text": "收起全文",
   "Hide this picture": "隐藏这张图片",
   "High, so the shape of what was erased does not come back.": "调高，以免被擦掉的形状又长回来。",
@@ -1875,7 +1874,6 @@
   "Show NyxDiffusion": "显示 NyxDiffusion",
   "Show on the shelf": "在卡片列表中显示",
   "Show Style Grid’s picture again": "重新显示 Style Grid 的图片",
-  "Show the categories of {0}": "显示 {0} 的分类",
   "Show the mask": "显示蒙版",
   "Show the picture without the parts": "显示不含分区效果的图片",
   "Show the picture without this part": "显示不含此分区效果的图片",
@@ -5176,6 +5174,18 @@
   "There is no such layout.": "没有这个布局。",
   "This layout comes with the add-on “{0}”: switch the add-on off to remove it.": "此布局来自插件“{0}”：停用该插件即可移除。",
   "Imported the layout “{0}”: use it from the list.": "已导入布局“{0}”：请从列表中使用。",
-  "Language and theme; which stations and tools are shown, and in what order; layouts to save and share": "语言与主题；显示哪些工作站和工具及其顺序；可保存和分享的布局"
+  "Language and theme; which stations and tools are shown, and in what order; layouts to save and share": "语言与主题；显示哪些工作站和工具及其顺序；可保存和分享的布局",
+  "add-on": "附加包",
+  "All categories": "所有类别",
+  "Another…": "其他…",
+  "Name of the family": "系列名称",
+  "Plain SDXL": "普通 SDXL",
+  "Style pack": "样式包",
+  "Which LoRAs fit this checkpoint. A LoRA of another family is marked in the list.": "哪些 LoRA 适合此检查点。其他系列的 LoRA 会在列表中标出。",
+  "Width of the list": "列表宽度",
+  "Back to the whole pictures": "恢复完整图片",
+  "Zoom every picture of the plot at the same place: Ctrl+wheel over a cell, then drag": "在同一位置放大所有图片：在单元格上按 Ctrl+滚轮，然后拖动",
+  "Whole · {0}%": "完整 · {0}%",
+  "Zoom all": "全部缩放"
  }
 }
