@@ -214,13 +214,13 @@ class RegionsTest(unittest.TestCase):
         self.assertEqual(regions.owner_of(place([18, 5, 21, 15], (40, 20)), painted), -1)
 
     def test_regions_that_cannot_be_used_are_refused_with_a_reason(self):
-        self.assertEqual(regions.problem({"layout": "grid", "prompts": ["a", "b", "c"]}), "A grid has four parts.")
+        self.assertEqual(regions.problem({"layout": "grid", "prompts": ["a", "b", "c"]}), "A grid has four regions.")
         self.assertIsNone(regions.clean({"layout": "grid", "prompts": ["a", "b", "c"]}))
         self.assertEqual(regions.problem({"layout": "paint", "prompts": ["a", "b"], "map": "not a png"}),
                          "The painted parts could not be read: paint them again.")
         # Part 2 has a single pixel of 400: under half a percent.
         thin = self.painted(20, 20, [(1, 0, 0, 10, 20), (2, 15, 0, 16, 1)])
-        self.assertEqual(regions.problem({"layout": "paint", "prompts": ["a", "b"], "map": thin}), "Part 2 has nothing painted.")
+        self.assertEqual(regions.problem({"layout": "paint", "prompts": ["a", "b"], "map": thin}), "Region 2 has nothing painted.")
         self.assertIsNone(regions.clean({"layout": "paint", "prompts": ["a", "b"], "map": thin}))
         self.assertEqual(regions.problem({"prompts": ["a", "b"]}), "")
         self.assertEqual(regions.problem(None), "")

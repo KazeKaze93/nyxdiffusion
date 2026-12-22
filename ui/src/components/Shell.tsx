@@ -53,16 +53,16 @@ export const counted = (n: number) => n.toLocaleString('en-US').replace(/,/g, '�
 const JOB_WORDS: Record<Job['kind'], string> = {
   sheet: t('Picture'),
   like: t('Picture'),
-  finish: t('Finishing'),
+  finish: t('Hires fix'),
   repaint: t('Repainting'),
   extend: t('Extending'),
   redraw: t('Redrawing'),
   instruct: t('Changing'),
   matrix: t('Picture'),
   adjust: t('Adjusting'),
-  card_pictures: t('Card picture'),
+  card_pictures: t('Style preview'),
   go_on: t('Carrying on'),
-  prepare: t('Getting finishing ready'),
+  prepare: t('Getting Hires fix ready'),
   turbo: t('Building turbo for this set'),
   turbo_install: t('Installing turbo'),
   gguf_install: t('Installing the GGUF loader'),
@@ -84,7 +84,7 @@ export function jobLine(job: Job, jobs?: Job[]) {
   // A job that says what it does in words (Adjust's look on every picture) is named by them.
   // A run of card pictures says which card it is on, and how long is left once 3 are made.
   if (job.kind === 'card_pictures') {
-    if (job.state === 'paused') return t('{0}: paused at {1} of {2} · goes on after the sheet', job.label || 'Card pictures', job.done, job.total)
+    if (job.state === 'paused') return t('{0}: paused at {1} of {2} · goes on after the generation', job.label || 'Card pictures', job.done, job.total)
     if (job.current) {
       const card = [job.currentCategory && cardCategoryWord(job.currentCategory), job.current].filter(Boolean).join(' · ')
       const left = job.done >= 3 && job.each ? t(' · about {0} left', roughly(job.each * (job.total - job.done))) : ''
@@ -92,7 +92,7 @@ export function jobLine(job: Job, jobs?: Job[]) {
     }
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
-  const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · the card pictures wait') : ''
+  const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · the style previews wait') : ''
   if (waits) return `${job.label || JOB_WORDS[job.kind] || t('Picture')}${job.label ? ':' : ''} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${waits}`
   if (job.label) return t('{0}: {1} of {2}', job.label, Math.min(job.done + 1, job.total), job.total)
   return `${JOB_WORDS[job.kind] ?? t('Picture')} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${job.tiles ? t(' · in tiles') : ''}`
@@ -170,7 +170,7 @@ export function TopBar() {
                 )}
                 <Button className={cn('h-[30px] shrink-0', DISABLED)} disabled={!bar.canKeep} onClick={bar.keep} title={bar.keepHint ?? t('Keep the result: it takes the place of this picture in the tray')}>
                   {t('Keep')}</Button>
-                <Button variant="outline" className="h-[30px] shrink-0" onClick={bar.close} title={t('Back to Pick (Esc)')}>
+                <Button variant="outline" className="h-[30px] shrink-0" onClick={bar.close} title={t('Back to the results (Esc)')}>
                   {t('Close')}</Button>
               </>
             )
@@ -257,7 +257,7 @@ const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-[13
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
 
 const ENLARGE_ONLY = t('Only the upscaler runs, without a model pass: it takes seconds and preserves the picture. Details still run.')
-const IDLE_LINE = t('Strength, tiles and Keep the pose do nothing with Enlarge only.')
+const IDLE_LINE = t('Denoising strength, tiles and Keep the pose do nothing with Enlarge only.')
 const IN_TILES =
   t('The model works in 1024 px tiles. Use this if your graphics card runs out of memory at 2× or more. It adds no detail, and mismatched tiles can cut off a figure.')
 
@@ -319,8 +319,8 @@ function Finishing({ waiting }: { waiting: number }) {
   const plainLine = !plain.length
     ? ''
     : reasons.length === 1
-      ? t('{0} of the {1} picked {0|has|have} {2}: {0|it is|they are} finished without tiles.', plain.length, going.length, reasons[0])
-      : t('{0} of the {1} picked are finished without tiles: {2}.', plain.length, going.length, reasons.join(', '))
+      ? t('{0} of the {1} picked {0|has|have} {2}: Hires fix goes without tiles there.', plain.length, going.length, reasons[0])
+      : t('Hires fix of {0} of the {1} picked goes without tiles: {2}.', plain.length, going.length, reasons.join(', '))
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
     scale: finish.scale,
@@ -335,8 +335,8 @@ function Finishing({ waiting }: { waiting: number }) {
       <button
         type="button"
         aria-expanded={open}
-        aria-label={t('How pictures are finished: {0}', sentence)}
-        title={t('How the picked pictures are finished. Press to change it.')}
+        aria-label={t('Hires fix: {0}', sentence)}
+        title={t('Hires fix of the picked pictures: upscaler, denoising strength and detailers. Press to change it.')}
         onClick={() => setOpen(!open)}
         className={cn(
           'h-8 min-w-0 truncate rounded-md border border-input px-2.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -351,19 +351,19 @@ function Finishing({ waiting }: { waiting: number }) {
         onClick={() => void finishPicked()}
         title={t('Enlarge the picked pictures and go over them with the model')}
       >
-        {t('Finish')}{' '}{waiting || ''}
+        {t('Hires fix')}{' '}{waiting || ''}
       </Button>
       {open && (
         <HintScope>
         <div
           role="dialog"
-          aria-label={t('Finishing')}
+          aria-label={t('Hires fix')}
           className="absolute bottom-full right-4 z-30 mb-[9px] flex max-h-[calc(100vh-100px)] w-[400px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card shadow-lg"
         >
           <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-sm font-semibold">{t('Finishing')}</h2>
-            <span className="text-right text-xs text-muted-foreground">{t('Applies by itself. Used for every picture you finish.')}</span>
+            <h2 className="text-sm font-semibold">{t('Hires fix')}</h2>
+            <span className="text-right text-xs text-muted-foreground">{t('Applies by itself. Used for every Hires fix.')}</span>
           </div>
           {upscalers.length > 0 && (
             <Hinted
@@ -388,7 +388,7 @@ function Finishing({ waiting }: { waiting: number }) {
           )}
           <div className="flex gap-3">
             {number('scale', t('How much larger'), 1, 4, 0.25)}
-            {number('denoise', t('Strength'), 0.05, 1, 0.05, only)}
+            {number('denoise', t('Denoising strength'), 0.05, 1, 0.05, only)}
           </div>
           {width > 0 && height > 0 && (
             <p className="text-xs tabular-nums text-muted-foreground">
@@ -404,10 +404,10 @@ function Finishing({ waiting }: { waiting: number }) {
               <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
             </div>
           </Hinted>
-          <Hinted hint={{ name: t('Finish in tiles'), value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
+          <Hinted hint={{ name: t('Tiled Hires fix'), value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
             <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
               <label htmlFor="finish-tiles" className="min-w-0 text-[13px]">
-                <span className="font-medium">{t('Finish in tiles')}</span>
+                <span className="font-medium">{t('Tiled Hires fix')}</span>
                 <span className="block text-[11px] leading-snug text-muted-foreground">{IN_TILES}</span>
               </label>
               <Switch id="finish-tiles" className="mt-0.5" disabled={only} checked={!!finish.tiles} onCheckedChange={(checked) => setFinish({ tiles: checked })} />
@@ -435,8 +435,8 @@ function Finishing({ waiting }: { waiting: number }) {
                 <span className="text-xs text-muted-foreground">{t('Step')}</span>
                 <Hinted className="text-xs text-muted-foreground" hint={{ name: t('How sure'), entry: fields?.confidence }}>
                   {t('How sure')}</Hinted>
-                <Hinted className="text-xs text-muted-foreground" hint={{ name: t('Strength'), entry: fields?.detail_strength }}>
-                  {t('Strength')}</Hinted>
+                <Hinted className="text-xs text-muted-foreground" hint={{ name: t('Denoising strength'), entry: fields?.detail_strength }}>
+                  {t('Denoising strength')}</Hinted>
                 {detail.map((step) => {
                   const now = stepOf(step.name)
                   const field = (key: 'confidence' | 'strength') => (
@@ -479,7 +479,7 @@ function Finishing({ waiting }: { waiting: number }) {
                 <label htmlFor="finish-pose" className="min-w-0 text-[13px]">
                   <span className="font-medium">{t('Keep the pose')}</span>
                   <span className="block text-xs leading-snug text-muted-foreground">
-                    {t('A picture made with a Pose reference or a pose guide is gone over with that pose followed again. Slower.')}</span>
+                    {t('A picture made with a Pose reference or a pose ControlNet is redrawn with that pose followed again. Slower.')}</span>
                 </label>
                 <Switch id="finish-pose" className="mt-0.5" disabled={only} checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
               </div>
@@ -552,7 +552,7 @@ function FolderFinish() {
             className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <Folder className="size-3" aria-hidden />
-            {t('Finish a folder…')}</button>
+            {t('Hires fix a folder…')}</button>
         </Popover.Trigger>
         {/* Not in a portal: the finishing panel stays open while this is used. */}
         <Popover.Content
@@ -560,15 +560,15 @@ function FolderFinish() {
           align="start"
           sideOffset={6}
           collisionPadding={8}
-          aria-label={t('Finish a folder')}
+          aria-label={t('Hires fix a folder')}
           // Esc closes this alone, not the finishing panel under it.
           onEscapeKeyDown={(event) => event.stopPropagation()}
           className="z-40 flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-lg border bg-card p-3.5 shadow-lg outline-none"
         >
           <div>
-            <h3 className="text-[13px] font-bold">{t('Finish a folder')}</h3>
+            <h3 className="text-[13px] font-bold">{t('Hires fix a folder')}</h3>
             <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-              {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the words stored in its file.')}</p>
+              {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the prompt stored in its file.')}</p>
           </div>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t('Folder on the engine\'s computer')}<input
@@ -581,7 +581,7 @@ function FolderFinish() {
             <span className="text-[11px]">{t('Type or paste its path: the browser cannot provide it.')}</span>
           </label>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Words for pictures with no words')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder="optional" value={words} onChange={(event) => setWords(event.target.value)} />
+            {t('Prompt for pictures with no prompt')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder="optional" value={words} onChange={(event) => setWords(event.target.value)} />
           </label>
           <div className="flex justify-end gap-2">
             <Popover.Close asChild>
@@ -589,7 +589,7 @@ function FolderFinish() {
                 {t('Cancel')}</Button>
             </Popover.Close>
             <Button variant="outline" size="sm" disabled={!folder.trim() || sending} onClick={() => void go()}>
-              {t('Finish the folder')}</Button>
+              {t('Hires fix the folder')}</Button>
           </div>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
         </Popover.Content>
@@ -602,7 +602,7 @@ function FolderFinish() {
  * beside the path: a lettered picture stays with what was done to it before its lettering. */
 const STATES = ['draft', 'finished', 'fixed'] as const
 type TrayState = (typeof STATES)[number]
-const STATE_WORDS: Record<TrayState, string> = { draft: t('draft'), finished: t('finished'), fixed: t('fixed') }
+const STATE_WORDS: Record<TrayState, string> = { draft: t('draft'), finished: t('hires fix'), fixed: t('fixed') }
 const stateOf = (picture: Picture): TrayState => {
   if (!picture.final) return 'draft'
   if (picture.last === 'lettered') return picture.reached ?? 'finished'
@@ -644,7 +644,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
       <Popover.Anchor asChild>
         <button
           type="button"
-          aria-label={t('Seed {0}, {1}{2}', seed, state, lettered ? ', lettered' : '')}
+          aria-label={t('Seed {0}, {1}{2}', seed, STATE_WORDS[state], lettered ? t(', lettered') : '')}
           aria-haspopup="dialog"
           aria-expanded={open}
           // A finished picture opens beside the version it was made from, found once its
@@ -923,7 +923,7 @@ export function Tray() {
         {t('Tray')}<span className="ml-1 tabular-nums text-foreground">{tray.length}</span>
       </span>
       {tray.length === 0 ? (
-        <span className="truncate text-xs text-muted-foreground">{t('Pick pictures on a sheet: they stay here, also after a restart.')}</span>
+        <span className="truncate text-xs text-muted-foreground">{t('Pick pictures in the results: they stay here, also after a restart.')}</span>
       ) : (
         <>
           <div ref={room} className="relative min-w-[120px] flex-1 self-stretch overflow-hidden">

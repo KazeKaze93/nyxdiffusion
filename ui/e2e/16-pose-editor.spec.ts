@@ -11,9 +11,9 @@ const CARD = Buffer.from(
 test('a pose set by hand: a figure added, a joint dragged, a figure mirrored, kept as a new card', async ({ page, request }) => {
   expect((await request.post('/nyxdiffusion/references/add?name=dancer.png', { data: CARD })).ok()).toBe(true)
   await open(page)
-  await goTo(page, 'Compose')
-  await page.getByRole('button', { name: /^Reference pictures/ }).click()
-  await page.getByRole('button', { name: 'dancer: press to put into the request' }).click()
+  await goTo(page, 'Generate')
+  await page.getByRole('button', { name: /^Reference images/ }).click()
+  await page.getByRole('button', { name: 'dancer: press to use it' }).click()
   await page.getByRole('button', { name: 'Set the pose by hand' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Set the pose by hand' })
@@ -63,5 +63,5 @@ test('a pose set by hand: a figure added, a joint dragged, a figure mirrored, ke
   const made = cards.find((card) => card.name === 'dancer, set by hand')
   expect(made?.pose?.figures).toHaveLength(2)
   expect(cards.some((card) => card.name === 'dancer' && !card.pose)).toBe(true)
-  await expect(page.getByRole('button', { name: 'dancer, set by hand: in the request, press to remove' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'dancer, set by hand: in use, press to remove' })).toBeVisible()
 })

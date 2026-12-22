@@ -267,11 +267,11 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
         .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
         .catch((error) => useStore.setState({ error: said(error) }))
       const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
-      useStore.setState({ error: '', notice: t('{0} went in as one sheet on Pick; the look goes on each.{1}', countOf(count), left), noticeUndo: null })
+      useStore.setState({ error: '', notice: t('{0} went into Results as one batch; the look goes on each.{1}', countOf(count), left), noticeUndo: null })
       watchEvery(
         job.id,
-        (done) => t('The look {0} is on {1} of the folder: a new sheet on Pick. A picture picked from it goes into the tray with the look.{2}', look.name, countOf(done), left),
-        t(' The sheet stays on Pick.'),
+        (done) => t('The look {0} is on {1} of the folder: a new batch in Results. A picture picked from it goes into the tray with the look.{2}', look.name, countOf(done), left),
+        t(' The batch stays in Results.'),
       )
       onClose()
     } catch (error) {
@@ -292,7 +292,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
         >
           <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('All pictures in a folder on the engine\'s computer are added as one new sheet in Pick. Each gets a version with this look. Original files are only read.')}</p>
+            {t('All pictures in a folder on the engine\'s computer are added to Results as one new batch. Each gets a version with this look. Original files are only read.')}</p>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t('Folder on the engine\'s computer')}<input
               autoFocus

@@ -67,7 +67,7 @@ function UnavailableCard() {
             {t('Manage add-ons')}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => useStore.getState().showResults()}>
-            {t('Go to Pick')}
+            {t('Go to Results')}
           </Button>
         </div>
       </div>

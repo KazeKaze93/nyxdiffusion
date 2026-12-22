@@ -286,7 +286,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
               <div role="group" aria-label={t('Which version')} className="flex gap-1">
                 {[
                   [film.id, t('Draft')],
-                  [film.finished, t('Finished')],
+                  [film.finished, t('Full steps')],
                 ].map(([id, label]) => (
                   <Button key={id} size="sm" variant={showing === id ? 'secondary' : 'ghost'} aria-pressed={showing === id} onClick={() => setShowing(id)}>
                     {label}
@@ -371,7 +371,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
             {!film.finished && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
               <Button size="sm" onClick={() => onFinish(film.id)}
                 title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
-                {t('Finish')}
+                {t('Make in full')}
               </Button>
             )}
             <a
@@ -452,7 +452,7 @@ function FramePicker({ label, value, tray, onChange }: { label: string; value: s
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       {tray.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('Pick a picture in Pick to start a video on it.')}</p>
+        <p className="text-xs text-muted-foreground">{t('Pick a picture in the results to start a video on it.')}</p>
       ) : (
         <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
           <button
@@ -610,7 +610,7 @@ export function VideoStation() {
       ) : (
         <div className="flex flex-col gap-6">
           {sheets.map((sheet) => (
-            <section key={sheet.id} aria-label={t('Sheet of videos')} className="flex flex-col gap-2">
+            <section key={sheet.id} aria-label={t('Batch of videos')} className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
                   {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
@@ -893,7 +893,7 @@ export function VideoStation() {
         </Field>
         <SwitchField
           label={t('Fast drafts')}
-          hint={family.fast ? t('With {0}: a few steps each. Finish the video you like to make it again with all of them.', family.fast) : t('No fast LoRA for this model is on disk.')}
+          hint={family.fast ? t('With {0}: a few steps each. Make in full makes the video you like again with all of them.', family.fast) : t('No fast LoRA for this model is on disk.')}
           checked={form.fast && !!family.fast}
           disabled={!family.fast}
           onChange={(fast) => setForm({ fast })}

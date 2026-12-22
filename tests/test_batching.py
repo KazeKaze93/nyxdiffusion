@@ -27,11 +27,11 @@ class BatchingTest(unittest.TestCase):
         # A sheet shown half-way goes in a batch too: each picture is carried on alone.
         self.assertEqual(batching.why_not(dict(plain, early=True)), "")
         cases = [
-            ({"prompt": "a {sg:Scene:Night} lighthouse"}, "Words drawn"),
-            ({"prompt": "a {red|blue} lighthouse"}, "Words drawn"),
-            ({"negative": "__bad_words__"}, "Words drawn"),
+            ({"prompt": "a {sg:Scene:Night} lighthouse"}, "Text drawn"),
+            ({"prompt": "a {red|blue} lighthouse"}, "Text drawn"),
+            ({"negative": "__bad_words__"}, "Text drawn"),
             ({"_references": [{"kind": "character"}]}, "References"),
-            ({"_controls": [{"kind": "depth"}]}, "Guides"),
+            ({"_controls": [{"kind": "depth"}]}, "ControlNet"),
             ({"regions": {"parts": []}}, "Regions"),
             ({"turbo": True}, "Turbo"),
             ({"transparent": True}, "Transparent"),

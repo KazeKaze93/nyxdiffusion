@@ -445,13 +445,13 @@ export function ExtendStation() {
                 className={AREA}
                 value={prompt}
                 spellCheck={false}
-                placeholder={t('Empty: the picture’s own words')}
+                placeholder={t('Empty: the picture’s own prompt')}
                 onChange={(text) => setPrompt(text)}
               />
             )}
           </Labeled>
           <span className="text-xs leading-snug text-muted-foreground">
-            {t('Describe the expanded scene. Each margin is drawn with the picture\'s edge. Leave blank to use the picture\'s own words.')}</span>
+            {t('Describe the expanded scene. Each margin is drawn with the picture\'s edge. Leave blank to use the picture\'s own prompt.')}</span>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('Shape')}</span>

@@ -119,7 +119,7 @@ def deck_position(count, base_seed, deck_id, index):
     """The place in a deck of `count` for draw `index`: each run of `count` draws is a
     permutation, and a run never starts with the card the last one ended with."""
     if count <= 0 or index < 0:
-        raise ValueError("A deck needs cards and a draw count of 0 or more.")
+        raise ValueError("A deck needs styles and a draw count of 0 or more.")
     if count == 1:
         return 0
     epoch, offset = index // count, index % count

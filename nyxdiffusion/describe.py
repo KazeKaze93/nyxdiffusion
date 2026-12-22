@@ -31,20 +31,20 @@ def _entry(summary, use="", source="named"):
 FIELDS = {
     "model": ("The model that draws: its look, what it knows and which words it understands.",
               "Change it for another style or subject; the form then takes that model's own defaults."),
-    "lora": ("A small model that teaches a checkpoint a character, style or concept: <lora:name:weight> in the words.",
+    "lora": ("A small model that teaches a checkpoint a character, style or concept: <lora:name:weight> in the prompt.",
              "Weight 0.6 to 1.0 is usual; above 1 it distorts the picture, below 0.5 it has little effect."),
     "sampler": ("How the noise is turned into a picture, step by step.", ""),
     "scheduler": ("How the steps are spaced, from much noise to none.", ""),
     "steps": ("How many times the model goes over the picture.",
               "More steps add detail but take longer. Most samplers stop improving after about 30. Few-step models need 4 to 8."),
-    "clipSkip": ("Which text encoder layer reads the words, counted from the last layer; 0 uses the model's default.",
+    "clipSkip": ("Which text encoder layer reads the prompt, counted from the last layer; 0 uses the model's default.",
                  "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last, "
                  "so on NyxDiffusion's engine and ComfyUI it does nothing for them; the A1111 family passes it on as its own Clip skip."),
-    "vae": ("What turns the finished latent into pixels, and a picture into a latent for a finish or a repaint.",
+    "vae": ("What turns the finished latent into pixels, and a picture into a latent for Hires fix or inpaint.",
             "Most checkpoints have their own VAE: use that by default. Another VAE slightly changes colour and detail; "
             "it must match the model family (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
-    "cfg": ("How closely the picture follows the words.",
-            "Low (3 to 5) is softer and more natural. High (7 to 10) follows the words more closely but may oversaturate colours. CFG++ needs about 1 to 2."),
+    "cfg": ("How closely the picture follows the prompt.",
+            "Low (3 to 5) is softer and more natural. High (7 to 10) follows the prompt more closely but may oversaturate colours. CFG++ needs about 1 to 2."),
     "shift": ("How long a flow model (Anima, Z-Image) stays on the large shapes before the details; empty uses the model's own.",
               "Higher spends more steps on composition and less on fine detail; lower the reverse. Most pictures need the model's own; "
               "try a little higher for large sizes."),
@@ -52,21 +52,22 @@ FIELDS = {
                    "Leave it to the file. A v-pred checkpoint whose file does not say so draws grey or burnt pictures: set v-pred, "
                    "with zero terminal SNR if its page asks for it. Set on an ordinary checkpoint, it ruins the picture."),
     "size": ("The picture's size. Models draw best near the size they were trained at (SDXL: about one megapixel).",
-             "Far above it you get doubled bodies and extra limbs: draw near it and enlarge in finishing."),
+             "Far above it you get doubled bodies and extra limbs: generate near it and enlarge with Hires fix."),
     "seed": ("The starting noise: the same seed with the same settings gives the same picture.",
              "Keep it to compare settings; change it for a new picture."),
     "variation": ("Pictures close to a chosen one: its seed with a second noise mixed in.",
                   "Low changes small things (hands, folds); high makes a new picture of the same idea."),
-    "count": ("How many pictures a sheet makes.", ""),
-    "batch": ("How many pictures of the sheet the model makes together in one pass. Each is the picture its seed gives alone.",
+    "count": ("How many pictures one press of Generate makes.", ""),
+    "batch": ("How many pictures the model makes together in one pass. Each is the picture its seed gives alone.",
               "Quicker where the card has memory to spare, often by a tenth to a quarter, not by as many times; "
               "a pass that does not fit is made again with half as many."),
-    "early": ("The sheet first shows each picture halfway through generation. It then completes them in the "
-              "background, picked ones first. Each picture is completed before finishing or fixing.",
-              "The sheet is there in about half the time, and the whole pictures are the same as without it, pixel for pixel. "
-              "Works with Euler, Euler a, Heun, DPM2, DPM2 a and DDPM; other samplers make the whole picture at once."),
+    "early": ("Each picture is first shown halfway through generation. They are then completed in the "
+              "background, picked ones first. Each picture is completed before Hires fix or fixing.",
+              "The pictures show in about half the time, and the finished ones are the same as without it, "
+              "pixel for pixel. Works with Euler, Euler a, Heun, DPM2, DPM2 a and DDPM; other samplers "
+              "make the whole picture at once."),
     "upscaler": ("What makes the picture bigger before the model goes over it.", ""),
-    "scale": ("How much bigger the picture gets in finishing.",
+    "scale": ("How much bigger the picture gets in Hires fix.",
               "1.5 is safe; 2 and up wants a lower strength, or new faces grow in the background."),
     "denoise": ("How much the model can change when refining the enlarged picture.",
                 "0.25 to 0.35 sharpens and keeps everything; 0.4 to 0.5 adds small detail; above 0.55 faces and hands change."),
@@ -77,19 +78,19 @@ FIELDS = {
     "grow": ("Widens each found part by some pixels.", "More blends the redraw better; too much takes in the surroundings."),
     "detail_strength": ("How much each found part may change.",
                         "0.3 cleans up; 0.4 to 0.5 redraws a broken hand; higher may give a different face."),
-    "reference_weight": ("How strongly a reference picture leads.", "Lower lets the words lead."),
-    "regions": ("Parts of the frame with words of their own, for several characters in one picture.",
-                "What both share (scene, camera, what they do together) goes in the base words."),
-    "region_negative": ("What one character must not have.", "Prevents colours or hair from leaking between parts."),
-    "region_strength": ("How firmly a region holds against the base words inside it.", "Raise it when a region's look washes out; 0 is usually right."),
+    "reference_weight": ("How strongly a reference picture leads.", "Lower lets the prompt lead."),
+    "regions": ("Regions of the frame with their own prompts, for several characters in one picture.",
+                "What both share (scene, camera, what they do together) goes in the main prompt."),
+    "region_negative": ("What one character must not have.", "Prevents colours or hair from leaking between regions."),
+    "region_strength": ("How firmly a region holds against the main prompt inside it.", "Raise it when a region's look washes out; 0 is usually right."),
     "region_bound": ("Keeps the regions' pictures apart in the early steps.", "Off by default: when strong it made panels and extra people."),
-    "region_lora": ("A <lora:name:weight> in a region's words acts in that region only.",
+    "region_lora": ("A <lora:name:weight> in a region's prompt acts in that region only.",
                     "Some of it still reaches the neighbour, about a third less than on the whole frame."),
     "repaint_strength": ("How much of the painted spot is redrawn.", "1.0 keeps nothing of what was there."),
     "repaint_variants": ("How many versions of the spot to choose from.", ""),
     # A second checkpoint in the same pass (the request's "switch" and "mix").
     "second_switch": ("Another checkpoint takes over the pass part-way through the steps.",
-                      "Keeps the first model's layout and clothes; around halfway it takes the second model's face. Finishing uses the first."),
+                      "Keeps the first model's layout and clothes; around halfway it takes the second model's face. Hires fix uses the first."),
     "second_mix": ("A second checkpoint blended into the first at the chosen weight for this pass.",
                    "At 95% the picture is nearly the second model's. Used for this pass only; nothing is saved. About 5 s more per pass."),
     "checkpoint_line": ("The model family a checkpoint belongs to (NoobAI, Illustrious, Pony, Animagine) determines which LoRAs fit it.",
@@ -104,25 +105,25 @@ FIELDS = {
 }
 
 REFERENCES = {
-    "pose": ("The figure's pose from a picture, as a skeleton; clothes, face and style come from the words.",
+    "pose": ("The figure's pose from a picture, as a skeleton; clothes, face and style come from the prompt.",
              "1.0 holds the pose; 0.5 lets it bend. Goes together with regions."),
-    "character": ("The look of the person in the picture.", "Higher keeps more of the look and drifts from the words."),
+    "character": ("The look of the person in the picture.", "Higher keeps more of the look and drifts from the prompt."),
     "style": ("The picture's colours and drawing style.", "0.5 to 0.8 is usual; 1.0 can carry over things from the picture."),
 }
 
 SAMPLING = {
     "deepshrink": ("Draws the layout smaller in the early steps, then at full size. This helps large pictures keep a single figure instead of two.",
-                   "Sheets above about one megapixel on SDXL. UNet models only."),
+                   "Pictures above about one megapixel on SDXL. UNet models only."),
     "hypertile": ("Self-attention over tiles of the picture: faster at large sizes.",
-                  "Softer, with less detail at the sheet stage: meant for finishing. UNet models only."),
+                  "Softer, with less detail before Hires fix: meant to be used with it. UNet models only."),
     "freeu": ("Adjusts weights inside the model: stronger colours and contrast, bolder shapes.", "Can oversaturate. UNet models only."),
     "fresca": ("Scales fine and coarse guidance separately to bring out a little more detail.", "Mild. Any model."),
     "sag": ("Self-attention guidance: cleaner shapes, fewer smudges.", "Slower: an extra pass. UNet models only."),
     "pag": ("Perturbed-attention guidance: firmer structure and form.", "Slower; changes the picture a lot. UNet models only."),
     "apg": ("Higher CFG without oversaturated colours.", "Paler at the same CFG. Any model."),
-    "tcfg": ("Aligns the negative with the positive prompt to improve the effect of negative words.", "Mild. Any model."),
+    "tcfg": ("Aligns the negative with the positive prompt to improve the effect of the negative prompt.", "Mild. Any model."),
     "perpneg": ("Removes the part of the negative prompt that overlaps the prompt, so it holds back only what it names.",
-                "When a negative word also removes something wanted. Slower: an extra pass. Not with regions."),
+                "When a tag in the negative prompt also removes something wanted. Slower: an extra pass. Not with regions."),
     "detail": ("Detail Daemon: the model is told the picture is a little less noisy than it is, in the middle steps, so it adds fine detail; a negative amount takes detail away.",
                "More texture without changing composition: framing stays, details change. It scales with CFG: about 0.1–0.3 at CFG 4–5 (SDXL, Anima), 0.5–1 at CFG 1 (FLUX.2 Klein, Z-Image). Twice that can turn to noise."),
     "easycache": ("EasyCache: a step whose input has changed little since the last one worked out is given that step's change, without a pass of the model.",
@@ -131,7 +132,7 @@ SAMPLING = {
                   "Skips where EasyCache finds nothing (SDXL, Euler a: 4.9 to 3.6 seconds, small changes), but keeps less: on Anima the fine detail flattens."),
     "cutoff": ("Cutoff: each colour stays on the thing it is written for, so 'blue hair, red shoes' does not give blue shoes. The colours are found in the words between commas by themselves.",
                "For a character with several colours (hair, eyes, clothes) on a model that mixes them up: on SD 1.5 'pink skirt' came out pink in 2 of 3 seeds with it, in none without. Models trained on tags (NoobAI and its line) keep colours apart already, and it changes little there. The weight is how far, 0.5 as usual; Strongly also keeps the colours off the words without one. A colour only reaches the words after it, so the first part with a colour stays as it is. SD 1.x and SDXL only: other models' text encoders read the words otherwise."),
-    "rescalecfg": ("CFG Rescale: the guided prediction scaled back to the spread of the words' own, so a high CFG does not burn.",
+    "rescalecfg": ("CFG Rescale: the guided prediction scaled back to the spread of the prompt's own, so a high CFG does not burn.",
                    "The one for v-pred models with zero terminal SNR (NoobAI v-pred): measured at CFG 5 and 9, the share of burnt-out pixels fell from 54–66% to 5–6%. 0.7 as usual; on eps models it flattens a little."),
     "dynthres": ("Dynamic Thresholding: the guidance of the CFG asked for, the colours and contrast of the Mimic CFG.",
                  "For eps models at a high CFG (10–20): set Mimic CFG to the CFG the model looks right at. On v-pred models with zero terminal SNR it darkens the picture whatever the Mimic CFG (measured on NoobAI v-pred): use CFG Rescale there."),
@@ -139,14 +140,14 @@ SAMPLING = {
                 "Keeps a too-high or too-low CFG near the model's usual look; the CFG still sets how strong it is. On NoobAI v-pred at CFG 9 it took burnt-out pixels from 66% to 25%."),
     "skimmed": ("Skimmed CFG: the values the guidance would overshoot are pulled back to what the Skimming CFG gives.",
                 "A high CFG without burning, the rest of the picture left to the CFG asked for; 7 for a CFG above it."),
-    "nag": ("Normalized attention guidance: the negative words work inside the attention, also at CFG 1.",
+    "nag": ("Normalized attention guidance: the negative prompt works inside the attention, also at CFG 1.",
             "For models run at CFG 1 (FLUX.2 Klein), where the negative otherwise does nothing; costs a pass of the negative at each step. FLUX.2 Klein on ComfyUI only."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
             "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image and FLUX.2 Klein on ComfyUI only."),
     "deepcache": ("Between two whole passes of the model only its outer blocks are worked out; the deeper part is taken from the last whole pass. "
                   "The first three steps and the last two are whole.",
-                  "About a third faster with a full pass every 2nd step, faster every 3rd. Character and style stay; "
-                  "framing and details change. Best for sheets, where you pick the result. ComfyUI only."),
+                  "About a third faster with a full pass every 2nd step, faster every 3rd. Character and style "
+                  "stay; framing and details change. Best for drafts, where you pick the result. ComfyUI only."),
     "spectrum": ("Spectrum: between full passes, each step's result is predicted from the steps before it instead of running the model. "
                  "The first steps and the last tenth always run in full.",
                  "About a third faster on any model; the scene stays, small details change. nyx_nai at 25 steps with Euler a: 36% faster "
@@ -161,13 +162,13 @@ SAMPLING = {
 }
 
 AXES = {
-    "text": ("The same picture with different words.", ""),
-    "cards": ("Each card of a category in turn.", ""),
-    "without": ("The full request, then one version without each card, using the same seed.",
-                "What each card adds, and which ones have no effect or work against the others."),
-    "emotions": ("One character with several emotions on the same seed: a sheet for a visual novel or stickers.",
-                 "Each recognised emotion adds the words needed to draw it. Other lines are used as written."),
-    "cfg": ("How closely to follow the words, side by side.", ""),
+    "text": ("The same picture with different prompts.", ""),
+    "cards": ("Each style of a category in turn.", ""),
+    "without": ("The full prompt, then one version without each style, using the same seed.",
+                "What each style adds, and which ones have no effect or work against the others."),
+    "emotions": ("One character with several emotions on the same seed: a set for a visual novel or stickers.",
+                 "Each recognised emotion adds the tags needed to draw it. Other lines are used as written."),
+    "cfg": ("How closely to follow the prompt, side by side.", ""),
     "steps": ("Where more steps stop helping.", ""),
     "sampler": ("Samplers side by side on the same seed.", ""),
     "lora": ("One LoRA at several weights, side by side on the same seed.",
@@ -303,7 +304,7 @@ TOOLS["adjust"] = {
     "colour_match": {
         "amount": ("How much of the other picture's colours the picture takes: 100 is all of them.", "Lower for a hint of its palette."),
         "tone": ("How much of the other picture's light the picture takes too: its brightness and contrast.", "0 keeps this picture's own light."),
-        "pick": ("A picture to take colours from: a tray picture, reference card or file.", "A video frame, a painting, an earlier picture in a series."),
+        "pick": ("A picture to take colours from: a tray picture, reference image or file.", "A video frame, a painting, an earlier picture in a series."),
     },
     "gradient_map": {
         "amount": ("How much of the gradient's colours the picture takes: 100 is all of them.", "Lower for a tint of them."),
@@ -595,7 +596,7 @@ _MEASURED = {
         ("Euler Dy", _cost(1.2, 10.7)),
         ("Euler SMEA Dy", _cost(1.1, 7.8)),
         ("Euler Negative", _cost(1.0, 11.7)),
-        ("Euler Negative Dy", _cost(1.0, 10.3, "Changed the hair colour against the words.")),
+        ("Euler Negative Dy", _cost(1.0, 10.3, "Changed the hair colour against the prompt.")),
         ("DDIM", _cost(1.0, 2.4)),
         ("PLMS", _cost(1.0, 4.7)),
         ("UniPC", _cost(1.0, 4.1)),
@@ -630,8 +631,8 @@ _MEASURED = {
         ("SA-Solver-Pece", _cost(2.2, 6.9)),
         ("EXP Heun 2 x0", _cost(2.3, 3.0)),
         ("EXP Heun 2 x0 SDE", _cost(2.2, 8.7)),
-        ("DPM++ 2M DY", _cost(1.0, 11.5, "Changed the hair colour against the words.")),
-        ("DPM++ 3M DY", _cost(1.0, 16.0, "Changed the hair colour against the words.")),
+        ("DPM++ 2M DY", _cost(1.0, 11.5, "Changed the hair colour against the prompt.")),
+        ("DPM++ 3M DY", _cost(1.0, 16.0, "Changed the hair colour against the prompt.")),
         ("DPM++ 3M SDE DY", _cost(1.3, 33.4, "A different picture at each step count.")),
         ("DDPM", _cost(1.2, 7.1)),
         ("HeunPP2", _cost(3.3, 1.8)),
@@ -689,7 +690,7 @@ _MEASURED = {
     ],
     "upscalers": [
         ("Lanczos", "After the model's pass at 0.4: softer lines than with an upscaler model."),
-        ("Nearest", "After a model pass at 0.4, lines are still jagged: unsuitable for finishing."),
+        ("Nearest", "After a model pass at 0.4, lines are still jagged: unsuitable for Hires fix."),
         ("4x_NMKD-YandereNeoXL_200k", "About 1.5 s more than Lanczos; clean lines after the pass."),
         ("R-ESRGAN 4x+", "About 13 s more than Lanczos, with no difference to see after the pass at 0.4."),
         ("R-ESRGAN 4x+ Anime6B", "As fast as Lanczos; crisp lines after the pass."),

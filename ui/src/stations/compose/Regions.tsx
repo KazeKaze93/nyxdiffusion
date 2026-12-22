@@ -163,7 +163,7 @@ function lostParts(regions: Regions, count: number) {
     .filter((index) => index >= count && (regions.prompts[index]?.trim() || regions.negatives[index]?.trim() || regions.cards?.[index]?.length))
 }
 
-const takenOut = (gone: number[]) => (gone.length === 1 ? t('Part {0} taken out.', gone[0] + 1) : t('Parts {0} taken out.', gone.map((index) => index + 1).join(' and ')))
+const takenOut = (gone: number[]) => (gone.length === 1 ? t('Region {0} taken out.', gone[0] + 1) : t('Regions {0} taken out.', gone.map((index) => index + 1).join(', ')))
 
 /** The `Regions` block of the request panel, after the guides. */
 export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
@@ -187,7 +187,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>
-            {t('Regions')}{' '}<span className="ml-0.5">{t('off')}</span>
+            {t('Regional Prompter')}{' '}<span className="ml-0.5">{t('off')}</span>
           </span>
           <button
             type="button"
@@ -206,7 +206,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
             ? GOING_ON
             : blocked
             ? t('Regions work only with a Pose reference. Remove the Character or Style reference first.')
-            : t('One set of words for the whole frame. Split it to give two to four characters words of their own.')}
+            : t('One prompt for the whole frame. Split it to give two to four characters their own prompts.')}
         </p>
       </div>
     )
@@ -215,7 +215,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">
-        {t('Regions')}{' '}
+        {t('Regional Prompter')}{' '}
         <span className="tabular-nums text-foreground">
           {count} {' '}{t('of')}{' '}{MOST_PARTS}
         </span>
@@ -234,7 +234,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
               {regions.prompts.map((words, index) => (
                 <span key={index} className="flex min-w-0 shrink items-center gap-1">
                   <Badge index={index} size={14} />
-                  <span className="truncate">{words.trim() || t('no words')}</span>
+                  <span className="truncate">{words.trim() || t('no prompt')}</span>
                 </span>
               ))}
             </span>
@@ -243,7 +243,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
         <button
           type="button"
           aria-label={t('Remove regions')}
-          title={t('Remove regions: one set of words for the whole frame')}
+          title={t('Remove regions: one prompt for the whole frame')}
           onClick={takeRegionsOff}
           className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
         >
@@ -434,7 +434,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     if (next === 'grid') {
       if (count < 4) {
         const added = Array.from({ length: 4 - count }, (_, index) => count + index + 1)
-        notices.push(t('A grid has four parts: {0} added.', added.length === 1 ? `part ${added[0]}` : `parts ${added.join(' and ')}`))
+        notices.push(t('A grid has four regions: {0} added.', added.join(', ')))
       }
       made = { ...withCount(made, 4), ratios: [0.5, 0.5] }
     } else if (next === 'bands') made = { ...made, ratios: equalShares(count) }
@@ -612,9 +612,9 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     return { index, from, share }
   })
   const lineUnder = {
-    bands: t('Drag the line between parts to resize them. The frame matches the request, {0} × {1}.', width, height),
-    grid: t('Drag the cross to change all part sizes; drag a single line to move only that division. The frame matches the request, {0} × {1}.', width, height),
-    paint: t('Paint where each one is. Ground no part covers has the whole frame’s words only. Keys: 1–4 a part, E erase, [ ] brush size.'),
+    bands: t('Drag the line between regions to resize them. The frame matches the image size, {0} × {1}.', width, height),
+    grid: t('Drag the cross to change all region sizes; drag a single line to move only that division. The frame matches the image size, {0} × {1}.', width, height),
+    paint: t('Paint where each one is. Ground no region covers has the main prompt only. Keys: 1–4 a region, E erase, [ ] brush size.'),
   }[layout]
   const scale = frameWidth / width
 
@@ -623,7 +623,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
       key={index}
       type="button"
       tabIndex={-1}
-      aria-label={t('{0} part: write its words', names[index])}
+      aria-label={t('{0} region: write its prompt', names[index])}
       onClick={() => words.current[index]?.focus()}
       className="absolute flex items-center justify-center overflow-hidden outline-none"
       style={{ ...place, background: regionColor(index, 0.1) }}
@@ -640,10 +640,10 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
       <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={QUIET}>
           <ArrowLeft className="size-3.5" aria-hidden />
-          {t('Back to the cards')}</button>
-        <span className="shrink-0 text-sm font-bold tabular-nums">{t('Regions · {0} {0|part|parts}', count)}</span>
+          {t('Back to the styles')}</button>
+        <span className="shrink-0 text-sm font-bold tabular-nums">{t('Regional Prompter · {0} {0|region|regions}', count)}</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {t('your own words and the cards speak for the whole frame; each part adds words of its own · everything applies at once')}</span>
+          {t('the main prompt and styles apply to the whole frame; each region adds its own prompt · changes apply at once')}</span>
       </div>
       <div className="flex min-h-0 flex-1 gap-4 p-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[10px]">
@@ -665,7 +665,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
             <button
               type="button"
               disabled={!pose || poseBusy}
-              title={pose ? t('One part for each figure of the Pose reference') : t('Put a Pose reference in the request first.')}
+              title={pose ? t('One region for each figure of the Pose reference') : t('Add a Pose reference first.')}
               onClick={() => void fromPose()}
               className={cn(CHIP, CHIP_OFF, !pose && 'pointer-events-auto cursor-not-allowed')}
             >
@@ -692,13 +692,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
             {layout !== 'grid' && (
               <>
                 {layout === 'bands' && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
-                <span className="text-xs text-muted-foreground">{t('Parts')}</span>
+                <span className="text-xs text-muted-foreground">{t('Regions')}</span>
                 {[2, 3, 4].map((number) => (
                   <button
                     key={number}
                     type="button"
                     aria-pressed={count === number}
-                    aria-label={t('{0} {0|part|parts}', number)}
+                    aria-label={t('{0} {0|region|regions}', number)}
                     disabled={poseBusy}
                     onClick={() => setCount(number)}
                     className={cn(CHIP, 'w-7 justify-center px-0 tabular-nums', count === number ? CHIP_ON : CHIP_OFF)}
@@ -732,7 +732,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     key={index}
                     type="button"
                     aria-pressed={on}
-                    aria-label={t('Paint part {0}', index + 1)}
+                    aria-label={t('Paint region {0}', index + 1)}
                     onClick={() => {
                       setCurrent(index)
                       setErasing(false)
@@ -803,7 +803,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       role="separator"
                       aria-orientation={regions.across ? 'vertical' : 'horizontal'}
                       aria-valuenow={shares[grip]}
-                      aria-label={t('Between part {0} and part {1}', grip + 1, grip + 2)}
+                      aria-label={t('Between region {0} and region {1}', grip + 1, grip + 2)}
                       onPointerDown={onGripDown(grip)}
                       onPointerMove={onGripMove(grip)}
                       onPointerUp={onGripUp}
@@ -900,7 +900,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       <img alt="" src={`data:image/png;base64,${skeleton}`} className="pointer-events-none absolute inset-0 size-full opacity-[0.45]" />
                     </>
                   )}
-                  <canvas ref={canvas} aria-label={t('The painted parts')} className="pointer-events-none absolute inset-0 size-full" />
+                  <canvas ref={canvas} aria-label={t('The painted regions')} className="pointer-events-none absolute inset-0 size-full" />
                   {corners.map((corner, index) =>
                     corner ? (
                       <span
@@ -945,13 +945,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       <span className="text-[13px] font-bold">{names[index]}</span>
                       <span className="text-xs tabular-nums text-muted-foreground">{partShares[index] ?? 0}%</span>
                     </div>
-                    <Hinted hint={{ name: t('{0}: its words', names[index]), entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
+                    <Hinted hint={{ name: t('{0}: its prompt', names[index]), entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
                       <WordsField
                         areaRef={(element) => {
                           words.current[index] = element
                         }}
                         rows={3}
-                        aria-label={t('Words of part {0}, {1}', index + 1, names[index])}
+                        aria-label={t('Prompt of region {0}, {1}', index + 1, names[index])}
                         maxLength={MAX_WORDS}
                         className={AREA}
                         value={text}
@@ -962,7 +962,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     </Hinted>
                     <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                       {!!regions.cards?.[index]?.length && (
-                        <span className="min-w-0 truncate">{t('Cards:')}{' '}{regions.cards[index].map((card) => cardTitle(card.name)).join(', ')}</span>
+                        <span className="min-w-0 truncate">{t('Styles:')}{' '}{regions.cards[index].map((card) => cardTitle(card.name)).join(', ')}</span>
                       )}
                       <button
                         type="button"
@@ -972,15 +972,15 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                         }}
                         className="shrink-0 whitespace-nowrap underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
-                        {regions.cards?.[index]?.length ? t('Choose in the grid') : t('Choose cards in the grid')}
+                        {regions.cards?.[index]?.length ? t('Choose in the grid') : t('Choose styles in the grid')}
                       </button>
                     </p>
-                    {unpainted && <p className="text-xs leading-snug text-destructive">{t('Part')}{' '}{index + 1} {' '}{t('has nothing painted.')}</p>}
+                    {unpainted && <p className="text-xs leading-snug text-destructive">{t('Region')}{' '}{index + 1} {' '}{t('has nothing painted.')}</p>}
                     {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
                     {showAgainst ? (
-                      <Hinted hint={{ name: t('Not in this part'), entry: fields?.region_negative }}>
+                      <Hinted hint={{ name: t('Not in this region'), entry: fields?.region_negative }}>
                         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                          {t('Not in this part')}<WordsField
+                          {t('Not in this region')}<WordsField
                             rows={1}
                             maxLength={MAX_WORDS}
                             className={AREA}
@@ -997,18 +997,18 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                         className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
                         <Plus className="size-3.5" aria-hidden />
-                        {t('Words this part must not have')}</button>
+                        {t('Negative prompt of this region')}</button>
                     )}
                   </div>
                 )
               })}
               <hr className="border-border" />
               {NO_STRENGTH.has(family) ? (
-                <p className="text-xs leading-snug text-muted-foreground">{t('How firmly each part holds is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
+                <p className="text-xs leading-snug text-muted-foreground">{t('How firmly each region holds is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
               ) : (
-                <Hinted className="flex flex-col gap-1" hint={{ name: t('Part strength'), value: strength.toFixed(2), entry: fields?.region_strength }}>
+                <Hinted className="flex flex-col gap-1" hint={{ name: t('Region strength'), value: strength.toFixed(2), entry: fields?.region_strength }}>
                   <SliderField
-                    label={t('Part strength')}
+                    label={t('Region strength')}
                     value={strength}
                     min={0}
                     max={2}
@@ -1016,16 +1016,16 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                     format={(number) => number.toFixed(2)}
                     onChange={(number) => change({ strength: number })}
                   />
-                  <p className="text-xs leading-snug text-muted-foreground">{t('Against the whole frame’s words inside it. 0 is usually right.')}</p>
+                  <p className="text-xs leading-snug text-muted-foreground">{t('Against the main prompt inside it. 0 is usually right.')}</p>
                 </Hinted>
               )}
               {dit ? (
-                <p className="text-xs leading-snug text-muted-foreground">{t('Keeping the parts apart is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
+                <p className="text-xs leading-snug text-muted-foreground">{t('Keeping the regions apart is not used with')}{' '}{familyName(family)} {' '}{t('models.')}</p>
               ) : (
                 <>
-                  <Hinted className="flex flex-col gap-1" hint={{ name: t('Keep the parts apart'), value: bound.toFixed(1), entry: fields?.region_bound }}>
+                  <Hinted className="flex flex-col gap-1" hint={{ name: t('Keep the regions apart'), value: bound.toFixed(1), entry: fields?.region_bound }}>
                     <SliderField
-                      label={t('Keep the parts apart')}
+                      label={t('Keep the regions apart')}
                       value={bound}
                       min={0}
                       max={10}

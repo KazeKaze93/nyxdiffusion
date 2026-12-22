@@ -166,7 +166,7 @@ class DescribeTest(unittest.TestCase):
             self.assertTrue(fields[key]["summary"], key)
         # The page's lines under the second model, moved here word for word.
         self.assertEqual(fields["second_switch"]["use"],
-                         "Keeps the first model's layout and clothes; around halfway it takes the second model's face. Finishing uses the first.")
+                         "Keeps the first model's layout and clothes; around halfway it takes the second model's face. Hires fix uses the first.")
         self.assertIn("WEIGHT@WHEN, as 0@0,1@0.5", fields["lora_steps"]["use"])
 
     def test_lookup_by_list(self):

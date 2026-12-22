@@ -87,14 +87,14 @@ def problem(given):
     count = len([text for text in given["prompts"][:MOST_REGIONS] if isinstance(text, str)])
     layout = given.get("layout")
     if layout == "grid" and count != 4:
-        return "A grid has four parts."
+        return "A grid has four regions."
     if layout == "paint" and count >= 2:
         image = read_map(given.get("map"))
         if image is None:
             return "The painted parts could not be read: paint them again."
         for number, share in enumerate(painted_shares(image, count), 1):
             if share < LEAST_PAINTED:
-                return "Part %d has nothing painted." % number
+                return "Region %d has nothing painted." % number
     return ""
 
 
@@ -287,10 +287,10 @@ class Regions(object):
         self.masks = masks.float().clamp(0.0, 1.0)
         count = self.masks.shape[0]
         if len(positive) != count:
-            raise ValueError("Each region needs its words: %d masks, %d prompts." % (count, len(positive)))
+            raise ValueError("Each region needs its prompt: %d masks, %d prompts." % (count, len(positive)))
         negative = list(negative or [None] * count)
         if len(negative) != count:
-            raise ValueError("Each region needs a negative, or none at all.")
+            raise ValueError("Each region needs a negative prompt, or none at all.")
         # Every region gets one slot as long as the longer of its two conditionings; the
         # shorter one is filled up with tokens that nothing sees.
         self.slots = [max(self._tokens(a), self._tokens(b)) for a, b in zip(positive, negative)]
@@ -322,7 +322,7 @@ class Regions(object):
             return torch.zeros((1, slot, channels), device=like.device, dtype=like.dtype)
         made = conditioning.to(device=like.device, dtype=like.dtype)
         if made.shape[-1] != channels:
-            raise ValueError("A region's words are encoded for another model (%d channels, the model takes %d)." % (made.shape[-1], channels))
+            raise ValueError("A region's prompt is encoded for another model (%d channels, the model takes %d)." % (made.shape[-1], channels))
         if made.shape[1] < slot:
             made = torch.cat([made, torch.zeros((1, slot - made.shape[1], channels), device=like.device, dtype=like.dtype)], 1)
         return made

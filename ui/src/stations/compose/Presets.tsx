@@ -66,7 +66,7 @@ export function PresetList() {
       changed()
       useStore.setState({
         notice: answer.leftOut
-          ? t('Read in {0} {0|preset|presets}. Left out {1} {1|card|cards} that no pack here holds.', answer.added, answer.leftOut)
+          ? t('Read in {0} {0|preset|presets}. Left out {1} {1|style|styles} that no pack here holds.', answer.added, answer.leftOut)
           : t('Read in {0} {0|preset|presets}.', answer.added),
         noticeUndo: null,
       })
@@ -83,10 +83,10 @@ export function PresetList() {
           variant="outline"
           className="h-8"
           disabled={!chosen.length}
-          title={chosen.length ? undefined : t('Choose cards first: a preset keeps the chosen cards.')}
+          title={chosen.length ? undefined : t('Choose styles first: a preset keeps the chosen styles.')}
           onClick={() => setSaving(true)}
         >
-          {t('Save the chosen cards as a preset…')}
+          {t('Save the chosen styles as a preset…')}
         </Button>
         <Button variant="ghost" className="h-8" onClick={() => file.current?.click()} title={t('Read the presets of Style Grid in from its presets.json')}>
           <Upload className="size-3.5" aria-hidden />
@@ -107,7 +107,7 @@ export function PresetList() {
       </div>
       {saving && <SaveForm cards={chosen} taken={(presets ?? []).map((one) => one.name)} onDone={() => setSaving(false)} />}
       {presets !== null && presets.length === 0 && !saving && (
-        <p className="text-sm text-muted-foreground">{t('No presets yet. Choose cards for the request, then save them here as a preset to put them all in again with one click.')}</p>
+        <p className="text-sm text-muted-foreground">{t('No presets yet. Choose styles, then save them here as a preset to put them all in again with one click.')}</p>
       )}
       <ul className="flex flex-col gap-2" aria-label={t('Presets')}>
         {(presets ?? []).map((preset) => (
@@ -145,10 +145,10 @@ function SaveForm({ cards, taken, onDone }: { cards: CardRef[]; taken: string[];
         if (name.trim() && !busy) void save()
       }}
     >
-      <span className="text-xs text-muted-foreground">{t('Keeps the {0} chosen {0|card|cards}.', cards.length)}</span>
+      <span className="text-xs text-muted-foreground">{t('Keeps the {0} chosen {0|style|styles}.', cards.length)}</span>
       <Input autoFocus aria-label={t('The preset\'s name')} maxLength={80} placeholder={t('Its name')} value={name} onChange={(event) => setName(event.target.value)} />
       <Input aria-label={t('A note')} maxLength={500} placeholder={t('A note, if you like')} value={note} onChange={(event) => setNote(event.target.value)} />
-      {clash && <p className="text-xs text-muted-foreground">{t('There is a preset called {0} already: saving replaces its cards.', clash)}</p>}
+      {clash && <p className="text-xs text-muted-foreground">{t('There is a preset called {0} already: saving replaces its styles.', clash)}</p>}
       <div className="flex gap-2">
         <Button type="submit" className="h-8" disabled={!name.trim() || busy}>
           {clash ? t('Replace') : t('Save')}
@@ -177,7 +177,7 @@ function PresetRow({ preset, taken }: { preset: CardPreset; taken: string[] }) {
     const added = found.filter((card) => !before.some((one) => same(one, card))).map(({ source, name }) => ({ source, name }))
     state.setRequest({ cards: [...before, ...added] })
     void api.usePreset(preset.name).then(changed, () => undefined)
-    const notice = added.length ? t('Added {0} {0|card|cards} of {1}.', added.length, preset.name) : t('The cards of {0} are in the request already.', preset.name)
+    const notice = added.length ? t('Added {0} {0|style|styles} of {1}.', added.length, preset.name) : t('The styles of {0} are chosen already.', preset.name)
     useStore.setState({ notice, noticeUndo: added.length ? { notice, run: () => useStore.getState().setRequest({ cards: before }) } : null })
   }
   const remove = async () => {
@@ -227,8 +227,8 @@ function PresetRow({ preset, taken }: { preset: CardPreset; taken: string[] }) {
             {preset.note && <span className="text-xs text-muted-foreground">{preset.note}</span>}
           </div>
         )}
-        <Button variant="outline" className="h-8 shrink-0" disabled={!found.length} title={found.length ? undefined : t('No pack here holds its cards now.')} onClick={put}>
-          {t('Add to the request')}
+        <Button variant="outline" className="h-8 shrink-0" disabled={!found.length} title={found.length ? undefined : t('No pack here holds its styles now.')} onClick={put}>
+          {t('Use it')}
         </Button>
         <Popover.Root open={menu} onOpenChange={setMenu}>
           <Popover.Trigger aria-label={t('More for {0}', preset.name)} className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">

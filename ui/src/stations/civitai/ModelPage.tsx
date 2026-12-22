@@ -144,7 +144,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 className={cn(BORDERED, 'w-auto')}
               >
                 {t('Use these settings')}</button>
-              <span className="text-[11px] text-muted-foreground">{t('opens Compose with the request filled')}</span>
+              <span className="text-[11px] text-muted-foreground">{t('opens Generate with the prompt and settings filled in')}</span>
             </div>
           </div>
         </div>

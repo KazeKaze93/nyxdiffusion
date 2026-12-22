@@ -226,7 +226,7 @@ export function InstructStation() {
         {most > 0 && besides.length > 0 && models.length > 0 && (
           <Field
             label={t('Other pictures')}
-            hint={t('The picture itself is picture 1. Pick up to {0} more from the tray and say in the words what to take from them: "put her in the room of picture 2".', most)}
+            hint={t('The picture itself is picture 1. Pick up to {0} more from the tray and say in the prompt what to take from them: "put her in the room of picture 2".', most)}
           >
             <div role="group" aria-label={t('Other pictures')} className="flex flex-wrap gap-1.5">
               {besides.map((entry, index) => {

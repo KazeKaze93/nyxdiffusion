@@ -1,4 +1,4 @@
-"""Reference pictures found on Openverse (app/server/src/openverse.rs), against a stand-in
+"""Reference images found on Openverse (app/server/src/openverse.rs), against a stand-in
 Openverse and a stand-in picture site: GET /openverse/search and POST /openverse/take, whose card
 is listed by GET /references with where it came from.
 

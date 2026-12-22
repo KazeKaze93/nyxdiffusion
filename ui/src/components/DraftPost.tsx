@@ -215,7 +215,7 @@ export function DraftPost() {
                   </div>
                 </div>
                 <label className="flex items-center justify-between gap-3 text-xs">
-                  {t('Send the words each picture was made with')}<Switch aria-label={t('Send the words each picture was made with')} checked={words} onCheckedChange={setWords} className="data-[state=checked]:bg-foreground" />
+                  {t('Send the prompt each picture was made with')}<Switch aria-label={t('Send the prompt each picture was made with')} checked={words} onCheckedChange={setWords} className="data-[state=checked]:bg-foreground" />
                 </label>
                 <p className="-mt-2 text-[11px] text-muted-foreground">{t('They go inside each PNG, where Civitai reads them. Off: the pictures alone.')}</p>
               </div>
@@ -233,7 +233,7 @@ export function DraftPost() {
                     <dd className="min-w-0 break-words">{preview.title || '—'}</dd>
                     <dt className="text-muted-foreground">{t('Tags')}</dt>
                     <dd>{preview.tags.join(', ') || '—'}</dd>
-                    <dt className="text-muted-foreground">{t('Words')}</dt>
+                    <dt className="text-muted-foreground">{t('Prompt')}</dt>
                     <dd>{preview.words ? t('inside each picture') : t('none: the pictures alone')}</dd>
                   </dl>
                   <ul aria-label={t('The pictures that will be sent')} className="flex flex-col gap-1.5">
@@ -246,7 +246,7 @@ export function DraftPost() {
                           </span>
                           {preview.words && (
                             <span className="truncate text-[11px] text-muted-foreground" title={picture.words}>
-                              {picture.words || t('no words in this picture')}
+                              {picture.words || t('no prompt in this picture')}
                             </span>
                           )}
                         </div>

@@ -18,7 +18,7 @@ const reread = () => void useStore.getState().reloadOptions()
 function holds(contents: Addon['contents']) {
   const count = (n: number | undefined, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '')
   return [
-    contents.packs ? `${count(contents.packs, 'pack', 'packs')} (${count(contents.cards, 'card', 'cards')})` : '',
+    contents.packs ? `${count(contents.packs, 'pack', 'packs')} (${count(contents.cards, 'style', 'styles')})` : '',
     count(contents.luts, 'LUT', 'LUTs'),
     count(contents.fonts, 'font', 'fonts'),
     count(contents.looks, 'look', 'looks'),
@@ -231,7 +231,7 @@ export function AddonsView() {
           </Button>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('An add-on can hold card packs, LUTs, fonts, looks, recipes, sampling options, themes and translations. Programs and scripts are rejected, except declared sampling option code that you trust. The add-on is checked and its contents shown before you add it.')}</p>
+          {t('An add-on can hold style packs, LUTs, fonts, looks, recipes, sampling options, themes and translations. Programs and scripts are rejected, except declared sampling option code that you trust. The add-on is checked and its contents shown before you add it.')}</p>
         <hr />
         <Button
           variant="outline"
@@ -247,7 +247,7 @@ export function AddonsView() {
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
         {addons === null ? null : addons.length === 0 ? (
           <p className="mx-auto mt-16 max-w-md text-center text-sm text-muted-foreground">
-            {t('No add-ons yet. An add-on brings packs of cards, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.')}</p>
+            {t('No add-ons yet. An add-on brings style packs, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.')}</p>
         ) : (
           <>
             <p className="mb-2 text-xs tabular-nums text-muted-foreground">

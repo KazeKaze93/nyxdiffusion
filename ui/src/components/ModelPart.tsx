@@ -23,7 +23,7 @@ function ModelSelect() {
   if (!options || !options.models.length) return null
   return (
     <label className="flex min-w-0 flex-col gap-1" {...target}>
-      <span className="text-xs text-muted-foreground" title={strip ? undefined : t('The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.')}>
+      <span className="text-xs text-muted-foreground" title={strip ? undefined : t('The checkpoint to generate with. Another one is loaded when the generation starts.')}>
         {t('Model')}</span>
       <Select
         label={t('Model')}
@@ -58,8 +58,8 @@ function boxesOf(request: SheetRequest, finish: { scale: number; denoise: number
   if (finish) {
     boxes.push({
       key: 'finish',
-      label: t('Finishing {0}', finishingSentence({ upscaler: finish.upscaler, scale: finish.scale, denoise: finish.denoise })),
-      problem: within(finish.scale, 1, 4) && within(finish.denoise, 0.05, 1) ? '' : t('Enlarging goes from 1 to 4, strength from 0.05 to 1.'),
+      label: t('Hires fix {0}', finishingSentence({ upscaler: finish.upscaler, scale: finish.scale, denoise: finish.denoise })),
+      problem: within(finish.scale, 1, 4) && within(finish.denoise, 0.05, 1) ? '' : t('Upscale goes from 1 to 4, denoising strength from 0.05 to 1.'),
       values: { scale: finish.scale, denoise: finish.denoise, ...(finish.upscaler ? { upscaler: finish.upscaler } : {}) },
     })
   }

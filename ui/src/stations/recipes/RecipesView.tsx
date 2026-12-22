@@ -24,7 +24,7 @@ const shortModel = (name: string) =>
     ?.replace(/\.(safetensors|ckpt)$/, '') ?? ''
 
 const axisWords = (form?: AxisForm) =>
-  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('cards of {0}', form.kind.slice(6)) : form.kind
+  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('styles of {0}', form.kind.slice(6)) : form.kind
 
 const NO_STEPS: { name: string }[] = []
 
@@ -32,9 +32,9 @@ const NO_STEPS: { name: string }[] = []
 function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>, detail: { name: string }[]) {
   const request = recipe.request
   const found = []
-  if (request.prompt) found.push([t('Words'), request.prompt])
-  if (request.cards.length) found.push([t('Cards ({0})', request.cards.length), request.cards.map((card) => card.title || card.name).join(' · ')])
-  if (request.negative) found.push([t('Negative'), request.negative])
+  if (request.prompt) found.push([t('Prompt'), request.prompt])
+  if (request.cards.length) found.push([t('Styles ({0})', request.cards.length), request.cards.map((card) => card.title || card.name).join(' · ')])
+  if (request.negative) found.push([t('Negative prompt'), request.negative])
   const settings = [
     request.model && shortModel(request.model),
     request.width && request.height && `${request.width} × ${request.height}`,
@@ -47,7 +47,7 @@ function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>, detail: { na
   if (settings.length) found.push([t('Settings'), settings.join(' · ')])
   if (recipe.finish?.scale)
     found.push([
-      t('Finishing'),
+      t('Hires fix'),
       finishingSentence({
         upscaler: recipe.finish.upscaler,
         scale: recipe.finish.scale,
@@ -133,7 +133,7 @@ ${card.name}`}>
         <button
           type="button"
           onClick={() => void useRecipe(recipe.id)}
-          title={t('Fills the forms and goes to Pick. Nothing is made until you ask.')}
+          title={t('Fills in the prompt and settings. Nothing is generated until you ask.')}
           className="h-[30px] rounded-md bg-foreground px-3 text-[13px] font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           {t('Use')}</button>
@@ -217,7 +217,7 @@ export function RecipesView() {
             {t('With the axes of Compare')}</label>
         )}
         <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 rounded-[6px] border bg-background p-2.5 text-xs">
-          {now.length === 0 && <dd className="col-span-2 text-muted-foreground">{t('Nothing to save yet: the request is empty.')}</dd>}
+          {now.length === 0 && <dd className="col-span-2 text-muted-foreground">{t('Nothing to save yet: the prompt is empty.')}</dd>}
           {now.map(([label, text]) => (
             <div key={label} className="contents">
               <dt className="text-muted-foreground">{label}</dt>
@@ -230,7 +230,7 @@ export function RecipesView() {
         <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!request.prompt.trim() && !request.cards.length} onClick={() => void save()}>
           {t('Save as a recipe')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures: its card shows the newest four made from it. The seed is saved as it is on Pick; -1 means a new one each time.')}</p>
+          {t('A recipe holds the prompt, the styles with their text, the generation settings and the Hires fix settings. It holds no pictures: it shows the newest four made from it. The seed is saved as it is on Generate; -1 means a new one each time.')}</p>
         <hr />
         <input
           ref={file}

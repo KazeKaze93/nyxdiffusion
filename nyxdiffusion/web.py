@@ -652,7 +652,7 @@ class Works(object):
             return 404, {"error": "No TIPO model is on disk: put TIPO-100M or TIPO-200M's folder (config.json, its "
                                   ".safetensors and tokenizer.model) into a TIPO folder beside the models."}
         if not words.strip():
-            return 400, {"error": "Write a few words first: TIPO expands them."}
+            return 400, {"error": "Write a short prompt first: TIPO expands it."}
         try:
             width, height = int(body.get("width") or 1024), int(body.get("height") or 1024)
             seed = int(body.get("seed") if body.get("seed") is not None else -1)
@@ -1336,7 +1336,7 @@ class Works(object):
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
 
         if request.get("cells") is not None:
-            # A sheet with axes, or one whose words draw cards, variants or wildcard lists: one
+            # X/Y plot, or one whose words draw cards, variants or wildcard lists: one
             # picture for each cell, each with a request of its own. The server drew what each
             # draws when the job was asked for (app/server/src/wildcards.rs).
             for cell in request["cells"]:
@@ -1590,7 +1590,7 @@ class Works(object):
         card_id = str(body.get("ref") or "")
         image = self.references.open(card_id)
         if image is None:
-            return 404, {"error": "That reference card is not here any more."}
+            return 404, {"error": "That reference image is not here any more."}
         width, height = self._frame_of(body)
         pose = self.references.pose_of(card_id)
         if pose is not None:
@@ -1633,7 +1633,7 @@ class Works(object):
         card_id = str(body.get("ref") or "")
         image = self.references.open(card_id)
         if image is None:
-            return 404, {"error": "That reference card is not here any more."}
+            return 404, {"error": "That reference image is not here any more."}
         width, height = self._frame_of(body)
         pose = self.references.pose_of(card_id)
         if pose is not None:
@@ -1854,7 +1854,7 @@ class Works(object):
             base = self.library.get(str(like.get("id") or ""))
             if base is None:
                 return 404, {"error": "That picture is not in the library."}
-            # Pictures at once as the form has them now, not as the picture was made.
+            # Batch size as the form has them now, not as the picture was made.
             request = self.clean(dict(base["params"], count=like.get("count", 1), batch=like.get("batch", 1)))
             if request["seed"] < 0:
                 return 400, {"error": "That picture does not say what seed it was made with."}
@@ -1875,7 +1875,7 @@ class Works(object):
             request = self.clean(body.get("request"))
             composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
             if not composed["prompt"].strip():
-                return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+                return 400, {"error": "Write a prompt or choose styles."}
             # What is remembered for the form is the text as written and the cards beside it;
             # what the pictures are made with, and what they say of themselves, is the two put
             # together. The cards stay named on each picture.
@@ -1935,7 +1935,7 @@ class Works(object):
             return 400, {"error": "Both axes use the same setting. Change one."}
         total = len(x["values"]) * (len(y["values"]) if y is not None else 1)
         if total > axes.MAX_CELLS:
-            return 400, {"error": "That is %d pictures; a sheet with axes has %d at most." % (total, axes.MAX_CELLS)}
+            return 400, {"error": "That is %d pictures; an X/Y plot has %d at most." % (total, axes.MAX_CELLS)}
         self._remember(request=request)
         self._composed_regions(request)
         if request["seed"] < 0:
@@ -1944,7 +1944,7 @@ class Works(object):
         request["sheet"] = uuid.uuid4().hex
         cells = axes.cells(request, x, y, card_of, self.cards.compose)
         if any(not cell["prompt"].strip() for cell in cells):
-            return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+            return 400, {"error": "Write a prompt or choose styles."}
         # The same checks as a plain sheet's, for every picture: an axis changes the words or the
         # steps a LoRA over the steps is read against, or turn on a sampling option.
         for cell in cells:
@@ -1988,7 +1988,7 @@ class Works(object):
 
     def answer_reference_delete(self, body):
         if not self.references.delete(str((body or {}).get("id") or "")):
-            return 404, {"error": "There is no such reference card."}
+            return 404, {"error": "There is no such reference image."}
         return 200, {"cards": self.references.list()}
 
     def answer_models(self, query=None):
@@ -2141,13 +2141,13 @@ class Works(object):
         regions_given = given.get("regions") if isinstance(given.get("regions"), dict) else {}
         if regions_given:
             parts = len(request["regions"]["prompts"]) if request.get("regions") else 0
-            notes.append("The regions of the frame (%d parts) are in the request." % parts if parts
+            notes.append("The regions of the frame (%d) are in use." % parts if parts
                          else "The recipe's regions could not be used here.")
         if given.get("sampling"):
             kept = sorted(request.get("sampling") or {})
             dropped = sorted(key for key in given["sampling"] if key not in kept) if isinstance(given["sampling"], dict) else []
             if kept:
-                notes.append("Sampling options in the request: %s." % ", ".join(kept))
+                notes.append("Sampling options in use: %s." % ", ".join(kept))
             if dropped:
                 missing = [key for key in dropped if ":" in key]
                 if missing:
@@ -2159,16 +2159,16 @@ class Works(object):
             other = given.get(key)
             if isinstance(other, dict) and other.get("model"):
                 notes.append((kept_text if request.get(key) else gone_text) % short(str(other["model"])))
-        for key, ident, label in (("refs", "id", "Reference pictures"), ("controls", "ref", "Guides")):
+        for key, ident, label in (("refs", "id", "Reference images"), ("controls", "ref", "ControlNet")):
             asked = given.get(key) if isinstance(given.get(key), list) else []
             if not asked:
                 continue
             got = [one.get(ident) for one in request.get(key) or []]
             gone = [str(one.get("card") or "a picture") for one in asked if isinstance(one, dict) and one.get(ident) not in got]
             if got:
-                notes.append("%s in the request: %d." % (label, len(got)))
+                notes.append("%s in use: %d." % (label, len(got)))
             if gone:
-                notes.append("%s left out, their card or model is not here: %s." % (label, ", ".join(gone)))
+                notes.append("%s left out, their picture or model is not here: %s." % (label, ", ".join(gone)))
         return notes
 
     def _recipe_request(self, request):
@@ -2363,7 +2363,7 @@ class Works(object):
             parts["cards"] = chosen
             given["regions"] = parts
         if loose:
-            notes.append("Texts from cards missing from your packs were added directly to the words: %s." % ", ".join(loose))
+            notes.append("Texts of styles missing from your packs were added directly to the prompt: %s." % ", ".join(loose))
         given.update(prompt=prompt, negative=negative, cards=picks)
         wanted = given.get("model") or ""
         short = recipes.model_file
@@ -2688,7 +2688,7 @@ class Works(object):
     def answer_card_made_with(self, query):
         card = self._card_of(query)
         if card is None:
-            return 404, {"error": "There is no such card."}
+            return 404, {"error": "There is no such style."}
         return 200, {"pictures": self.library.made_with(card[0], card[1])}
 
     def answer_card_picture_choose(self, body):
@@ -2696,7 +2696,7 @@ class Works(object):
         made with that card may be."""
         card = self._card_of(body)
         if card is None:
-            return 404, {"error": "There is no such card."}
+            return 404, {"error": "There is no such style."}
         picture_id = str((body or {}).get("picture") or "")
         record = self.library.get(picture_id)
         if record is None:
@@ -2707,7 +2707,7 @@ class Works(object):
             made = [one for one in (seen.get("params") or {}).get("cards") or [] if isinstance(one, dict)]
             seen = self.library.get(seen["parent"]) if seen.get("parent") and seen.get("parent") != seen["id"] else None
         if not any((one.get("source"), one.get("name")) == card for one in made):
-            return 400, {"error": "That picture was not made with this card."}
+            return 400, {"error": "That picture was not made with this style."}
         image = self.library.open(picture_id)
         if image is None:
             return 404, {"error": "That picture is not in the library."}
@@ -2718,9 +2718,9 @@ class Works(object):
     def answer_card_picture_use_stylegrid(self, body):
         card = self._card_of(body)
         if card is None:
-            return 404, {"error": "There is no such card."}
+            return 404, {"error": "There is no such style."}
         if not self.card_pictures.about(card[0], card[1], self.cards.path(card[0]))["stylegrid"]:
-            return 400, {"error": "Style Grid has no picture of this card."}
+            return 400, {"error": "Style Grid has no picture of this style."}
         removed = self.card_pictures.use_stylegrid(card[0], card[1])
         return 200, {"removed": removed, "card": self._card_shows(*card)}
 
@@ -2755,9 +2755,9 @@ class Works(object):
         card is a name tile meanwhile. Undo takes it back. Style Grid's folder is not touched."""
         card = self._card_of(body)
         if card is None:
-            return 404, {"error": "There is no such card."}
+            return 404, {"error": "There is no such style."}
         if hidden and not self.card_pictures.about(card[0], card[1], self.cards.path(card[0]))["stylegrid"]:
-            return 400, {"error": "Style Grid has no picture of this card."}
+            return 400, {"error": "Style Grid has no picture of this style."}
         self.card_pictures.hide(card[0], card[1], hidden)
         return 200, {"card": self._card_shows(*card)}
 
@@ -2767,10 +2767,10 @@ class Works(object):
     def answer_card_picture_remove(self, body):
         card = self._card_of(body)
         if card is None:
-            return 404, {"error": "There is no such card."}
+            return 404, {"error": "There is no such style."}
         removed = self.card_pictures.remove(card[0], card[1], self.cards.path(card[0]))
         if removed is None:
-            return 400, {"error": "This card has no picture made in NyxDiffusion to remove."}
+            return 400, {"error": "This style has no preview made in NyxDiffusion to remove."}
         return 200, {"removed": removed, "card": self._card_shows(*card)}
 
     def answer_card_picture_undo(self, _body=None):
@@ -2822,7 +2822,7 @@ class Works(object):
             if len(cards) >= MAX_CARD_PICTURES:
                 break
         if not cards:
-            return 400, {"error": "There are no cards to make pictures for."}
+            return 400, {"error": "There are no styles to make previews for."}
         # The model and sampling card pictures are made with: body["model"], kept for the next
         # runs; else the kept one; else the request's (a run before any was kept).
         model = body.get("model") if isinstance(body.get("model"), dict) else self.card_pictures.settings()["model"]
@@ -2833,7 +2833,7 @@ class Works(object):
         wanted = str(model.get("checkpoint") or "") or self.host.model()
         checkpoint = self._host_checkpoint(wanted)
         if checkpoint is None:
-            return 409, {"error": "%s is not here any more: choose another model for card pictures." % recipes.model_file(wanted)}
+            return 409, {"error": "%s is not here any more: choose another model for style previews." % recipes.model_file(wanted)}
         # Only the model and sampling: none of the request's cards, regions or references.
         request = self.clean({"model": checkpoint, "sampler": model.get("sampler"), "scheduler": model.get("scheduler"),
                               "steps": model.get("steps"), "cfg": model.get("cfg")})
@@ -2904,7 +2904,7 @@ class Works(object):
         body = body or {}
         key = (str(body.get("source") or ""), str(body.get("name") or ""))
         if self.cards.get(*key) is None:
-            return 404, {"error": "There is no such card."}
+            return 404, {"error": "There is no such style."}
         with self._lock:
             liked = self._card_favourites()
             if body.get("favourite") is True:
@@ -2934,7 +2934,7 @@ class Works(object):
             if record is not None and record.get("kind", "draft") == "draft" and record["id"] not in ids:
                 ids.append(record["id"])
         if not ids:
-            return 400, {"error": "Pick the pictures to finish first."}
+            return 400, {"error": "Pick the pictures for Hires fix first."}
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
         asked = {"ids": ids[:MAX_FINISH], "how": how}  # type: Dict[str, Any]
@@ -2985,11 +2985,11 @@ class Works(object):
     def answer_finish_folder(self, body):
         """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
         for answer_finish, body["prompt"] the words for a picture that says none of its own.
-        They are taken into the library as one sheet, each with what its file says of how it was
+        They are taken into the library as one batch, each with what its file says of how it was
         made, and finished in one job. Only from the machine itself: the request names a path."""
         body = body or {}
         words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
-        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be finished only on the computer running the engine.", words)
+        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be put through Hires fix only on the computer running the engine.", words)
         if refused:
             return refused
         how = self.clean_finish(body.get("how"))
@@ -4801,7 +4801,7 @@ class Works(object):
 
     def answer_adjust_folder(self, body):
         """Put a look, body["look"] {"name", "stack"}, on every picture of body["folder"] on the
-        host's machine: they are taken into the library as one sheet, as /finish/folder does,
+        host's machine: they are taken into the library as one batch, as /finish/folder does,
         and each gets a new version with the look, in one job of kind "adjust" (taken back as
         every picture in work). The originals are only read. The look is checked first, so a
         refused one reads nothing."""

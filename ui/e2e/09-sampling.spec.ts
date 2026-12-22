@@ -8,20 +8,20 @@ import { choose, goTo, notice, open, settled } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
-const form = (page: Page) => page.getByRole('dialog', { name: 'The request' })
+const form = (page: Page) => page.getByRole('dialog', { name: 'Prompt and settings' })
 const section = (page: Page) => form(page).getByRole('group', { name: 'Sampling options' })
 const header = (page: Page) => form(page).getByRole('button', { name: /^Sampling options/ })
-const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /settings of the next sheet/ })
-const makeButton = (page: Page) => page.getByRole('button', { name: /^Make a sheet of / })
+const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
+const makeButton = (page: Page) => page.getByRole('button', { name: /^Generate / })
 const option = (page: Page, label: string) => section(page).getByRole('switch', { name: label, exact: true })
 
 /** Compose with words and nothing else of an earlier file: no regions, no second model, no option on. */
 async function compose(page: Page) {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
-  await panel(page).getByLabel('Your own words').fill('a lighthouse at dusk')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
   // Options come back with the last sheet's settings, as the rest of the form does.
   await allOff(page)
 }
@@ -77,7 +77,7 @@ test('criterion 2: HyperTile on with its defaults, in the sentence and the reque
   const body = (await sent).postDataJSON() as { request: { sampling?: unknown } }
   expect(body.request.sampling).toEqual({ hypertile: true })
   await settled(request)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
 
   // A tile size past the limit is held to it, and only the changed setting goes into the request.
   await openSection(page)
@@ -98,7 +98,7 @@ test('criterion 5: regions win; an option turned off with Undo, Perp-Neg greyed 
   await settingsButton(page).click()
 
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
-  await expect(page.getByText('Regions · 2 parts')).toBeVisible()
+  await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   // Splitting keeps nothing apart: SAG stays on, Perp-Neg is greyed with its line.
   await openSection(page)
   await expect(option(page, 'SAG')).toBeChecked()
@@ -107,16 +107,16 @@ test('criterion 5: regions win; an option turned off with Undo, Perp-Neg greyed 
   await settingsButton(page).click()
 
   // Keep the parts apart above 0: SAG goes off, with Undo.
-  const apart = page.getByText('Keep the parts apart', { exact: true }).locator('xpath=ancestor::*[.//*[@role="slider"]][1]').getByRole('slider')
+  const apart = page.getByText('Keep the regions apart', { exact: true }).locator('xpath=ancestor::*[.//*[@role="slider"]][1]').getByRole('slider')
   await apart.focus()
   await page.keyboard.press('ArrowRight')
-  await expect(notice(page)).toContainText('SAG is off: it can’t go with parts kept apart.')
+  await expect(notice(page)).toContainText('SAG is off: it can’t go with regions kept apart.')
   await expect(apart).toHaveAttribute('aria-valuenow', '0.5')
   // The split stays as it is; the option is greyed with its line.
   await openSection(page)
   await expect(option(page, 'SAG')).not.toBeChecked()
   await expect(option(page, 'SAG')).toBeDisabled()
-  await expect(section(page)).toContainText('Not with parts kept apart.')
+  await expect(section(page)).toContainText('Not with regions kept apart.')
   await settingsButton(page).click()
 
   await notice(page).getByRole('button', { name: 'Undo' }).click()
@@ -180,11 +180,11 @@ test('criterion 11: the sampling axis, one option at several values and several 
   const values = page.getByLabel('Across: values, one per line')
   await values.fill('off\n1.5\n3\n200')
   await expect(page.getByText('200 is outside 0 to 100.').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Generate pictures', exact: true })).toBeDisabled()
   await values.fill('off\n1.5\n3\n6')
   await expect(page.getByText('From 0 to 100, or off and on. off is the picture without it.')).toBeVisible()
   let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
-  await page.getByRole('button', { name: 'Make a sheet of 4' }).click()
+  await page.getByRole('button', { name: 'Generate 4' }).click()
   let body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'sampling', option: 'pag', setting: 'scale', values: 'off\n1.5\n3\n6' })
   await settled(page.request)
@@ -202,10 +202,10 @@ test('criterion 11: the sampling axis, one option at several values and several 
   await expect(page.getByText('“Nothing” is not a sampling option.').first()).toBeVisible()
   await named.fill('-\nFreeU\nPAG')
   sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
-  await page.getByRole('button', { name: 'Make a sheet of 3' }).click()
+  await page.getByRole('button', { name: 'Generate 3' }).click()
   body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'sampling', values: '-\nFreeU\nPAG' })
   await settled(page.request)
   await expect(sheets.getByText('Sampling option', { exact: true }).first()).toBeVisible()
-  await choose(page, page.getByLabel('Across', { exact: true }), 'Words added')
+  await choose(page, page.getByLabel('Across', { exact: true }), 'Added to the prompt')
 })

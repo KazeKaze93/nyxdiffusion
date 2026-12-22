@@ -26,7 +26,7 @@ function sourceChip(read: FileRead) {
 }
 
 function sourceLine(read: FileRead) {
-  if (read.format === 'a1111' || read.format === 'nyxdiffusion') return t('What differs from the request has Take; the rest is the same already.')
+  if (read.format === 'a1111' || read.format === 'nyxdiffusion') return t('What differs from your settings has Take; the rest is the same already.')
   if (read.format === 'comfyui' && read.comfy?.read_from) {
     const [id, kind] = read.comfy.read_from.split(' · ')
     return read.comfy.samplers > 1
@@ -77,7 +77,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   const markOf = useCardMarks(read.cards)
   const [more, setMore] = useState(false)
   const [raw, setRaw] = useState(false)
-  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Could not read its words: {0}.', read.comfy?.why || 'its graph could not be read') : ''
+  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Could not read its prompt: {0}.', read.comfy?.why || 'its graph could not be read') : ''
 
   if (read.format === 'none') {
     return <p className="text-[13px] leading-snug">{t('This file does not say how it was made. Its text was taken off, or it was never written.')}</p>
@@ -92,13 +92,13 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
     }
     if (line.key === 'words' && read.format !== 'comfyui') {
       const gone = read.loras.filter((lora) => !lora.here)
-      return gone.length ? gone.map((lora) => <div key={lora.name}>{warn(t('{0} is not among your LoRAs: it stays in the words as written', shortModel(lora.name)))}</div>) : null
+      return gone.length ? gone.map((lora) => <div key={lora.name}>{warn(t('{0} is not among your LoRAs: it stays in the prompt as written', shortModel(lora.name)))}</div>) : null
     }
     if (line.key === 'cards') {
       const gone = read.cards.filter((card) => !card.here)
       return gone.map((card) => (
         <p key={`${card.source}\n${card.name}`} className="text-xs text-muted-foreground">
-          {card.title} {' '}{t('is missing from your packs. Use its settings adds the card\'s text directly to the words, as a recipe does.')}</p>
+          {card.title} {' '}{t('is missing from your packs. Use its settings adds the style\'s text directly to the prompt, as a recipe does.')}</p>
       ))
     }
     return null
@@ -153,7 +153,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
               <button type="button" className={TAKE} onClick={() => void takeRead(line.key)}>
                 {t('Take')}</button>
             ) : line.value !== null && !line.differs && (line.key !== 'model' || read.host.model.here) ? (
-              <span className="text-xs text-muted-foreground">{t('same as the request')}</span>
+              <span className="text-xs text-muted-foreground">{t('same as in Generate')}</span>
             ) : null}
           </div>
         </div>
@@ -171,7 +171,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
           <button type="button" className="flex items-baseline gap-2 self-start text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setMore(!more)}>
             {more ? <ChevronLeft className="size-3.5 -rotate-90 self-center" aria-hidden /> : <ChevronRight className="size-3.5 self-center" aria-hidden />}
             <span className="text-[13px] font-medium">{t('Also in the file ·')}{' '}{read.other.length}</span>
-            <span className="text-xs text-muted-foreground">{t('not part of the request: read but not applied')}</span>
+            <span className="text-xs text-muted-foreground">{t('no such setting here: read but not applied')}</span>
           </button>
           {more && (
             <>
@@ -222,7 +222,7 @@ export function FileReading() {
   // What Use its settings takes, and what stays.
   const stays: string[] = []
   if (found && found.settings.model && !found.host.model.here) stays.push(t('the loaded model stays'))
-  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push(t('your cards are cleared: their words are included'))
+  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push(t('your styles are cleared: their text is included'))
   const what = [takes.map((line) => line.said).join(', '), ...stays].filter(Boolean).join(' · ')
 
   const onKey = (event: KeyboardEvent) => {
@@ -235,7 +235,7 @@ export function FileReading() {
 
   const reference = async () => {
     await addReference(file)
-    if (!useStore.getState().error) useStore.setState({ notice: t('Kept {0} as a reference card. It is on Compose, under Reference pictures.', file.name), noticeUndo: null })
+    if (!useStore.getState().error) useStore.setState({ notice: t('Kept {0} as a reference image. It is on Generate, under Reference images.', file.name), noticeUndo: null })
   }
 
   return (
@@ -315,14 +315,14 @@ export function FileReading() {
             <span className={cn(takes.length === 0 && 'flex-1')} />
             {total > 1 && (
               <Button variant="outline" size="sm" onClick={() => void addReadToLibrary(true)}>
-                {t('Add all')}{' '}{total} {' '}{t('to the library as one sheet')}</Button>
+                {t('Add all')}{' '}{total} {' '}{t('to the library as one batch')}</Button>
             )}
             <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void addReadToLibrary(false)}>
               {t('Add it to the library')}</Button>
             <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void reference()}>
               {t('Use as a reference')}</Button>
             {options?.tagger && (
-              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, t('Added its tags to your own words.'))}>
+              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, t('Added its tags to the prompt.'))}>
                 {t('Take its tags')}</Button>
             )}
             {!!options?.captioners?.length && (

@@ -173,7 +173,7 @@ class CardPicturesTest(unittest.TestCase):
     def test_choose_refuses_a_picture_made_without_the_card(self):
         picture = self.library_picture([{"source": "demo.csv", "name": "Lighting_Candle"}])
         status, answer = self.works.answer_card_picture_choose({"source": "demo.csv", "name": "Lighting_Overcast", "picture": picture})
-        self.assertEqual((status, answer["error"]), (400, "That picture was not made with this card."))
+        self.assertEqual((status, answer["error"]), (400, "That picture was not made with this style."))
         # The same name from another pack is not that card either.
         picture = self.library_picture([{"source": "other.csv", "name": "Lighting_Neon_Night"}])
         status, _ = self.works.answer_card_picture_choose({"source": "demo.csv", "name": "Lighting_Neon_Night", "picture": picture})
@@ -288,7 +288,7 @@ class CardPicturesTest(unittest.TestCase):
         self.works.card_pictures.set_model(dict(model, checkpoint="gone"))
         self.assertTrue(self.works.answer_card_pictures_settings({})[1]["missing"])
         status, answer = self.works.answer_card_pictures_make({"cards": card})
-        self.assertEqual((status, answer["error"]), (409, "gone is not here any more: choose another model for card pictures."))
+        self.assertEqual((status, answer["error"]), (409, "gone is not here any more: choose another model for style previews."))
         # An A1111-family host writes the hash after a checkpoint once loaded: the same file still.
         titled = "sd\\fake-c.safetensors [0123abcd]"
         self.works.host.models = lambda: ["fake-a", titled]

@@ -125,7 +125,7 @@ function MixCard({ choices }: { choices: string[] }) {
       <div>
         <h2 className="text-sm font-bold">{t('Mix checkpoints')}</h2>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-          {t('Merge two or three checkpoints of the same kind. Try it on a sheet first: nothing is written until you save it.')}</p>
+          {t('Merge two or three checkpoints of the same kind. Try it out first: nothing is written until you save it.')}</p>
       </div>
       <ToggleGroup
         value={recipe.method}
@@ -229,7 +229,7 @@ function MixCard({ choices }: { choices: string[] }) {
       )}
       <SliderField
         label={difference ? t('The text encoder\'s difference') : t('Second text encoder weight')}
-        hint={t('How the words are read. 0 keeps the first checkpoint\'s text encoder as it is')}
+        hint={t('How the prompt is read. 0 keeps the first checkpoint\'s text encoder as it is')}
         value={shareOf(recipe.clip)}
         min={0}
         max={100}
@@ -278,9 +278,9 @@ function MixCard({ choices }: { choices: string[] }) {
       </Field>
       <div className="flex flex-col gap-2 border-t pt-3">
         <Button className="h-9" variant="outline" disabled={!ready} onClick={() => void useStore.getState().trySheet(recipe)}>
-          {t('Try on a sheet')}</Button>
+          {t('Try it out')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('A sheet from the Compose request, made with this merge. Its pictures use the same merge when finished.')}</p>
+          {t('Generates with the current prompt and this merge. Hires fix of these pictures uses the same merge.')}</p>
         <Field label={t('Save as a checkpoint')}>
           <div className="flex gap-2">
             <Input

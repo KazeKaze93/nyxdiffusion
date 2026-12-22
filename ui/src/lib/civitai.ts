@@ -141,11 +141,11 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
   const left: string[] = []
   if (typeof settings.prompt === 'string') {
     changes.prompt = settings.prompt
-    said.push('words')
+    said.push(t('prompt'))
   }
   if (typeof settings.negative === 'string') {
     changes.negative = settings.negative
-    said.push('negative')
+    said.push(t('negative prompt'))
   }
   if (typeof settings.width === 'number' && typeof settings.height === 'number') {
     changes.width = settings.width
@@ -191,7 +191,7 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     changes.seed = settings.seed
     said.push(t('seed {0}', settings.seed))
   }
-  const notice = [t('Copied from the example: {0}. Cards and references removed.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
+  const notice = [t('Copied from the example: {0}. Styles and references removed.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
   return { changes, notice }
 }
 
@@ -203,8 +203,8 @@ export function settingsRows(settings: CivitaiPicture['settings']): { label: str
   if (settings.sampler) rows.push({ label: t('Sampler'), value: [settings.sampler, settings.scheduler].filter(Boolean).join(', ') })
   if (settings.width && settings.height) rows.push({ label: t('Size'), value: `${settings.width} × ${settings.height}` })
   if (settings.seed !== undefined) rows.push({ label: t('Seed'), value: String(settings.seed) })
-  if (settings.prompt) rows.push({ label: t('Words'), value: settings.prompt, long: true })
-  if (settings.negative) rows.push({ label: t('Negative'), value: settings.negative, long: true })
+  if (settings.prompt) rows.push({ label: t('Prompt'), value: settings.prompt, long: true })
+  if (settings.negative) rows.push({ label: t('Negative prompt'), value: settings.negative, long: true })
   return rows
 }
 

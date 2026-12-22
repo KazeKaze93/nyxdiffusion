@@ -41,7 +41,7 @@ export function RegionChip({ picture, fit, className }: { picture: Picture; fit?
 export const checkTitle = (picture: Picture) => {
   const mark = checkMark(picture.params.region_check)
   if (!mark) return ''
-  return mark.sentence || (mark.icon === 'check' ? t('Regions: every part holds ({0}).', mark.text) : t('Regions: {0}.', mark.text))
+  return mark.sentence || (mark.icon === 'check' ? t('Regions: every region holds ({0}).', mark.text) : t('Regions: {0}.', mark.text))
 }
 
 /** The section `The regions` of the large view, for a picture made with regions; nothing for
@@ -87,7 +87,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
                   >
                     {index + 1}
                   </span>
-                  <span className="font-bold">{names[index] ?? t('Part {0}', index + 1)}</span>
+                  <span className="font-bold">{names[index] ?? t('Region {0}', index + 1)}</span>
                   {part.share !== null && (
                     <span className={cn('ml-auto text-xs tabular-nums', part.holds ? 'text-muted-foreground' : 'text-destructive')}>
                       {part.holds ? 'holds' : t('does not hold')} · {part.found.length} {' '}{t('of')}{' '}{part.own.length}
@@ -95,15 +95,15 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
                   )}
                 </div>
                 {part.share === null ? (
-                  <p className="text-xs text-muted-foreground">{t('Cannot tell: the tagger recognises none of its words.')}</p>
+                  <p className="text-xs text-muted-foreground">{t('Cannot tell: the tagger recognises none of its tags.')}</p>
                 ) : (
                   <>
-                    {part.figures === 0 && check.by === 'faces' && <p className="text-xs text-muted-foreground">{t('No face was found in this part.')}</p>}
+                    {part.figures === 0 && check.by === 'faces' && <p className="text-xs text-muted-foreground">{t('No face was found in this region.')}</p>}
                     {part.found.length > 0 && <p className="text-xs text-muted-foreground">{t('Seen:')}{' '}{part.found.join(', ')}</p>}
                     {missing.length > 0 && <p className="text-xs text-muted-foreground">{t('Not seen:')}{' '}{missing.join(', ')}</p>}
                     {leaks.map((leak) => (
                       <p key={leak.from} className="text-xs text-foreground">
-                        {leak.from ? t('From part {0}: ', leak.from) : t('From another part: ')}
+                        {leak.from ? t('From region {0}: ', leak.from) : t('From another region: ')}
                         <b>{leak.words.join(', ')}</b>
                       </p>
                     ))}
@@ -113,7 +113,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
             )
           })}
           <p className="text-xs text-muted-foreground">
-            {check.by === 'faces' ? t('Read below the {0} {0|face|faces} found.', faces) : t('No faces found after checking every part of the frame.')} {' '}{t('Words the parts share, and the whole frame’s words, are not counted.')}</p>
+            {check.by === 'faces' ? t('Read below the {0} {0|face|faces} found.', faces) : t('No faces found after checking every part of the frame.')} {' '}{t('Tags the regions share, and the main prompt, are not counted.')}</p>
         </>
       )}
     </section>

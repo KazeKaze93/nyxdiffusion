@@ -10,10 +10,10 @@ import { current, goTo, notice, open, results, settled, sheets } from './helpers
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside')
-const sentence = (page: Page) => page.getByRole('button', { name: /^How pictures are finished/ })
-const words = (page: Page) => page.getByLabel('Your own words')
+const sentence = (page: Page) => page.getByRole('button', { name: /^Hires fix: / })
+const words = (page: Page) => page.getByLabel('Prompt', { exact: true })
 
-/** Make a sheet of one through the server and give back its picture's id. */
+/** Generate one through the server and give back its picture's id. */
 async function onePicture(page: Page, prompt: string) {
   const { request } = page
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
@@ -43,7 +43,7 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   await expect(main).toBeDisabled()
   await expect(panel(page)).toContainText('Write what the picture should show.')
   await field.fill('a lighthouse on a cliff, night, moonlight')
-  await expect(panel(page).getByText('Back to its own words')).toBeVisible()
+  await expect(panel(page).getByText('Back to its own prompt')).toBeVisible()
 
   // 2. What is sent: the defaults of options.redraw and a new seed.
   const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/redraw'))
@@ -70,16 +70,16 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
   await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')
   await expect(field).toHaveValue(drawn)
-  await expect(panel(page)).toContainText('Cards picked for it: light → Torchlight.')
-  await expect(panel(page)).not.toContainText('Starts as the picture’s own words.')
+  await expect(panel(page)).toContainText('Styles drawn for it: light → Torchlight.')
+  await expect(panel(page)).not.toContainText('Starts as the picture’s own prompt.')
 
   const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
   await field.fill(`${drawn}, {sg:mood}`)
   await expect(main).toBeDisabled()
-  await expect(panel(page)).toContainText('Redraw does not draw cards: write the card’s words in place of {sg:mood}.')
-  await expect(panel(page)).toContainText('Redraw does not draw cards.')
+  await expect(panel(page)).toContainText('Redraw does not draw random styles: write the style’s text in place of {sg:mood}.')
+  await expect(panel(page)).toContainText('Redraw does not draw random styles.')
   // Back to its words: the words as drawn, never the token.
-  await panel(page).getByText('Back to its own words').click()
+  await panel(page).getByText('Back to its own prompt').click()
   await expect(field).toHaveValue(drawn)
   await expect(main).toBeEnabled()
 })
@@ -93,7 +93,7 @@ test('Enlarge only: greyed fields and the sentence, and still on after a reload 
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  await expect(dialog).toContainText('Strength, tiles and Keep the pose do nothing with Enlarge only.')
+  await expect(dialog).toContainText('Denoising strength, tiles and Keep the pose do nothing with Enlarge only.')
   await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
   await expect(sentence(page)).not.toHaveAccessibleName(/strength/)
   // 15e follow-up 1: kept half a second after the change, with no finish.
@@ -122,10 +122,10 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   await open(page)
   await results(page)
   await sentence(page).click()
-  await page.getByRole('button', { name: 'Finish a folder…' }).click()
-  const popover = page.getByRole('dialog', { name: 'Finish a folder' })
+  await page.getByRole('button', { name: 'Hires fix a folder…' }).click()
+  const popover = page.getByRole('dialog', { name: 'Hires fix a folder' })
   const path = popover.getByLabel('Folder on the engine\'s computer')
-  const go = popover.getByRole('button', { name: 'Finish the folder' })
+  const go = popover.getByRole('button', { name: 'Hires fix the folder' })
   await expect(go).toBeDisabled()
 
   // 9. A path that is not there: the popover stays open with the refusal.
@@ -136,7 +136,7 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   // 7. The folder: one sheet of two, the text file named as skipped.
   await path.fill(folder)
   await go.click()
-  await expect(notice(page)).toContainText('2 pictures added as one sheet in Pick.')
+  await expect(notice(page)).toContainText('2 pictures added to Results as one batch.')
   await expect(notice(page)).toContainText('1 skipped: notes.webp.')
   await settled(request)
   const made = (await sheets(request)).filter((sheet) => !before.includes(sheet.id))
@@ -147,7 +147,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
   const id = (await sheets(request))[0].pictures[0].id
   const before = (await sheets(request)).map((sheet) => sheet.id)
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   // As a file dragged in from the desktop: the page script is a string (no DOM types here).
   await page.evaluate(`(async () => {
     const blob = await (await fetch('/nyxdiffusion/image/${id}/full')).blob()
@@ -159,7 +159,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
   await expect(page.getByText(/^No tagger on disk\. A picture dropped here is imported normally/)).toBeVisible()
   await expect(page.locator('[data-tag-target]')).toHaveCount(0)
   await page.evaluate(`(() => {
-    const field = document.querySelector('textarea[placeholder^="What the cards do not say"]')
+    const field = document.querySelector('textarea[placeholder^="Tags or a sentence"]')
     field.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.moved }))
   })()`)
   // A dropped picture is read first (handoff 28): nothing is added until a choice is made.
@@ -173,17 +173,17 @@ test('No tagger: no words target, the line under the words, the drop is read, th
 
 test('Favourite cards: the star on hover, not chosen, kept, listed under Favourites', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
-  const nav = page.getByRole('navigation', { name: 'Packs of cards' })
+  await goTo(page, 'Generate')
+  const nav = page.getByRole('navigation', { name: 'Style packs' })
   await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
   const tile = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name: 'Dragon', exact: true }) })
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()
   await expect(tile.getByRole('button', { name: 'Remove from favourites' })).toBeVisible()
-  await expect(page.getByText('None yet. Click a card to add it to the request')).toBeVisible()
+  await expect(page.getByText('None yet. Click a style to add it to the prompt')).toBeVisible()
 
   await page.reload()
-  await expect(current(page)).toHaveText('Compose')
+  await expect(current(page)).toHaveText('Generate')
   await nav.getByRole('button', { name: /^Favourites 1$/ }).click()
   await expect(page.locator('main [data-cell]')).toHaveCount(1)
   await expect(page.locator('main [data-cell]').first()).toContainText('Dragon')
@@ -191,16 +191,16 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
 
 test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an unknown category', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
-  const nav = page.getByRole('navigation', { name: 'Packs of cards' })
+  await goTo(page, 'Generate')
+  const nav = page.getByRole('navigation', { name: 'Style packs' })
   await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
   await words(page).fill('a knight')
-  const chip = page.getByRole('button', { name: 'One per picture' }).and(page.getByTitle('Each picture of the sheet draws one card of LIGHT'))
+  const chip = page.getByRole('button', { name: 'One per picture' }).and(page.getByTitle('Each picture draws one style of LIGHT'))
   await chip.click()
   await expect(words(page)).toHaveValue('a knight, {sg:light}')
-  const lines = page.getByRole('list', { name: 'The tokens in your words' })
-  await expect(lines).toContainText('{sg:light} one of 1 card per picture, drawn anew for each.')
-  await expect(page.getByTitle('Each picture of the sheet draws one card of LIGHT')).toHaveText('In the words')
+  const lines = page.getByRole('list', { name: 'The wildcards in the prompt' })
+  await expect(lines).toContainText('{sg:light} one of 1 style per picture, drawn anew for each.')
+  await expect(page.getByTitle('Each picture draws one style of LIGHT')).toHaveText('In the prompt')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(words(page)).toHaveValue('a knight')
 
@@ -217,7 +217,7 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   await expect(lines.getByRole('listitem').first()).toContainText('No wildcard list birds. __birds__ stays as written. Put birds.txt into')
   // So does a token no card matches, whose line starts with the token, not with "No".
   await words(page).fill('a {sg:light} knight with a __pets__, {2$$sword|shield|bow}, {sg:light:Zzz}')
-  await expect(lines.getByRole('listitem').first()).toHaveText('{sg:light:Zzz} No card in LIGHT matches. Skipped.')
+  await expect(lines.getByRole('listitem').first()).toHaveText('{sg:light:Zzz} No style in LIGHT matches. Skipped.')
   await expect(lines.getByRole('listitem')).toHaveCount(4)
   await words(page).fill('')
 
@@ -226,7 +226,7 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   await words(page).pressSequentially('red')
   const offered = page.getByRole('listbox', { name: 'Tags to put in' })
   // The tags, then a card its name starts.
-  await expect(offered.getByRole('option')).toHaveText([/^red hair/, /^red eyes/, /^Red Coat\s*card/])
+  await expect(offered.getByRole('option')).toHaveText([/^red hair/, /^red eyes/, /^Red Coat\s*style/])
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(words(page)).toHaveValue('1girl, red eyes, ')
