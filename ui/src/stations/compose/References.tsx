@@ -10,6 +10,7 @@ import type { RefKind } from '@/types'
 import { OpenverseDialog, Attribution } from './OpenverseDialog'
 import { PoseEditor } from './PoseEditor'
 import { t } from '@/lib/i18n'
+import { BlockHead } from './PanelBlock'
 
 const WORDS: Record<RefKind, { label: string; hint: string }> = {
   pose: { label: t('Pose'), hint: t('The body follows the pose. Your prompt and styles set the person and the scene.') },
@@ -252,9 +253,7 @@ export function ChosenReferences() {
   if (!chosen.length) return null
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-xs text-muted-foreground">
-        {t('Reference images')}{' '}<span className="tabular-nums text-foreground">{chosen.length}</span>
-      </span>
+      <BlockHead label={t('Reference images')} count={chosen.length} />
       {chosen.map((pick) => {
         const card = cards.find((entry) => entry.id === pick.id)
         const way = ways.find((entry) => entry.kind === pick.kind)

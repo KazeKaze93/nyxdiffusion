@@ -180,7 +180,7 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()
   await expect(tile.getByRole('button', { name: 'Remove from favourites' })).toBeVisible()
-  await expect(page.getByText('None yet. Click a style to add it to the prompt')).toBeVisible()
+  await expect(page.getByText('Click a style to add it')).toBeVisible()
 
   await page.reload()
   await expect(current(page)).toHaveText('Generate')
@@ -189,13 +189,13 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
   await expect(page.locator('main [data-cell]').first()).toContainText('Dragon')
 })
 
-test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an unknown category', async ({ page }) => {
+test('Tokens: Random style per image puts {sg:light} in, the line, Undo, an unknown category', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const nav = page.getByRole('navigation', { name: 'Style packs' })
   await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
   await words(page).fill('a knight')
-  const chip = page.getByRole('button', { name: 'One per picture' }).and(page.getByTitle('Each picture draws one style of LIGHT'))
+  const chip = page.getByRole('button', { name: 'Random style per image' }).and(page.getByTitle('Each picture draws one style of LIGHT'))
   await chip.click()
   await expect(words(page)).toHaveValue('a knight, {sg:light}')
   const lines = page.getByRole('list', { name: 'The wildcards in the prompt' })

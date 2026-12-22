@@ -61,6 +61,13 @@ export async function sheets(request: APIRequestContext) {
   return found as { id: string; deletable: number; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
 }
 
+/** Unfold a block of the request panel of Generate (`Negative prompt`, `Full prompt`), if it is folded. */
+export async function unfold(page: Page, label: string) {
+  const line = page.locator('aside').last().getByRole('button', { name: new RegExp(`^${label}`) }).first()
+  if ((await line.getAttribute('aria-expanded')) === 'false') await line.click()
+  await expect(line).toHaveAttribute('aria-expanded', 'true')
+}
+
 /** The floating notice of the page. */
 export const notice = (page: Page) => page.getByRole('status').filter({ hasNotText: /^$/ })
 

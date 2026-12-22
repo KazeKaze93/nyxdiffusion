@@ -9,7 +9,7 @@ const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' }
 const tile = (page: Page, name: string) => page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name, exact: true }) })
 /** The remove button of a chosen card: it is in the request. */
 const inRequest = (page: Page, name: string) => page.locator('aside').getByRole('button', { name: new RegExp(`^Remove ${name}, number`) })
-const none = (page: Page) => page.getByText('None yet. Click a style to add it to the prompt')
+const none = (page: Page) => page.getByText('Click a style to add it')
 const list = (page: Page) => page.getByRole('list', { name: 'Presets' })
 const preset = (page: Page, name: string) => list(page).locator(`[data-preset="${name}"]`)
 
