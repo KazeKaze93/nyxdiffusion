@@ -233,6 +233,26 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
   await words(page).pressSequentially('smi')
   await page.keyboard.press('Tab')
   await expect(words(page)).toHaveValue('1girl, red eyes, smile \\(expression\\), ')
+  // Frames held back, as on a busy machine: the caret is after the tag taken all the same, and
+  // what is written next is not cut into.
+  await page.evaluate('{ const usual = window.requestAnimationFrame; window.usualFrame = usual; window.requestAnimationFrame = (run) => setTimeout(() => usual(run), 400) }')
+  await words(page).fill('1girl, red')
+  await expect(offered.getByRole('option').first()).toHaveText(/^red hair/)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('x')
+  await expect(words(page)).toHaveValue('1girl, red hair, x')
+  await page.waitForTimeout(600)
+  await page.keyboard.type('y')
+  await expect(words(page)).toHaveValue('1girl, red hair, xy')
+  // One taken in the middle leaves the caret there.
+  await words(page).fill('red, a hat')
+  await words(page).evaluate((element) => (element as unknown as { setSelectionRange(from: number, to: number): void }).setSelectionRange(3, 3))
+  await page.keyboard.press('Control+Space')
+  await expect(offered.getByRole('option').first()).toHaveText(/^red hair/)
+  await page.keyboard.press('Enter')
+  await expect(words(page)).toHaveValue('red hair, a hat')
+  expect(await words(page).evaluate((element) => (element as unknown as { selectionStart: number }).selectionStart)).toBeLessThanOrEqual(10)
+  await page.evaluate('window.requestAnimationFrame = window.usualFrame')
   // In sentences nothing is offered until Ctrl+Space asks.
   await words(page).fill('A woman walks through the rain with her umbrella. She has red')
   await expect(offered).toHaveCount(0)

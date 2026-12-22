@@ -8,7 +8,7 @@ import { choose, goTo, notice, open, settled } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
-const form = (page: Page) => page.getByRole('dialog', { name: 'Prompt and settings' })
+const form = (page: Page) => page.getByRole('region', { name: 'Generation settings' })
 const section = (page: Page) => form(page).getByRole('group', { name: 'Sampling options' })
 const header = (page: Page) => form(page).getByRole('button', { name: /^Sampling options/ })
 const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
