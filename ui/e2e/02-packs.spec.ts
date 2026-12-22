@@ -1,64 +1,113 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { choose, goTo, open, station } from './helpers'
 
-// The pack list on Compose (handoff 10): the chevron only folds; the name chooses the pack and,
-// from one of its categories, goes back to the whole pack.
+// The list of styles in Generate (remarks 2c, 2d, 11): one pack is chosen and kept, its categories
+// stand under it with nothing to unfold; packs are called by names a person reads.
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
-const name = (page: Page, pack: string) => nav(page).getByRole('button', { name: new RegExp(`^${pack} \\d+$`) })
-const chevron = (page: Page, pack: string) => nav(page).getByRole('button', { name: new RegExp(`the categories of ${pack}$`) })
-const category = (page: Page, label: string) => nav(page).getByRole('button', { name: new RegExp(`^${label} \\d+$`) })
+const pack = (page: Page) => nav(page).getByRole('combobox', { name: 'Style pack' })
+const row = (page: Page, label: string) => nav(page).getByRole('button', { name: new RegExp(`^${label} \\d+$`) })
 const headings = (page: Page) => page.locator('main h3')
+const place = (page: Page) => page.locator('header').first()
 
-test('the pack row: the name chooses, the chevron only folds', async ({ page }) => {
+test('a pack chosen lists its categories, and is kept across stations and reloads', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
 
-  // A pack not chosen: chosen and unfolded.
-  await name(page, 'creatures').click()
-  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
-  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
-
-  // A category, then the name: the whole pack again, in one click, still unfolded.
-  await category(page, 'Place').click()
-  await expect(headings(page)).toHaveText([/^Place/])
-  await name(page, 'creatures').click()
-  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
-  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
-
-  // The name of the chosen pack with no category: folds, then unfolds.
-  await name(page, 'creatures').click()
-  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'false')
-  await expect(category(page, 'Creature')).toHaveCount(0)
-  await name(page, 'creatures').click()
-  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
-
-  // The chevron with a category as the filter: folds, the filter and the grid stay.
-  await category(page, 'Creature').click()
-  await chevron(page, 'creatures').click()
-  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'false')
-  await expect(headings(page)).toHaveText([/^Creature/])
-  await expect(name(page, 'creatures')).toHaveAttribute('aria-pressed', 'true')
-
-  // The chevron of a pack not chosen: unfolds it; what is chosen and the grid stay.
-  await chevron(page, 'adventure').click()
-  await expect(chevron(page, 'adventure')).toHaveAttribute('aria-expanded', 'true')
-  await expect(name(page, 'adventure')).toHaveAttribute('aria-pressed', 'false')
-  await expect(headings(page)).toHaveText([/^Creature/])
-
-  // All packs: as always.
-  await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
+  // At first every pack, with the categories of all of them.
+  await expect(pack(page)).toHaveText('All packs')
+  await row(page, 'All categories').click()
   await expect(headings(page)).toHaveCount(6)
+  await expect(place(page)).toContainText('All packs')
+
+  await choose(page, pack(page), /^Creatures/)
+  await expect(pack(page)).toHaveText('Creatures')
+  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
+  await expect(place(page)).toContainText('Creatures')
+  await expect(pack(page)).toHaveAttribute('title', 'styles_creatures.csv')
+
+  // A category, then the whole pack again.
+  await row(page, 'Place').click()
+  await expect(row(page, 'Place')).toHaveAttribute('aria-pressed', 'true')
+  await expect(headings(page)).toHaveText([/^Place/])
+  await expect(place(page)).toContainText('Creatures · Place')
+  await row(page, 'All categories').click()
+  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
+
+  // The models and the favourites do not change the pack worked in.
+  await row(page, 'Place').click()
+  await row(page, 'LoRAs').click()
+  await expect(place(page)).toContainText('LoRAs')
+  await expect(pack(page)).toHaveText('Creatures')
+  await expect(row(page, 'Place')).toHaveAttribute('aria-pressed', 'false')
+
+  await goTo(page, 'Library')
+  await goTo(page, 'Generate')
+  await expect(pack(page)).toHaveText('Creatures')
+  await page.reload()
+  await station(page, 'Generate').waitFor()
+  await expect(pack(page)).toHaveText('Creatures')
+  await expect(row(page, 'Place')).toHaveAttribute('aria-pressed', 'true')
+  await expect(headings(page)).toHaveText([/^Place/])
 })
 
-test('the chevron and the name are two stops for the keyboard', async ({ page }) => {
+test('the search works inside the pack; all packs join a category they share', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await chevron(page, 'creatures').focus()
-  await page.keyboard.press('Enter')
-  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
-  await page.keyboard.press('Tab')
-  await expect(name(page, 'creatures')).toBeFocused()
-  await page.keyboard.press('Space')
-  await expect(name(page, 'creatures')).toHaveAttribute('aria-pressed', 'true')
+  const search = page.getByRole('searchbox', { name: 'Find a style' })
+  await row(page, 'All categories').click()
+  const whole = Number((await row(page, 'All categories').textContent())!.match(/\d+$/)![0])
+  await choose(page, pack(page), /^Creatures/)
+  const inside = Number((await row(page, 'All categories').textContent())!.match(/\d+$/)![0])
+  expect(inside).toBeLessThan(whole)
+  await expect(page.locator('main')).toContainText(new RegExp(`${inside} styles`))
+  await search.fill('dragon')
+  await expect(headings(page)).toHaveText([/^Creature/])
+  // No style of another pack is found from here.
+  await search.fill('lantern')
+  const here = await page.locator('main').textContent()
+  await choose(page, pack(page), 'All packs')
+  await expect(page.locator('main')).not.toHaveText(here!)
+  // Every category once, whatever number of packs has it.
+  await search.fill('')
+  const names = (await nav(page).getByRole('button').allTextContents()).map((text) => text.replace(/\d+$/, ''))
+  expect(new Set(names.filter(Boolean)).size).toBe(names.filter(Boolean).length)
+})
+
+test('a pack that is gone: all packs again, with nothing broken', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seen')) localStorage.setItem('nyxdiffusion.pack', JSON.stringify({ source: 'styles_gone.csv', category: 'Nowhere' }))
+    sessionStorage.setItem('seen', '1')
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await expect(pack(page)).toHaveText('All packs')
+  await expect(row(page, 'All categories')).toBeVisible()
+  await row(page, 'All categories').click()
+  await expect(headings(page)).toHaveCount(6)
+  expect(await page.evaluate(() => localStorage.getItem('nyxdiffusion.pack'))).toBe('{"source":"","category":""}')
+})
+
+test('the list is pulled wider by its edge, by mouse and keys, and keeps its width', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 })
+  await open(page)
+  await goTo(page, 'Generate')
+  const wide = async () => Math.round((await nav(page).boundingBox())!.width)
+  expect(await wide()).toBe(224)
+  const edge = page.getByRole('separator', { name: 'Width of the list' })
+  const at = (await edge.boundingBox())!
+  await page.mouse.move(at.x + 4, at.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 84, at.y + 200, { steps: 4 })
+  await page.mouse.up()
+  expect(await wide()).toBe(304)
+  await edge.press('ArrowRight')
+  expect(await wide()).toBe(320)
+  await page.reload()
+  await station(page, 'Generate').waitFor()
+  await expect.poll(wide).toBe(320)
+  await edge.press('Home')
+  expect(await wide()).toBe(176)
+  await edge.dblclick()
+  expect(await wide()).toBe(224)
 })

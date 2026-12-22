@@ -27,7 +27,7 @@ test('one station: Pick is gone from the rail, the middle turns from styles to r
   await page.reload()
   await onResults(page)
   // A pack pressed in the list at the left shows its styles.
-  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All categories \d+$/ }).click()
   await expect(tab(page, 'Styles')).toBeChecked()
   await expect(cards(page)).toBeVisible()
   // The styles are kept over a reload too, though there are pictures to show.

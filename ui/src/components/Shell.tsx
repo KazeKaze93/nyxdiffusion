@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
+import { useHeaderPlace } from '@/lib/headerPlace'
 import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
@@ -143,20 +144,21 @@ export function TopBar() {
   const fromAddon = station.startsWith('station:')
   // A station of an add-on is named as its add-on names it; gone, by the word "Add-on".
   const own = fromAddon ? { label: addonStation?.label ?? t('Add-on'), hint: addonStation?.description ?? '' } : STATIONS[station as Exclude<typeof station, `station:${string}`>]
-  const hint = tool?.hint ?? own.hint
+  const place = useHeaderPlace((state) => state.place)
   // Video, Audio and 3D make with a model of their own, not with the checkpoint.
   const other = useOwnModel(station)
   return (
     <header className="relative flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b bg-card px-4">
-      <h1 className="shrink-0 text-lg font-semibold">{own.label}</h1>
+      <h1 className="shrink-0 text-lg font-semibold" title={own.hint}>{own.label}</h1>
       {tool && (
         <>
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-faint" />
-          <span className="shrink-0 text-lg font-semibold">{tool.label}</span>
+          <span className="shrink-0 text-lg font-semibold" title={tool.hint}>{tool.label}</span>
         </>
       )}
-      <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground" title={hint}>
-        {hint}
+      {/* Where one is, not what the station is for: that is the tooltip of its name (remark 2d). */}
+      <span className="ml-1 min-w-0 truncate text-sm text-muted-foreground" title={place || undefined}>
+        {place}
       </span>
       {fromAddon ? (
         <AddonStationMenu />
