@@ -3637,7 +3637,7 @@
   "On reForge it stops with an error (a bf16 model given float pictures): an engine error.": "在 reForge 中报错中止（bf16 模型接收到 float 类型的数据）：这是后端的问题。",
   "On reForge with its Comfy sampling backend it stops with an error in the engine, regardless of the method.": "在 reForge 的 Comfy 采样后端上会报错停止：是后端的问题，不是这个方法的问题。",
   "Two at a time, in order. The list stays until the engine restarts.": "按顺序每次同时下载两个。列表会保留到后端重启。",
-  "One per picture": "每张图片用其中一张",
+  "One per picture": "每张随机一个",
   "Model pass": "模型处理",
   "Tray pictures": "工作区图片",
   "Tray pictures ·": "工作区图片 ·",
