@@ -137,7 +137,8 @@ class RecipeMaker(Maker):
                 if self.chance(0.6):
                     axes[key] = self.pick([
                         {"kind": "cfg", "values": self.text(8000)}, {"kind": "lora", "values": "0, 1", "lora": self.text(recipes.MAX_FIELD)},
-                        {"kind": "LoRA", "lora": "x"}, {"kind": self.text(recipes.MAX_FIELD), "values": 5}, {"kind": 5}, {"values": "1"}, "axis"])
+                        {"kind": "sampling", "values": "off", "which": "one", "option": self.text(recipes.MAX_FIELD), "setting": 5},
+                        {"kind": "lora_blocks", "values": "ALL", "lora": "x"}, {"kind": "LoRA", "lora": "x"}, {"kind": self.text(recipes.MAX_FIELD), "values": 5}, {"kind": 5}, {"values": "1"}, "axis"])
             given["axes"] = axes if self.chance(0.95) else "axes"
         if self.chance(0.05):
             given[self.pick(["id", "addon", "run", "version"])] = self.pick(["x", 9, None])

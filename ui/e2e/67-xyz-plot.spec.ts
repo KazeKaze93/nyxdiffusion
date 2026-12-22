@@ -1,0 +1,262 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+
+import { choose, goTo, open, settled, sheets } from './helpers'
+
+// The X/Y/Z plot (remarks 25, 26): three axes, a field for each kind of value, the plot shown
+// before it is made, and what a made one gives back to the form.
+
+const aside = (page: Page) => page.locator('aside').first()
+const axis = (page: Page, letter: 'X' | 'Y' | 'Z') => page.getByRole('combobox', { name: `${letter} axis` })
+const add = (page: Page, letter: 'X' | 'Y' | 'Z') => page.getByLabel(`${letter} axis: add a value`)
+const run = (page: Page) => aside(page).getByRole('button', { name: /^Generate/ })
+const values = (page: Page, letter: 'X' | 'Y' | 'Z') => page.getByRole('group', { name: `${letter} axis`, exact: true }).locator('[data-value]')
+const asked = (page: Page) => page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
+interface Sent {
+  request: { prompt: string; seed: number; cfg: number; steps: number }
+  x: unknown
+  y: unknown
+  z: unknown
+  sheet?: string
+  places?: number[][]
+}
+
+async function plot(page: Page, prompt = 'a lighthouse at dusk') {
+  await open(page)
+  await goTo(page, 'X/Y/Z plot')
+  await page.getByLabel('Prompt', { exact: true }).fill(prompt)
+}
+async function put(page: Page, letter: 'X' | 'Y' | 'Z', kind: string, text: string) {
+  await choose(page, axis(page, letter), kind)
+  await add(page, letter).fill(text)
+  await add(page, letter).press('Enter')
+}
+interface Made {
+  id: string
+  pictures: { id: string; width: number; height: number; params: { seed: number; steps: number; prompt: string } }[]
+}
+const newest = async (request: APIRequestContext) => (await sheets(request))[0] as unknown as Made
+/** Press Generate and wait for its pictures: the answer first, or the queue is still empty. */
+async function make(page: Page, request: APIRequestContext) {
+  const answer = page.waitForResponse((got) => got.url().endsWith('/nyxdiffusion/matrix'))
+  await run(page).click()
+  expect((await answer).status()).toBe(200)
+  await settled(request)
+}
+
+test('three axes: the plot shows before it is made, then a table for each value of Z', async ({ page, request }) => {
+  await plot(page)
+  await expect(run(page)).toBeDisabled()
+  await expect(page.getByText('X axis: add a value.')).toBeVisible()
+  await put(page, 'X', 'CFG', '3, 5')
+  const preview = page.getByRole('region', { name: 'Preview of the plot' })
+  await expect(preview.getByRole('table')).toHaveCount(1)
+  await expect(preview.getByRole('cell')).toHaveCount(2)
+  await expect(preview.getByRole('columnheader')).toHaveText(['CFG 3', 'CFG 5'])
+  await put(page, 'Y', 'Steps', '10, 12')
+  await put(page, 'Z', 'Sampler', 'euler a')
+  // A name in any case is the one the list has.
+  await expect(values(page, 'Z')).toHaveText(['Euler a'])
+  await add(page, 'Z').fill('Euler')
+  await add(page, 'Z').press('Enter')
+  await expect(preview.getByRole('table')).toHaveCount(2)
+  await expect(preview.getByRole('cell')).toHaveCount(8)
+  await expect(page.locator('[data-estimate]')).toContainText('2 × 2 × 2 · 8 pictures')
+
+  const sent = asked(page)
+  await run(page).click()
+  const body = (await sent).postDataJSON() as Sent
+  expect([body.x, body.y, body.z]).toEqual([{ kind: 'cfg', values: '3\n5' }, { kind: 'steps', values: '10\n12' }, { kind: 'sampler', values: 'Euler a\nEuler' }])
+  await expect(preview).toHaveCount(0)
+  await settled(request)
+  const made = page.getByRole('region', { name: 'CFG × Steps × Sampler' }).first()
+  await expect(made.getByRole('table')).toHaveCount(2)
+  await expect(made.locator('[data-tile]')).toHaveCount(8)
+  await expect(made.getByRole('heading', { level: 3 })).toHaveText(['SamplerEuler a', 'SamplerEuler'])
+  const pictures = (await newest(request)).pictures
+  expect(new Set(pictures.map((one) => one.params.seed)).size).toBe(1)
+
+  // The pointer on a cell lights its row's and its column's headings, in its own table alone.
+  await made.getByRole('table').nth(1).getByRole('cell').nth(1).hover()
+  await expect(made.locator('[data-lit]')).toHaveText(['CFG 5', 'Steps 10'])
+  // Every table is in view as a whole, in the middle of the room.
+  const table = await made.getByRole('table').first().boundingBox()
+  const main = await page.locator('main').boundingBox()
+  expect(table!.height).toBeLessThan(main!.height)
+  // A change of the form shows the next plot; the form as it was asked for does not.
+  await values(page, 'Z').getByRole('button').first().click()
+  await expect(preview).toHaveCount(1)
+  // Without the middle axis X and Z are the two of a plain plot.
+  await choose(page, axis(page, 'Y'), 'Nothing')
+  await expect(preview.getByRole('columnheader')).toHaveCount(3)
+  await expect(preview.getByRole('rowheader')).toHaveText(['Euler'])
+})
+
+test('numbers: A1111’s ranges, a pasted list, From-To-Step, and what is out of the limits', async ({ page }) => {
+  await plot(page)
+  await choose(page, axis(page, 'X'), 'CFG')
+  const typed = async (text: string, made: string[]) => {
+    await add(page, 'X').fill(text)
+    await add(page, 'X').press('Enter')
+    await expect(values(page, 'X')).toHaveText(made)
+    for (let left = made.length; left > 0; left--) await add(page, 'X').press('Backspace')
+    await expect(values(page, 'X')).toHaveCount(0)
+  }
+  await typed('1-5', ['1', '2', '3', '4', '5'])
+  await typed('1-5 (+2)', ['1', '3', '5'])
+  await typed('10-5 (-3)', ['10', '7'])
+  await typed('1-2 [3]', ['1', '1.5', '2'])
+  await typed('3 5 5 7', ['3', '5', '7'])
+  // A comma puts in what is before it, and the field goes on.
+  await add(page, 'X').pressSequentially('3,4.5,')
+  await expect(values(page, 'X')).toHaveText(['3', '4.5'])
+  await expect(add(page, 'X')).toHaveValue('')
+  await page.evaluate(`(() => {
+    const field = document.querySelector('[aria-label="X axis: add a value"]')
+    const data = new DataTransfer(); data.setData('text', '6\\n7; 8')
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })()`)
+  await expect(values(page, 'X')).toHaveText(['3', '4.5', '6', '7', '8'])
+  await aside(page).getByRole('button', { name: 'Clear', exact: true }).click()
+
+  await page.getByRole('button', { name: 'X axis: a range' }).click()
+  await page.getByLabel('X axis: From').fill('4')
+  await page.getByLabel('X axis: To').fill('5')
+  await page.getByLabel('X axis: Step').fill('0')
+  await expect(page.getByRole('button', { name: 'Add 0' })).toBeDisabled()
+  await page.getByLabel('X axis: Step').fill('0.5')
+  await expect(aside(page).getByText('4 · 4.5 · 5')).toBeVisible()
+  await page.getByRole('button', { name: 'Add 3' }).click()
+  await expect(values(page, 'X')).toHaveText(['4', '4.5', '5'])
+
+  await add(page, 'X').fill('99')
+  await add(page, 'X').press('Enter')
+  await expect(page.getByText('99 is outside 1 to 30.')).toBeVisible()
+  await expect(run(page)).toBeDisabled()
+  await page.getByRole('button', { name: 'Remove 99' }).click()
+  await add(page, 'X').fill('many')
+  await add(page, 'X').press('Enter')
+  await expect(page.getByText('“many” is not a number.')).toBeVisible()
+  // Another kind starts empty.
+  await choose(page, axis(page, 'X'), 'Steps')
+  await expect(values(page, 'X')).toHaveCount(0)
+})
+
+test('prompts in rows, the original beside them, Prompt S/R, and axes that change places', async ({ page, request }) => {
+  await plot(page, 'a red coat')
+  const row = (number: number) => page.getByLabel(`X axis: prompt ${number}`)
+  await row(1).fill('rain')
+  await row(1).press('Enter')
+  await expect(row(2)).toBeFocused()
+  await row(2).fill('snow\nfog')
+  await expect(row(3)).toHaveValue('fog')
+  await page.getByRole('button', { name: 'Remove prompt 2' }).click()
+  await expect(row(2)).toHaveValue('fog')
+  await expect(row(3)).toHaveCount(0)
+  await page.getByLabel('With the original beside them').check()
+  const preview = page.getByRole('region', { name: 'Preview of the plot' })
+  await expect(preview.getByRole('columnheader')).toHaveText(['Original', 'rain', 'fog'])
+
+  await choose(page, axis(page, 'Y'), 'Prompt S/R')
+  await page.getByLabel('Y axis: prompt 1').fill('red')
+  await expect(page.getByText('Prompt S/R: say what takes its place.')).toBeVisible()
+  await page.getByLabel('Y axis: prompt 2').fill('blue')
+  await page.getByRole('button', { name: 'Swap X axis and Y axis' }).click()
+  await expect(axis(page, 'X')).toHaveText('Prompt S/R')
+  await expect(preview.getByRole('columnheader')).toHaveText(['', 'red', 'blue'])
+  await expect(preview.getByRole('rowheader')).toHaveText(['Original', 'rain', 'fog'])
+  await make(page, request)
+  const pictures = (await newest(request)).pictures
+  expect(pictures.map((one) => one.params.prompt).sort()).toEqual(['a blue coat', 'a blue coat, fog', 'a blue coat, rain', 'a red coat', 'a red coat, fog', 'a red coat, rain'])
+
+  // What is not in the prompt is said by the server.
+  await page.getByLabel('X axis: prompt 1').fill('violin')
+  await run(page).click()
+  await expect(page.getByText('Prompt S/R did not find “violin” in the prompt or the negative prompt.')).toBeVisible()
+  // The same thing on two axes is not made.
+  await put(page, 'X', 'CFG', '3, 5')
+  await put(page, 'Y', 'CFG', '4')
+  await expect(page.getByText('Two axes use the same setting. Change one.')).toBeVisible()
+  await expect(run(page)).toBeDisabled()
+})
+
+test('a picture’s place is applied to the form, with Undo; its seed only when asked', async ({ page, request }) => {
+  await plot(page)
+  await page.getByLabel('Seed', { exact: true }).fill('-1')
+  await put(page, 'X', 'CFG', '3, 7.5')
+  await choose(page, axis(page, 'Y'), 'Added to the prompt')
+  await page.getByLabel('Y axis: prompt 1').fill('rain')
+  await make(page, request)
+  const made = page.getByRole('region', { name: 'CFG × Text' }).first()
+  await expect(made.locator('[data-tile]')).toHaveCount(2)
+  await made.getByRole('cell').nth(1).hover()
+  await made.getByRole('cell').nth(1).getByRole('button', { name: /apply its settings/ }).click()
+  await expect(page.getByText('Applied: CFG 7.5, Text: rain.')).toBeVisible()
+  await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue('a lighthouse at dusk, rain')
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('-1')
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue('a lighthouse at dusk')
+  // By the key as well.
+  await made.locator('[data-tile]').first().focus()
+  await page.keyboard.press('a')
+  await expect(page.getByText('Applied: CFG 3, Text: rain.')).toBeVisible()
+  // The number is in the settings themselves, not in the notice alone.
+  await goTo(page, 'Generate')
+  await expect(page.getByRole('button', { name: /^Generation settings:.* CFG 3 ·/ })).toBeVisible()
+  await goTo(page, 'X/Y/Z plot')
+  const seed = String((await newest(request)).pictures[0].params.seed)
+  await made.getByRole('button', { name: `seed ${seed}`, exact: true }).click()
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue(seed)
+  await page.getByRole('button', { name: 'Random seed' }).click()
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('-1')
+  await page.getByRole('button', { name: 'Reuse the last seed' }).click()
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue(seed)
+})
+
+test('a plot again with a new seed, the missing ones made into it after a reload, and saved as one PNG', async ({ page, request }) => {
+  await plot(page)
+  await put(page, 'X', 'Steps', '10, 11, 12')
+  await make(page, request)
+  const first = await newest(request)
+  const made = page.getByRole('region', { name: 'Steps', exact: true })
+  await expect(made.first().locator('[data-tile]')).toHaveCount(3)
+  await made.first().getByRole('button', { name: 'New seed' }).click()
+  await expect(made.first().locator('[data-tile]')).toHaveCount(3)
+  await expect.poll(async () => (await newest(request)).id).not.toBe(first.id)
+  await settled(request)
+  const second = await newest(request)
+  expect(second.pictures.map((one) => one.params.steps).sort()).toEqual([10, 11, 12])
+  expect(second.pictures[0].params.seed).not.toBe(first.pictures[0].params.seed)
+
+  // A run that made only two of its three: only the third is made, with the plot's seed.
+  const id = 'c0ffee'.repeat(5) + String(Date.now() % 100).padStart(2, '0')
+  await page.route('**/nyxdiffusion/matrix', (route) => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), sheet: id, places: [[0, 0, 0], [2, 0, 0]] }) }), { times: 1 })
+  await run(page).click()
+  await expect.poll(async () => (await newest(request)).id).toBe(id)
+  await settled(request)
+  const third = await newest(request)
+  expect(third.pictures.map((one) => one.params.steps).sort()).toEqual([10, 12])
+  await page.reload()
+  await goTo(page, 'X/Y/Z plot')
+  const sent = asked(page)
+  await made.first().getByRole('button', { name: 'Make the missing 1' }).click()
+  const body = (await sent).postDataJSON() as Sent
+  expect([body.sheet, body.places, body.request.seed]).toEqual([id, [[1, 0, 0]], third.pictures[0].params.seed])
+  await settled(request)
+  await expect(made.first().locator('[data-tile]')).toHaveCount(3)
+  await expect(made.first().getByRole('button', { name: /Make the missing/ })).toHaveCount(0)
+
+  const saving = page.waitForEvent('download')
+  await made.first().getByRole('button', { name: 'Save as PNG' }).click()
+  const file = await saving
+  expect(file.suggestedFilename()).toMatch(/^xyz-\d+-[0-9a-f]{8}\.png$/)
+  const stream = await file.createReadStream()
+  const parts: Uint8Array[] = []
+  for await (const part of stream) parts.push(part as Uint8Array)
+  const bytes = new DataView(Uint8Array.from(parts.flatMap((part) => Array.from(part))).buffer)
+  // Three pictures side by side and the headings above them.
+  const { width, height } = second.pictures[0]
+  expect(bytes.getUint32(0)).toBe(0x89504e47)
+  expect(bytes.getUint32(16)).toBeGreaterThan(width * 3)
+  expect(bytes.getUint32(20)).toBeGreaterThan(height)
+  expect(bytes.getUint32(20)).toBeLessThan(height * 1.5)
+})

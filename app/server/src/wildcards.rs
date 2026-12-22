@@ -687,6 +687,14 @@ fn library_truthy(value: &Value) -> bool {
     crate::library::truthy(Some(value))
 }
 
+/// The number of a cell of an X/Y/Z plot: along X, then Y, then Z.
+fn place_of(cell: &Map<String, Value>) -> Option<i128> {
+    let matrix = cell.get("matrix")?.as_object()?;
+    let at = |key: &str| matrix.get(key).and_then(Value::as_i64).unwrap_or(0) as i128;
+    let many = |key: &str| matrix.get(key).and_then(Value::as_array).map_or(1, |values| values.len().max(1)) as i128;
+    Some(at("x") + many("xs") * (at("y") + many("ys") * at("z")))
+}
+
 /// A job's request as the engine is to make it: a sheet's (or a sheet like a picture's) whose
 /// words draw gets "cells", one drawn request for each of its `total` pictures; a sheet with
 /// axes has each of its cells drawn. Any other job is left as it is.
@@ -698,7 +706,9 @@ pub fn expand_job(kind: &str, request: &mut Map<String, Value>, total: i64, sour
                 for (number, cell) in cells.iter_mut().enumerate() {
                     if let Value::Object(given) = cell {
                         let seed = seed_of(given.get("seed"));
-                        *given = drawn(given, seed, number as i128, &mut read);
+                        // By its place on the plot: a picture made later draws what it would have.
+                        let number = place_of(given).unwrap_or(number as i128);
+                        *given = drawn(given, seed, number, &mut read);
                     }
                 }
             }

@@ -4,18 +4,22 @@ An axis is one thing of the request given several values. Every picture of such 
 same seed and the same everything else, so what differs between two of them is what the axes
 say and nothing more.
 """
+import random
 import re
 from typing import Any, Callable, Dict, List, Optional
 
 from . import lora_blocks, sampling
 from .words import join as join_words
 
-MAX_VALUES = 12   # on one axis
-MAX_CELLS = 36    # pictures of one sheet
+MAX_VALUES = 100   # on one axis
+MAX_CELLS = 1000   # pictures of one sheet
 MAX_FRAGMENT = 600
 NOTHING = "-"     # a text value that adds nothing: the picture to compare the others with
-KINDS = ("text", "cards", "without", "emotions", "cfg", "steps", "sampler", "lora", "lora_blocks", "sampling")
-NAMES = {"text": "Text", "emotions": "Emotion", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler"}
+KINDS = ("text", "replace", "cards", "without", "emotions", "seed", "cfg", "steps", "sampler", "scheduler", "model", "lora", "lora_blocks", "sampling")
+NAMES = {"text": "Text", "replace": "Prompt S/R", "emotions": "Emotion", "seed": "Seed", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler",
+         "scheduler": "Schedule type", "model": "Checkpoint"}
+# Two axes may both be of these: each has its own words to add or to change.
+TWICE = ("text", "replace")
 # The emotions of one character, a column each: a sheet for a visual novel or stickers. Each
 # name is put into the words with what draws it, in words that tag-trained and sentence-trained
 # models both read; a line that is no name here goes in as it is written.
@@ -154,18 +158,30 @@ def _number(value):
     return number if number == number and abs(number) != float("inf") else None
 
 
-def clean_axis(given, request, card_of, limits, samplers, loras=()):
-    # type: (Any, Dict[str, Any], Callable[[Dict[str, str]], Optional[Dict[str, str]]], Dict[str, Any], List[str], Any) -> Optional[Dict[str, Any]]
+def same(axis, other):
+    # type: (Dict[str, Any], Dict[str, Any]) -> bool
+    """Two axes that would change the same thing."""
+    if (axis["kind"], axis["name"]) != (other["kind"], other["name"]):
+        return False
+    if axis["kind"] == "replace":
+        return axis["values"][0]["replace"][0] == other["values"][0]["replace"][0]
+    return axis["kind"] not in TWICE
+
+
+def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(), models=()):
+    # type: (Any, Dict[str, Any], Callable[[Dict[str, str]], Optional[Dict[str, str]]], Dict[str, Any], List[str], Any, Any, Any) -> Optional[Dict[str, Any]]
     """An axis as the page gave it, usable: {"kind", "name", "values": [{"label", ...}]}, or
     None when it has no value to speak of.
 
     given["kind"] is one of KINDS. "text": given["values"] are pieces added to the prompt, and
-    "-" is a piece that adds nothing. "cards": given["category"] names a category, and the
+    "-" is a piece that adds nothing. "replace" (A1111's Prompt S/R): the first value is looked
+    for in the prompt and the negative, and each value takes its place, the first one itself.
+    "cards": given["category"] names a category, and the
     values are the cards of the request in it, one at a time instead of all together.
     "without": the request whole, then each of its cards left out in turn (as many as fit).
     "emotions": given["values"] name emotions (EMOTIONS, else words as written), each put into
-    the words with what draws it. "cfg",
-    "steps", "sampler": given["values"] are the settings to try. "lora": given["lora"] names
+    the words with what draws it. "seed" (below 0: a random one),
+    "cfg", "steps", "sampler", "scheduler", "model": given["values"] are the settings to try. "lora": given["lora"] names
     one of the host's `loras`, and given["values"] are its weights to try. "lora_blocks": the
     same LoRA on some blocks only, given["values"] the presets or lists of weights to try
     (nyxdiffusion.lora_blocks; "ALL" all of it). "sampling": with
@@ -241,9 +257,20 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
                 if piece:
                     words = dict(EMOTIONS).get(piece.lower(), piece)
                     add(piece.lower(), {"label": piece, "text": words})
-            elif kind == "sampler":
-                if isinstance(raw, str) and raw.strip() in samplers:
-                    add(raw.strip(), {"label": raw.strip(), "sampler": raw.strip()})
+            elif kind == "replace":
+                piece = str(raw).strip()[:MAX_FRAGMENT] if isinstance(raw, str) else ""
+                if piece:
+                    sought = values[0]["replace"][0] if values else piece
+                    add(piece, {"label": piece, "replace": [sought, piece]})
+            elif kind in ("sampler", "scheduler", "model"):
+                have = {"sampler": samplers, "scheduler": schedulers, "model": models}[kind]
+                if isinstance(raw, str) and raw.strip() in have:
+                    add(raw.strip(), {"label": raw.strip(), kind: raw.strip()})
+            elif kind == "seed":
+                number = _number(raw)
+                if number is not None:
+                    number = random.randrange(0, 2 ** 31) if number < 0 else int(min(number, limits["seed"][1]))
+                    add(number, {"label": "%d" % number, "seed": number})
             else:
                 number = _number(raw)
                 if number is None:
@@ -252,7 +279,7 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
                 number = max(low, min(high, number))
                 number = int(round(number)) if kind == "steps" else round(number, 2)
                 add(number, {"label": "%g" % number, kind: number})
-    if not values or not name:
+    if not values or not name or (kind == "replace" and len(values) < 2):
         return None
     axis = {"kind": kind, "name": name, "values": values}
     if kind == "cards":
@@ -260,65 +287,81 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
     return axis
 
 
-def cells(request, x, y, card_of, compose):
-    # type: (Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Callable, Callable) -> List[Dict[str, Any]]
+def _set(values):
+    # type: (List[Dict[str, Any]]) -> List[Dict[str, Any]]
+    """What the values of a picture's place change, for the page to put into the form."""
+    return [{key: value[key] for key in value if key != "label"} for value in values]
+
+
+def cells(request, x, y, card_of, compose, z=None):
+    # type: (Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Callable, Callable, Optional[Dict[str, Any]]) -> List[Dict[str, Any]]
     """The requests of the pictures of a sheet with these axes, row after row. Each is the
     request with its place on the axes worked in, its prompt put together, and in "matrix"
-    where it stands and what the axes are called.
+    where it stands, what the axes are called and, in "set", what each axis changed. With a
+    third axis there is such a sheet for each of its values, one after the other.
 
     The cards of a category that is an axis are in a picture one at a time; the other cards
     are in every picture."""
-    axes = [axis for axis in (x, y) if axis is not None]
+    axes = [axis for axis in (x, y, z) if axis is not None]
     apart = set(axis["category"] for axis in axes if axis["kind"] == "cards")
     made = []
-    for row, y_value in enumerate(y["values"] if y is not None else [None]):
-        for column, x_value in enumerate(x["values"]):
-            cell = dict(request)
-            text = request["prompt"]
-            here = [value for value in (x_value, y_value) if value is not None]
-            turn = [value["card"] for value in here if "card" in value]
-            out = [value["without"] for value in here if "without" in value]
-            picks = []
-            for pick in request.get("cards") or []:
-                card = card_of(pick)
-                if card is None or pick in out:
-                    continue
-                if card["category"] not in apart or pick in turn:
-                    picks.append(pick)
-            for value in here:
-                if value.get("text"):
-                    text = join_words([text, value["text"]])
-                for key in ("cfg", "steps", "sampler"):
-                    if key in value:
-                        cell[key] = value[key]
-            # A value that turns an option off wins over one of the other axis that sets it: an
-            # "off" column of a scale axis by a block axis stays off.
-            for value in sorted((value for value in here if value.get("sampling")), key=lambda value: not value["sampling"]["on"]):
-                options = with_sampling(cell.get("sampling"), value["sampling"])
-                if options:
-                    cell["sampling"] = options
-                else:
-                    cell.pop("sampling", None)
-            cell["own"] = {"prompt": text, "negative": request["negative"]}  # the words before the cards
-            composed = compose(text, request["negative"], picks)
-            cell["prompt"], cell["negative"], cell["cards"] = composed["prompt"], composed["negative"], picks
-            # A LoRA's weight, in the words put together: its tag may come from a card.
-            for value in here:
-                if "lora" in value:
-                    cell["prompt"] = with_lora_weight(cell["prompt"], value["lora"][0], value["lora"][1])
-            # Its blocks after its weight: a weight's value writes the tag anew.
-            for value in here:
-                if "blocks" in value:
-                    cell["prompt"] = lora_blocks.with_blocks(cell["prompt"], value["blocks"][0], "" if value["blocks"][1] == "ALL" else value["blocks"][1])
-            cell["matrix"] = {"x": column, "y": row, "xname": x["name"], "xs": [value["label"] for value in x["values"]],
-                              "yname": y["name"] if y is not None else "",
-                              "ys": [value["label"] for value in y["values"]] if y is not None else []}
-            # A card axis names its cards too, for the page to show their pictures in the headings
-            # (None for the value that adds nothing). Sheets made before this have none.
-            for which, axis in (("xcards", x), ("ycards", y)):
-                if axis is not None and axis["kind"] in ("cards", "without"):
-                    key = "card" if axis["kind"] == "cards" else "without"
-                    cell["matrix"][which] = [{"source": value[key]["source"], "name": value[key]["name"]}
-                                             if key in value else None for value in axis["values"]]
-            made.append(cell)
+    for deep, z_value in enumerate(z["values"] if z is not None else [None]):
+        for row, y_value in enumerate(y["values"] if y is not None else [None]):
+            for column, x_value in enumerate(x["values"]):
+                cell = dict(request)
+                text = request["prompt"]
+                here = [value for value in (x_value, y_value, z_value) if value is not None]
+                turn = [value["card"] for value in here if "card" in value]
+                out = [value["without"] for value in here if "without" in value]
+                picks = []
+                for pick in request.get("cards") or []:
+                    card = card_of(pick)
+                    if card is None or pick in out:
+                        continue
+                    if card["category"] not in apart or pick in turn:
+                        picks.append(pick)
+                for value in here:
+                    if value.get("text"):
+                        text = join_words([text, value["text"]])
+                    for key in ("seed", "cfg", "steps", "sampler", "scheduler", "model"):
+                        if key in value:
+                            cell[key] = value[key]
+                # A value that turns an option off wins over one of the other axis that sets it: an
+                # "off" column of a scale axis by a block axis stays off.
+                for value in sorted((value for value in here if value.get("sampling")), key=lambda value: not value["sampling"]["on"]):
+                    options = with_sampling(cell.get("sampling"), value["sampling"])
+                    if options:
+                        cell["sampling"] = options
+                    else:
+                        cell.pop("sampling", None)
+                composed = compose(text, request["negative"], picks)
+                cell["prompt"], cell["negative"], cell["cards"] = composed["prompt"], composed["negative"], picks
+                own = {"prompt": text, "negative": request["negative"]}  # the words before the cards
+                for sought, put in [value["replace"] for value in here if "replace" in value]:
+                    for words in (cell, own):
+                        for key in ("prompt", "negative"):
+                            words[key] = words[key].replace(sought, put)
+                cell["own"] = own
+                # A LoRA's weight, in the words put together: its tag may come from a card.
+                for value in here:
+                    if "lora" in value:
+                        cell["prompt"] = with_lora_weight(cell["prompt"], value["lora"][0], value["lora"][1])
+                # Its blocks after its weight: a weight's value writes the tag anew.
+                for value in here:
+                    if "blocks" in value:
+                        cell["prompt"] = lora_blocks.with_blocks(cell["prompt"], value["blocks"][0], "" if value["blocks"][1] == "ALL" else value["blocks"][1])
+                cell["matrix"] = {"x": column, "y": row, "xname": x["name"], "xs": [value["label"] for value in x["values"]],
+                                  "yname": y["name"] if y is not None else "",
+                                  "ys": [value["label"] for value in y["values"]] if y is not None else [],
+                                  "set": _set(here)}
+                if z is not None:
+                    cell["matrix"].update(z=deep, zname=z["name"], zs=[value["label"] for value in z["values"]])
+                # A card axis names its cards too, for the page to show their pictures in the headings
+                # (None for the value that adds nothing). Sheets made before this have none.
+                for which, axis in (("xcards", x), ("ycards", y), ("zcards", z)):
+                    if axis is not None and axis["kind"] in ("cards", "without"):
+                        key = "card" if axis["kind"] == "cards" else "without"
+                        cell["matrix"][which] = [{"source": value[key]["source"], "name": value[key]["name"]}
+                                                 if key in value else None for value in axis["values"]]
+                made.append(cell)
     return made

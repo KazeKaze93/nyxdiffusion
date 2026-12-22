@@ -27,7 +27,7 @@ test.afterEach(async ({ page }) => {
 test('the usual layout is as it always was, a station hidden and moved, kept after a reload', async ({ page }) => {
   await usualLayout(page)
   await open(page)
-  await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Compare', 'Letter', 'Video', 'Audio', '3D'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D'])
   const before = await sides(page).allTextContents()
   expect(before.slice(0, 4)).toEqual(['Library', 'Recipes', 'Statistics', 'Civitai'])
   expect(before[before.length - 1]).toBe('Add-ons')
@@ -37,7 +37,7 @@ test('the usual layout is as it always was, a station hidden and moved, kept aft
   // Pick and Fix are always shown; the path keeps its order.
   await expect(row(page, 'pick').getByRole('switch')).toHaveCount(0)
   await expect(row(page, 'compose').getByRole('button', { name: /^Move/ })).toHaveCount(0)
-  await row(page, 'compare').getByRole('switch', { name: 'Show Compare' }).click()
+  await row(page, 'compare').getByRole('switch', { name: 'Show X/Y/Z plot' }).click()
   await row(page, 'addons').getByRole('button', { name: 'Move Add-ons up' }).click()
   await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Letter', 'Video', 'Audio', '3D'])
   const after = await sides(page).allTextContents()
@@ -88,7 +88,7 @@ test('two changes of the layout: a late answer to the first does not undo the se
     if (first) await new Promise((done) => setTimeout(done, 600))
     await route.fulfill({ response: answer })
   })
-  await row(page, 'compare').getByRole('switch', { name: 'Show Compare' }).click()
+  await row(page, 'compare').getByRole('switch', { name: 'Show X/Y/Z plot' }).click()
   await row(page, 'video').getByRole('switch', { name: 'Show Video' }).click()
   await page.waitForTimeout(900)
   await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Letter', 'Audio', '3D'])

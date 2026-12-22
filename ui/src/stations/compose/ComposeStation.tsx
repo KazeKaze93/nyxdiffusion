@@ -1378,7 +1378,7 @@ export function ComposeStation() {
                     {request.regions.cards.map((list, index) =>
                       list.length ? (
                         <div key={index} className="flex flex-wrap items-center gap-1">
-                          <Badge index={index} size={14} />
+                          <Badge index={index} size={16} />
                           <span className="mr-1 text-xs text-muted-foreground">{partNames[index]}</span>
                           {list.map((card) => (
                             <button
