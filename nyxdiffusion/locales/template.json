@@ -2692,7 +2692,6 @@
   "No person was detected in the reference picture. Use a picture with a large, fully visible figure or remove the pose reference.": "",
   "no picture": "",
   "No picture description model on disk: put a Florence-2, Qwen-VL or JoyCaption model folder (config.json and .safetensors) in Captioners beside the models.": "",
-  "no picture yet": "",
   "No pictures were made like that.": "",
   "No pictures yet": "",
   "No presets yet": "",
