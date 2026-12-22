@@ -1,0 +1,323 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { choose, current, goTo, makeSheet, notice, open, settled, sheets } from './helpers'
+
+// Remarks 31–33: the library sorted, grouped, sized, captioned, selected and exported; a recipe
+// that holds what was chosen, used in parts, updated, copied, and says what it lacks here;
+// Statistics by time, checkpoint and source, whose rows open their pictures in the library.
+
+const search = (page: Page) => page.getByRole('search', { name: 'Search the library' })
+const tiles = (page: Page) => page.locator('[data-found]')
+const ids = (page: Page) => tiles(page).evaluateAll((found) => found.map((one) => one.getAttribute('data-found')))
+const card = (page: Page, name: string) => page.locator('article').filter({ has: page.locator(`input[value="${name}"]`) })
+
+async function library(page: Page, words: string, count: number) {
+  await open(page)
+  await goTo(page, 'Library')
+  // The search goes out once typing has paused: its answer, not the whole library, is what is counted.
+  const answered = page.waitForResponse((answer) => answer.url().endsWith('/library/search') && answer.request().postDataJSON().words === words)
+  await search(page).getByRole('textbox', { name: 'Prompt' }).fill(words)
+  await answered
+  await expect(tiles(page)).toHaveCount(count)
+}
+
+test('sorted, grouped by batch, sized by the wheel, captions chosen; kept for the next time', async ({ page, request }) => {
+  await makeSheet(request, 'a brass kettle, first', 2)
+  await makeSheet(request, 'a brass kettle, second', 3)
+  await library(page, 'brass kettle', 5)
+  const newest = await ids(page)
+  await choose(page, page.getByRole('combobox', { name: 'Sort' }), 'Oldest first')
+  await expect.poll(() => ids(page)).toEqual([...newest].reverse())
+  await choose(page, page.getByRole('combobox', { name: 'Groups' }), 'By batch')
+  await expect(page.getByRole('region', { name: 'a brass kettle, first' }).locator('[data-found]')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: 'a brass kettle, second' }).locator('[data-found]')).toHaveCount(3)
+
+  // Ctrl and the wheel: one size a notch, and it stops at the last.
+  const size = (name: string) => page.getByRole('group', { name: 'Size of the tiles' }).getByRole('button', { name, exact: true })
+  await expect(size('M')).toHaveAttribute('aria-pressed', 'true')
+  const wide = (await tiles(page).first().boundingBox())!.width
+  await tiles(page).first().hover()
+  await page.keyboard.down('Control')
+  for (let notch = 0; notch < 4; notch++) await page.mouse.wheel(0, -100)
+  await expect(size('XL')).toHaveAttribute('aria-pressed', 'true')
+  expect((await tiles(page).first().boundingBox())!.width).toBeGreaterThan(wide * 1.8)
+  await page.mouse.wheel(0, 100)
+  await page.keyboard.up('Control')
+  await expect(size('L')).toHaveAttribute('aria-pressed', 'true')
+
+  // By itself: the seed, the checkpoint, the time. Chosen: only what was chosen.
+  const line = tiles(page).first().locator('p')
+  await expect(line).toHaveText(/^seed \d+ · .+ · .+\d\d:\d\d/)
+  await page.getByRole('button', { name: 'Caption' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Size' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Steps and CFG' }).click()
+  await expect(line).toHaveText(/^\d+ × \d+ · \d+ steps · CFG [\d.]+$/)
+  await page.keyboard.press('Escape')
+
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Sort' })).toHaveText('Oldest first')
+  await expect(page.getByRole('combobox', { name: 'Groups' })).toHaveText('By batch')
+  await expect(size('L')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles(page).first().locator('p')).toHaveText(/ × /)
+  await page.getByRole('button', { name: 'Caption' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Automatic' }).click()
+  await expect(tiles(page).first().locator('p')).toHaveText(/^seed /)
+})
+
+test('more filters: each in use is a chip taken off by itself; Reset all takes every one off', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  for (const [width, height, steps] of [[768, 512, 11], [512, 768, 12]])
+    expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a tin robot', count: 2, width, height, steps, seed: 500 + steps, cards: [], refs: [] } } })).ok()).toBe(true)
+  await settled(request)
+  await library(page, 'tin robot', 4)
+  const more = page.getByRole('button', { name: 'More filters' })
+  const used = page.getByRole('group', { name: 'Filters in use' })
+  await more.click()
+  await choose(page, page.getByRole('combobox', { name: 'Orientation' }), 'Landscape')
+  await expect(tiles(page)).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await expect(used.getByRole('button', { name: 'Clear the filter Orientation' })).toHaveText(/Landscape/)
+  await more.click()
+  await page.getByRole('dialog', { name: 'More filters' }).getByRole('textbox', { name: 'Steps' }).fill('12')
+  await expect(page.getByText('No saved picture matches.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await used.getByRole('button', { name: 'Clear the filter Orientation' }).click()
+  await expect(tiles(page)).toHaveCount(2)
+  await more.click()
+  await page.getByRole('dialog', { name: 'More filters' }).getByRole('textbox', { name: 'Seed' }).fill('512')
+  await expect(tiles(page)).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await used.getByRole('button', { name: 'Reset all' }).click()
+  await expect(used).toHaveCount(0)
+  await expect(search(page).getByRole('textbox', { name: 'Prompt' })).toHaveValue('')
+  await expect.poll(() => tiles(page).count()).toBeGreaterThanOrEqual(4)
+})
+
+test('selecting is not picking: Ctrl, Shift, Ctrl+A, Esc; the selected or all found are exported', async ({ page, request }) => {
+  await makeSheet(request, 'a paper crane', 5)
+  await library(page, 'paper crane', 5)
+  const open_ = (index: number) => tiles(page).nth(index).getByRole('button', { name: /press to open$/ })
+  const boxes = page.getByRole('checkbox', { name: 'Select', checked: true })
+  await expect(page.getByRole('button', { name: 'Export all found (5)' })).toBeVisible()
+  await open_(1).click({ modifiers: ['Control'] })
+  await expect(boxes).toHaveCount(1)
+  await open_(3).click({ modifiers: ['Shift'] })
+  await expect(boxes).toHaveCount(3)
+  await open_(2).click({ modifiers: ['Control'] })
+  await expect(boxes).toHaveCount(2)
+  // Nothing was opened or picked by it.
+  await expect(page.getByRole('dialog', { name: 'Picture, large' })).toHaveCount(0)
+  expect((await sheets(request))[0].pictures.some((one) => (one as { picked?: boolean }).picked)).toBe(false)
+
+  // The export takes just the two; the arrows go through them, the names are told before.
+  await page.getByRole('button', { name: 'Export selected (2)' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Export 2 pictures' })).toBeVisible()
+  const size = dialog.locator('[data-export-size]')
+  await expect(size).toHaveText(/^1 of 2 · \d+ × \d+ px$/)
+  const first = await dialog.getByRole('img').getAttribute('src')
+  await dialog.getByRole('heading', { name: 'Export 2 pictures' }).click()
+  await page.keyboard.press('ArrowRight')
+  await expect(size).toHaveText(/^2 of 2/)
+  await expect(dialog.getByRole('img')).not.toHaveAttribute('src', first!)
+  await page.keyboard.press('ArrowRight')
+  await expect(size).toHaveText(/^1 of 2/)
+  const names = dialog.locator('[data-export-names]')
+  await dialog.getByRole('textbox', { name: 'File names' }).fill('crane')
+  await expect(names).toHaveText('crane.png · 1 file numbered: the name is taken')
+  await dialog.getByRole('group', { name: 'Variables' }).getByRole('button', { name: '{index}' }).click()
+  await expect(dialog.getByRole('textbox', { name: 'File names' })).toHaveValue('crane_{index}')
+  await expect(names).toHaveText('crane_001.png')
+  // In a field the arrows are the field's.
+  await dialog.getByRole('textbox', { name: 'File names' }).press('ArrowLeft')
+  await expect(size).toHaveText(/^1 of 2/)
+
+  // A ready preset sets several at once; one's own is kept, used again and deleted.
+  const presets = dialog.getByRole('group', { name: 'Presets' })
+  await presets.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: 'JPEG' })).toHaveAttribute('aria-checked', 'true')
+  await expect(dialog.getByRole('radio', { name: 'Remove them' })).toHaveAttribute('aria-checked', 'true')
+  await presets.getByRole('button', { name: 'Save…' }).click()
+  await presets.getByRole('textbox', { name: 'Name of the preset' }).fill('Cranes')
+  await page.keyboard.press('Enter')
+  await presets.getByRole('button', { name: 'Original', exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: 'PNG' })).toHaveAttribute('aria-checked', 'true')
+  await presets.getByRole('button', { name: 'Cranes', exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: 'JPEG' })).toHaveAttribute('aria-checked', 'true')
+  await presets.getByRole('button', { name: 'Delete the preset Cranes' }).click()
+  await expect(presets.getByRole('button', { name: 'Cranes', exact: true })).toHaveCount(0)
+  await presets.getByRole('button', { name: 'Original', exact: true }).click()
+  await dialog.getByRole('textbox', { name: 'File names' }).fill('{seed}')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  // Esc lets the selection go; Ctrl+A takes all, but in a field it is the field's.
+  await expect(boxes).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await expect(boxes).toHaveCount(0)
+  await search(page).getByRole('textbox', { name: 'Prompt' }).press('Control+a')
+  await expect(boxes).toHaveCount(0)
+  await tiles(page).first().locator('p').click()
+  await page.keyboard.press('Control+a')
+  await expect(boxes).toHaveCount(5)
+  // Another search starts without a selection.
+  await search(page).getByRole('textbox', { name: 'Prompt' }).fill('crane')
+  await expect(boxes).toHaveCount(0)
+})
+
+test('all found are exported, also those the page has not shown yet; versions open from the tile', async ({ page, request }) => {
+  await makeSheet(request, 'a row of tulips', 3)
+  const [one] = (await sheets(request))[0].pictures
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: one.id, picked: true } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/finish', { data: { ids: [one.id] } })).ok()).toBe(true)
+  await settled(request)
+  // Only the first of the three on the page.
+  await page.route('**/nyxdiffusion/library/search', async (route) => {
+    const asked = route.request().postDataJSON()
+    await route.continue({ postData: JSON.stringify(asked.ids ? asked : { ...asked, limit: 1 }) })
+  })
+  await library(page, 'row of tulips', 1)
+  await page.getByRole('button', { name: 'Export all found (3)' }).click()
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Export 3 pictures' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await search(page).getByRole('radio', { name: 'Picked' }).click()
+  const tile = page.locator(`[data-found="${one.id}"]`)
+  await tile.getByRole('button', { name: '2 versions: open them' }).click()
+  await expect(page.getByRole('dialog', { name: 'Picture, large' })).toContainText('2 / 2')
+})
+
+test('a recipe holds what was chosen, is used in parts, updated and copied', async ({ page, request }) => {
+  for (const { id } of (await (await request.get('/nyxdiffusion/recipes')).json()).recipes) await request.post('/nyxdiffusion/recipes/delete', { data: { id } })
+  await open(page)
+  await goTo(page, 'Recipes')
+  const empty = page.getByRole('status').filter({ hasText: 'No recipes yet' })
+  await expect(empty.getByRole('button', { name: 'Save the current request' })).toBeDisabled()
+  await expect(empty.getByRole('button', { name: 'Import a recipe' })).toBeEnabled()
+  await goTo(page, 'Generate')
+  const prompt = page.locator('aside').getByLabel('Prompt', { exact: true })
+  await prompt.fill('a clay whistle')
+  await goTo(page, 'Recipes')
+  const holds = page.getByRole('group', { name: 'What it holds' })
+  await expect(holds.getByRole('checkbox', { name: 'Prompt, negative and LoRAs' })).toBeChecked()
+  await holds.getByRole('checkbox', { name: 'Hires fix' }).uncheck()
+  // A seed stays in the form from the tests before; alone there is none, and no box for it.
+  const seed = holds.getByRole('checkbox', { name: 'Seed' })
+  if (await seed.count()) await seed.uncheck()
+  await empty.getByRole('button', { name: 'Save the current request' }).click()
+  const saved = card(page, 'Recipe')
+  await expect(saved).toContainText('a clay whistle')
+  await expect(saved).toContainText('Generation settings')
+  await expect(saved.locator('dt', { hasText: 'Hires fix' })).toHaveCount(0)
+  const recipe = async () => (await (await request.get('/nyxdiffusion/recipes')).json()).recipes[0]
+  expect((await recipe()).finish).toBeUndefined()
+  expect((await recipe()).parts).toEqual(['prompt', 'settings'])
+
+  // Only its settings over a new prompt.
+  const steps = (await recipe()).request.steps
+  await goTo(page, 'Generate')
+  await prompt.fill('a glass bell')
+  await goTo(page, 'Recipes')
+  await saved.getByRole('button', { name: 'Use parts' }).click()
+  const parts = page.getByRole('dialog', { name: 'Use parts' })
+  await expect(parts.getByRole('button', { name: 'Use the chosen' })).toBeDisabled()
+  await parts.getByRole('checkbox', { name: 'Generation settings' }).check()
+  await parts.getByRole('button', { name: 'Use the chosen' }).click()
+  await expect(current(page)).toHaveText('Generate')
+  await expect(prompt).toHaveValue('a glass bell')
+
+  // Updated from what the form has now: the parts it holds, its name and its day stay.
+  const before = await recipe()
+  await goTo(page, 'Recipes')
+  await saved.getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Update from the current settings' }).click()
+  await expect(saved).toContainText('a clay whistle')
+  await saved.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(saved).toContainText('a glass bell')
+  const after = await recipe()
+  expect([after.id, after.name, after.created, after.parts, after.request.steps]).toEqual([before.id, before.name, before.created, before.parts, steps])
+
+  // All of it, over what the form has.
+  await goTo(page, 'Generate')
+  await prompt.fill('something else')
+  await goTo(page, 'Recipes')
+  await saved.getByRole('button', { name: 'Use', exact: true }).click()
+  await expect(prompt).toHaveValue('a glass bell')
+  await goTo(page, 'Recipes')
+  await saved.getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+  await expect(card(page, 'Recipe (copy)')).toContainText('a glass bell')
+  await card(page, 'Recipe (copy)').getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await card(page, 'Recipe (copy)').getByRole('button', { name: 'Keep' }).click()
+  await expect(card(page, 'Recipe (copy)')).toBeVisible()
+  await card(page, 'Recipe (copy)').getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await card(page, 'Recipe (copy)').getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.locator('article')).toHaveCount(1)
+})
+
+test('an imported recipe says what is here and what is missing; a checkpoint is changed to one that is', async ({ page, request }) => {
+  const { models, settings } = await (await request.get('/nyxdiffusion/options')).json()
+  await request.post('/nyxdiffusion/recipes/save', { data: { name: 'All here', note: '', request: { ...settings, prompt: 'x', cards: [], refs: [] }, finish: null, axes: null } })
+  await open(page)
+  await goTo(page, 'Recipes')
+  const file = (name: string, model: string) => ({
+    name: 'x.nyxd.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ kind: 'nyxdiffusion-recipe', name, request: { prompt: 'a park <lora:not_here_at_all:0.8>', model, steps: 20, cards: [] } })),
+  })
+  await page.locator('aside input[type="file"]').setInputFiles(file('From a friend', 'folder/unknownXL.safetensors'))
+  const needs = card(page, 'From a friend').getByRole('region', { name: 'What it needs' })
+  await expect(needs).toContainText('2 of 2 files are missing here')
+  await expect(needs.locator('[data-need="missing"]')).toHaveCount(2)
+  await expect(needs).toContainText('not_here_at_all')
+  await expect(needs).toContainText('left out')
+  await needs.getByRole('combobox', { name: 'Use another instead of unknownXL' }).click()
+  await page.getByRole('option').first().click()
+  await expect(needs).toContainText('1 of 2 files are missing here')
+  const kept = (await (await request.get('/nyxdiffusion/recipes')).json()).recipes.find((one: { name: string }) => one.name === 'From a friend')
+  expect(models).toContain(kept.request.model)
+  // Later only what is missing is said, and nothing on a recipe that has it all.
+  await page.reload()
+  await expect(needs.locator('[data-need]')).toHaveCount(1)
+  await expect(card(page, 'All here')).toBeVisible()
+  await expect(card(page, 'All here').getByRole('region', { name: 'What it needs' })).toHaveCount(0)
+})
+
+test('Statistics: numbers ascending, two rates, a row opens its pictures in the library', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  for (const cfg of [9, 3])
+    expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: `cfg ${cfg} teacups`, count: 4, cfg, cards: [], refs: [] } } })).ok()).toBe(true)
+  await settled(request)
+  const three = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 3)!.pictures
+  await request.post('/nyxdiffusion/mark', { data: { id: three[0].id, picked: true } })
+  await request.post('/nyxdiffusion/mark', { data: { id: three[1].id, rejected: true } })
+  await open(page)
+  await goTo(page, 'Statistics')
+  const table = page.locator('section').filter({ has: page.getByRole('heading', { name: 'CFG', exact: true }) })
+  const values = async () => (await table.locator('tbody tr td:first-child').allTextContents()).map(Number)
+  await expect.poll(async () => (await values()).length).toBeGreaterThan(1)
+  expect(await values()).toEqual([...(await values())].sort((a, b) => a - b))
+  const row = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 3', exact: true }) })
+  await expect(row.locator('td')).toHaveText(['3', '', '1', '1', '2', '4', '25 %'])
+  await page.getByRole('radio', { name: 'Picked of rated' }).click()
+  await expect(row.locator('td').last()).toHaveText('50 %')
+  // Nothing marked either way is no data, not 0 %.
+  const nine = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 9', exact: true }) })
+  await expect(nine.locator('td').last()).toHaveText('No data')
+
+  // Only plots: none so far with these settings, the filters stay on the page.
+  await page.getByRole('radio', { name: 'Today' }).click()
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button').click()
+  await expect(current(page)).toHaveText('Library')
+  await expect(tiles(page)).toHaveCount(4)
+  await expect(page.getByRole('button', { name: 'Clear the filter CFG' })).toHaveText(/3/)
+  await expect(page.getByRole('button', { name: 'Clear the filter Date' })).toBeVisible()
+  // Opened from the rail, the library is whole again.
+  await goTo(page, 'Statistics')
+  await goTo(page, 'Library')
+  await expect(page.getByRole('group', { name: 'Filters in use' })).toHaveCount(0)
+  await expect(notice(page)).toHaveCount(0)
+})

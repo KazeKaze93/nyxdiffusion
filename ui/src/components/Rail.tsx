@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import {
-  Archive, AudioLines, BarChart3, BookOpen, Box, Columns3, Download, Film, Layers, Library, MessageSquare, Merge, Puzzle, Settings, Wand2,
+  Ellipsis, AudioLines, BarChart3, BookOpen, Box, Columns3, Download, Film, Layers, Library, MessageSquare, Merge, Puzzle, Settings, Wand2,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
@@ -157,18 +157,18 @@ export function Rail() {
           className={cn(ITEM, inPlace ? HERE : AWAY, kept && !inPlace && 'bg-accent text-foreground')}
         >
           {(() => {
-            // The place on the page stands in for the word "Kept", so that one always sees where one is.
-            const Icon = inPlace ? STATIONS[station as StationId].icon : Archive
+            // The place on the page stands in for the word "More", so that one always sees where one is.
+            const Icon = inPlace ? STATIONS[station as StationId].icon : Ellipsis
             return <Icon className="size-[18px] shrink-0" aria-hidden />
           })()}
-          <span className="w-full break-words leading-[14px]">{inPlace ? STATIONS[station as StationId].label : t('Kept')}</span>
+          <span className="w-full break-words leading-[14px]">{inPlace ? STATIONS[station as StationId].label : t('More')}</span>
           {downloading && dot}
         </button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           role="menu"
-          aria-label={t('Kept')}
+          aria-label={t('More')}
           side="right"
           align="end"
           sideOffset={8}

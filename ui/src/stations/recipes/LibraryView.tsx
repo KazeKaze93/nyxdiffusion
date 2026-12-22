@@ -514,7 +514,9 @@ function FoundTile({
           loading="lazy"
           decoding="async"
           onLoad={(event) => arrive(event.currentTarget, id)}
-          className={cn('block w-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
+          // Not under the pointer itself: Edge opens its own magnifier on Ctrl over a picture, and
+          // that takes the clicks after a Ctrl+click.
+          className={cn('pointer-events-none block w-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
           style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
         />
       </button>

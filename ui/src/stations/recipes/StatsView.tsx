@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ToggleGroup } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { DateRangeChip, dayKey, FilterChip } from '@/components/ui/filter'
+import { modelFile } from '@/lib/captions'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -26,7 +27,7 @@ const SETTINGS: [SettingKey, string][] = [
 type Rate = 'all' | 'rated'
 
 /** A value as the page writes it: a size the core keeps as `768x1024` reads `768 × 1024`. */
-const shown = (key: string, value: unknown) => (key === 'size' ? String(value).replace(/^(\d+)\s*[x×]\s*(\d+)$/, '$1 × $2') : String(value))
+const shown = (key: string, value: unknown) => (key === 'size' ? String(value).replace(/^(\d+)\s*[x×]\s*(\d+)$/, '$1 × $2') : key === 'model' ? modelFile(value) : String(value))
 /** What a numeric value sorts by: its number, a size its area; null for words, kept as they came. */
 const worth = (key: SettingKey, value: string | number) => {
   if (key === 'size') return String(value).split('x').reduce((area, side) => area * Number(side), 1)

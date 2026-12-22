@@ -11,7 +11,7 @@ test('the library finds pictures by their words, and a picture picked there is f
   const tiles = page.locator('[data-found]')
 
   await search.getByRole('textbox', { name: 'Prompt' }).fill('library fox')
-  await expect(page.getByText('3 pictures, the newest first.')).toBeVisible()
+  await expect(page.getByText('3 pictures', { exact: true })).toBeVisible()
   await expect(tiles).toHaveCount(3)
   await search.getByRole('textbox', { name: 'Prompt' }).fill('library lighthouse')
   await expect(tiles).toHaveCount(2)
@@ -26,8 +26,8 @@ test('the library finds pictures by their words, and a picture picked there is f
   const { pictures } = await (await request.post('/nyxdiffusion/library/search', { data: { words: 'library lighthouse', mark: 'picked' } })).json()
   expect(pictures).toHaveLength(1)
 
-  await search.getByRole('button', { name: 'Show all' }).click()
-  await expect(page.getByText(/pictures, the newest first\./)).toBeVisible()
+  await search.getByRole('button', { name: 'Reset all' }).click()
+  await expect(page.getByText(/^\d+ pictures/)).toBeVisible()
   expect(await tiles.count()).toBeGreaterThanOrEqual(5)
 })
 
@@ -58,19 +58,19 @@ test('the filters are one kind of button: in use it turns blue with an ×; dates
   await expect(search.getByRole('button', { name: 'Clear the filter Checkpoint' })).toHaveCount(0)
 
   // Dates: a first click the start, a second the end, in either order; quick ranges at the foot.
-  const made = search.getByRole('button', { name: /^Made: / })
+  const made = search.getByRole('button', { name: /^Date: / })
   await made.click()
   const today = new Date()
   const longName = (date: Date) => date.toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' })
   await page.getByRole('button', { name: 'Today', exact: true }).click()
-  await expect(made).not.toHaveAccessibleName('Made: Any')
+  await expect(made).not.toHaveAccessibleName('Date: Any')
   await expect(page.getByRole('button', { name: longName(today), exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(tiles.first()).toBeVisible()
   // Yesterday to tomorrow (the end given first): today's pictures are inside the range.
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
   await page.getByRole('button', { name: 'All time', exact: true }).click()
-  await expect(made).toHaveAccessibleName('Made: Any')
+  await expect(made).toHaveAccessibleName('Date: Any')
   const show = async (date: Date) => {
     // The month of the day may be another one than shown.
     for (let step = 0; step < 2 && !(await page.getByRole('button', { name: longName(date), exact: true }).count()); step++) {
@@ -85,8 +85,8 @@ test('the filters are one kind of button: in use it turns blue with an ×; dates
   await expect(page.getByRole('button', { name: longName(tomorrow), exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(tiles.first()).toBeVisible()
   await page.keyboard.press('Escape')
-  await search.getByRole('button', { name: 'Clear the filter Made' }).click()
-  await expect(made).toHaveAccessibleName('Made: Any')
+  await search.getByRole('button', { name: 'Clear the filter Date' }).click()
+  await expect(made).toHaveAccessibleName('Date: Any')
 
   // A range in the past only: nothing of today.
   await made.click()
