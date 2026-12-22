@@ -310,6 +310,11 @@ impl Downloads {
         self.enqueue(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version) })
     }
 
+    /// Whether a job for this file waits or runs.
+    pub fn fetching(&self, target: &str) -> bool {
+        self.state().jobs.iter().any(|one| one.target == target && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")))
+    }
+
     /// A file put in the line, unless it is there already or a job is fetching it.
     pub fn enqueue(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
         let Wanted { shown, target, url, sha, size, source } = wanted;

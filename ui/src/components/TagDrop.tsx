@@ -53,7 +53,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
       {children}
       {dragging && !tagger && (
         <p className="text-2xs leading-snug text-muted-foreground">
-          {t('No tagger on disk. A picture dropped here is imported normally. To read its tags, put a WD tagger folder (model.onnx and selected_tags.csv) in Taggers beside the models.')}</p>
+          {t('No tagger on disk. A picture dropped here is imported normally. To read its tags, install the tagger in Settings › Optional models.')}</p>
       )}
       {shown &&
         inView &&

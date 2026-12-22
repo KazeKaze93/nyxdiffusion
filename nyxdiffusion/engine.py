@@ -48,7 +48,7 @@ SM_LAYOUT = (
     ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
     ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
     ("geometry_estimation", ("GeometryEstimation",)), ("colorization", ("Colorization",)),
-    ("liveportrait", ("LivePortrait",)),
+    ("liveportrait", ("LivePortrait",)), ("layer_model", ("LayerModel", "layer_model")),
 )
 
 
@@ -75,16 +75,18 @@ def parse(argv):
 
 def models_file(engine_dir, root):
     # type: (str, str) -> str
-    """An extra paths file for a folder of models laid out as Stability Matrix lays them out.
-    Kinds whose folder is not there are left out."""
+    """An extra paths file for a folder of models laid out as Stability Matrix lays them out. These
+    folders go before the core's own (is_default): what is downloaded goes to the first folder of
+    its kind, and an update may replace the core's. So a kind with no folder yet is named too."""
     path = os.path.join(engine_dir, "models_paths.yaml")
     os.makedirs(engine_dir, exist_ok=True)
-    lines = ["nyxdiffusion_models:"]
+    lines = ["nyxdiffusion_models:", "  is_default: true"]
     for kind, folders in SM_LAYOUT:
         found = [os.path.join(root, folder).replace("\\", "/") for folder in folders if os.path.isdir(os.path.join(root, folder))]
-        if found:
-            lines.append("  %s: |-" % kind)
-            lines += ["    %s" % folder for folder in found]
+        found = found or [os.path.join(root, folders[0]).replace("\\", "/")]
+        lines.append("  %s: |-" % kind)
+        # Each goes to the front of the list in turn: the last one written ends up first.
+        lines += ["    %s" % folder for folder in reversed(found)]
     with open(path, "w", encoding="utf-8") as text:
         text.write("\n".join(lines) + "\n")
     return path

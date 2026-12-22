@@ -218,6 +218,12 @@ fn path_ok(path: &str) -> bool {
     !path.is_empty() && path.len() <= 1000 && !path.starts_with('/') && !path.contains('\\') && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// A model that writes text (an LLM), by what its repository says it does: nothing here runs one.
+/// Some image models read their prompt with one, and then their own page names the file.
+fn writes_text(pipeline: &str) -> bool {
+    ["text-generation", "image-text-to-text"].contains(&pipeline)
+}
+
 /// Where a file most likely goes, from its path and the repository's tags: a suggestion the
 /// user can change, "" when nothing tells.
 pub fn kind_for(path: &str, tags: &[String], pipeline: &str) -> &'static str {
@@ -225,7 +231,10 @@ pub fn kind_for(path: &str, tags: &[String], pipeline: &str) -> &'static str {
     let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect();
     let has = |wanted: &[&str]| words.iter().any(|word| wanted.contains(word));
     let tagged = |wanted: &str| tags.iter().any(|tag| tag.eq_ignore_ascii_case(wanted));
-    if has(&["vae", "ae"]) {
+    if writes_text(pipeline) && !lower.contains("text_encoder") {
+        // A GGUF of a chat model is no diffusion model: the user is asked, nothing is guessed.
+        ""
+    } else if has(&["vae", "ae"]) {
         "vae"
     } else if lower.contains("text_encoder") || has(&["clip", "t5", "t5xxl", "umt5", "qwen", "gemma", "llava", "llm", "te"]) {
         "text_encoders"
@@ -283,6 +292,7 @@ pub async fn answer_model(data: &Path, query: &HashMap<String, String>) -> (u16,
                 license
             };
             (200, json!({"id": id, "rev": rev, "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
+                         "language": writes_text(&text_or(info.get("pipeline_tag"))),
                          "tags": shown_tags(info.get("tags")), "license": license, "downloads": count(info.get("downloads")),
                          "likes": count(info.get("likes")), "files": files, "token": !token_of(data).is_empty()}))
         }
@@ -403,6 +413,11 @@ mod tests {
             ("sd_xl_base_1.0.safetensors", &none, "text-to-image", "checkpoints"),
             ("weights.bin", &none, "", ""),
             ("aesthetic.safetensors", &none, "", ""),
+            // A chat model: neither its GGUF nor a telling name is taken for a part of an image model.
+            ("Llama-3.2-3B-Instruct-Q4_K_M.gguf", &none, "text-generation", ""),
+            ("Qwen3-VL-8B-Q4_K_M.gguf", &none, "image-text-to-text", ""),
+            ("adapter_model.safetensors", &lora, "text-generation", ""),
+            ("split_files/text_encoders/qwen_3_4b.safetensors", &none, "text-generation", "text_encoders"),
         ] {
             assert_eq!(kind_for(path, tags, pipeline), want, "{path}");
         }

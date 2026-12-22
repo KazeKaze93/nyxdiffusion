@@ -22,6 +22,7 @@ import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import type { Held } from '@/lib/sizes'
 import type {
+  Kit,
   AxisForm,
   CardMarkInfo,
   CardRef,
@@ -114,6 +115,10 @@ interface State {
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
   downloads: CivitaiDownload[]
   readDownloads: () => Promise<void>
+  /** The sets of models of the optional tools and what of them is here; null until first read. */
+  kits: Kit[] | null
+  kitsError: string
+  readKits: () => Promise<void>
   /** Whether the dialog of a draft post on Civitai is open. */
   draftOpen: boolean
   setDraftOpen: (open: boolean) => void
@@ -856,6 +861,17 @@ ${one.name}`, one])) } }))
     reloadStation: () => set({ stationReloads: get().stationReloads + 1 }),
     loadLibraryAgain: () => loadLibrary(),
 
+    kits: null,
+    kitsError: '',
+    readKits: async () => {
+      try {
+        const { kits } = await api.kits()
+        set({ kits, kitsError: '' })
+      } catch (error) {
+        set({ kitsError: (error as Error).message })
+      }
+    },
+
     downloads: [],
     readDownloads: async () => {
       if (downloadTimer !== null) window.clearTimeout(downloadTimer)
@@ -866,7 +882,12 @@ ${one.name}`, one])) } }))
         set({ downloads: jobs })
         // A model that arrived: the shelf, its counts and the host's lists of names follow.
         const arrived = jobs.filter((job) => job.state === 'done' && !before.some((was) => was.id === job.id && was.state === 'done'))
-        if (arrived.length && before.length) {
+        // A file of an optional tool: what is here is read anew, and what the tools can do with it.
+        if (arrived.some((job) => job.kind === 'kit')) {
+          await get().readKits()
+          await get().reloadOptions()
+        }
+        if (arrived.some((job) => job.kind !== 'kit') && before.length) {
           const listed = arrived.map((job) => job.kind).filter((kind): kind is ModelKind => kind === 'checkpoints' || kind === 'loras' || kind === 'embeddings')
           for (const kind of new Set(listed)) void get().readModels(kind, true).catch(() => undefined)
           void api
