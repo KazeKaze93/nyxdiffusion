@@ -87,9 +87,13 @@ class Served(unittest.TestCase):
         self.worker.RequestHandlerClass = DepthHandler
         threading.Thread(target=self.worker.serve_forever, daemon=True).start()
         self.port = free_port()
+        # Temporary files of its own: other tests running beside this one make such files too.
+        self.scratch = os.path.join(self.root, "scratch")
+        os.makedirs(self.scratch, exist_ok=True)
+        own = dict(os.environ, NYXD_WORKER_KEY=KEY, TMP=self.scratch, TEMP=self.scratch, TMPDIR=self.scratch)
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.worker.server_address[1]),
                                          "--data", self.folder, "--code", REPO, "--styles", BASE["styles"]],
-                                        env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        env=own, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         end = time.time() + 20
         while time.time() < end:
             try:
@@ -208,7 +212,7 @@ class MotionTest(Served):
     def test_a_film_as_a_wallpaper_engine_wallpaper(self):
         import io
         import zipfile
-        scratch = lambda: {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("nyxd-wallpaper-")}  # noqa: E731
+        scratch = lambda: {name for name in os.listdir(self.scratch) if name.startswith("nyxd-wallpaper-")}  # noqa: E731
         left = scratch()
         status, _, body = self.motion("/motion/keep", "wide", {"move": "pan", "seconds": 2, "fps": 24})
         self.assertEqual(status, 200, body)
@@ -234,7 +238,6 @@ class MotionTest(Served):
                 self.assertGreater(preview.n_frames, 12)
                 self.assertEqual(preview.info.get("loop"), 0)
         # No scratch preview left behind.
-        # (counted against what was there before: the temp folder is shared)
         self.assertEqual(scratch() - left, set())
         # A picture with no film, and no picture at all: nothing here.
         for picture in (BASE["ids"]["wide"], "0" * 32):

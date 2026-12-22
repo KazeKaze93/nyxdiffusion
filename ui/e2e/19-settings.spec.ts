@@ -51,6 +51,49 @@ test('the usual layout is as it always was, a station hidden and moved, kept aft
   expect(kept.known).toContain('adjust')
 })
 
+test('two changes of the layout and a reload at once: both are kept', async ({ page }) => {
+  // Whether the reload overtakes the requests is chance: that they outlive the page is asked of them.
+  await page.addInitScript(`{
+    const usual = window.fetch
+    window.fetch = (url, init) => {
+      if (String(url).endsWith('/setup') && init?.method === 'POST') sessionStorage.setItem('outlives', (sessionStorage.getItem('outlives') ?? '') + (init.keepalive ? 'y' : 'n'))
+      return usual(url, init)
+    }
+  }`)
+  await usualLayout(page)
+  await open(page)
+  await openSettings(page)
+  await page.evaluate(`{
+    document.querySelector('li[data-part="compare"] [role="switch"]').click()
+    setTimeout(() => {
+      document.querySelector('li[data-part="video"] [role="switch"]').click()
+      setTimeout(() => location.reload(), 0)
+    }, 0)
+  }`)
+  await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Letter', 'Audio', '3D'])
+  await page.waitForLoadState('networkidle')
+  expect(await page.evaluate("sessionStorage.getItem('outlives')")).toBe('yy')
+  await page.reload()
+  await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Letter', 'Audio', '3D'])
+})
+
+test('two changes of the layout: a late answer to the first does not undo the second', async ({ page }) => {
+  await usualLayout(page)
+  await open(page)
+  await openSettings(page)
+  let sent = 0
+  await page.route('**/nyxdiffusion/setup', async (route) => {
+    const first = route.request().method() === 'POST' && ++sent === 1
+    const answer = await route.fetch()
+    if (first) await new Promise((done) => setTimeout(done, 600))
+    await route.fulfill({ response: answer })
+  })
+  await row(page, 'compare').getByRole('switch', { name: 'Show Compare' }).click()
+  await row(page, 'video').getByRole('switch', { name: 'Show Video' }).click()
+  await page.waitForTimeout(900)
+  await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Letter', 'Audio', '3D'])
+})
+
 test('a tool of Fix hidden and moved: Fix opens on the first one shown', async ({ page, request }) => {
   const answer = await request.post('/nyxdiffusion/sheet', {
     data: { request: { ...(await (await request.get('/nyxdiffusion/options')).json()).settings, prompt: 'a kettle', count: 1, cards: [], refs: [] } },
@@ -108,9 +151,9 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await results(page)
   const strip = page.getByRole('button', { name: /^Generation settings: / })
   await strip.click()
-  const form = page.getByRole('dialog', { name: 'Prompt and settings' })
+  const form = page.getByRole('region', { name: 'Generation settings' })
   const fields = form.locator('[data-field]')
-  const usual = ['model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling']
+  const usual = ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo']
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toEqual(usual)
   await form.locator('[data-field="seamless"]').getByRole('radio', { name: 'Tile', exact: true }).click()
   await strip.click()
@@ -131,7 +174,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toContain('clipSkip')
   const order = await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))
   expect(order.indexOf('seed')).toBe(order.indexOf('scheduler') - 1)
-  await expect(form.locator('.grid-cols-1')).toHaveCount(1)
+  await expect(form.locator('.grid-cols-2')).toHaveCount(0)
   await strip.click()
 
   // The mark opens the form with the hidden fields, the value kept.
