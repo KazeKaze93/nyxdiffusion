@@ -33,9 +33,9 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
 export const FOLD_HEIGHT = 860
 
 const ITEM =
-  'relative flex w-16 flex-col items-center gap-0.5 rounded-lg px-1 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
+  'relative flex w-[70px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
 /** The station on the page: a raised pill and a bar at the rail's edge, no accent colour. */
-const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-1.5 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
+const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
 const AWAY = 'text-muted-foreground hover:bg-accent hover:text-foreground'
 
 /** Whether the window is lower than `height`, followed as it changes. */
@@ -206,7 +206,7 @@ export function Rail() {
 
   const line = <span aria-hidden className="my-1.5 h-px w-8 shrink-0 bg-divider" />
   return (
-    <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-1.5 py-2">
+    <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-0.5 py-2">
       <span
         aria-label={t('NyxDiffusion')}
         title={t('NyxDiffusion')}
