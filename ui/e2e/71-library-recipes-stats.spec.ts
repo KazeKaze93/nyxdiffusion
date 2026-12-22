@@ -117,8 +117,13 @@ test('selecting is not picking: Ctrl, Shift, Ctrl+A, Esc; the selected or all fo
   await expect(size).toHaveText(/^1 of 2 · \d+ × \d+ px$/)
   const first = await dialog.getByRole('img').getAttribute('src')
   await dialog.getByRole('heading', { name: 'Export 2 pictures' }).click()
+  // The preview is of the picture the arrow led to.
+  const second = page.waitForRequest((asked) => asked.url().includes('/export/preview'))
   await page.keyboard.press('ArrowRight')
   await expect(size).toHaveText(/^2 of 2/)
+  const chosen = (await tiles(page).evaluateAll((found) => found.filter((one) => one.querySelector('[role=checkbox][aria-checked=true]')).map((one) => one.getAttribute('data-found'))))
+  expect(chosen).toHaveLength(2)
+  expect(JSON.stringify((await second).postDataJSON())).toContain(chosen[1]!)
   await expect(dialog.getByRole('img')).not.toHaveAttribute('src', first!)
   await page.keyboard.press('ArrowRight')
   await expect(size).toHaveText(/^1 of 2/)
@@ -287,10 +292,13 @@ test('an imported recipe says what is here and what is missing; a checkpoint is 
 
 test('Statistics: numbers ascending, two rates, a row opens its pictures in the library', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
-  for (const cfg of [9, 3])
+  for (const cfg of [9, 3, 12])
     expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: `cfg ${cfg} teacups`, count: 4, cfg, cards: [], refs: [] } } })).ok()).toBe(true)
   await settled(request)
   const three = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 3)!.pictures
+  // The most picked comes first from the engine; the table goes by the number all the same.
+  const twelve = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 12)!.pictures
+  for (const picture of twelve.slice(0, 3)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
   await request.post('/nyxdiffusion/mark', { data: { id: three[0].id, picked: true } })
   await request.post('/nyxdiffusion/mark', { data: { id: three[1].id, rejected: true } })
   await open(page)
