@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Pipette } from 'lucide-react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Slider, Switch, ToggleGroup } from '@/components/ui/controls'
+import { SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -20,6 +21,8 @@ import { VariantStrip } from '@/components/VariantStrip'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
+import { modelName } from '@/lib/modelName'
+import { spotMask, touches } from '@/lib/spotMask'
 
 /** The buttons of Find, and what each makes a mask of. */
 const FIND_NAMES: Record<Finds, string> = { face: t('Faces'), hand: t('Hands'), body: t('Bodies'), figure: t('Figure'), background: t('Background') }
@@ -37,46 +40,6 @@ const AREA =
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')
-}
-
-function Range({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  step,
-  show,
-  onChange,
-}: {
-  label: string
-  hint: string
-  value: number
-  min: number
-  max: number
-  step: number
-  show: string
-  onChange: (value: number) => void
-}) {
-  return (
-    <Labeled label={label} hint={hint}>
-      {(id) => (
-        <div className="flex items-center gap-2">
-          <Slider
-            id={id}
-            label={label}
-            className="min-w-0 flex-1"
-            min={min}
-            max={max}
-            step={step}
-            value={[value]}
-            onValueChange={([next]) => onChange(next)}
-          />
-          <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">{show}</span>
-        </div>
-      )}
-    </Labeled>
-  )
 }
 
 /** Kept across reloads: the last colours used (newest first, six at most) and the two switches. */
@@ -100,11 +63,16 @@ function store(key: string, value: unknown) {
 }
 const HEX = /^#[0-9a-f]{6}$/
 const isColours = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string' && HEX.test(entry))
-const isSwitches = (value: unknown): value is { soft: boolean; inpaint: boolean } =>
-  !!value &&
-  typeof value === 'object' &&
-  typeof (value as { soft?: unknown }).soft === 'boolean' &&
-  typeof (value as { inpaint?: unknown }).inpaint === 'boolean'
+type Switches = { feather: number; inpaint: boolean }
+/** The widest edge, in pixels, and the one the switch "Soft edges" of before stood for. */
+const MOST_FEATHER = 64
+const SOFT_EDGE = 24
+/** What was kept, as it is now: the switch of before is an edge of its width. */
+function storedSwitches(): Switches {
+  const was = stored(SWITCHES_KEY, {}, (value): value is Record<string, unknown> => !!value && typeof value === 'object')
+  const feather = typeof was.feather === 'number' && was.feather >= 0 ? Math.min(MOST_FEATHER, was.feather) : was.soft === true ? SOFT_EDGE : 0
+  return { feather, inpaint: was.inpaint === true }
+}
 
 /** The colour of the picture shown at a pixel, read from the picture itself, not from the screen. */
 async function colourAt(url: string, x: number, y: number): Promise<string | null> {
@@ -123,6 +91,14 @@ async function colourAt(url: string, x: number, y: number): Promise<string | nul
 
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+
+/** A stroke as it is drawn: a line round at its ends, or a dot. */
+const Line = ({ stroke, paint }: { stroke: Stroke; paint: string }) =>
+  stroke.points.length > 1 ? (
+    <polyline points={stroke.points.map(([x, y]) => `${x},${y}`).join(' ')} fill="none" stroke={paint} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />
+  ) : (
+    <circle cx={stroke.points[0][0]} cy={stroke.points[0][1]} r={stroke.width / 2} fill={paint} />
+  )
 
 /** The Repaint tool of the Fix station: paint over any spot, say what should be there, and the
  * model makes a few variants of the picture with only that spot repainted. The one kept
@@ -165,7 +141,9 @@ export function RepaintStation() {
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
-  const [hand, setHand] = useState<'spot' | 'colour' | 'click'>('spot')
+  const [hand, setHand] = useState<'spot' | 'erase' | 'colour' | 'click'>('spot')
+  // The mask is over the picture; put away to see what is under it, and back with the next stroke.
+  const [maskSeen, setMaskSeen] = useState(true)
   // A mask without a brush: points clicked on a thing (SAM), or what the detectors found.
   const [points, setPoints] = useState<{ x: number; y: number; on: boolean }[]>([])
   const [mask, setMask] = useState<string | null>(null)
@@ -181,7 +159,7 @@ export function RepaintStation() {
   const finds = limits?.mask?.finds ?? []
   const [colours, setColours] = useState<string[]>(() => stored(COLOURS_KEY, [], isColours))
   const [colour, setColour] = useState<string | null>(colours[0] ?? null)
-  const [switches, setSwitches] = useState(() => stored(SWITCHES_KEY, { soft: false, inpaint: false }, isSwitches))
+  const [switches, setSwitches] = useState(storedSwitches)
   const [dropper, setDropper] = useState(false) // the next click takes a colour from the picture
   const [pointer, setPointer] = useState<[number, number] | null>(null) // where the brush is, in the picture's pixels
   const other = useRef<HTMLInputElement>(null)
@@ -199,9 +177,9 @@ export function RepaintStation() {
       return next
     })
   }
-  const setSwitch = (key: 'soft' | 'inpaint', value: boolean) =>
+  const setSwitch = (changes: Partial<Switches>) =>
     setSwitches((now) => {
-      const next = { ...now, [key]: value }
+      const next = { ...now, ...changes }
       store(SWITCHES_KEY, next)
       return next
     })
@@ -238,9 +216,11 @@ export function RepaintStation() {
   const width = size ? Math.max(2, Math.round(brush * Math.min(size.width, size.height))) : 0
   // Taking away: colour strokes have no part in it; the words are not needed.
   const spot = take ? strokes.filter((stroke) => !stroke.colour) : strokes
+  const painted = strokes.some((stroke) => !stroke.colour && !stroke.erase)
+  const marked = painted || !!mask // there is a mask to erase from, to hide, to turn inside out
   const runs = take && takeStrength === 0 ? 1 : count
   const ready =
-    !!size && (spot.length > 0 || !!mask) && (take || (faceMode ? !!donor : prompt.trim().length > 0)) && !running && !masking
+    !!size && (marked || (!take && strokes.some((stroke) => stroke.colour))) && (take || (faceMode ? !!donor : prompt.trim().length > 0)) && !running && !masking
 
   // The reference cards to take a face from, read when that mode is first chosen.
   useEffect(() => {
@@ -301,17 +281,38 @@ export function RepaintStation() {
     setPoints([])
     setMask(null)
   }
+  /** The mask turned inside out: what was kept is redrawn. The strokes become one mask. */
+  const invert = async () => {
+    if (!size || !marked) return
+    try {
+      const made = await spotMask(size, strokes, mask, true)
+      setMask(made || null)
+      setStrokes((now) => now.filter((stroke) => stroke.colour))
+      setPoints([])
+      setShown(null)
+      setMaskSeen(true)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
 
   const run = async () => {
-    if (!ready) return
+    if (!ready || !size) return
+    // With something erased the mask is made here, as one picture; else the server draws the strokes.
+    let [sent, whole] = [spot, mask]
+    if (spot.some((stroke) => stroke.erase)) {
+      whole = (await spotMask(size, spot, mask)) || null
+      sent = spot.filter((stroke) => stroke.colour)
+      if (!whole && !sent.length) return useStore.setState({ error: t('The mask is empty: all of it was erased.') })
+    }
     setShown(null)
     setAsked(runs)
-    const started = await useStore.getState().repaint(spot, prompt, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
-      soft: switches.soft,
+    const started = await useStore.getState().repaint(sent, prompt, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
+      ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
       inpaint: switches.inpaint && !!inpaintModel,
       take,
       ...(faceMode && donor ? { face: donor } : {}),
-      ...(mask ? { mask } : {}),
+      ...(whole ? { mask: whole } : {}),
     })
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
@@ -384,7 +385,9 @@ export function RepaintStation() {
     if (shown || running) return
     event.currentTarget.setPointerCapture(event.pointerId)
     drawing.current = true
-    setStrokes((list) => [...list, hand === 'colour' && colour ? { points: [point], width, colour } : { points: [point], width }])
+    setMaskSeen(true)
+    const erase = hand === 'erase' || (hand === 'spot' && event.altKey)
+    setStrokes((list) => [...list, { points: [point], width, ...(erase ? { erase } : hand === 'colour' && colour ? { colour } : {}) }])
   }
   const onMove = (event: PointerEvent) => {
     const point = at(event)
@@ -396,7 +399,15 @@ export function RepaintStation() {
     })
   }
   const onUp = () => {
+    if (!drawing.current) return
     drawing.current = false
+    // A stroke of colour the eraser went over is gone whole; with no mask the eraser leaves nothing.
+    setStrokes((list) => {
+      const eraser = list[list.length - 1]
+      if (!eraser?.erase) return list
+      const before = list.slice(0, -1).filter((stroke) => !stroke.colour || !touches(eraser, stroke))
+      return mask || before.some((stroke) => !stroke.colour && !stroke.erase) ? [...before, eraser] : before
+    })
   }
 
   const compare = useCompare(!!shown)
@@ -424,39 +435,21 @@ export function RepaintStation() {
               onPointerCancel={onUp}
               onPointerLeave={() => setPointer(null)}
             >
-              {/* The strokes are shown over the picture they were painted on, not over a variant:
-                  a spot stroke as the translucent orange mark, a colour stroke in its colour, solid. */}
-              {!shown &&
-                strokes.map((stroke, index) => {
-                  const paint = stroke.colour ?? 'hsl(var(--primary))'
-                  const opacity = stroke.colour ? 1 : 0.5
-                  return stroke.points.length > 1 ? (
-                    <polyline
-                      key={index}
-                      points={stroke.points.map(([x, y]) => `${x},${y}`).join(' ')}
-                      fill="none"
-                      stroke={paint}
-                      strokeOpacity={opacity}
-                      strokeWidth={stroke.width}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ) : (
-                    <circle key={index} cx={stroke.points[0][0]} cy={stroke.points[0][1]} r={stroke.width / 2} fill={paint} fillOpacity={opacity} />
-                  )
-                })}
-              {/* The mask made by clicks or by the detectors, as the spot's orange; the points clicked. */}
-              {mask && !shown && (
+              {/* What is marked is shown over the picture it was marked on, not over a variant: the mask
+                  as one translucent orange, a stroke of colour in its colour, solid. */}
+              {!shown && maskSeen && (
                 <g pointerEvents="none">
                   <defs>
-                    <mask id="repaint-found">
-                      <image href={mask} width={size.width} height={size.height} />
+                    <mask id="repaint-found" maskUnits="userSpaceOnUse" x={0} y={0} width={size.width} height={size.height}>
+                      {mask && <image href={mask} width={size.width} height={size.height} />}
+                      {strokes.map((stroke, index) => !stroke.colour && <Line key={index} stroke={stroke} paint={stroke.erase ? 'black' : 'white'} />)}
                     </mask>
                   </defs>
-                  <rect width={size.width} height={size.height} fill="hsl(var(--primary))" fillOpacity={0.5} mask="url(#repaint-found)" />
+                  {marked && <rect data-mask width={size.width} height={size.height} fill="hsl(var(--primary))" fillOpacity={0.5} mask="url(#repaint-found)" />}
                 </g>
               )}
-              {!shown &&
+              {!shown && strokes.map((stroke, index) => stroke.colour && <Line key={index} stroke={stroke} paint={stroke.colour} />)}
+              {!shown && maskSeen &&
                 points.map((point, index) => (
                   <circle
                     key={`point-${index}`}
@@ -492,10 +485,11 @@ export function RepaintStation() {
                       cx={pointer[0]}
                       cy={pointer[1]}
                       r={width / 2}
-                      fill="hsl(var(--primary))"
+                      fill={hand === 'erase' ? 'none' : 'hsl(var(--primary))'}
                       fillOpacity={0.15}
                       stroke="white"
                       strokeWidth={1.5}
+                      strokeDasharray={hand === 'erase' ? '5 4' : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
                   )}
@@ -507,7 +501,7 @@ export function RepaintStation() {
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
+      <ToolPanel className="gap-3 overflow-y-auto p-3">
         <ToggleGroup
           value={mode}
           onValueChange={(next) => {
@@ -583,24 +577,27 @@ export function RepaintStation() {
             />
           )}
         </Labeled>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('Tool')}</span>
+        <section aria-label={t('Mask')} className="flex flex-col gap-2 border-t border-divider pt-2.5">
+          <h3 className="text-sm font-semibold">{t('Mask')}</h3>
           <ToggleGroup
+            label={t('Tool')}
             value={hand}
             onValueChange={(next) => {
               // Paint colour with no colour yet: the browser's own picker opens to choose one.
               if (next === 'colour' && !colour) return other.current?.click()
               setHand(next)
             }}
-            className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
+            columns={(2 + (sam ? 1 : 0) + (take || faceMode ? 0 : 1)) as 2 | 3 | 4}
             items={[
-              { value: 'spot', label: t('Brush') },
-              ...(sam ? [{ value: 'click' as const, label: t('Click a thing') }] : []),
+              { value: 'spot', label: t('Brush'), hint: t('Paint what is to be redrawn; with Alt held it erases') },
+              { value: 'erase', label: t('Eraser'), hint: t('Take away from the mask; a stroke of colour it touches goes whole') },
+              ...(sam ? [{ value: 'click' as const, label: t('Click a thing'), hint: t('Click the object: {0} finds its outline', sam) }] : []),
               ...(take || faceMode
                 ? []
                 : [
                     {
                       value: 'colour' as const,
+                      hint: t('Paint in a colour: the model makes something of that colour there'),
                       label: (
                         <>
                           {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
@@ -610,38 +607,24 @@ export function RepaintStation() {
                   ]),
             ]}
           />
-          {hand === 'click' && (
+          {hand === 'click' ? (
             <p className="text-xs leading-snug text-muted-foreground">
-              {t('Click the object, then click again to add more of it. Alt+click or right-click marks what to exclude.')}{' '}{sam}.
+              {t('Click the object, then click again to add more of it. Alt+click or right-click marks what to exclude.')}
             </p>
+          ) : (
+            <SliderField
+              label={t('Brush width')}
+              hint={t('The width of the brushes, as a share of the picture\'s shorter side')}
+              value={brush}
+              min={0.01}
+              max={0.3}
+              step={0.005}
+              usual={0.06}
+              format={() => `${width} px`}
+              onChange={setBrush}
+            />
           )}
-          {finds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('Auto-find')}</span>
-              {finds.map((what) => (
-                <button
-                  key={what}
-                  type="button"
-                  disabled={!size || running || masking}
-                  onClick={() => {
-                    setPoints([])
-                    void askMask({ find: what })
-                  }}
-                  title={FIND_HINTS[what]}
-                  className={cn(QUIET, 'h-[26px] flex-1 px-2')}
-                >
-                  {FIND_NAMES[what]}
-                </button>
-              ))}
-            </div>
-          )}
-          {!sam && <KitOffer id="masks" />}
-          {!limits?.mask?.cutout && <KitOffer id="cutout" />}
-          {take && !lama && <KitOffer id="erase" />}
-          {!take && !faceMode && !inpaintModel && <KitOffer id="control" />}
-        </div>
-        {!take && !faceMode && hand !== 'click' && (
-          <>
+          {!take && !faceMode && hand !== 'click' && (
             <div className="flex flex-wrap items-center gap-1.5">
               {colours.map((entry) => (
                 <button
@@ -669,7 +652,7 @@ export function RepaintStation() {
                 <Pipette className="size-3.5" aria-hidden />
               </button>
               <button type="button" onClick={() => other.current?.click()} className={cn(QUIET, 'h-[26px] px-2')}>
-                {t('Other…')}</button>
+                {t('Another colour…')}</button>
               <input
                 ref={other}
                 type="color"
@@ -680,84 +663,107 @@ export function RepaintStation() {
                 onChange={(event) => choose(event.target.value)}
               />
             </div>
-          </>
+          )}
+          <SwitchField label={t('Show the mask')} checked={maskSeen} onChange={setMaskSeen} disabled={!marked} />
+          <div className="grid grid-cols-3 gap-1.5">
+            <button type="button" disabled={!marked || running || masking} onClick={() => void invert()} title={t('Redraw everything but what is marked')} className={QUIET}>
+              {t('Invert')}</button>
+            <button type="button" disabled={!history.canUndo || running} onClick={history.undo} aria-label={hand === 'click' ? t('Undo click') : t('Undo stroke')} title={`${hand === 'click' ? t('Undo click') : t('Undo stroke')} (Ctrl+Z)`} className={QUIET}>
+              {t('Undo')}
+            </button>
+            <button type="button" disabled={(!strokes.length && !mask && !points.length) || running} onClick={clear} className={QUIET}>
+              {t('Clear')}</button>
+          </div>
+        </section>
+        {finds.length > 0 && (
+          <section aria-label={t('Auto-find')} className="flex flex-col gap-2">
+            <span className="text-xs text-muted-foreground">{t('Auto-find')}</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {finds.map((what) => (
+                <button
+                  key={what}
+                  type="button"
+                  disabled={!size || running || masking}
+                  onClick={() => {
+                    setPoints([])
+                    void askMask({ find: what })
+                  }}
+                  title={FIND_HINTS[what]}
+                  className={cn(QUIET, 'px-1')}
+                >
+                  {FIND_NAMES[what]}
+                </button>
+              ))}
+            </div>
+          </section>
         )}
-        {hand !== 'click' && (
-          <Range
-            label={t('Brush width')}
-            hint={t('The width of both brushes, as a share of the picture\'s shorter side')}
-            value={brush}
-            min={0.01}
-            max={0.3}
-            step={0.005}
-            show={`${width} px`}
-            onChange={setBrush}
-          />
-        )}
+        <div className="flex flex-col gap-1.5 empty:hidden">
+          {!sam && <KitOffer id="masks" />}
+          {!limits?.mask?.cutout && <KitOffer id="cutout" />}
+          {take && !lama && <KitOffer id="erase" />}
+          {!take && !faceMode && !inpaintModel && <KitOffer id="control" />}
+        </div>
+        <div className="border-t border-divider" />
         {take ? (
-          <Range
+          <SliderField
             label={t('Strength')}
             hint={t('How strongly the model redraws the filled spot to hide seams. 0 uses only the fill, without the model')}
             value={takeStrength}
             min={takeLimits?.limits.strength[0] ?? 0}
             max={takeLimits?.limits.strength[1] ?? 0.8}
             step={0.05}
-            show={takeStrength === 0 ? t('fill only') : takeStrength.toFixed(2)}
+            format={() => takeStrength === 0 ? t('fill only') : takeStrength.toFixed(2)}
+            usual={takeLimits?.strength ?? 0.3}
             onChange={setTakeStrength}
           />
         ) : faceMode ? (
-          <Range
+          <SliderField
             label={t('Strength')}
             hint={t('How much of the face is replaced: low keeps its shape and appearance, high draws more of the new face')}
             value={faceStrength}
             min={limits?.limits.strength[0] ?? 0.2}
             max={limits?.limits.strength[1] ?? 1}
             step={0.05}
-            show={faceStrength.toFixed(2)}
+            format={() => faceStrength.toFixed(2)}
+            usual={faceLimits?.strength ?? 0.8}
+            ends={[t('Keep the shape'), t('Replace it')]}
             onChange={setFaceStrength}
           />
         ) : (
-          <Range
+          <SliderField
             label={t('Strength')}
             hint={t('How strongly the model redraws the spot. Low keeps its contents; 1 replaces them entirely')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.2}
             max={limits?.limits.strength[1] ?? 1}
             step={0.05}
-            show={strength.toFixed(2)}
+            format={() => strength.toFixed(2)}
+            usual={limits?.strength ?? 0.75}
+            ends={[t('Keep what is there'), t('Replace it')]}
             onChange={setStrength}
           />
         )}
-        <label className="flex cursor-pointer items-start justify-between gap-3">
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm">{t('Soft edges')}</span>
-            <span className="text-xs leading-snug text-muted-foreground">{t('The spot fades into the picture over a wide edge. For skin and sky.')}</span>
-          </span>
-          <Switch className="mt-0.5" checked={switches.soft} onCheckedChange={(value) => setSwitch('soft', value)} />
-        </label>
+        <SliderField
+          label={t('Feather')}
+          hint={t('How wide the edge is where the spot fades into the picture. 0: the usual narrow edge; about 24 px and more for skin and sky')}
+          value={switches.feather}
+          min={0}
+          max={MOST_FEATHER}
+          step={4}
+          usual={0}
+          format={(value) => `${value} px`}
+          onChange={(feather) => setSwitch({ feather })}
+        />
         {inpaintModel && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{t('Fit what is around')}</span>
-              <span className="break-words text-xs leading-snug text-muted-foreground">
-                {t('Uses')}{' '}{inpaintModel}{t('. A new thing is drawn whole and sits on the surface.')}</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground" title={inpaintModel}>
+                {t('{0}: a new thing is drawn whole and sits on the surface.', modelName(inpaintModel))}</span>
             </span>
-            <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch('inpaint', value)} />
+            <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch({ inpaint: value })} />
           </label>
         )}
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            disabled={!history.canUndo || running}
-            onClick={history.undo}
-            title="Ctrl+Z"
-            className={cn(QUIET, 'flex-1')}
-          >
-            {hand === 'click' ? t('Undo click') : t('Undo stroke')}
-          </button>
-          <button type="button" disabled={(!strokes.length && !mask && !points.length) || running} onClick={clear} className={cn(QUIET, 'flex-1')}>
-            {t('Clear')}</button>
-        </div>
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
@@ -785,16 +791,16 @@ export function RepaintStation() {
           </div>
           <p className="text-2xs leading-snug text-muted-foreground">
             {take
-              ? spot.length === 0 && !mask
+              ? !marked
                 ? t('Paint over the thing to take away, a little beyond its edge.')
                 : t('The spot is filled from what is around it ({0}), then the model goes over it lightly. The prompt is optional.', lama ? `LaMa, ${lama}` : 'OpenCV')
               : faceMode
                 ? !donor
                   ? t('Choose a picture to take the face from, or add one.')
-                  : strokes.length === 0 && !mask
+                  : !marked && !strokes.length
                     ? t('Mark the face to change: Auto-find › Faces, click the face or use the brush.')
                     : t('The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.')
-              : strokes.length === 0 && !mask
+              : !marked && !strokes.length
                 ? t('Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.')
                 : !prompt.trim()
                   ? t('Say what should be in the painted spot.')
@@ -803,7 +809,7 @@ export function RepaintStation() {
                     : t('Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.')}
           </p>
         </div>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

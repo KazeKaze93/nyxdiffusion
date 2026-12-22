@@ -1,12 +1,15 @@
+import { ArrowRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { crisp } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { SliderField, ToggleGroup } from '@/components/ui/controls'
+import { PlayerBar } from '@/components/Player'
+import { SliderField, Steps, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -157,6 +160,7 @@ function Warping({ picture }: { picture: Picture }) {
   const [preview, setPreview] = useState('')
   const [movie, setMovie] = useState('')
   const [busy, setBusy] = useState('')
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const [error, setError] = useState('')
   const setBrush = (width: number) => {
     setBrushState({ width })
@@ -418,16 +422,25 @@ function Warping({ picture }: { picture: Picture }) {
   const line = (points: Point[]) => (shown ? points.map(([x, y]) => `${x * shown.width},${y * shown.height}`).join(' ') : '')
   const hint =
     step === 'part'
-      ? hasCut ? '' : t('Paint over the part that moves, or lasso round it. Everything else stays as it is.')
+      ? hasCut ? t('The part is marked. Paint more of it, or press “Next: pins”.') : t('Paint over the part that moves, or lasso round it. Everything else stays as it is.')
       : step === 'pins'
-        ? warp.pins.length ? '' : t('Click on the part to put pins on it: at the joints and at the ends.')
-        : moved ? '' : t('Drag the pins to where they go.')
+        ? warp.pins.length ? t('Click for more pins, drag one to move it, double-click one to take it away. Then press “Next: pose”.') : t('Click on the part to put pins on it: at the joints and at the ends.')
+        : moved ? t('Keep makes a picture of this pose. Two poses or more make a looping video.') : t('Drag the pins to where they go.')
+  const go = (next: Step) => {
+    if (next !== 'part' && !hasCut) return setError(t('Paint or lasso the part that moves first.'))
+    if (next === 'pose' && warp.pins.length === 0) return setError(t('Place 1 to 64 pins on the part that moves.'))
+    setError('')
+    setSelected(null)
+    setStep(next)
+  }
+  // A brush is a share of the picture's long side; said in its pixels, as in every other tool.
+  const pixels = (share: number) => t('{0} px', Math.max(1, Math.round((share / 100) * Math.max(width, height))))
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <CanvasFrame view={view} size={{ width, height }} compare={compare} hint={(!movie && hint) || ''}>
+      <CanvasFrame view={view} size={{ width, height }} compare={compare} hint={movie ? '' : hint} strip={movie ? <PlayerBar video={video} /> : undefined}>
         {shown && movie && (
           <div className="relative shrink-0" style={view.style}>
-            <video key={movie} src={movie} aria-label={t('Pose video')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />
+            <video key={movie} ref={setVideo} src={movie} aria-label={t('Pose video')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />
           </div>
         )}
         {shown && !movie && (
@@ -474,27 +487,21 @@ function Warping({ picture }: { picture: Picture }) {
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">{busy}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Step')}</h3>
-          <ToggleGroup value={step} onValueChange={(next) => {
-            if (next !== 'part' && !hasCut) return setError(t('Paint or lasso the part that moves first.'))
-            if (next === 'pose' && warp.pins.length === 0) return setError(t('Place 1 to 64 pins on the part that moves.'))
-            setError('')
-            setSelected(null)
-            setStep(next)
-          }}
-            items={[{ value: 'part', label: t('Part'), hint: t('Paint or lasso the part that moves') },
-              { value: 'pins', label: t('Pins'), hint: t('Put pins on the part, and join them with bones') },
-              { value: 'pose', label: t('Pose'), hint: t('Drag the pins: the part bends with them') }]} />
+          <Steps label={t('Step')} value={step} onValueChange={go}
+            items={[{ value: 'part', label: t('Part'), hint: t('Paint or lasso the part that moves'), done: hasCut },
+              { value: 'pins', label: t('Pins'), hint: t('Put pins on the part, and join them with bones'), done: warp.pins.length > 0 },
+              { value: 'pose', label: t('Pose'), hint: t('Drag the pins: the part bends with them'), done: moved }]} />
         </section>
         {step === 'part' && (
           <section aria-label={t('Part')} className="flex flex-col gap-2">
-            <ToggleGroup value={paint} onValueChange={setPaint}
+            <ToggleGroup columns={3} value={paint} onValueChange={setPaint}
               items={[{ value: 'brush', label: t('Brush'), hint: t('Paint over the part') }, { value: 'lasso', label: t('Lasso'), hint: t('Draw round the part') },
                 { value: 'erase', label: t('Eraser'), hint: t('Take some of the part away') }]} />
             {paint !== 'lasso' && (
-              <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={(value) => `${value} %`} onChange={setBrush} />
+              <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={pixels} onChange={setBrush} />
             )}
             <div className="flex gap-1.5">
               <Button size="sm" variant="outline" disabled={warp.cut.length === 0} onClick={() => change({ ...warp, cut: warp.cut.slice(0, -1) })}>
@@ -503,11 +510,14 @@ function Warping({ picture }: { picture: Picture }) {
             </div>
             <p className="text-2xs leading-snug text-muted-foreground">
               {t('Cover the whole part that moves, a little past its edge: an arm, a head, a tail. What it uncovers is filled from around it.')}</p>
+            <Button disabled={!hasCut} title={hasCut ? undefined : t('Paint or lasso the part that moves first.')} onClick={() => go('pins')}>
+              {t('Next: pins')}
+              <ArrowRight className="size-3.5" aria-hidden /></Button>
           </section>
         )}
         {step === 'pins' && (
           <section aria-label={t('Pins')} className="flex flex-col gap-2">
-            <ToggleGroup value={pinTool} onValueChange={(tool) => {
+            <ToggleGroup columns={2} value={pinTool} onValueChange={(tool) => {
               setPinTool(tool)
               setSelected(null)
             }}
@@ -520,6 +530,9 @@ function Warping({ picture }: { picture: Picture }) {
             <p className="text-xs tabular-nums text-muted-foreground">{t('{0} pins, {1} bones', String(warp.pins.length), String(warp.bones.length))}</p>
             <Button size="sm" variant="outline" disabled={warp.pins.length === 0} onClick={() => change({ ...warp, pins: [], to: [], bones: [], poses: [] })}>
               {t('Remove all the pins')}</Button>
+            <Button disabled={warp.pins.length === 0} title={warp.pins.length ? undefined : t('Place 1 to 64 pins on the part that moves.')} onClick={() => go('pose')}>
+              {t('Next: pose')}
+              <ArrowRight className="size-3.5" aria-hidden /></Button>
           </section>
         )}
         {step === 'pose' && (
@@ -549,9 +562,9 @@ function Warping({ picture }: { picture: Picture }) {
                 <>
                   <SliderField label={t('Length')} value={film.seconds} min={2} max={12} step={1} format={(value) => t('{0} s', String(value))}
                     onChange={(seconds) => setFilm({ seconds })} />
-                  <ToggleGroup value={String(film.fps) as '24' | '30'} onValueChange={(fps) => setFilm({ fps: fps === '30' ? 30 : 24 })}
+                  <ToggleGroup columns={2} value={String(film.fps) as '24' | '30'} onValueChange={(fps) => setFilm({ fps: fps === '30' ? 30 : 24 })}
                     items={[{ value: '24', label: t('{0} a second', '24') }, { value: '30', label: t('{0} a second', '30') }]} />
-                  <ToggleGroup value={String(film.size) as '720' | '1080' | '0'} onValueChange={(value) => setFilm({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
+                  <ToggleGroup columns={3} value={String(film.size) as '720' | '1080' | '0'} onValueChange={(value) => setFilm({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
                     items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
                   {size && <p className="text-xs tabular-nums text-muted-foreground">{t('Video: {0}', `${size.width} × ${size.height}`)}</p>}
                   <div className="flex gap-1.5">
@@ -569,7 +582,7 @@ function Warping({ picture }: { picture: Picture }) {
           </>
         )}
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

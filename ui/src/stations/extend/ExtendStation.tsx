@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { ToolPanel } from '@/components/ToolPanel'
 import { crisp } from '@/lib/fit'
 import { Minus, Plus } from 'lucide-react'
 
@@ -6,7 +7,7 @@ import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { SliderField, Switch } from '@/components/ui/controls'
+import { SliderField, Switch, SwitchField } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -19,6 +20,7 @@ import { VariantStrip } from '@/components/VariantStrip'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
+import { modelName } from '@/lib/modelName'
 
 /* Extend (handoff 14): the picture on a larger canvas, its new margins drawn by the model.
  * The frame is the picture with its four margins; an edge is dragged, a side typed, or a
@@ -26,6 +28,11 @@ import { useHistory } from '@/lib/history'
 
 type Side = keyof Sides
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom']
+const SIDE_NAMES: Record<Side, string> = { left: t('Left'), right: t('Right'), top: t('Top'), bottom: t('Bottom') }
+const EDGE_NAMES: Record<Side, string> = { left: t('The left side'), right: t('The right side'), top: t('The top side'), bottom: t('The bottom side') }
+const OPPOSITE: Record<Side, Side> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
+/** Where each side's field stands round the small frame. */
+const PLACES: Record<Side, string> = { left: 'col-start-1 row-start-2', right: 'col-start-3 row-start-2', top: 'col-start-2 row-start-1', bottom: 'col-start-2 row-start-3' }
 const NONE: Sides = { left: 0, right: 0, top: 0, bottom: 0 }
 const LARGEST = 4096
 const STEP = 8
@@ -50,7 +57,7 @@ const SLOWER = [
 
 /** Strength, variants and the switch, kept across reloads; the sides are not. */
 const KEPT = 'nyxdiffusion.extend'
-type Kept = { strength: number; inpaint: boolean }
+type Kept = { strength: number; inpaint: boolean; both: boolean }
 function storedKept(): Partial<Kept> {
   try {
     const value = JSON.parse(window.localStorage.getItem(KEPT) ?? 'null') as Partial<Kept> | null
@@ -99,18 +106,18 @@ function SideField({
     setText(String(next))
     onChange(next)
   }
-  const button = 'flex size-8 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  const button = 'flex h-8 w-6 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+    <label className="flex min-w-0 flex-col items-center gap-1 text-xs text-muted-foreground">
       {label}
-      <span className="flex items-center gap-1">
+      <span className="flex w-full items-center gap-0.5">
         <button type="button" aria-label={t('{0}: 8 less', label)} className={button} disabled={disabled || value <= 0} onClick={() => onChange(Math.max(0, value - STEP))}>
           <Minus className="size-3.5" aria-hidden />
         </button>
         <input
           type="number"
           aria-label={label}
-          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-1.5 text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
+          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-0.5 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
           value={text}
           min={0}
           max={most}
@@ -152,6 +159,8 @@ export function ExtendStation() {
   const [strength, setStrength] = useState(kept.strength ?? limits?.strength ?? 1)
   const [count, setCount] = useVariants('extend')
   const [inpaint, setInpaint] = useState(kept.inpaint ?? false)
+  // Both opposite sides grow alike: the picture stays in the middle.
+  const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
@@ -164,11 +173,11 @@ export function ExtendStation() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(KEPT, JSON.stringify({ strength, inpaint }))
+      window.localStorage.setItem(KEPT, JSON.stringify({ strength, inpaint, both }))
     } catch {
       // Without storage the settings last until the page is loaded anew.
     }
-  }, [strength, inpaint])
+  }, [strength, inpaint, both])
 
   // Another picture, or the kept variant became the picture: its size, and all sides at 0.
   useEffect(() => {
@@ -199,6 +208,11 @@ export function ExtendStation() {
   const tallFull = H >= LARGEST
   /** The most a side may be now: its own limit, and what the other side leaves of 4096. */
   const maxOf = (which: Side, now: Sides = sides) => {
+    if (both) {
+      // Shared out: half of what is left of 4096 on each.
+      const full = which === 'left' || which === 'right' ? W : H
+      return full >= LARGEST ? 0 : Math.min(side, down8((LARGEST - full) / 2))
+    }
     if (which === 'left' || which === 'right') {
       if (wideFull) return 0
       return Math.min(side, down8(LARGEST - W - (which === 'left' ? now.right : now.left)))
@@ -209,12 +223,24 @@ export function ExtendStation() {
   const setSide = (which: Side, value: number) => {
     // A field left as it was says its value again: that is no change.
     if (value === sides[which]) return
-    setSides((now) => ({ ...now, [which]: Math.max(0, Math.min(maxOf(which, now), value)) }))
+    setSides((now) => {
+      const next = Math.max(0, Math.min(maxOf(which, now), value))
+      return { ...now, [which]: next, ...(both ? { [OPPOSITE[which]]: next } : {}) }
+    })
     setShown(null)
   }
   const setAll = (next: Sides) => {
     setSides(next)
     setShown(null)
+  }
+  const pair = (on: boolean) => {
+    setBoth(on)
+    if (!on) return
+    // The larger of each two is taken for both, as far as there is room for it twice.
+    const alike = (one: Side, full: number) => Math.min(Math.max(sides[one], sides[OPPOSITE[one]]), side, full >= LARGEST ? 0 : down8((LARGEST - full) / 2))
+    const [across, down] = [alike('left', W), alike('top', H)]
+    const next = { left: across, right: across, top: down, bottom: down }
+    if (SIDES.some((which) => next[which] !== sides[which])) setAll(next)
   }
   const grown = SIDES.filter((which) => sides[which] > 0).length
   const width = W + sides.left + sides.right
@@ -231,11 +257,12 @@ export function ExtendStation() {
       each > side
         ? t('{0} needs {1} px on each side; one pass takes {2} at most. Extend once, then again.', label, each, side)
         : over > LARGEST
-          ? t('{0} would be {1} px {2}; {3} is the most.', label, over, wide ? 'wide' : 'tall', LARGEST)
+          ? wide
+            ? t('{0} would be {1} px wide; {2} is the most.', label, over, LARGEST)
+            : t('{0} would be {1} px tall; {2} is the most.', label, over, LARGEST)
           : ''
     return { label, set, each, why, chosen: SIDES.every((which) => sides[which] === set[which]) }
   }).filter((shape) => shape.each > 0)
-  const blocked = shapes.find((shape) => shape.why)
 
   const run = async () => {
     if (!size || !grown) return
@@ -325,7 +352,7 @@ export function ExtendStation() {
       <div
         key={which}
         role="slider"
-        aria-label={t('The {0} side', which)}
+        aria-label={EDGE_NAMES[which]}
         aria-valuenow={sides[which]}
         aria-valuemin={0}
         aria-valuemax={maxOf(which)}
@@ -399,9 +426,9 @@ export function ExtendStation() {
           </div>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
+      <ToolPanel className="gap-3 overflow-y-auto p-3">
         <div className="flex flex-col gap-1">
-          <Labeled label={t('What the whole frame should show')}>
+          <Labeled label={t('What the whole frame should show')} hint={t('Describe the expanded scene: each margin is drawn together with the picture\'s edge.')}>
             {(id) => (
               <WordsField
                 id={id}
@@ -414,9 +441,13 @@ export function ExtendStation() {
               />
             )}
           </Labeled>
-          <span className="text-xs leading-snug text-muted-foreground">
-            {t('Describe the expanded scene. Each margin is drawn with the picture\'s edge. Leave blank to use the picture\'s own prompt.')}</span>
         </div>
+        {size && (
+          <p data-outpaint-size className="flex flex-wrap items-baseline gap-x-2 rounded-md bg-secondary px-2.5 py-2 text-sm tabular-nums">
+            <span className={cn(grown > 0 && 'text-muted-foreground')}>{W} × {H}</span>
+            {grown > 0 && <><span aria-hidden className="text-muted-foreground">→</span><b className="font-semibold">{width} × {height}</b></>}
+          </p>
+        )}
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('Shape')}</span>
           <div className="flex flex-wrap gap-1.5">
@@ -426,6 +457,7 @@ export function ExtendStation() {
                 type="button"
                 aria-pressed={shape.chosen}
                 disabled={!!shape.why}
+                title={shape.why || `${shape.set.left + shape.set.right + W} × ${shape.set.top + shape.set.bottom + H}`}
                 onClick={() => setAll(shape.set)}
                 className={cn(
                   'h-7 rounded-md border px-2.5 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -440,14 +472,21 @@ export function ExtendStation() {
               </button>
             ))}
           </div>
-          {blocked && <span className="text-xs leading-snug text-muted-foreground">{blocked.why}</span>}
         </div>
         <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 items-center gap-2">
+            {/* The picture in its new frame, small. */}
+            <div aria-hidden className="col-start-2 row-start-2 flex h-16 items-center justify-center">
+              {size && (
+                <span className="relative block border border-dashed border-foreground/50" style={{ width: (width * 64) / Math.max(width, height), height: (height * 64) / Math.max(width, height) }}>
+                  <span className="absolute bg-foreground/25" style={{ left: `${(sides.left / width) * 100}%`, top: `${(sides.top / height) * 100}%`, width: `${(W / width) * 100}%`, height: `${(H / height) * 100}%` }} />
+                </span>
+              )}
+            </div>
             {SIDES.map((which) => (
+              <div key={which} className={PLACES[which]}>
               <SideField
-                key={which}
-                label={which[0].toUpperCase() + which.slice(1)}
+                label={SIDE_NAMES[which]}
                 value={sides[which]}
                 most={maxOf(which)}
                 disabled={!size || ((which === 'left' || which === 'right') ? wideFull : tallFull)}
@@ -455,11 +494,13 @@ export function ExtendStation() {
                 onFocus={() => setFocused(which)}
                 onBlur={() => setFocused(null)}
               />
+              </div>
             ))}
           </div>
-          <span className="text-xs leading-snug text-muted-foreground">{t('Or drag an edge of the frame. Each side up to')}{' '}{limit} {' '}{t('px here, steps of 8.')}</span>
-          {wideFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('widest available')}</span>}
-          {tallFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('tallest available')}</span>}
+          <SwitchField label={t('Symmetric')} hint={t('Opposite sides grow alike: the picture stays in the middle')} checked={both} onChange={pair} />
+          <span className="text-xs leading-snug text-muted-foreground">{t('Or drag an edge of the frame: up to {0} px a side, in steps of 8.', limit)}</span>
+          {wideFull && <span className="text-xs text-muted-foreground">{t('The picture is {0} px wide already: the most there can be.', W)}</span>}
+          {tallFull && <span className="text-xs text-muted-foreground">{t('The picture is {0} px tall already: the most there can be.', H)}</span>}
         </div>
         <SliderField
           label={t('Strength')}
@@ -474,7 +515,7 @@ export function ExtendStation() {
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{t('Fit what is around')}</span>
-              <span className="break-words text-xs leading-snug text-muted-foreground">{t('Uses')}{' '}{fitModel}{t('. The new margins extend the picture at its edges.')}</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground" title={fitModel}>{t('{0}: the new margins extend the picture at its edges.', modelName(fitModel))}</span>
             </span>
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>
@@ -511,7 +552,7 @@ export function ExtendStation() {
           </div>
           {!grown && <span className="text-2xs text-muted-foreground">{t('Extend a side first: drag an edge or pick a shape.')}</span>}
         </div>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

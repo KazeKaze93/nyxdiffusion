@@ -119,3 +119,24 @@ export function refitted(crop: Crop, base: Size, ratio: number | null): Crop {
   }
   return centred(base, ratio)
 }
+
+/** A crop with sides or corner typed in pixels of the straightened picture: kept inside it, no
+ * smaller than the least, and to the ratio (width / height) when there is one. */
+export function typed(crop: Crop, base: Size, change: Partial<{ left: number; top: number; width: number; height: number }>, ratio: number | null): Crop {
+  const now = { ...cropBox(base, crop), ...change }
+  const leastW = Math.min(LEAST, base.width)
+  const leastH = Math.min(LEAST, base.height)
+  let width = Math.min(Math.max(now.width, leastW), base.width)
+  let height = Math.min(Math.max(now.height, leastH), base.height)
+  if (ratio !== null) {
+    if (change.height !== undefined && change.width === undefined) width = height * ratio
+    else height = width / ratio
+    // Too large for the picture one way or the other: the largest of the ratio that fits.
+    const shrink = Math.min(1, base.width / width, base.height / height)
+    width *= shrink
+    height *= shrink
+  }
+  const left = Math.min(Math.max(now.left, 0), base.width - width)
+  const top = Math.min(Math.max(now.top, 0), base.height - height)
+  return [left / base.width, top / base.height, width / base.width, height / base.height]
+}

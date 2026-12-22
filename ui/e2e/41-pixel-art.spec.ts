@@ -25,7 +25,7 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Pixel art', exact: true }).click()
 
   // Blocks of 8: 64 × 96 large pixels, kept at the picture's size.
-  await expect(sized(page)).toHaveText('512 × 768 px')
+  await expect(sized(page)).toHaveAttribute('data-pixel-size', '512 × 768')
   const shown = page.getByRole('img', { name: 'The picture as pixel art' })
   await expect(shown).toBeVisible()
   // `\` held: the picture as it was, at the same scale; let go, the pixel art again.
@@ -39,18 +39,18 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
 
   // One pixel each: the small picture's size.
   await panel(page).getByRole('radio', { name: 'One pixel each' }).click()
-  await expect(sized(page)).toHaveText('64 × 96 px')
+  await expect(sized(page)).toHaveAttribute('data-pixel-size', '64 × 96')
 
   // Larger blocks: fewer pixels; past 64 the picture would be under 8 wide, and is refused.
   const block = panel(page).getByRole('slider').nth(0)
   await block.focus()
   for (let step = 0; step < 2; step++) await page.keyboard.press('ArrowRight')
   await expect(panel(page)).toContainText('10 px')
-  await expect(sized(page)).toHaveText('51 × 76 px')
+  await expect(sized(page)).toHaveAttribute('data-pixel-size', '51 × 76')
   await expect.poll(() => shown.evaluate((image) => (image as unknown as Natural).naturalWidth)).toBe(51)
   await page.keyboard.press('End')
   await expect(panel(page)).toContainText('32 px')
-  await expect(sized(page)).toHaveText('16 × 24 px')
+  await expect(sized(page)).toHaveAttribute('data-pixel-size', '16 × 24')
   // The server refuses settings the page would not send.
   const refused = await request.post('/nyxdiffusion/pixel/preview', { data: { id: picture.id, source: picture.id, pixel: { block: 65 } } })
   expect(refused.status()).toBe(400)

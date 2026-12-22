@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
 import { api } from '@/api'
-import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
+import { Choices, SliderField, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -27,6 +28,44 @@ export interface PixelSettings {
 const USUAL: PixelSettings = { block: 8, colours: 16, palette: 'own', dither: false, large: true }
 /** The fewest pixels the small picture may have on a side (pixel.rs LEAST_SIDE). */
 const LEAST_SIDE = 8
+/** The colours of the palettes that never change, as pixel.rs has them. */
+const FIXED: Partial<Record<PixelPalette, string[]>> = {
+  pico8: ['#000000', '#1d2b53', '#7e2553', '#008751', '#ab5236', '#5f574f', '#c2c3c7', '#fff1e8', '#ff004d', '#ffa300', '#ffec27', '#00e436', '#29adff', '#83769c', '#ff77a8', '#ffccaa'],
+  gameboy: ['#0f380f', '#306230', '#8bac0f', '#9bbc0f'],
+}
+const greys = (count: number) =>
+  Array.from({ length: count }, (_, step) => {
+    const grey = Math.round((step * 255) / (count - 1)).toString(16).padStart(2, '0')
+    return `#${grey}${grey}${grey}`
+  })
+const lightness = (colour: string) => [1, 3, 5].reduce((sum, at, i) => sum + parseInt(colour.slice(at, at + 2), 16) * [0.299, 0.587, 0.114][i], 0)
+
+/** The colours a preview is made of, dark to light: the picture's own palette as it came out. */
+async function coloursOf(blob: Blob): Promise<string[]> {
+  const image = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const context = canvas.getContext('2d')
+  if (!context) return []
+  context.drawImage(image, 0, 0)
+  image.close()
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+  const seen = new Set<number>()
+  for (let at = 0; at < data.length && seen.size <= 256; at += 4) seen.add((data[at] << 16) | (data[at + 1] << 8) | data[at + 2])
+  return [...seen].map((colour) => `#${colour.toString(16).padStart(6, '0')}`).sort((a, b) => lightness(a) - lightness(b))
+}
+
+/** A palette as a row of its colours. */
+function Swatches({ colours }: { colours: string[] }) {
+  return (
+    <span aria-hidden data-swatches={colours.length} className="flex h-3 w-full overflow-hidden rounded-sm bg-sunken">
+      {colours.map((colour) => (
+        <span key={colour} className="h-full flex-1" style={{ backgroundColor: colour }} />
+      ))}
+    </span>
+  )
+}
 const COMIC_PAGE = t('A comic page is made pixel art panel by panel: change its pictures, then open the page again.')
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -50,6 +89,8 @@ function Pixelating({ picture }: { picture: Picture }) {
   const [settings, setSettings] = useState<PixelSettings>(USUAL)
   const [preview, setPreview] = useState('')
   const [working, setWorking] = useState(false)
+  // The picture's own colours, as the last preview with them came out.
+  const [own, setOwn] = useState<string[]>([])
   const made = useRef('')
 
   useEffect(() => {
@@ -74,6 +115,7 @@ function Pixelating({ picture }: { picture: Picture }) {
       try {
         const blob = await api.pixelPreview(picture.id, source, settings, control.signal)
         const url = URL.createObjectURL(blob)
+        if (settings.palette === 'own') void coloursOf(blob).then((colours) => !control.signal.aborted && setOwn(colours), () => undefined)
         if (made.current) URL.revokeObjectURL(made.current)
         made.current = url
         setPreview(url)
@@ -122,11 +164,12 @@ function Pixelating({ picture }: { picture: Picture }) {
     close: () => useStore.getState().closeFix(),
   })
 
-  const palettes: { value: PixelPalette; label: string; hint: string }[] = [
-    { value: 'own', label: t('Its own'), hint: t('Most common colours in the picture') },
-    { value: 'pico8', label: 'PICO-8', hint: t('The sixteen colours of the PICO-8 fantasy console') },
-    { value: 'gameboy', label: 'Game Boy', hint: t('The four greens of the first Game Boy') },
-    { value: 'grey', label: t('Greys'), hint: t('Greys from black to white') },
+  const sizes = (one: { width: number; height: number } | null) => (one ? t('{0} × {1}', one.width, one.height) : '')
+  const palettes: { value: PixelPalette; label: string; hint: string; colours: string[] }[] = [
+    { value: 'own', label: t('Its own'), hint: t('Most common colours in the picture'), colours: own },
+    { value: 'pico8', label: 'PICO-8', hint: t('The sixteen colours of the PICO-8 fantasy console'), colours: FIXED.pico8! },
+    { value: 'gameboy', label: 'Game Boy', hint: t('The four greens of the first Game Boy'), colours: FIXED.gameboy! },
+    { value: 'grey', label: t('Greys'), hint: t('Greys from black to white'), colours: greys(settings.colours) },
   ]
 
   const compare = useCompare(!!preview && !tooSmall)
@@ -145,7 +188,7 @@ function Pixelating({ picture }: { picture: Picture }) {
         )}
         {working && <span role="status" className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
         <SliderField
           label={t('Pixel size')}
           hint={t('How many pixels of the picture make one large pixel.')}
@@ -158,7 +201,8 @@ function Pixelating({ picture }: { picture: Picture }) {
         />
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Colours')}</h3>
-          <ToggleGroup value={settings.palette} onValueChange={(palette) => change({ palette })} items={palettes} className="self-start" />
+          <Choices label={t('Colours')} value={settings.palette} onValueChange={(palette) => change({ palette })}
+            items={palettes.map(({ colours, ...one }) => ({ ...one, below: colours.length > 0 && <Swatches colours={colours} /> }))} />
           {(settings.palette === 'own' || settings.palette === 'grey') && (
             <SliderField
               label={t('How many colours')}
@@ -176,23 +220,19 @@ function Pixelating({ picture }: { picture: Picture }) {
             onChange={(dither) => change({ dither })}
           />
         </section>
-        <section className="flex flex-col gap-2">
+        <section data-pixel-size={sizes(result)} className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Size kept')}</h3>
-          <ToggleGroup
+          <Choices
+            label={t('Size kept')}
             value={settings.large ? 'large' : 'small'}
             onValueChange={(value) => change({ large: value === 'large' })}
             items={[
-              { value: 'large', label: t('As large as the picture'), hint: t('Each large pixel drawn as a block, for showing') },
-              { value: 'small', label: t('One pixel each'), hint: t('The small picture itself, for a game or a sprite editor') },
+              { value: 'large', label: t('As large as the picture'), hint: t('Each large pixel drawn as a block, for showing'), aside: sizes(small && { width: small.width * settings.block, height: small.height * settings.block }) },
+              { value: 'small', label: t('One pixel each'), hint: t('The small picture itself, for a game or a sprite editor'), aside: sizes(small) },
             ]}
-            className="self-start"
           />
-          {result && !tooSmall && (
-            <p className="text-2xs text-muted-foreground" data-pixel-size>
-              {t('{0} × {1} px', result.width, result.height)}</p>
-          )}
         </section>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

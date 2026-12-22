@@ -199,7 +199,7 @@ interface State {
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; inpaint?: boolean; take?: boolean; face?: string; mask?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; face?: string; mask?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
@@ -355,6 +355,8 @@ export interface ToolBar {
   keep: () => void
   canKeep: boolean
   keepHint?: string
+  /** What Keep makes, when it is not a new version of the picture: `Save as MP4`. */
+  keepLabel?: string
   close: () => void
 }
 
@@ -951,6 +953,7 @@ ${one.name}`, one])) } }))
           count,
           ...(colours.length ? { colours } : {}),
           ...(extra?.soft ? { soft: true } : {}),
+          ...(extra?.blur ? { blur: extra.blur } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
           ...(extra?.take ? { take: true } : {}),
           ...(extra?.face ? { face: extra.face } : {}),

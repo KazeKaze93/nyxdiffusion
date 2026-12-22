@@ -180,7 +180,7 @@ def files_of(folder):
                 raise Refused("It contains a link (%s). Links are not imported." % relative)
             if not _allowed(relative):
                 raise Refused("It contains a file not allowed in an add-on: %s. Add-ons store packs, LUTs, fonts, "
-                              "looks and recipes in their own folders." % relative)
+                              "presets and recipes in their own folders." % relative)
             count += 1
             size += os.path.getsize(path)
             if count > MAX_FILES or size > MAX_BYTES:

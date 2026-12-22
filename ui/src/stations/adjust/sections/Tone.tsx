@@ -47,7 +47,7 @@ export function Tone() {
       <Histogram />
       <OutRow onAuto={() => void auto()} autoBusy={busy} />
       <p className="pt-1 text-xs text-muted-foreground">{t('Curve ·')}{' '}{CHANNEL_NAMES.find(([key]) => key === channel)?.[1]}</p>
-      <Curve />
+      <Curve key={channel} />
       <Sub>{t('Haze')}</Sub>
       <StepSlider op="haze" field="amount" label={t('Amount')} min={-100} max={100} />
       <Muted>{t('Below 0 takes the mist away; above 0 adds it, in the picture’s own light.')}</Muted>

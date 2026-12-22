@@ -31,7 +31,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   await openExtend(page)
 
   // 1. All sides at 0, the size under the frame, the button disabled.
-  await expect(page.getByText('896 × 1152', { exact: true })).toBeVisible()
+  await expect(panel(page).locator('[data-outpaint-size]')).toHaveText('896 × 1152')
   const main = panel(page).getByRole('button', { name: /^Outpaint/ })
   await expect(main).toBeDisabled()
   await expect(panel(page)).toContainText('Extend a side first: drag an edge or pick a shape.')
@@ -45,7 +45,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   await expect(main).toHaveText('Outpaint to 1728 × 1152 · 1 variant')
   await expect(panel(page).getByRole('button', { name: '16:9', exact: true })).toBeDisabled()
   await expect(panel(page).getByRole('button', { name: '21:9', exact: true })).toBeDisabled()
-  await expect(panel(page)).toContainText('16:9 needs 576 px on each side; one pass takes 448 at most.')
+  await expect(panel(page).getByRole('button', { name: '16:9', exact: true })).toHaveAttribute('title', '16:9 needs 576 px on each side; one pass takes 448 at most. Extend once, then again.')
   // 10. Two sides: the note.
   await expect(panel(page)).toContainText('two sides take about twice as long as one')
 
@@ -114,9 +114,9 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   await page.keyboard.up('\\')
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
   // Kept: the picture is the larger one, the sides are back to 0 with new limits (1152 / 2 = 576 > 448: 576).
-  await expect(page.getByText('1344 × 1152', { exact: true })).toBeVisible()
+  await expect(panel(page).locator('[data-outpaint-size]')).toHaveText('1344 × 1152')
   await expect(field(page, 'Right')).toHaveValue('0')
-  await expect(panel(page)).toContainText('Each side up to 576 px here')
+  await expect(panel(page)).toContainText('up to 576 px a side')
 
   // 12, 17. Strength and Variants are kept across a reload; the sides are not.
   await page.reload()

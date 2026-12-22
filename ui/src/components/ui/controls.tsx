@@ -21,16 +21,25 @@ export function Slider({
   label,
   describedBy,
   id,
+  zero,
   ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root> & { label?: string; describedBy?: string }) {
+}: React.ComponentProps<typeof SliderPrimitive.Root> & { label?: string; describedBy?: string; /** Fills from here, with a mark: a value that goes both ways. */ zero?: number }) {
+  const { min = 0, max = 100, value } = props
+  const share = (at: number) => ((Math.min(max, Math.max(min, at)) - min) / (max - min || 1)) * 100
+  const both = zero !== undefined && value?.length === 1 ? { from: share(zero), at: share(value[0]) } : null
   return (
     <SliderPrimitive.Root
       className={cn('relative flex h-4 w-full touch-none items-center select-none data-[disabled]:opacity-50', className)}
       {...props}
     >
       <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-input/40">
-        <SliderPrimitive.Range className="absolute h-full bg-primary data-[disabled]:bg-disabled-foreground" />
+        {both ? (
+          <span className={cn('absolute h-full', props.disabled ? 'bg-disabled-foreground' : 'bg-primary')} style={{ left: `${Math.min(both.from, both.at)}%`, width: `${Math.abs(both.at - both.from)}%` }} />
+        ) : (
+          <SliderPrimitive.Range className="absolute h-full bg-primary data-[disabled]:bg-disabled-foreground" />
+        )}
       </SliderPrimitive.Track>
+      {both && <span aria-hidden data-slider-zero className="pointer-events-none absolute h-2.5 w-px bg-muted-foreground/60" style={{ left: `${both.from}%` }} />}
       <SliderPrimitive.Thumb
         id={id}
         aria-label={label}
@@ -215,17 +224,22 @@ export function Select({
   )
 }
 
+const COLUMNS = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' } as const
+
 export function ToggleGroup<T extends string>({
   value,
   onValueChange,
   items,
   label,
+  columns,
   className,
 }: {
   value: T
   onValueChange: (value: T) => void
   items: { value: T; label: React.ReactNode; hint?: string }[]
   label?: string
+  /** So many equal columns over the whole width: rows of their own for more choices than fit in one. */
+  columns?: 2 | 3 | 4
   className?: string
 }) {
   return (
@@ -234,19 +248,136 @@ export function ToggleGroup<T extends string>({
       aria-label={label}
       value={value}
       onValueChange={(next) => next && onValueChange(next as T)}
-      className={cn('inline-flex rounded-md bg-sunken p-0.5', className)}
+      className={cn('rounded-md bg-sunken p-0.5', columns ? cn('grid w-full gap-0.5', COLUMNS[columns]) : 'inline-flex', className)}
     >
       {items.map((item) => (
         <ToggleGroupPrimitive.Item
           key={item.value}
           value={item.value}
           title={item.hint}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-raised data-[state=on]:text-foreground data-[state=on]:shadow-elevation-1 [&_svg]:size-3.5"
+          className={cn(
+            'inline-flex min-h-7 items-center gap-1.5 rounded-[5px] text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-raised data-[state=on]:text-foreground data-[state=on]:shadow-elevation-1 [&_svg]:size-3.5',
+            columns ? 'min-w-0 justify-center px-1 text-center leading-tight' : 'px-2.5',
+          )}
         >
           {item.label}
         </ToggleGroupPrimitive.Item>
       ))}
     </ToggleGroupPrimitive.Root>
+  )
+}
+
+/** One choice of a few, a row each: a name, and beside or under it what the choice gives (its
+ * colours, its size in pixels). */
+export function Choices<T extends string>({
+  value,
+  onValueChange,
+  items,
+  label,
+}: {
+  value: T
+  onValueChange: (value: T) => void
+  items: { value: T; label: string; hint?: string; aside?: React.ReactNode; below?: React.ReactNode }[]
+  label: string
+}) {
+  return (
+    <ToggleGroupPrimitive.Root type="single" orientation="vertical" aria-label={label} value={value} onValueChange={(next) => next && onValueChange(next as T)} className="flex flex-col gap-1">
+      {items.map((item) => (
+        <ToggleGroupPrimitive.Item
+          key={item.value}
+          value={item.value}
+          title={item.hint}
+          aria-label={item.label}
+          className="flex w-full flex-col gap-1.5 rounded-md border border-input px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 data-[state=on]:border-primary data-[state=on]:bg-accent"
+        >
+          <span className="flex w-full items-baseline justify-between gap-2">
+            <span className="font-medium">{item.label}</span>
+            {item.aside && <span className="tabular-nums text-muted-foreground">{item.aside}</span>}
+          </span>
+          {item.below}
+        </ToggleGroupPrimitive.Item>
+      ))}
+    </ToggleGroupPrimitive.Root>
+  )
+}
+
+/** The steps of a tool that is gone through in order: numbered, a done one ticked. Each can be
+ * gone to; one that cannot be yet says why when pressed (the tool's own doing). */
+export function Steps<T extends string>({
+  value,
+  onValueChange,
+  items,
+  label,
+}: {
+  value: T
+  onValueChange: (value: T) => void
+  items: { value: T; label: string; hint?: string; done: boolean }[]
+  label: string
+}) {
+  return (
+    <ToggleGroup
+      label={label}
+      value={value}
+      onValueChange={onValueChange}
+      columns={3}
+      items={items.map((item, index) => ({
+        value: item.value,
+        hint: item.hint,
+        label: (
+          <>
+            <span aria-hidden data-step-done={item.done || undefined} className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border text-2xs tabular-nums', item.done ? 'border-primary bg-primary text-primary-foreground' : 'border-input')}>
+              {item.done ? <Check className="!size-2.5" /> : index + 1}
+            </span>
+            {item.label}
+          </>
+        ),
+      }))}
+    />
+  )
+}
+
+/** A whole number typed in: taken on Enter or when the field is left, kept to its ends. */
+export function NumberField({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+  disabled,
+  hint,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange: (value: number) => void
+  disabled?: boolean
+  hint?: string
+}) {
+  const [text, setText] = React.useState(String(value))
+  React.useEffect(() => setText(String(value)), [value])
+  const commit = () => {
+    const typed = Math.round(Number(text))
+    if (!text.trim() || !Number.isFinite(typed)) return setText(String(value))
+    const next = Math.min(max, Math.max(min, typed))
+    setText(String(next))
+    if (next !== value) onChange(next)
+  }
+  return (
+    <label title={hint} className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs focus-within:ring-2 focus-within:ring-ring/60">
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <input
+        type="number"
+        className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none [appearance:textfield] disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
+        value={text}
+        min={min}
+        max={max}
+        disabled={disabled}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => event.key === 'Enter' && commit()}
+        onBlur={commit}
+      />
+    </label>
   )
 }
 
@@ -296,15 +427,17 @@ export function Section({
   aside,
 }: {
   title: string
+  /** Open or shut until the user folds it: as it changes (a step reached), so does the part. */
   defaultOpen?: boolean
   children: React.ReactNode
   aside?: React.ReactNode
 }) {
-  const [open, setOpen] = React.useState(defaultOpen)
+  const [chosen, setChosen] = React.useState<boolean | null>(null)
+  const open = chosen ?? defaultOpen
   const id = React.useId()
   return (
     <section className="flex flex-col gap-2 border-t border-divider px-3 pb-2.5 pt-2 first:border-t-0">
-      <SectionHead title={title} open={open} onToggle={() => setOpen(!open)} aside={aside} controls={id} />
+      <SectionHead title={title} open={open} onToggle={() => setChosen(!open)} aside={aside} controls={id} />
       {open && (
         <div id={id} className="space-y-3 pb-1">
           {children}
@@ -350,6 +483,8 @@ export function SliderField({
   max,
   step,
   format,
+  usual,
+  ends,
   disabled,
 }: {
   label: string
@@ -361,20 +496,68 @@ export function SliderField({
   max: number
   step: number
   format?: (value: number) => string
+  /** The value it starts with: a double-click on the name sets it again. */
+  usual?: number
+  /** What its two ends do, under the track. */
+  ends?: [string, string]
   disabled?: boolean
 }) {
+  const [typing, setTyping] = React.useState<string | null>(null)
+  const decimals = Math.min(4, (String(step).split('.')[1] ?? '').length)
+  const take = (next: number) => {
+    onChange(next)
+    onCommit?.(next)
+  }
+  const typed = () => {
+    if (typing === null) return
+    const digits = typing.replace(',', '.').replace('−', '-').replace(/[^0-9.+-]/g, '')
+    const number = Number(digits)
+    setTyping(null)
+    if (!digits || !Number.isFinite(number)) return // words alone are no zero
+    // To the nearest step, as the slider itself goes.
+    const next = Number((min + Math.round((Math.min(max, Math.max(min, number)) - min) / step) * step).toFixed(decimals))
+    if (next !== value) take(Math.min(max, next))
+  }
+  const reset = usual !== undefined && !disabled && value !== usual ? () => take(usual) : undefined
   return (
-    <Field label={label} hint={hint} value={format ? format(value) : value}>
+    <div className="space-y-1.5">
+      <div className="flex min-h-4 items-baseline justify-between gap-2 text-xs">
+        <span className="select-none text-muted-foreground" title={usual === undefined ? hint : hint ? t('{0} Double-click to reset.', hint) : t('Double-click to reset.')} onDoubleClick={reset}>
+          {label}
+        </span>
+        {typing === null ? (
+          <button type="button" tabIndex={-1} disabled={disabled} title={t('Type a value')} onClick={() => setTyping(String(Number(value.toFixed(decimals))))}
+            className="cursor-text whitespace-nowrap rounded-sm tabular-nums text-foreground/80 outline-none hover:text-foreground hover:underline hover:underline-offset-2 disabled:pointer-events-none">
+            {format ? format(value) : value}
+          </button>
+        ) : (
+          <input autoFocus aria-label={label} value={typing} onFocus={(event) => event.target.select()} onChange={(event) => setTyping(event.target.value)} onBlur={typed}
+            onKeyDown={(event) => {
+              event.stopPropagation()
+              if (event.key === 'Enter') typed()
+              else if (event.key === 'Escape') setTyping(null)
+            }}
+            className="-my-0.5 h-5 w-16 rounded border border-input bg-background px-1 text-right tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60" />
+        )}
+      </div>
       <Slider
+        label={label}
         value={[value]}
         min={min}
         max={max}
         step={step}
+        zero={min < 0 && max > 0 ? 0 : undefined}
         disabled={disabled}
         onValueChange={(values) => onChange(values[0])}
         onValueCommit={(values) => onCommit?.(values[0])}
       />
-    </Field>
+      {ends && (
+        <p className="flex justify-between gap-2 text-2xs text-muted-foreground">
+          <span>{ends[0]}</span>
+          <span className="text-right">{ends[1]}</span>
+        </p>
+      )}
+    </div>
   )
 }
 

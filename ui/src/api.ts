@@ -273,6 +273,8 @@ export const api = {
     strength: number
     count: number
     soft?: boolean
+    /** How wide the soft edge is, in pixels. */
+    blur?: number
     inpaint?: boolean
     turbo?: boolean
     take?: boolean

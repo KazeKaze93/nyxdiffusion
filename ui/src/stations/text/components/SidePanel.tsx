@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { useStore } from '@/stations/text/store'
 import type { Effect, Search } from '@/stations/text/types'
 import { Button } from '@/components/ui/button'
@@ -221,7 +222,9 @@ const SEARCHES: { value: Search; label: string }[] = [
 
 /** How the text is found and read: by looks, or with the neural detector, and its models. */
 function Finding() {
-  const options = useStore((state) => state.options)
+  const picked = useStore((state) => state.items.length > 0)
+  const session = useStore((state) => state.session)
+  const dismissed = useStore((state) => state.dismissed)
   const search = useStore((state) => state.search)
   const setSearch = useStore((state) => state.setSearch)
   const readOld = useStore((state) => state.readOld)
@@ -238,7 +241,7 @@ function Finding() {
 
   const searchWords = usePage((state) => state.options?.descriptions?.tools.textfix?.search)
   return (
-    <Section title={t('Finding the text')} defaultOpen={!options?.models?.ready.light}>
+    <Section title={t('Finding the text')} defaultOpen={!picked}>
       <Field
         label={t('Search')}
         hint={t('The detector also finds large, heavy, faint and handwritten lettering, and is fooled by hair or eyes less often than visual search.')}
@@ -253,8 +256,18 @@ function Finding() {
         </Hinted>
       </Field>
       <p className="text-xs text-muted-foreground">
-        {t('Looking now:')}{' '}<b>{inUse === 'looks' ? t('by looks alone') : t('with the {0} detector', inUse)}</b>
+        {t('Text recognition:')}{' '}<b className="font-medium text-foreground">{inUse === 'looks' ? t('by looks alone') : inUse === 'light' ? t('the light detector') : t('the full detector')}</b>
       </p>
+      {session && (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs" data-found-areas>
+          <span>{t('Possible text areas: {0}', session.found.length - dismissed.length)}</span>
+          {dismissed.length > 0 && (
+            <button type="button" onClick={() => useStore.getState().dismiss(null)} className="text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60">
+              {t('Bring back the excluded: {0}', dismissed.length)}
+            </button>
+          )}
+        </div>
+      )}
       {models && !models.onnx && (
         <p className="text-xs text-amber-500">{t('This engine\'s Python has no onnxruntime: only visual search works.')}</p>
       )}
@@ -290,7 +303,7 @@ function Presets() {
         <Input
           autoFocus
           value={naming}
-          placeholder={t('A name for this look')}
+          placeholder={t('A name for this preset')}
           onChange={(event) => setNaming(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') done()
@@ -314,15 +327,15 @@ function Presets() {
           onValueChange={applyPreset}
           options={names}
           disabled={!names.length}
-          placeholder={names.length ? t('Pick a saved look') : t('No presets yet')}
+          placeholder={names.length ? t('Choose a preset') : t('No presets yet')}
         />
       </div>
-      <Tooltip content={t('Save the look as it is now under a name')}>
+      <Tooltip content={t('Save the settings as they are now as a preset')}>
         <Button variant="outline" size="sm" className="h-8" onClick={() => setNaming(names.includes(preset) ? preset : '')}>
           <Save /> {' '}{t('Save')}</Button>
       </Tooltip>
       {names.includes(preset) && (
-        <Tooltip content={`Delete “${preset}”`}>
+        <Tooltip content={t('Delete “{0}”', preset)}>
           <Button variant="ghost" size="icon-sm" className="h-8" onClick={() => void deletePreset(preset)} aria-label={t('Delete the preset')}>
             <Trash2 />
           </Button>
@@ -346,7 +359,7 @@ function Letters() {
   const shown = matches && target && matches.key === target.key ? matches.fonts : null
 
   return (
-    <Section title={t('Letters')}>
+    <Section title={t('Lettering')} defaultOpen={useStore((state) => state.items.length > 0)}>
       <Field label={t('Preset')} hint={t('The whole look (font, colours, outline, material and the rest) saved under a name')}>
         <Presets />
       </Field>
@@ -407,7 +420,7 @@ function Letters() {
         </Field>
         <div className="flex-1 pb-1.5">
           <SwitchField
-            label={t('Old letters\' colour')}
+            label={t('Keep the original colour')}
             hint={t('Every line keeps the colour its old letters had. Picking a colour turns this off.')}
             checked={look.ownColor}
             onChange={(ownColor) => setLook({ ownColor })}
@@ -437,7 +450,7 @@ function Letters() {
       )}
       <SliderField
         label={t('Size')}
-        hint="1.00 gives letters as tall as the old ones"
+        hint={t('1.00 gives letters as tall as the old ones')}
         value={look.size}
         onChange={(size) => setLook({ size })}
         min={0.5}
@@ -446,7 +459,7 @@ function Letters() {
         format={fixed(2)}
       />
       <SliderField
-        label={t('Spread to the old width')}
+        label={t('Fit to the width')}
         hint={t('Shorter text is stretched to the old width: spacing first, then wider letters')}
         value={look.fill}
         onChange={(fill) => setLook({ fill })}
@@ -500,7 +513,7 @@ function OutlineAndShadow() {
   const look = useStore((state) => state.look)
   const setLook = useStore((state) => state.setLook)
   return (
-    <Section title={t('Outline and shadow')} defaultOpen={look.outline > 0 || look.shadow > 0}>
+    <Section title={t('Outline and shadow')} defaultOpen={useStore((state) => state.items.length > 0) && (look.outline > 0 || look.shadow > 0)}>
       <div className="grid grid-cols-[auto_1fr] items-end gap-3">
         <ColorField label={t('Outline')} value={look.outlineColor} onChange={(outlineColor) => setLook({ outlineColor })} />
         <SliderField
@@ -518,7 +531,7 @@ function OutlineAndShadow() {
         <ColorField label={t('Shadow')} value={look.shadowColor} onChange={(shadowColor) => setLook({ shadowColor })} />
         <SliderField
           label={t('Strength')}
-          hint="0 for no shadow"
+          hint={t('0 for no shadow')}
           value={look.shadow}
           onChange={(shadow) => setLook({ shadow })}
           min={0}
@@ -569,7 +582,7 @@ function Material() {
   const label = EFFECTS.find((effect) => effect.value === look.effect)?.label ?? t('Paint')
   const materialWords = usePage((state) => state.options?.descriptions?.tools.textfix?.material)
   return (
-    <Section title={t('Material')} defaultOpen={look.effect !== 'none'}>
+    <Section title={t('Material')} defaultOpen={useStore((state) => state.items.length > 0) && look.effect !== 'none'}>
       <Field label={t('The letters are')} hint={t('Paint, or a material with a look of its own')}>
         <Hinted hint={{ name: t('The letters are'), value: label, entry: materialWords?.[look.effect] }}>
         <Select
@@ -600,6 +613,7 @@ function Surface() {
   return (
     <Section
       title={t('On the surface')}
+      defaultOpen={useStore((state) => state.items.length > 0)}
       aside={
         (look.shiftX !== 0 || look.shiftY !== 0) && (
           <Button
@@ -685,6 +699,8 @@ function ModelPass() {
   const setPrompt = useStore((state) => state.setPrompt)
   const setNegative = useStore((state) => state.setNegative)
   const samplerWords = usePage((state) => state.options?.descriptions?.samplers)
+  // Set once there is something to blend in.
+  const ready = useStore((state) => state.items.some((item) => item.text.trim() || item.erase))
 
   if (options && !options.canBlend) {
     return (
@@ -699,7 +715,7 @@ function ModelPass() {
   const controlnets = options?.controlnets ?? []
   const guide = model.guide && controlnets.includes(model.guide) ? model.guide : OFF
   return (
-    <Section title={t('Model pass')}>
+    <Section title={t('Model pass')} defaultOpen={ready}>
       <SliderField
         label={t('Denoising strength')}
         hint={t('0.25 to 0.35 keeps the letters readable; higher brings the gibberish back')}
@@ -797,7 +813,7 @@ export function SidePanel() {
 
   return (
     <HintScope>
-    <aside className="flex w-[340px] shrink-0 flex-col border-l bg-card">
+    <ToolPanel>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <Lines />
         <Finding />
@@ -819,7 +835,7 @@ export function SidePanel() {
             />
             <Button className={cn('h-9 w-full', DISABLED)} disabled={!ready || blending} onClick={() => void blend()} title="Ctrl+Enter">
               {blending && <LoaderCircle className="animate-spin" />}
-              {t('Blend in · {0} {0|variant|variants}', variants)}
+              {t('Fit the text in · {0} {0|variant|variants}', variants)}
             </Button>
           </div>
           {!ready && (
@@ -830,7 +846,7 @@ export function SidePanel() {
         </div>
       )}
       <HintStrip className="mx-3 mb-2" />
-    </aside>
+    </ToolPanel>
     </HintScope>
   )
 }

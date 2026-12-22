@@ -770,6 +770,12 @@ class FixTest(Temp):
             works.answer_repaint(body)
             self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual([(how.get("soft"), how.get("blur")) for how in asked], [(None, None), (True, 24), (None, None)])
+        # As wide as asked, within its ends; asked without soft edges it does nothing.
+        del asked[:]
+        for soft, blur in ((True, 40), (True, 1), (True, 900), (True, "wide"), (False, 40)):
+            works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "a red ball", "count": 1, "seed": 3, "soft": soft, "blur": blur})
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([how.get("blur") for how in asked], [40, 4, 64, 24, None])
 
     def test_a_second_checkpoint_is_mixed_in_only_when_the_host_has_it(self):
         works = Works(FakeHost(), self.folder)
