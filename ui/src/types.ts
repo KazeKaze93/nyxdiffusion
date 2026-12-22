@@ -853,6 +853,9 @@ export interface Picture {
     warp_loop?: { seconds: number; fps: number; size: number; poses: number[][][] }
     /** A stretch of a film through keyframes: which film of its sheet, which stretch of how many. */
     keys?: { film: number; part: number; of: number }
+    /** A film: its length asked for, and the seconds it took to make. */
+    seconds?: number
+    took?: number
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
@@ -1005,6 +1008,13 @@ export interface VideoAsked {
   voice2?: string
   /** The half the first speaker is on. */
   first_side?: 'left' | 'right'
+  /** Which part of a picture of another shape is kept, [x, y], 0 to 1. */
+  first_crop?: [number, number]
+  last_crop?: [number, number]
+  /** For a model that makes its sound: false leaves it out; what is heard, and what is said. */
+  sound?: boolean
+  sound_words?: string
+  speech?: string
 }
 
 export interface Sheet {

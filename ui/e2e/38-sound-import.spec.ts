@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, open, sheets } from './helpers'
+import { goTo, makeSheet, open, putFrame, sheets } from './helpers'
 
 // A sound file of one's own (POST /sounds/import, app/server/src/sound_import.rs): kept as a
 // sound of the library, shown by the Audio station under its file's name, and taken as a voice
@@ -68,8 +68,6 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   await makeSheet(request, 'a calm face', 1)
   const picture = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seed = String(tray.find((one: { id: string }) => one.id === picture).params.seed)
 
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
@@ -78,17 +76,15 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   await expect(form.getByRole('button', { name: 'A voice from a file…' })).toHaveCount(0)
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-i2v.safetensors', exact: true }).click()
-  await form.getByLabel('What happens').fill('she sings')
-  await form.getByRole('slider').nth(1).focus() // Films: one
-  await page.keyboard.press('Home')
+  await form.getByLabel('Prompt', { exact: true }).fill('she sings')
   const taking = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/sounds/import'))
   await form.locator('input[type=file][aria-label="A voice file"]').setInputFiles({ name: 'my song.wav', mimeType: 'audio/wav', buffer: wav(1) })
   const { sound } = await (await taking).json()
   await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveText('File: my song')
   await expect(form.locator('input[type=file][aria-label="A voice file"]')).toHaveValue('')
-  await form.getByRole('group', { name: 'The picture that speaks' }).getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
+  await putFrame(page, 'The picture that speaks', picture)
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 video' }).click()
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
   expect((await asking).postDataJSON().voice).toBe(sound.id)
   // A file with no sound leaves the voice as it was and says why.
   await form.locator('input[type=file][aria-label="A voice file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no sound') })

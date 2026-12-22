@@ -114,6 +114,16 @@ export function ProgressLine({ className }: { className?: string }) {
   )
 }
 
+/** The model a station of its own kind makes with, and its state in words; null where it is the checkpoint. */
+function useOwnModel(station: string): { name: string; hint: string } | null {
+  const options = useStore((state) => state.options)
+  const chosen = useStore((state) => state.stationModels[station])
+  const making = useStore((state) => state.jobs.some((job) => job.state === 'running' && (job.kind === station || job.kind.startsWith(`${station}_`))))
+  if (station !== 'video' && station !== 'audio' && station !== 'mesh') return null
+  const name = chosen ?? options?.[station]?.models[0]?.name ?? ''
+  return { name, hint: !name ? t('This station needs a model of its own') : making ? t('Working now') : t('The model this station uses. It is loaded when the generation starts.') }
+}
+
 const ICON =
   'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
 /** The bar above the work area: the station's name and what it does, and at the right its own
@@ -133,6 +143,8 @@ export function TopBar() {
   // A station of an add-on is named as its add-on names it; gone, by the word "Add-on".
   const own = fromAddon ? { label: addonStation?.label ?? t('Add-on'), hint: addonStation?.description ?? '' } : STATIONS[station as Exclude<typeof station, `station:${string}`>]
   const hint = tool?.hint ?? own.hint
+  // Video, Audio and 3D make with a model of their own, not with the checkpoint.
+  const other = useOwnModel(station)
   return (
     <header className="relative flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b bg-card px-4">
       <h1 className="shrink-0 text-lg font-semibold">{own.label}</h1>
@@ -174,11 +186,11 @@ export function TopBar() {
           ) : (
             <span
               className="flex h-7 max-w-72 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs shadow-elevation-1"
-              title={t('The checkpoint loaded on the engine')}
+              title={other ? other.hint : t('The checkpoint loaded on the engine')}
             >
               <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 truncate font-medium">{options.model || t('no model loaded')}</span>
-              {options.model && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />}
+              <span className="min-w-0 truncate font-medium">{other ? other.name || t('no model here') : options.model || t('no model loaded')}</span>
+              {!other && options.model && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />}
             </span>
           )}
         </span>
@@ -630,7 +642,12 @@ const letteredOf = (picture: Picture) => (picture.final ? picture.last === 'lett
  * with it stands in a small panel above it, which opens when the pointer rests on it or the
  * keyboard reaches it, so the picture itself is never covered. */
 function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: boolean; open: boolean; setOpen: (id: string | null) => void }) {
-  const { mark, view, openFix, openLetter, openVideo, openMesh } = useStore.getState()
+  const { mark, view, openFix, openLetter, openVideo, openMesh, setVideoFirst, setVideoLast, setMeshFrom } = useStore.getState()
+  const station = useStore((state) => state.station)
+  const video = useStore((state) => state.options?.video)
+  const videoModel = useStore((state) => state.stationModels.video)
+  const onPage = useLetter((state) => state.source === 'page')
+  const [all, setAll] = useState(false)
   const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const shapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   // The one open: in the tool on the page, or large.
@@ -648,12 +665,34 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
   }
   const now = (next: boolean) => {
     if (timer.current !== null) window.clearTimeout(timer.current)
+    if (!next) setAll(false)
     setOpen(next ? picture.id : null)
   }
   const act = (what: () => void) => () => {
     now(false)
     what()
   }
+  const button = (label: string, title: string, run: () => void) => (
+    <button key={label} type="button" onClick={act(run)} title={title} className={PANEL_BUTTON}>
+      {label}</button>
+  )
+  // What the station on the page can do with the picture comes first; the rest is behind More.
+  const family = video?.families[video.models.find((one) => one.name === videoModel)?.family ?? video.models[0]?.family ?? '']
+  const usual: Record<string, React.ReactNode | false> = {
+    fix: button(t('Fix'), t('Send to Fix'), () => openFix(picture.id)),
+    letter: button(t('Letter'), t('Send to Letter'), () => openLetter(picture.id)),
+    video: films && button(t('Animate'), t('Start video on this picture'), () => openVideo(shown)),
+    mesh: shapes && button(t('Make 3D'), t('Make a 3D model of this picture'), () => openMesh(shown)),
+  }
+  const here: React.ReactNode[] = saved ? []
+    : station === 'video' && family?.firstFrame ? [button(t('Use as first frame'), t('The video starts on this picture'), () => setVideoFirst(shown)),
+      family.lastFrame && button(t('Use as last frame'), t('The video ends on this picture'), () => setVideoLast(shown))]
+    : station === 'mesh' ? [button(t('Make 3D'), t('Make a 3D model of this picture'), () => setMeshFrom(shown))]
+    : station === 'letter' && onPage && pageable(picture) ? [button(t('Put in a panel'), t('Into the picked panel, or the first empty one'), () => void useLetter.getState().putPicture(picture.clean || picture.id))]
+    : station === 'fix' || station === 'letter' ? [usual[station]]
+    : []
+  const taken = station === 'mesh' ? 'mesh' : station === 'fix' || (station === 'letter' && !onPage) ? station : ''
+  const others = Object.entries(usual).filter(([name, one]) => one && name !== taken).map(([, one]) => one)
   return (
     <Popover.Root open={open} onOpenChange={(next) => !next && now(false)}>
       <Popover.Anchor asChild>
@@ -728,7 +767,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             t('{0} · comic page', picture.params.imported || t('comic page'))
           ) : (
             <>
-              {t('seed')}{' '}{seed} · {picture.relettering ? t('{0} · lettering to put back', picture.adjusted ? 'adjusted' : state) : state}
+              {t('seed')}{' '}{seed} · {picture.relettering ? t('{0} · lettering to put back', picture.adjusted ? t('adjusted') : STATE_WORDS[state]) : STATE_WORDS[state]}
               {lettered && !picture.relettering ? t(' · lettered') : ''}
             </>
           )}
@@ -748,17 +787,10 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
               {t('Open the page')}</button>
           ) : (
             <>
-              <button type="button" onClick={act(() => openFix(picture.id))} title={t('Send to Fix')} className={PANEL_BUTTON}>
-                {t('Fix')}</button>
-              <button type="button" onClick={act(() => openLetter(picture.id))} title={t('Send to Letter')} className={PANEL_BUTTON}>
-                {t('Letter')}</button>
-              {films && (
-                <button type="button" onClick={act(() => openVideo(picture.id))} title={t('Start video on this picture')} className={PANEL_BUTTON}>
-                  {t('Animate')}</button>
-              )}
-              {shapes && (
-                <button type="button" onClick={act(() => openMesh(picture.id))} title={t('Make a 3D model of this picture')} className={PANEL_BUTTON}>
-                  {t('Make 3D')}</button>
+              {here}
+              {!here.length || all ? others : (
+                <button type="button" aria-expanded={false} onClick={() => setAll(true)} title={t('Send it to another station')} className={PANEL_BUTTON}>
+                  {t('More')}</button>
               )}
             </>
           )}
@@ -906,6 +938,8 @@ function TrayMore({ label, pictures, hidden, small, open, setOpen }: { label: st
 export function Tray() {
   const tray = useStore((state) => state.tray)
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
+  // Enlarging and detail belong where pictures are made and chosen; a video, a sound or a 3D model has its own.
+  const pictures = useStore((state) => !['video', 'audio', 'mesh'].includes(state.station))
   const [open, setOpen] = useState<string | null>(null)
   const room = useRef<HTMLDivElement>(null)
   const labels = useRef<(HTMLSpanElement | null)[]>([])
@@ -971,8 +1005,8 @@ export function Tray() {
               ])}
             </div>
           </div>
-          {!inTool && <WithThese />}
-          {!inTool && <Finishing waiting={waiting} />}
+          {!inTool && pictures && <WithThese />}
+          {!inTool && pictures && <Finishing waiting={waiting} />}
         </>
       )}
     </footer>

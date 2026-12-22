@@ -154,6 +154,10 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
         };
         let target = folder.join(file.name());
         if target.exists() {
+            // Come in whole since it was looked for a moment ago.
+            if file.found(facts).is_some() {
+                continue;
+            }
             return (400, json!({"error": format!("{} is there, but it is another file or not whole: move it away first.", target.to_string_lossy())}));
         }
         ready.push((file, folder, target.to_string_lossy().into_owned()));

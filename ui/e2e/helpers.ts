@@ -79,6 +79,27 @@ export async function choose(page: Page, field: import('@playwright/test').Locat
   await expect(page.getByRole('listbox')).toHaveCount(0)
 }
 
+/** A frame of the Video station (or 3D's picture), by its name. */
+export const frameSlot = (page: Page, label: string) => page.getByRole('group', { name: label, exact: true })
+
+/** Put a picture in work into a frame, by its seed (any seed: the first there is). */
+export async function putFrame(page: Page, label: string, id?: string) {
+  const slot = frameSlot(page, label)
+  const change = slot.getByRole('button', { name: 'Change', exact: true })
+  await ((await change.count()) ? change : slot.getByRole('button').first()).click()
+  const picker = page.getByRole('dialog', { name: label, exact: true })
+  // By its id where given: two pictures of the tray can have one seed.
+  const tiles = picker.getByRole('button', { name: /^Seed / })
+  await (id === undefined ? tiles : tiles.filter({ has: page.locator(`img[src*="${id}"]`) })).first().click()
+  await expect(picker).toHaveCount(0)
+  await expect(change).toBeVisible()
+}
+
+/** Take the picture out of a frame. */
+export async function clearFrame(page: Page, label: string) {
+  await frameSlot(page, label).getByRole('button', { name: 'Take the picture out' }).click()
+}
+
 /** A .zip, stored, of {name: text}. */
 export function zipOf(files: Record<string, string>) {
   const parts: Buffer[] = []

@@ -30,8 +30,9 @@ test('without Direct3D-V3 there is no finer shape to ask for', async ({ page, re
   await expect(form.getByRole('combobox', { name: 'Faces' })).toBeVisible()
   await expect(form.getByRole('combobox', { name: 'Finer shape' })).toHaveCount(0)
   // The stage kept from before is not sent once it is not there.
-  await form.getByRole('group', { name: 'From the picture' }).getByRole('button').filter({ has: page.locator(`img[src*="${id}"]`) }).click()
-  await form.getByRole('button', { name: /^Make/ }).click()
+  await form.getByRole('group', { name: 'From the picture' }).getByRole('button').click()
+  await page.getByRole('dialog', { name: 'From the picture' }).getByRole('button').filter({ has: page.locator(`img[src*="${id}"]`) }).click()
+  await form.getByRole('button', { name: /^Generate/ }).click()
   await expect.poll(() => sent).not.toBeNull()
   expect((sent as unknown as Record<string, unknown>).refine).toBe(0)
 })
@@ -57,8 +58,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await expect(current(page)).toHaveText('3D')
 
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
-  const pictures = form.getByRole('group', { name: 'From the picture' }).getByRole('button')
-  await expect(pictures.filter({ has: page.locator(`img[src*="${id}"]`) })).toHaveAttribute('aria-pressed', 'true')
+  await expect(form.getByRole('group', { name: 'From the picture' }).locator(`img[src*="${id}"]`)).toHaveCount(1)
   await form.getByRole('combobox', { name: 'Faces' }).click()
   await page.getByRole('option', { name: 'All of them' }).click()
   // Finer shape: off at first, the stages there are (the fake host has 512 and 1024) in words.
@@ -67,9 +67,8 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await finer.click()
   await expect(page.getByRole('option')).toHaveText(['Off', 'A little', 'More'])
   await page.getByRole('option', { name: 'More' }).click()
-  await form.getByRole('slider').focus()
-  await page.keyboard.press('ArrowRight')
-  await form.getByRole('button', { name: 'Make 2 3D models' }).click()
+  await form.getByRole('button', { name: 'One variant more' }).click()
+  await form.getByRole('button', { name: 'Generate 2 3D models' }).click()
   await settled(request)
   const tiles = page.locator('[data-shape]')
   await expect(tiles).toHaveCount(2)

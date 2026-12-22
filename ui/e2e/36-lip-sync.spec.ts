@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, open, settled, sheets } from './helpers'
+import { frameSlot, goTo, makeSheet, open, putFrame, settled, sheets } from './helpers'
 
 // A picture that speaks a voice (InfiniteTalk, web.py answer_video with "voice") on the fake
 // host: a sound of the Audio station is the voice; the film is as long as it, with it as sound.
@@ -10,8 +10,6 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await makeSheet(request, 'a calm face', 1)
   const picture = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seed = String(tray.find((one: { id: string }) => one.id === picture).params.seed)
   const asked = await request.post('/nyxdiffusion/audio', {
     data: { prompt: 'a soft hum', model: 'fake-sounds.safetensors', count: 1, seed: 41, seconds: 2 },
   })
@@ -33,24 +31,20 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveCount(0)
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-i2v.safetensors', exact: true }).click()
-  await form.getByLabel('What happens').fill('she hums softly')
-  await form.getByRole('slider').nth(1).focus() // Films: one
-  await page.keyboard.press('Home')
-  const make = form.getByRole('button', { name: 'Make 1 video' })
+  await form.getByLabel('Prompt', { exact: true }).fill('she hums softly')
+  const make = form.getByRole('button', { name: 'Generate 1 video' })
   const voices = form.getByRole('combobox', { name: 'Voice', exact: true })
   await expect(voices).toHaveText('None: the picture just moves')
   // No voice: the picture just moves, as long as asked; the length is set by hand.
-  await expect(form.getByText('Length', { exact: true })).toHaveCount(1)
-  await expect(form.getByRole('group', { name: 'Start on' })).toHaveCount(1)
+  await expect(form.getByText('Duration', { exact: true })).toHaveCount(1)
+  await expect(frameSlot(page, 'First frame')).toHaveCount(1)
   await voices.click()
   await page.getByRole('option', { name: /^a soft hum · seed 41$/ }).click()
   // With a voice: the length is the voice's, and the picture that speaks is needed.
-  await expect(form.getByText('Length', { exact: true })).toHaveCount(0)
+  await expect(form.getByText('Duration', { exact: true })).toHaveCount(0)
   await expect(form.getByText(/The picture speaks or sings in the voice/)).toBeVisible()
-  const pictures = form.getByRole('group', { name: 'The picture that speaks' })
-  await pictures.getByRole('button', { name: 'None', exact: true }).click()
   await expect(make).toBeDisabled()
-  await pictures.getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
+  await putFrame(page, 'The picture that speaks', picture)
   await expect(make).toBeEnabled()
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
@@ -75,9 +69,7 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await goTo(page, 'Video')
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-i2v.safetensors', exact: true }).click()
-  await form.getByLabel('What happens').fill('she hums softly')
-  await form.getByRole('slider').nth(1).focus() // Films: one
-  await page.keyboard.press('Home')
+  await form.getByLabel('Prompt', { exact: true }).fill('she hums softly')
   await voices.click()
   await expect(page.getByRole('option', { name: /^Video: she hums softly/ })).toHaveCount(1)
   await expect(page.getByRole('option', { name: 'Edited video', exact: true })).toHaveCount(1)
@@ -114,9 +106,7 @@ test('two people speak, one after the other', async ({ page, request }) => {
   const form = page.getByRole('complementary', { name: 'Video to make' })
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-i2v.safetensors', exact: true }).click()
-  await form.getByLabel('What happens').fill('they talk')
-  await form.getByRole('slider').nth(1).focus()
-  await page.keyboard.press('Home')
+  await form.getByLabel('Prompt', { exact: true }).fill('they talk')
   const second = form.getByRole('combobox', { name: 'Second voice' })
   // No second voice before the first.
   await expect(second).toHaveCount(0)
@@ -130,10 +120,10 @@ test('two people speak, one after the other', async ({ page, request }) => {
   await expect(side).toHaveText('The person on the left speaks first')
   await side.click()
   await page.getByRole('option', { name: 'The person on the right speaks first' }).click()
-  await form.getByRole('group', { name: 'The picture that speaks' }).getByRole('button', { name: /^Seed / }).first().click()
+  await putFrame(page, 'The picture that speaks')
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 video' }).click()
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
   const body = (await asking).postDataJSON()
   expect([body.voice, body.voice2, body.first_side]).toEqual([one, two, 'right'])
   const { sheet } = await (await making).json()
@@ -149,7 +139,7 @@ test('two people speak, one after the other', async ({ page, request }) => {
   await page.getByRole('option', { name: 'None: the picture just moves' }).click()
   await expect(side).toHaveCount(0)
   const single = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 video' }).click()
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
   const plain = (await single).postDataJSON()
   expect([plain.voice, plain.voice2, plain.first_side]).toEqual([one, undefined, undefined])
   await settled(request)
@@ -170,11 +160,11 @@ test('Wan S2V moves a picture to a voice', async ({ page, request }) => {
   const form = page.getByRole('complementary', { name: 'Video to make' })
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-s2v.safetensors', exact: true }).click()
-  await form.getByLabel('What happens').fill('she sings')
+  await form.getByLabel('Prompt', { exact: true }).fill('she sings')
   const voice = form.getByRole('combobox', { name: 'Voice', exact: true })
   await expect(voice).toHaveText('Choose a voice')
-  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: /^Seed / }).first().click()
-  const make = form.getByRole('button', { name: /^Make \d+ videos?$/ })
+  await putFrame(page, 'First frame')
+  const make = form.getByRole('button', { name: /^Generate \d+ videos?$/ })
   await expect(make).toBeDisabled()
   await voice.click()
   await page.getByRole('option', { name: /^a song · seed 61$/ }).click()

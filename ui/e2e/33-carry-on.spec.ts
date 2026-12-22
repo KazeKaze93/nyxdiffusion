@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, open, settled, sheets } from './helpers'
+import { clearFrame, frameSlot, goTo, makeSheet, open, putFrame, settled, sheets } from './helpers'
 
 // A film carried on from the end of another (web.py answer_video with "after"): the new film
 // starts on the last frame of the one before, and the two are joined by the film editor's route.
@@ -13,19 +13,15 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await makeSheet(request, 'three squares', 3)
   const ids = (await sheets(request))[0].pictures.map((picture) => picture.id)
   for (const id of ids) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  const seed = (id: string) => String(tray.find((one: { id: string }) => one.id === id).params.seed)
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
   await goTo(page, 'Video')
   const form = page.getByRole('complementary', { name: 'Video to make' })
-  await form.getByLabel('What happens').fill('the squares turn into one another')
-  await form.getByRole('slider').nth(1).focus() // Films: one
-  await page.keyboard.press('Home')
-  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: `Seed ${seed(ids[0])}`, exact: true }).click()
-  await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seed(ids[1])}`, exact: true }).click()
+  await form.getByLabel('Prompt', { exact: true }).fill('the squares turn into one another')
+  await putFrame(page, 'First frame', ids[0])
+  await putFrame(page, 'Last frame', ids[1])
   const made = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 video' }).click()
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
   const { sheet } = await (await made).json()
   await settled(request)
   const { sheets: before } = await (await request.get('/nyxdiffusion/videos')).json()
@@ -40,24 +36,24 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await expect(player).toHaveCount(0)
   // It starts on the film's end in place of a picture; that can be undone and done again.
-  const carries = form.getByRole('group', { name: 'Continues a video' })
+  const carries = page.getByRole('group', { name: 'Continues a video' })
   await expect(carries).toBeVisible()
-  await expect(form.getByRole('group', { name: 'Start on' })).toHaveCount(0)
+  await expect(frameSlot(page, 'First frame')).toHaveCount(0)
   await carries.getByRole('button', { name: 'Start on a picture instead' }).click()
-  await expect(form.getByRole('group', { name: 'Start on' })).toBeVisible()
+  await expect(frameSlot(page, 'First frame')).toBeVisible()
   // No picture to start on: the film's end alone is the start.
-  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: 'None', exact: true }).click()
-  await expect(form.getByRole('button', { name: 'Add a picture to pass through' })).toHaveCount(0)
+  await clearFrame(page, 'First frame')
+  await expect(page.getByRole('button', { name: 'Add a keyframe' })).toHaveCount(0)
   await tile.click()
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await expect(carries).toBeVisible()
   // Pictures to pass through are offered with an end: the film's end counts as a start.
-  await expect(form.getByRole('button', { name: 'Add a picture to pass through' })).toHaveCount(1)
-  await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seed(ids[2])}`, exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Add a keyframe' })).toHaveCount(1)
+  await putFrame(page, 'Last frame', ids[2])
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 video' }).click()
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
   const body = (await asking).postDataJSON()
   expect([body.after, body.first, body.last, body.between]).toEqual([first.id, '', ids[2], []])
   const second = (await (await making).json()).sheet
@@ -104,9 +100,9 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await page.locator(`[data-film="${carried.id}"]`).click()
   await expect(player.getByRole('button', { name: 'Full steps', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
-  await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seed(ids[0])}`, exact: true }).click()
+  await putFrame(page, 'Last frame', ids[0])
   const third = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video') && reply.request().method() === 'POST')
-  await form.getByRole('button', { name: 'Make 1 video' }).click()
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
   const thirdSheet = (await (await third).json()).sheet
   await settled(request)
   const { sheets: last } = await (await request.get('/nyxdiffusion/videos')).json()
