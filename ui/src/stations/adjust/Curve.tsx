@@ -1,16 +1,21 @@
-import { useRef, type MouseEvent, type PointerEvent } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+
+import { cn } from '@/lib/utils'
 
 import { CHANNEL_STROKES as STROKES } from './Slider'
-import { curveOf, withStep, type Channel, type Point, type Stack } from './stack'
+import { curveOf, withoutSteps, withStep, type Channel, type Point, type Stack } from './stack'
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
+import { LINK } from './controls'
 
 /* The tone curve of one channel (handoff 18 §4.4): a click adds a point (16 at most), a drag
  * moves it, a double-click removes it (never the two ends). Drawn as the core works it out: a
  * monotone cubic through the points (scipy's PCHIP). */
 
-const WIDTH = 312
-const HEIGHT = 150
+/** The curve's height; the larger curve is a square as wide as the panel. */
+const LOW = 150
+const USUAL_WIDTH = 300
 const MAX_POINTS = 16
 const NEAR = 8 // px: a pointer this close to a point takes it
 
@@ -44,7 +49,7 @@ function slopes(xs: number[], ys: number[]) {
 }
 
 /** The curve as an SVG path over the box. */
-function drawn(points: Point[]) {
+function drawn(points: Point[], WIDTH: number, HEIGHT: number) {
   const xs = points.map((point) => point[0])
   const ys = points.map((point) => point[1])
   const d = slopes(xs, ys)
@@ -73,6 +78,23 @@ export function Curve() {
   const points = useAdjust((state) => curveOf(state.stack, state.channel))
   const box = useRef<SVGSVGElement | null>(null)
   const held = useRef<number | null>(null)
+  const large = useAdjust((state) => state.largeCurve)
+  const changed = useAdjust((state) => state.stack.steps.find((step) => step.op === 'curve')?.channels as Record<string, Point[]> | undefined)
+  const [picked, setPicked] = useState<number | null>(null)
+  const [WIDTH, setWidth] = useState(USUAL_WIDTH)
+  const HEIGHT = large ? WIDTH : LOW
+  useLayoutEffect(() => {
+    const element = box.current?.parentElement
+    if (!element) return
+    const measure = () => element.clientWidth && setWidth(element.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  // The point last taken, for its numbers: gone with its channel or its point.
+  const point = picked === null ? null : points[picked] ?? null
+  const flat = (of: Point[] | undefined) => !of || (of.length === 2 && of[0][0] === 0 && of[0][1] === 0 && of[1][0] === 255 && of[1][1] === 255)
 
   const where = (event: PointerEvent): Point => {
     const rect = box.current!.getBoundingClientRect()
@@ -111,6 +133,7 @@ export function Curve() {
       state.live(withCurve(state.stack, channel, next))
     }
     held.current = index
+    setPicked(index)
   }
   const move = (event: PointerEvent<SVGSVGElement>) => {
     const index = held.current
@@ -134,6 +157,7 @@ export function Curve() {
   const doubled = (event: MouseEvent<SVGSVGElement>) => {
     const index = nearest(event as unknown as PointerEvent)
     if (index <= 0 || index >= points.length - 1) return
+    setPicked(null)
     const state = useAdjust.getState()
     state.apply(withCurve(state.stack, channel, points.filter((_, at) => at !== index)))
   }
@@ -145,7 +169,7 @@ export function Curve() {
         width={WIDTH}
         height={HEIGHT}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        className="block max-w-full cursor-crosshair touch-none rounded bg-background"
+        className="block w-full cursor-crosshair touch-none rounded bg-background"
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -159,12 +183,36 @@ export function Curve() {
           ))}
         </g>
         <path d={`M0 ${HEIGHT}L${WIDTH} 0`} stroke="hsl(var(--muted-foreground))" strokeOpacity=".6" strokeDasharray="4 4" fill="none" />
-        <path d={drawn(points)} stroke={STROKES[channel]} strokeWidth="1.75" fill="none" />
+        <path d={drawn(points, WIDTH, HEIGHT)} stroke={STROKES[channel]} strokeWidth="1.75" fill="none" />
         {points.map(([x, y], index) => (
-          <circle key={index} cx={(x / 255) * WIDTH} cy={HEIGHT - (y / 255) * HEIGHT} r="4" fill="hsl(var(--card))" stroke={STROKES[channel]} strokeWidth="1.5" />
+          <circle key={index} cx={(x / 255) * WIDTH} cy={HEIGHT - (y / 255) * HEIGHT} r="4" fill={index === picked ? STROKES[channel] : 'hsl(var(--card))'} stroke={STROKES[channel]} strokeWidth="1.5" />
         ))}
       </svg>
-      <p className="text-2xs text-muted-foreground">{t('Click to add a point, drag it, double-click to remove')}</p>
+      <div className="flex min-h-5 items-center gap-3 text-2xs">
+        <span data-curve-point className="min-w-0 flex-1 tabular-nums text-muted-foreground">
+          {point ? t('In {0} · Out {1}', Math.round(point[0]), Math.round(point[1])) : t('Click to add a point, drag it, double-click to remove')}
+        </span>
+        {!flat(points) && (
+          <button type="button" className={cn(LINK, 'shrink-0 text-2xs')} title={t('Straighten the curve of this channel')} onClick={() => {
+            setPicked(null)
+            const state = useAdjust.getState()
+            state.apply(withCurve(state.stack, channel, [[0, 0], [255, 255]]))
+          }}>
+            {t('Reset channel')}</button>
+        )}
+        {changed && Object.entries(changed).some(([name, of]) => name !== channel && !flat(of)) && (
+          <button type="button" className={cn(LINK, 'shrink-0 text-2xs')} title={t('Straighten the curves of all the channels')} onClick={() => {
+            setPicked(null)
+            const state = useAdjust.getState()
+            state.apply(withoutSteps(state.stack, ['curve']))
+          }}>
+            {t('Reset curve')}</button>
+        )}
+        <button type="button" aria-pressed={large} aria-label={t('Large curve')} title={large ? t('Small curve') : t('Large curve')} onClick={() => useAdjust.setState({ largeCurve: !large })}
+          className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+          {large ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
+        </button>
+      </div>
     </div>
   )
 }

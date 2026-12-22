@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Square } from 'lucide-react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { Button } from '@/components/ui/button'
 import { KitInstall } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
@@ -14,28 +15,47 @@ import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 import type { Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
+import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
 
+/** The tool in hand by name, with its line and key, over its settings. */
 function ToolSection() {
+  const id = useStore((s) => s.tool)
+  const tool = TOOLS.find((one) => one.id === id)!
+  return (
+    <>
+      <div data-tool-in-hand className="flex items-baseline gap-2 px-3 pt-3">
+        <h2 className="text-md font-semibold">{tool.name}</h2>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{tool.about}</span>
+        <kbd className="rounded border px-1 text-2xs text-muted-foreground">{tool.key.slice(3)}</kbd>
+      </div>
+      <ToolSettings />
+    </>
+  )
+}
+
+const ToolBody = ({ children }: { children: React.ReactNode }) => <div className="space-y-3 px-3 pb-3 pt-2">{children}</div>
+
+function ToolSettings() {
   const tool = useStore((s) => s.tool)
   const tools = useStore((s) => s.tools)
   if (tool === 'mask') {
     return (
-      <Section title={t('Mask')}>
+      <ToolBody>
         <SliderField label={t('Brush')} value={tools.brush} min={4} max={400} step={1} format={(v) => `${v} px`} onChange={(brush) => setTools({ brush })} />
         <SwitchField label={t('Eraser (or hold Alt)')} checked={tools.erase} onChange={(erase) => setTools({ erase })} />
         <Button size="sm" variant="secondary" onClick={() => setLevels({ erased: 1 })}>{t('Large area: erase fully')}</Button>
         <p className="text-xs text-muted-foreground">{t('For an extra arm or leg: the painted place is repainted at full strength. Name what is behind it in Background below (a wall, the sky, a sleeve).')}</p>
         <p className="text-xs text-muted-foreground">
           {t('Paint over what is wrong. With bones placed, the painted area is painted over before the fingers are drawn; alone, it is just erased and repainted.')}</p>
-      </Section>
+      </ToolBody>
     )
   }
   if (tool === 'bones' || tool === 'split') {
     return (
-      <Section title={tool === 'bones' ? t('Bones') : t('Split')}>
+      <ToolBody>
         {tool === 'bones' && (
           <Field label={t('Preset')}>
             <ToggleGroup<Preset>
@@ -59,12 +79,12 @@ function ToolSection() {
           format={(v) => `${v} px`}
           onChange={(width) => setTools({ width })}
         />
-      </Section>
+      </ToolBody>
     )
   }
   if (tool === 'fan') {
     return (
-      <Section title={t('Fan of five')}>
+      <ToolBody>
         <Field label={t('Kind')}>
           <ToggleGroup
             value={tools.fanKind}
@@ -87,7 +107,7 @@ function ToolSection() {
         </Field>
         <SliderField label={t('Spread')} value={tools.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setTools({ spread })} />
         <p className="text-xs text-muted-foreground">{t('Five bones are laid out; adjust each with the Move tool.')}</p>
-      </Section>
+      </ToolBody>
     )
   }
   if (tool === 'eye') {
@@ -101,17 +121,17 @@ function ToolSection() {
   }
   if (tool === 'donor') {
     return (
-      <Section title={t('Donor')}>
+      <ToolBody>
         <SwitchField label={t('Mirror')} hint={t('Flip the copy across its own line: the other eye, the other earring.')} checked={tools.mirror} onChange={(mirror) => setTools({ mirror })} />
         <p className="text-xs text-muted-foreground">{t('Three drags: outline the source fragment, drag along it from base to tip, then drag where the copy goes.')}</p>
         <DonorCopies />
-      </Section>
+      </ToolBody>
     )
   }
   return (
-    <Section title={t('Move')}>
+    <ToolBody>
       <p className="text-xs text-muted-foreground">{t('Drag the round handles. Click a mark to select it; Delete removes it. Drag empty space to pan.')}</p>
-    </Section>
+    </ToolBody>
   )
 }
 
@@ -139,7 +159,7 @@ function ModelSection() {
   const selected = useStore((s) => s.selected)
   const model = models.find((m) => m.id === selected) ?? models[models.length - 1]
   return (
-    <Section title={t('3D model')}>
+    <ToolBody>
       <Field label={t('New model')}>
         <ToggleGroup
           value={tools.fanKind}
@@ -182,7 +202,7 @@ function ModelSection() {
         </>
       )}
       <p className="text-xs text-muted-foreground">{t('The model is drawn as the draft in the skin\'s colour. With ControlNet (depth, skeleton, outline) it is followed by that too.')}</p>
-    </Section>
+    </ToolBody>
   )
 }
 
@@ -191,16 +211,16 @@ function TeethSection() {
   const selected = useStore((s) => s.selected)
   const mouth = mouths.find((m) => m.id === selected) ?? mouths[mouths.length - 1]
   return (
-    <Section title={t('Teeth')}>
+    <ToolBody>
       {!mouth && <p className="text-xs text-muted-foreground">{t('Drag from one corner of the open mouth to the other.')}</p>}
       {mouth && (
         <>
           <SliderField label={t('Upper teeth')} hint={t('How much of the opening the upper row fills, from the upper lip down.')} value={mouth.top} min={0} max={1} step={0.05} format={pct} onChange={(top) => setMouth(mouth.id, { top })} />
-          <SliderField label={t('Lower teeth')} hint="0 hides the lower row." value={mouth.bottom} min={0} max={1} step={0.05} format={pct} onChange={(bottom) => setMouth(mouth.id, { bottom })} />
-          <SliderField label={t('Single teeth')} hint={t('0 draws the row as one white band, as drawn pictures do; otherwise how many teeth show.')} value={mouth.gaps} min={0} max={16} step={1} format={(v) => (v ? String(v) : 'band')} onChange={(gaps) => setMouth(mouth.id, { gaps })} />
+          <SliderField label={t('Lower teeth')} hint={t('0 hides the lower row.')} value={mouth.bottom} min={0} max={1} step={0.05} format={pct} onChange={(bottom) => setMouth(mouth.id, { bottom })} />
+          <SliderField label={t('Single teeth')} hint={t('0 draws the row as one white band, as drawn pictures do; otherwise how many teeth show.')} value={mouth.gaps} min={0} max={16} step={1} format={(v) => (v ? String(v) : t('band'))} onChange={(gaps) => setMouth(mouth.id, { gaps })} />
         </>
       )}
-    </Section>
+    </ToolBody>
   )
 }
 
@@ -211,7 +231,7 @@ function EyeSection() {
   const eye = eyes.find((e) => e.id === selected)
   const redrawn = eyes.filter((e) => e.redraw).length
   return (
-    <Section title={t('Eye')}>
+    <ToolBody>
       {!eyes.length && (
         <p className="text-xs text-muted-foreground">
           {t('Drag from the inner corner of the bad eye (by the nose) to its outer corner, then do the same over the healthy eye: its colours are used, and the two are compared to rank the variants.')}</p>
@@ -248,7 +268,7 @@ function EyeSection() {
         </>
       )}
       <p className="text-xs text-muted-foreground">{t('Mirror copies of a healthy eye: use Donor with Mirror on, lines from inner to outer corner. Works for faces seen from the front; in three-quarter view use the Template.')}</p>
-    </Section>
+    </ToolBody>
   )
 }
 
@@ -259,6 +279,8 @@ function RunSection() {
   const draft = useStore((s) => s.draft)
   const hasBackground = draft?.plan.some((p) => p.role === 'background')
   const node = useStore((s) => s.node)
+  // Set after something is marked: until then only the number of variants is in sight, below.
+  const started = useStore((s) => !isEmpty(s.marks))
 
   if (node) {
     // ComfyUI: the prompts, the seed and the sampler are the node's own widgets.
@@ -280,7 +302,7 @@ function RunSection() {
   }
 
   return (
-    <Section title={t('Model pass')}>
+    <Section title={t('Model pass')} defaultOpen={started}>
       <Field label={t('Prompt')}>
         <WordsField className={TEXTAREA} value={prompts.prompt} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
@@ -445,11 +467,11 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
             )}
           </div>
         </Field>
-        <SliderField label={t('Outline')} hint={t('A drawn line around the fingers, in pixels: for anime and other line art. 0 for none.')} value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v} px` : 'none')} onChange={(outline) => setLook({ outline })} />
+        <SliderField label={t('Outline')} hint={t('A drawn line around the fingers, in pixels: for anime and other line art. 0 for none.')} value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v} px` : t('none'))} onChange={(outline) => setLook({ outline })} />
         <SliderField label={t('Roundness')} value={look.shading} min={0} max={1} step={0.05} format={pct} onChange={(shading) => setLook({ shading })} />
         <SliderField label={t('Surface light')} hint={t('How much of the hand\'s own light and shadow shows on the drawn fingers.')} value={look.surface} min={0} max={1} step={0.05} format={pct} onChange={(surface) => setLook({ surface })} />
         <SliderField label={t('Crease depth')} hint={t('How dark the Split crease is.')} value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
-        <SliderField label={t('Lashes')} hint={t('Width of the lash line of a drawn eye, in iris radii. 0 for none.')} value={look.lash} min={0} max={0.6} step={0.02} format={(v) => (v ? v.toFixed(2) : 'none')} onChange={(lash) => setLook({ lash })} />
+        <SliderField label={t('Lashes')} hint={t('Width of the lash line of a drawn eye, in iris radii. 0 for none.')} value={look.lash} min={0} max={0.6} step={0.02} format={(v) => (v ? v.toFixed(2) : t('none'))} onChange={(lash) => setLook({ lash })} />
       </Section>
       )}
       {only === 'strength' && (
@@ -521,7 +543,7 @@ export function SidePanel() {
   const hidden = parts.filter((part) => part.hidden).length
   return (
     <HintScope>
-      <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
+      <ToolPanel className="bg-background">
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
           {parts
             .filter((part) => all || !part.hidden)
@@ -542,7 +564,7 @@ export function SidePanel() {
         </div>
         <RunButton />
         <HintStrip className="mx-3 mb-2" />
-      </aside>
+      </ToolPanel>
     </HintScope>
   )
 }

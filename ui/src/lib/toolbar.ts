@@ -9,7 +9,7 @@ import { useStore, type ToolBar } from '@/store'
 export function useToolBar(bar: ToolBar) {
   const latest = useRef(bar)
   latest.current = bar
-  const shown = [bar.seed, bar.size, !!bar.undo, !!bar.redo, bar.canUndo, bar.canRedo, bar.undoHint, bar.redoHint, bar.canKeep, bar.keepHint].join('|')
+  const shown = [bar.seed, bar.size, !!bar.undo, !!bar.redo, bar.canUndo, bar.canRedo, bar.undoHint, bar.redoHint, bar.canKeep, bar.keepHint, bar.keepLabel].join('|')
   useEffect(() => {
     const now = latest.current
     useStore.getState().setToolBar({

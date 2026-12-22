@@ -559,13 +559,21 @@ pub fn png(picture: &Pixels, texts: &[(&str, &str)]) -> Vec<u8> {
     out
 }
 
-/// A grey picture as `Image.open(...).convert("L")` gives it (a PNG of an L mask), or None.
+/// A grey picture as `Image.open(...).convert("L")` gives it: a PNG of an L mask, or one in
+/// colours that are all grey (a page's canvas writes such ones; any alpha is passed over, as
+/// Pillow does), or None.
 pub fn open_grey(data: &[u8]) -> Option<Pixels> {
     let decoded = image::load_from_memory(data).ok()?;
-    if decoded.color() != image::ColorType::L8 {
-        return None;
-    }
-    let grey = decoded.into_luma8();
+    let grey = match decoded {
+        image::DynamicImage::ImageLuma8(grey) => grey,
+        image::DynamicImage::ImageRgb8(colours) if colours.pixels().all(|one| one[0] == one[1] && one[1] == one[2]) => {
+            image::GrayImage::from_fn(colours.width(), colours.height(), |x, y| image::Luma([colours.get_pixel(x, y)[0]]))
+        }
+        image::DynamicImage::ImageRgba8(colours) if colours.pixels().all(|one| one[0] == one[1] && one[1] == one[2]) => {
+            image::GrayImage::from_fn(colours.width(), colours.height(), |x, y| image::Luma([colours.get_pixel(x, y)[0]]))
+        }
+        _ => return None,
+    };
     let (width, height) = grey.dimensions();
     Some(Pixels::new(width, height, 1, grey.into_raw()))
 }

@@ -493,7 +493,7 @@ impl Luts {
             let steps = look.get("stack").and_then(|stack| stack.get("steps")).and_then(Value::as_array).cloned().unwrap_or_default();
             if steps.iter().any(|step| step.get("op") == Some(&json!("lut")) && step.get("lut") == Some(&json!(id))) {
                 let name = look.get("name").and_then(Value::as_str).unwrap_or_default();
-                return (400, json!({"error": format!("The look “{name}” uses this LUT: change or delete the look first.")}));
+                return (400, json!({"error": format!("The preset “{name}” uses this LUT: change or delete the preset first.")}));
             }
         }
         match self.delete(&id) {

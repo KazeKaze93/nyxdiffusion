@@ -163,20 +163,20 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertEqual([entry["name"] for entry in self.works.answer_looks()[1]["looks"]], ["warm DUSK"])
         self.works.answer_look_save({"name": "Cold", "stack": WARM})
         self.assertEqual(self.works.answer_look_rename({"name": "Cold", "to": "Warm dusk"})[1]["error"],
-                         "There is a look called “Warm dusk” already.")
+                         "There is a preset called “Warm dusk” already.")
         self.assertEqual(self.works.answer_look_rename({"name": "Cold", "to": "Blue hour"})[0], 200)
         status, body = self.works.answer_look_delete({"name": "Blue hour"})
         self.assertEqual([entry["name"] for entry in body["looks"]], ["warm DUSK"])
         body = self.works.answer_look_restore({"look": body["deleted"]})[1]
         self.assertEqual([entry["name"] for entry in body["looks"]], ["Blue hour", "warm DUSK"])
-        self.assertEqual(self.works.answer_look_save({"name": "", "stack": WARM})[1]["error"], "A look's name is 1 to 40 characters.")
+        self.assertEqual(self.works.answer_look_save({"name": "", "stack": WARM})[1]["error"], "A preset's name is 1 to 40 characters.")
         self.assertEqual(self.works.answer_look_save({"name": "x", "stack": {"v": 3}})[1]["error"],
-                         "This look was made by a newer NyxDiffusion.")
+                         "This preset was made by a newer NyxDiffusion.")
         # A hundred at most.
         for number in range(98):
             self.works.looks.save("Look %d" % number, WARM)
         self.assertEqual(self.works.answer_look_save({"name": "One more", "stack": WARM})[1]["error"],
-                         "There are 100 looks: delete one first.")
+                         "There are 100 presets: delete one first.")
 
     def test_a_look_on_every_picture_in_work_and_taken_back(self):
         first, second = self.picked(seed=5), self.picked(seed=6)
@@ -189,7 +189,7 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
         job = next(entry for entry in self.works.answer_jobs()[1]["jobs"] if entry["id"] == body["job"]["id"])
         self.assertEqual((job["kind"], job["state"], job["label"], len(job["pictures"])),
-                         ("adjust", "done", "Putting the look Warm dusk on 2 pictures", 2))
+                         ("adjust", "done", "Putting the preset Warm dusk on 2 pictures", 2))
         graded = self.works.library.get(self.tray(second["id"])["final"])
         self.assertEqual(graded["params"]["adjust"]["from"], second["id"])
         # The first is changed again since: it is left; the second is taken back.
@@ -212,12 +212,12 @@ class AdjustRoutesTest(unittest.TestCase):
         fresh.recipes.save(dict(recipe, id=None))
         recipe_id = fresh.recipes.list()[0]["id"]
         notes = fresh.answer_recipe_use({"id": recipe_id})[1]["notes"]
-        self.assertIn("Its look is in Adjust’s Looks: Dusk cat.", notes)
+        self.assertIn("Its preset is in Adjust’s presets: Dusk cat.", notes)
         fresh.answer_recipe_use({"id": recipe_id})
         self.assertEqual([look["name"] for look in fresh.answer_looks()[1]["looks"]], ["Dusk cat"])
         # A look of that name that differs: the recipe's goes in as "Dusk cat 2".
         fresh.answer_look_save({"name": "Dusk cat", "stack": {"v": 1, "steps": [{"op": "clarity", "amount": 5}]}})
-        self.assertIn("Its look is in Adjust’s Looks: Dusk cat 2.", fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
+        self.assertIn("Its preset is in Adjust’s presets: Dusk cat 2.", fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
 
     def test_a_lut_is_taken_in_used_kept_and_deleted_with_undo(self):
         works = self.works
@@ -242,7 +242,7 @@ class AdjustRoutesTest(unittest.TestCase):
         # A look uses it: it is not deleted; without the look it is, and Undo brings it back.
         works.answer_look_save({"name": "Dusk", "stack": stack})
         self.assertEqual(works.answer_lut_delete({"id": entry["id"]}),
-                         (400, {"error": "The look “Dusk” uses this LUT: change or delete the look first."}))
+                         (400, {"error": "The preset “Dusk” uses this LUT: change or delete the preset first."}))
         works.answer_look_delete({"name": "Dusk"})
         status, body = works.answer_lut_delete({"id": entry["id"]})
         self.assertEqual((status, body["deleted"]["id"], body["luts"]), (200, entry["id"], []))
@@ -266,7 +266,7 @@ class AdjustRoutesTest(unittest.TestCase):
         fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxdiffusion-adjust-fresh-", dir=self.folder))
         fresh.recipes.save(dict(recipe, id=None))
         recipe_id = fresh.recipes.list()[0]["id"]
-        note = "Its look uses the missing LUT “Warm”. Import its .cube file under Colour."
+        note = "Its preset uses the missing LUT “Warm”. Import its .cube file under Colour."
         self.assertIn(note, fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
         # The same file taken in there has the same id: the note is gone.
         fresh.answer_lut_add(warm_cube(), "elsewhere.cube")
@@ -347,11 +347,11 @@ class AdjustRoutesTest(unittest.TestCase):
         folder = self.outside()
         look = {"name": "Warm dusk", "stack": WARM}
         status, body = self.works.answer_adjust_folder({web.CLIENT: "192.168.1.5", "folder": folder, "look": look})
-        self.assertEqual((status, body), (403, {"error": "A look can be applied to a folder only on the computer running the engine."}))
+        self.assertEqual((status, body), (403, {"error": "A preset can be applied to a folder only on the computer running the engine."}))
         local = {web.CLIENT: "127.0.0.1", "folder": folder}
         self.assertEqual(self.works.answer_adjust_folder(dict(local, look={"name": "Plain", "stack": {"v": 1, "steps": []}})),
                          (400, {"error": "Nothing has changed yet."}))
-        self.assertEqual(self.works.answer_adjust_folder(local), (400, {"error": "Choose a look first."}))
+        self.assertEqual(self.works.answer_adjust_folder(local), (400, {"error": "Choose a preset first."}))
         lut = {"name": "Dusk", "stack": {"v": 1, "steps": [{"op": "lut", "lut": "0123456789abcdef", "name": "Gone", "strength": 100}]}}
         self.assertEqual(self.works.answer_adjust_folder(dict(local, look=lut)),
                          (400, {"error": "The LUT “Gone” is not here: import its .cube file again, or turn it off."}))
@@ -373,7 +373,7 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
         job = next(entry for entry in self.works.answer_jobs()[1]["jobs"] if entry["id"] == body["job"]["id"])
         self.assertEqual((job["kind"], job["state"], job["label"], len(job["pictures"])),
-                         ("adjust", "done", "Putting the look Warm dusk on 3 pictures of a folder", 3))
+                         ("adjust", "done", "Putting the preset Warm dusk on 3 pictures of a folder", 3))
         sheet = self.works.answer_library()[1]["sheets"][0]
         self.assertEqual(sheet["id"], body["sheet"])
         self.assertEqual([picture["params"]["imported"] for picture in sheet["pictures"]], ["a.png", "b.png", "c.png"])

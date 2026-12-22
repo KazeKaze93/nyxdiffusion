@@ -33,7 +33,7 @@ test('Relight: nothing asked until the light moves, a colour and the dial, the p
   const side = panel(page)
   const shown = page.getByTestId('light-shown')
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
-  const finish = side.getByRole('button', { name: /^Redraw with the edit model · \d+ variants?$/ })
+  const finish = side.getByRole('button', { name: /^Apply light · \d+ variants?$/ })
   await expect(side).toContainText('Move the light to see it on the picture.')
   // The edit model, and IC-Light's file after it; the edit model chosen at first.
   await expect(side.getByRole('combobox', { name: 'Edit model' })).toContainText('fake-edit')
@@ -86,16 +86,16 @@ test('Relight: nothing asked until the light moves, a colour and the dial, the p
 test('Relight: more lights, each set on its own, told to the model together', async ({ page, request }) => {
   const id = await picked(page, 'a vase')
   const side = panel(page)
-  const lights = side.getByRole('group', { name: 'Lights' })
+  const lights = side.getByRole('list', { name: 'Lights' })
   const preview = (check: (light: typeof START & { more?: object[] }) => boolean) =>
     page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/preview') && check(call.postDataJSON().light))
-  await expect(lights.getByRole('button', { name: 'Light 1' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(side.getByRole('button', { name: 'Remove this light' })).toHaveCount(0)
+  await expect(lights.getByRole('button', { name: 'Light 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(side.getByRole('button', { name: 'Remove light 2' })).toHaveCount(0)
   // Added: across from the first, cool, and set from then on.
   let sent = preview((light) => !!light.more)
-  await lights.getByRole('button', { name: 'Add a light' }).click()
+  await side.getByRole('button', { name: 'Add a light' }).click()
   expect((await sent).postDataJSON().light).toEqual({ ...START, more: [{ from: 315, height: 35, colour: '#9fc4ff', strength: 40 }] })
-  await expect(lights.getByRole('button', { name: 'Light 2' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(lights.getByRole('button', { name: 'Light 2', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('light-dot-2')).toBeVisible()
   // The dial and a colour move the second light; the first stays.
   const box = (await page.getByTestId('light-dial').boundingBox())!
@@ -107,24 +107,24 @@ test('Relight: more lights, each set on its own, told to the model together', as
   await side.getByRole('button', { name: 'Sunset' }).click()
   expect((await sent).postDataJSON().light.colour).toBe('#ffd6a0')
   // A third, then no more to add.
-  await lights.getByRole('button', { name: 'Add a light' }).click()
-  await expect(lights.getByRole('button', { name: 'Light 3' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(lights.getByRole('button', { name: 'Add a light' })).toHaveCount(0)
+  await side.getByRole('button', { name: 'Add a light' }).click()
+  await expect(lights.getByRole('button', { name: 'Light 3', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(side.getByRole('button', { name: 'Add a light' })).toHaveCount(0)
   // Back to the first: its own colour on show.
-  await lights.getByRole('button', { name: 'Light 1' }).click()
+  await lights.getByRole('button', { name: 'Light 1', exact: true }).click()
   await expect(side.getByRole('button', { name: 'Warm' })).toHaveAttribute('aria-pressed', 'true')
   // The second taken away: the third becomes the second.
-  await lights.getByRole('button', { name: 'Light 2' }).click()
+  await lights.getByRole('button', { name: 'Light 2', exact: true }).click()
   sent = preview((light) => light.more?.length === 1)
-  await side.getByRole('button', { name: 'Remove this light' }).click()
+  await side.getByRole('button', { name: 'Remove light 2' }).click()
   light = (await sent).postDataJSON().light
   expect(light.more).toEqual([{ from: 315, height: 35, colour: '#9fc4ff', strength: 40 }])
-  await expect(lights.getByRole('button', { name: 'Light 3' })).toHaveCount(0)
-  await expect(lights.getByRole('button', { name: 'Light 1' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(lights.getByRole('button', { name: 'Light 3', exact: true })).toHaveCount(0)
+  await expect(lights.getByRole('button', { name: 'Light 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
   // The model told both lights; the version kept first holds both.
   const kept = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/keep'))
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
-  await side.getByRole('button', { name: /^Redraw with the edit model · \d+ variants?$/ }).click()
+  await side.getByRole('button', { name: /^Apply light · \d+ variants?$/ }).click()
   expect((await asked).postDataJSON().words).toBe(
     'Make the lighting look natural and believable, as it is lit now: a pale orange light coming from the upper left and a pale blue light coming from the lower right. Keep everything else as it is.',
   )
@@ -133,10 +133,10 @@ test('Relight: more lights, each set on its own, told to the model together', as
   const { versions } = await (await request.get(`/nyxdiffusion/picture/versions?id=${id}`)).json()
   expect(versions.some((version: { tool: string }) => version.tool === 'relight')).toBe(true)
   // Start again: one light.
-  await lights.getByRole('button', { name: 'Light 2' }).click()
+  await lights.getByRole('button', { name: 'Light 2', exact: true }).click()
   await side.getByRole('button', { name: 'Sunset' }).click()
   await side.getByRole('button', { name: 'Start again' }).click()
-  await expect(lights.getByRole('button', { name: 'Light 2' })).toHaveCount(0)
+  await expect(lights.getByRole('button', { name: 'Light 2', exact: true })).toHaveCount(0)
 })
 
 test('Relight: light painted by hand, a stroke taken back, told to the model', async ({ page }) => {
@@ -177,7 +177,7 @@ test('Relight: light painted by hand, a stroke taken back, told to the model', a
   await side.getByRole('button', { name: 'Undo a stroke' }).click()
   await sent
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
-  await side.getByRole('button', { name: /^Redraw with the edit model · \d+ variants?$/ }).click()
+  await side.getByRole('button', { name: /^Apply light · \d+ variants?$/ }).click()
   expect((await asked).postDataJSON().words).toContain('Some places glow brighter in a pale orange light, as painted.')
   // Cleared: no painting left; Start again turns the painting off.
   await settled(page.request)
@@ -202,7 +202,7 @@ test('Relight: finished by the edit model, a variant kept', async ({ page, reque
   await side.getByRole('button', { name: 'Sunset' }).click()
   // Two variants: one more than the first time's one (remark 23).
   await side.getByRole('button', { name: 'One variant more' }).click()
-  const finish = side.getByRole('button', { name: 'Redraw with the edit model · 2 variants' })
+  const finish = side.getByRole('button', { name: 'Apply light · 2 variants' })
   const kept = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/relight/keep'))
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   await finish.click()
@@ -230,12 +230,12 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   const id = await picked(page, 'a lamp')
   const side = panel(page)
   await side.getByRole('combobox', { name: 'Edit model' }).click()
-  await expect(page.getByRole('option')).toHaveText(['fake-edit', 'iclight_sd15_fbc', 'iclight_sd15_fc'])
+  await expect(page.getByRole('option')).toHaveText(['fake-edit', 'IC-Light FBC iclight_sd15_fbc', 'IC-Light FC iclight_sd15_fc'])
   await page.getByRole('option', { name: 'iclight_sd15_fc' }).click()
   await side.getByRole('button', { name: 'Cool' }).click()
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
-  await side.getByRole('button', { name: 'Redraw with the edit model · 1 variant' }).click()
+  await side.getByRole('button', { name: 'Apply light · 1 variant' }).click()
   expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/^[a-z ,]*blue light coming from [a-z ,]+$/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1 })
   const job = (await (await answered).json()).job.id as string
   await settled(request)
@@ -260,7 +260,7 @@ test('Relight: IC-Light lit by a background picked from the tray', async ({ page
   await side.getByRole('combobox', { name: 'Edit model' }).click()
   await page.getByRole('option', { name: 'iclight_sd15_fbc' }).click()
   const backgrounds = side.getByRole('group', { name: 'Background' })
-  const finish = side.getByRole('button', { name: /^Redraw with the edit model/ })
+  const finish = side.getByRole('button', { name: /^Apply light/ })
   await expect(finish).toBeDisabled()
   const pictures = backgrounds.getByRole('button')
   const count = await pictures.count()

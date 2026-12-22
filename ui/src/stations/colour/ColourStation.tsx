@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { KitStation } from '@/components/KitInstall'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
@@ -126,7 +127,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
         )}
         {working && <span role="status" className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t('A model colours a black-and-white photo, guessing the colours of skin, sky, leaves and more. It keeps the original light and shade.')}</p>
         {models.length > 1 && (
@@ -145,7 +146,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
           format={(value) => `${value}%`}
           onChange={(value) => change({ strength: value / 100 })}
         />
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

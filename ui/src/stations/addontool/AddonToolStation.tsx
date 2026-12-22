@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
@@ -243,7 +244,7 @@ export function AddonToolStation() {
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
+      <ToolPanel className="gap-3 overflow-y-auto p-3.5">
         <p className="text-2xs leading-snug text-muted-foreground">
           {tool.description ? t('{0} From the add-on “{1}”.', tool.description, tool.addon) : t('From the add-on “{0}”.', tool.addon)}
         </p>
@@ -292,7 +293,7 @@ export function AddonToolStation() {
           {needsSpot && <p className="text-2xs text-muted-foreground">{t('Paint over the spot first.')}</p>}
           {tool.model && <p className="text-2xs text-muted-foreground">{t('It runs the model: the engine must be running.')}</p>}
         </div>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

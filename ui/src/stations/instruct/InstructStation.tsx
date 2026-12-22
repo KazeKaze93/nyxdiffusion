@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { LABEL, THUMB, VariantStrip } from '@/components/VariantStrip'
 import { api } from '@/api'
-import { KitInstall } from '@/components/KitInstall'
+import { EditModel } from '@/components/EditModel'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Field, Select, TEXTAREA } from '@/components/ui/controls'
+import { Field, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -24,9 +25,6 @@ function typing(target: EventTarget | null) {
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')
 }
 
-/** A model's name without its folder and kind: "flux-2-klein-4b". */
-const plain = (name: string) => name.split(/[\\/]/).pop()!.replace(/\.(safetensors|gguf|ckpt|pt)$/i, '')
-
 /** The Change tool of the Fix station: the picture changed as words say, as to a person ("make
  * it night"), by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext) that reads the picture and draws it anew. A few
  * variants; the one kept takes the place of the picture in the tray, as Redraw's does. */
@@ -38,8 +36,19 @@ export function InstructStation() {
   const tray = useStore((state) => state.tray)
   const source = picture ? picture.final || picture.id : null
   const models = limits?.models ?? []
-  // What one may ask for, as examples under the field.
-  const examples = [t('make it night, with the street lamps on'), t('turn her head to the left'), t('give him a red coat'), t('make it a watercolour painting')]
+  // What one may ask for: each puts a line in the field, to be changed to what is wanted.
+  const examples: [string, string][] = [
+    [t('Lighting'), t('make it night, with the street lamps on')],
+    [t('Background'), t('put the background on a beach at sunset')],
+    [t('Clothes'), t('change the clothes to a red coat')],
+    [t('Material'), t('make the floor polished marble')],
+    [t('Style'), t('make it a watercolour painting')],
+  ]
+  const field = useRef<HTMLDivElement>(null)
+  const insert = (line: string) => {
+    setWords((now) => (now.trim() ? `${now.trimEnd()}\n${line}` : line))
+    field.current?.querySelector('textarea')?.focus()
+  }
 
   const [words, setWords] = useState('')
   const [model, setModel] = useState('')
@@ -57,6 +66,8 @@ export function InstructStation() {
   const [views, setViews] = useState<{ key: string; label: string; words: string }[]>([])
   const [sheetJob, setSheetJob] = useState<string | null>(null)
   const [laying, setLaying] = useState(false)
+  // What is made: the picture changed by words, or the character from each side.
+  const [mode, setMode] = useState<'change' | 'sheet'>('change')
   useEffect(() => {
     api.characterViews().then((answer) => setViews(answer.views)).catch(() => setViews([]))
   }, [])
@@ -105,7 +116,9 @@ export function InstructStation() {
     }
   }
 
+  const sheet = mode === 'sheet' && views.length > 0
   const run = async () => {
+    if (sheet) return makeSheet()
     if (!ready) return
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
@@ -144,7 +157,7 @@ export function InstructStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, words, chosen, count, chosenOthers.join()])
+  }, [ready, words, chosen, count, chosenOthers.join(), sheet, running, views.length])
 
   const compare = useCompare(!!shown)
   // An edit model draws at a size of its own: the canvas takes that of what is shown.
@@ -160,28 +173,49 @@ export function InstructStation() {
         strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} />}>
         <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')} />
       </CanvasFrame>
-      <aside aria-label={t('Change')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
-        <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
-          <WordsField className={TEXTAREA}
-            aria-label={t('What to change')}
-            rows={4}
-            value={words}
-            spellCheck={false}
-            placeholder={t('e.g. {0}', t('make it night, with the street lamps on'))}
-            onChange={(text) => setWords(text)}
+      <ToolPanel aria-label={t('Change')} className="gap-3 overflow-y-auto p-3.5">
+        {views.length > 0 && (
+          <ToggleGroup
+            label={t('What is made')}
+            value={mode}
+            onValueChange={setMode}
+            columns={2}
+            items={[
+              { value: 'change', label: t('Change the picture') },
+              { value: 'sheet', label: t('Character sheet'), hint: t('The same character from each side, one variant per side, laid out side by side as one picture') },
+            ]}
           />
-        </Field>
-        <div className="flex flex-wrap gap-1">
-          {examples.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => setWords(example)}
-              className="rounded-full border border-input px-2 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              {example}</button>
-          ))}
-        </div>
+        )}
+        {sheet ? (
+          <p className="text-xs leading-snug text-muted-foreground">
+            {t('The character is drawn from each side, a variant for each: {0}. Then the views are laid out as one picture.', views.map((view) => view.label).join(', '))}
+          </p>
+        ) : (
+          <div ref={field} className="flex flex-col gap-1.5">
+            <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
+              <WordsField className={TEXTAREA}
+                aria-label={t('What to change')}
+                rows={4}
+                value={words}
+                spellCheck={false}
+                placeholder={t('What should be different')}
+                onChange={(text) => setWords(text)}
+              />
+            </Field>
+            <div role="group" aria-label={t('Examples')} className="flex flex-wrap gap-1">
+              {examples.map(([name, line]) => (
+                <button
+                  key={name}
+                  type="button"
+                  title={line}
+                  onClick={() => insert(line)}
+                  className="rounded-full border border-input px-2 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
+                  {name}</button>
+              ))}
+            </div>
+          </div>
+        )}
         {most > 0 && besides.length > 0 && models.length > 0 && (
           <Field
             label={t('Other pictures')}
@@ -209,15 +243,7 @@ export function InstructStation() {
             </div>
           </Field>
         )}
-        {models.length > 1 ? (
-          <Field label={t('Edit model')}>
-            <Select label={t('Edit model')} value={chosen} onValueChange={setModel} options={models} renderOption={plain} />
-          </Field>
-        ) : models.length === 1 ? (
-          <p className="text-2xs text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
-        ) : (
-          <KitInstall id="edit" />
-        )}
+        <EditModel models={models} value={chosen} onChange={setModel} />
         <p className="text-2xs leading-snug text-muted-foreground">
           {t('The model redraws the whole picture at about a million pixels. Areas you didn\'t ask to change should stay the same, but small details may shift.')}
         </p>
@@ -233,26 +259,26 @@ export function InstructStation() {
                 {t('Cancel')}</button>
             </div>
           )}
-          <div className="flex flex-col gap-1.5">
-            <VariantsField className="justify-between" value={count} onChange={setCount} />
-            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-              {t('Change · {0} {0|variant|variants}', count)}
-            </Button>
-          </div>
-          {!words.trim() && models.length > 0 && <p className="text-2xs text-muted-foreground">{t('Write what to change.')}</p>}
-          {views.length > 0 && models.length > 0 && (
-            <Button variant="outline" className="h-9 w-full shrink-0" onClick={() => void makeSheet()} disabled={!source || !chosen || running}
-              title={t('The same character from each side, one variant per side, laid out side by side as one picture')}>
+          {sheet ? (
+            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void makeSheet()} disabled={!source || !chosen || running} title="Ctrl+Enter">
               {t('Character sheet · {0} views', views.length)}
             </Button>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <VariantsField className="justify-between" value={count} onChange={setCount} />
+              <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+                {t('Change · {0} {0|variant|variants}', count)}
+              </Button>
+            </div>
           )}
+          {!sheet && !words.trim() && models.length > 0 && <p className="text-2xs text-muted-foreground">{t('Write what to change.')}</p>}
           {sheetDone && (
             <Button className="h-9 w-full shrink-0" onClick={() => void laySheet()} disabled={laying}>
               {laying ? t('Laying out…') : t('Lay the views out as one sheet')}
             </Button>
           )}
         </div>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

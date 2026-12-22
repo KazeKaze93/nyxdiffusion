@@ -1,6 +1,7 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { api } from '@/api'
 import { SectionHead } from '@/components/ui/controls'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
@@ -745,7 +746,7 @@ function Adjusting({ picture }: { picture: Picture }) {
         )}
         {working && <span role="status" className="absolute right-2 top-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[360px] shrink-0 flex-col gap-2 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-2 overflow-y-auto px-3.5 py-3">
         <LookRow />
         {lettered && <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">{LETTERED}</p>}
         {SECTIONS.map((section) => (
@@ -753,7 +754,7 @@ function Adjusting({ picture }: { picture: Picture }) {
         ))}
         <AddonsBox />
         <Parts size={size} />
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

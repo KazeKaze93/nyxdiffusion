@@ -56,6 +56,8 @@ interface AdjustState {
   toggleSection: (id: string) => void
   channel: Channel
   setChannel: (channel: Channel) => void
+  /** The curve drawn as a square over the panel's width. */
+  largeCurve: boolean
   hslField: HslField
   setHslField: (field: HslField) => void
   /** A colour range found by the colour picker, shown for a moment. */
@@ -148,6 +150,7 @@ export const useAdjust = create<AdjustState>((set, get) => ({
     set({ sections })
   },
   channel: 'all',
+  largeCurve: false,
   setChannel: (channel) => set({ channel }),
   hslField: 'hue',
   setHslField: (hslField) => set({ hslField }),

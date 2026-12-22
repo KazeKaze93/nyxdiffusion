@@ -233,6 +233,8 @@ REPAINT = {"strength": 0.75, "count": 1}
 # Soft edges in Repaint: how wide the edge over which the repaint fades into the picture is,
 # in pixels; without soft edges it is the host's usual 8.
 SOFT_EDGE = 24
+# The widest soft edge the page may ask for.
+MOST_EDGE = 64
 REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 64)}
 # Taking a thing away: the spot filled from around it, then a light pass over it (0: the fill
 # alone, one picture, no model).
@@ -374,7 +376,7 @@ class Works(object):
         self.host = host
         self.folder = folder or DATA_DIR
         styles = styles or STYLES_DIR
-        # Add-ons: folders of data (packs, LUTs, fonts, looks, recipes) switched on (addons.py).
+        # Add-ons: folders of data (packs, LUTs, fonts, presets, recipes) switched on (addons.py).
         # The add-ons are the app's server's (addon_store.rs): it tells this engine when they
         # change (answer_worker_addons_changed) and asks why one could not be loaded.
         self.addons = Addons(os.path.join(self.folder, "addons"), clean=jobs_module.SERVER is None)
@@ -2428,7 +2430,7 @@ class Works(object):
             # The look goes into Adjust's Looks; it is not put on anything by itself.
             name = self.looks.take_in(recipe.get("name") or "Recipe", recipe["look"])
             if name:
-                notes.append("Its look is in Adjust’s Looks: %s." % name)
+                notes.append("Its preset is in Adjust’s presets: %s." % name)
                 notes.extend(self._missing_luts(recipe["look"]))
         finish = None
         if "finish" in recipe:
@@ -3830,6 +3832,7 @@ class Works(object):
                    # Soft edges: the repaint fades into the picture over a wide edge (the host's
                    # soft inpainting, ComfyUI's Differential Diffusion). Off unless asked for.
                    "soft": body.get("soft") is True,
+                   "blur": number("blur", SOFT_EDGE, 4, MOST_EDGE, whole=True),
                    # An inpainting ControlNet followed too (host.inpaint_controlnet()): the spot
                    # is drawn to fit what is around it. Off unless asked for.
                    "inpaint": body.get("inpaint") is True}
@@ -3908,7 +3911,7 @@ class Works(object):
             if region >= 0:
                 how["region"] = region
             if request.get("soft"):
-                how.update(soft=True, blur=SOFT_EDGE)
+                how.update(soft=True, blur=request.get("blur") or SOFT_EDGE)
             if took:
                 how["padding"] = fill.context_padding(mask)
             if request.get("inpaint"):
@@ -4746,7 +4749,7 @@ class Works(object):
         notes = []
         for step in stack["steps"]:
             if step["op"] == "lut" and step["lut"] and self.luts.find(step["lut"]) is None:
-                notes.append("Its look uses the missing LUT “%s”. Import its .cube file under Colour."
+                notes.append("Its preset uses the missing LUT “%s”. Import its .cube file under Colour."
                              % (step["name"] or step["lut"]))
         return notes
 
@@ -4792,7 +4795,7 @@ class Works(object):
             return 404, {"error": "There is no such LUT."}
         for look in self.looks.list():
             if any(step["op"] == "lut" and step["lut"] == lut_id for step in look["stack"]["steps"]):
-                return 400, {"error": "The look “%s” uses this LUT: change or delete the look first." % look["name"]}
+                return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % look["name"]}
         try:
             entry = self.luts.delete(lut_id)
         except luts.Refused as error:
@@ -4812,7 +4815,7 @@ class Works(object):
         """(a refusal or None, the name, the checked stack without brush parts) of a look to put
         on many pictures: a brush was painted on one picture."""
         if not isinstance(look, dict):
-            return (400, {"error": "Choose a look first."}), "", {}
+            return (400, {"error": "Choose a preset first."}), "", {}
         try:
             name = adjust.Looks.name(look.get("name"))
             stack = adjust.without_brushes(adjust.clean_stack(look.get("stack")))
@@ -4835,10 +4838,10 @@ class Works(object):
         refused, name, stack = self._look_to_put(body.get("look"))
         if refused:
             return refused
-        refused, sheet, ids, skipped = self._take_folder(body, "A look can be applied to a folder only on the computer running the engine.")
+        refused, sheet, ids, skipped = self._take_folder(body, "A preset can be applied to a folder only on the computer running the engine.")
         if refused:
             return refused
-        label = "Putting the look %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
+        label = "Putting the preset %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
         job = self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": [[picture, picture] for picture in ids],
                                            "label": label}, len(ids))
         return 200, {"job": job, "sheet": sheet, "pictures": len(ids), "skipped": skipped}
@@ -4854,7 +4857,7 @@ class Works(object):
                     for record in self.library.tray() if not record["params"].get("page")]
         if not pictures:
             return 400, {"error": "There are no pictures in the tray."}
-        label = "Putting the look %s on %d picture%s" % (name, len(pictures), "" if len(pictures) == 1 else "s")
+        label = "Putting the preset %s on %d picture%s" % (name, len(pictures), "" if len(pictures) == 1 else "s")
         return 200, {"job": self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": pictures, "label": label},
                                               len(pictures))}
 

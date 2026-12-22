@@ -758,7 +758,7 @@ pub fn clean_stack(given: Option<&Value>) -> Checked<Value> {
         None => {}
         Some(Value::Number(n)) if n.is_i64() || n.is_u64() => {
             if n.as_i64().is_none_or(|v| v > VERSION) {
-                return refuse("This look was made by a newer NyxDiffusion.");
+                return refuse("This preset was made by a newer NyxDiffusion.");
             }
         }
         Some(_) => return refuse("The changes could not be read."),
@@ -852,7 +852,7 @@ mod tests {
         let clean = clean_stack(Some(&json!({"steps": [{"op": "grain", "size": 1.005}, {"op": "levels", "channels": {"r": {"gamma": 2.675}}}]}))).unwrap();
         assert_eq!(clean["steps"][0], json!({"amount": 0, "size": 1.0, "colour": 0, "op": "grain", "on": true}));
         assert_eq!(clean["steps"][1]["channels"]["r"]["gamma"], json!(2.67));
-        assert_eq!(clean_stack(Some(&json!({"v": 2}))), Err(Refused("This look was made by a newer NyxDiffusion.".into())));
+        assert_eq!(clean_stack(Some(&json!({"v": 2}))), Err(Refused("This preset was made by a newer NyxDiffusion.".into())));
         assert_eq!(clean_stack(Some(&json!({"steps": [{"op": null}]}))), Err(Refused("Adjust has no step called \"None\".".into())));
         assert_eq!(clean_stack(Some(&json!({"steps": [{"op": "clarity", "amount": 101}]}))), Err(Refused("Clarity is \u{2212}100 to 100.".into())));
     }

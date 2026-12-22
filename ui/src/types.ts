@@ -1072,6 +1072,8 @@ export interface Stroke {
   points: [number, number][]
   width: number
   colour?: string
+  /** Inpaint's eraser: takes away from the mask painted before it. */
+  erase?: boolean
 }
 
 // ------------------------------------------------------------------ Civitai (nyxdiffusion/civitai.py)
@@ -1319,7 +1321,7 @@ export interface TurboState {
   for?: { state: 'ready' | 'build' | 'building' | 'failed' | 'off'; why: string }
 }
 
-/** An add-on: a folder of data (packs, LUTs, fonts, looks, recipes), and code once trusted
+/** An add-on: a folder of data (packs, LUTs, fonts, presets, recipes), and code once trusted
  * (sampling options, steps of Adjust). */
 export interface Addon {
   id: string

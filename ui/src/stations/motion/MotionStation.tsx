@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
@@ -8,6 +9,7 @@ import { usePictureSize } from '@/lib/pictureSize'
 import { crisp } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { PlayerBar } from '@/components/Player'
 import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -321,26 +323,28 @@ function Filming({ picture }: { picture: Picture }) {
       setKeeping(false)
     }
   }
+  const own = usePictureSize(source) ?? { width, height }
   const history = useHistory({ motion, strokes }, (next) => {
     setMotion(next.motion)
     setStrokes(next.strokes)
   }, { of: source })
   useToolBar({
     seed: String(picture.params.seed ?? ''),
-    size: size ? `${size.width} × ${size.height}` : sizeOf(picture),
+    size: own.width ? `${own.width} × ${own.height}` : sizeOf(picture),
     undo: history.undo,
     redo: history.redo,
     canUndo: history.canUndo && !keeping,
     canRedo: history.canRedo && !keeping,
     keep: () => void keep(),
     canKeep: !!film && !error && !keeping && !waiting,
-    keepHint: t('Keep this video. It appears in Video; the picture stays as it is.'),
+    keepLabel: t('Save as MP4'),
+    keepHint: t('Make the full-size video and put it into Video; the picture stays as it is.'),
     close: () => useStore.getState().closeFix(),
   })
 
   const byDepth = BY_DEPTH.includes(motion.move)
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const compare = useCompare(!!film, { modes: ['result'] })
-  const own = usePictureSize(source) ?? { width, height }
   const view = useCanvasView(own)
   const { scale, shown } = view
   const playing = film && !compare.held
@@ -348,6 +352,7 @@ function Filming({ picture }: { picture: Picture }) {
   const media = playing ? (
     <video
       key={film}
+      ref={setVideo}
       src={film}
       aria-label={t('Video from a still')}
       autoPlay
@@ -363,7 +368,7 @@ function Filming({ picture }: { picture: Picture }) {
   )
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <CanvasFrame view={view} size={own} compare={compare} hint={hint}>
+      <CanvasFrame view={view} size={own} compare={compare} hint={hint} strip={film ? <PlayerBar video={video} /> : undefined}>
         {scale > 0 && (
           <div className="relative shrink-0" style={view.style}>
             {media}
@@ -382,19 +387,19 @@ function Filming({ picture }: { picture: Picture }) {
             {keeping ? t('Making the full-size video…') : t('Making the preview…')}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Move')}</h3>
-          <ToggleGroup value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} className="flex-wrap" />
+          <ToggleGroup value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} columns={3} />
           <p className="text-2xs leading-snug text-muted-foreground">{MOVES.find((one) => one.value === motion.move)?.hint}</p>
         </section>
         {drawing && (
           <section aria-label={t('Paint')} className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold">{t('Paint')}</h3>
             {brushes.length > 1 && (
-              <ToggleGroup value={how} onValueChange={(chosen) => setBrush({ how: chosen })} items={brushes} className="flex-wrap" />
+              <ToggleGroup value={how} onValueChange={(chosen) => setBrush({ how: chosen })} items={brushes} columns={3} />
             )}
-            <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={(value) => `${value} %`}
+            <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={(value) => t('{0} px', Math.max(1, Math.round((value / 100) * Math.max(own.width, own.height))))}
               onChange={(value) => setBrush({ width: value })} />
             <div className="flex gap-1.5">
               <Button size="sm" variant="outline" disabled={used.length === 0}
@@ -430,24 +435,32 @@ function Filming({ picture }: { picture: Picture }) {
           onChange={(seconds) => setMotion({ seconds })} />
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Frames a second')}</h3>
-          <ToggleGroup value={String(motion.fps) as '24' | '30'} onValueChange={(fps) => setMotion({ fps: fps === '30' ? 30 : 24 })}
+          <ToggleGroup columns={2} value={String(motion.fps) as '24' | '30'} onValueChange={(fps) => setMotion({ fps: fps === '30' ? 30 : 24 })}
             items={[{ value: '24', label: '24' }, { value: '30', label: '30' }]} />
         </section>
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Video size')}</h3>
-          <ToggleGroup value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
+          <ToggleGroup columns={3} value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
             items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
+          {size && (
+            <dl data-video-facts className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs tabular-nums">
+              <dt className="text-muted-foreground">{t('Source')}</dt>
+              <dd>{t('{0} × {1}', own.width, own.height)}</dd>
+              <dt className="text-muted-foreground">{t('Video')}</dt>
+              <dd>{t('{0} × {1} · {2} fps · {3} s', size.width, size.height, motion.fps, motion.seconds)}</dd>
+            </dl>
+          )}
         </section>
         <section aria-label={t('Particles')} className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Particles')}</h3>
-          <ToggleGroup value={motion.overlay} onValueChange={(overlay) => setMotion({ overlay })} items={OVERLAYS} className="flex-wrap" />
+          <ToggleGroup value={motion.overlay} onValueChange={(overlay) => setMotion({ overlay })} items={OVERLAYS} columns={3} />
         </section>
         {motion.overlay !== 'none' && (
           <>
             <SliderField label={t('How many')} value={motion.amount} min={0} max={100} step={1} onChange={(amount) => setMotion({ amount })} />
             {byDepth && (
               <section className="flex flex-col gap-2">
-                <ToggleGroup value={motion.place} onValueChange={(place) => setMotion({ place })}
+                <ToggleGroup columns={2} value={motion.place} onValueChange={(place) => setMotion({ place })}
                   items={[{ value: 'front', label: t('In front'), hint: t('Over the whole picture') },
                     { value: 'behind', label: t('Behind'), hint: t('Hidden by what is nearer than the depth that stays still') }]} />
               </section>
@@ -456,7 +469,7 @@ function Filming({ picture }: { picture: Picture }) {
         )}
         <section aria-label={t('Light and water')} className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Light and water')}</h3>
-          <ToggleGroup value={motion.light} onValueChange={(light) => setMotion({ light })} items={LIGHTS} className="flex-wrap" />
+          <ToggleGroup value={motion.light} onValueChange={(light) => setMotion({ light })} items={LIGHTS} columns={3} />
           {lights && (
             <>
               <p className="text-2xs leading-snug text-muted-foreground">{LIGHTS.find((one) => one.value === motion.light)?.hint}</p>
@@ -466,7 +479,7 @@ function Filming({ picture }: { picture: Picture }) {
         </section>
         <section aria-label={t('A part that moves')} className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('A part that moves')}</h3>
-          <ToggleGroup value={motion.part} onValueChange={(part) => setMotion({ part })} items={PARTS} className="flex-wrap" />
+          <ToggleGroup value={motion.part} onValueChange={(part) => setMotion({ part })} items={PARTS} columns={3} />
           {moving && (
             <>
               <p className="text-2xs leading-snug text-muted-foreground">{PARTS.find((one) => one.value === motion.part)?.hint}</p>
@@ -482,12 +495,12 @@ function Filming({ picture }: { picture: Picture }) {
           }} />
         {error && !unmade && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <p className="text-2xs leading-snug text-muted-foreground">
-          {t('The video loops: its last frame leads into its first. The preview is smaller and slower; Keep saves a full-size MP4.')}</p>
+          {t('The video loops: its last frame leads into its first. The preview is smaller and slower; Save as MP4 makes the full size.')}</p>
         {byDepth && (
           <p className="text-2xs leading-snug text-muted-foreground">
             {t('The depth is worked out once by the depth reader and kept; what a near part uncovers is filled from what lies around it.')}</p>
         )}
-      </aside>
+      </ToolPanel>
     </div>
   )
 }
