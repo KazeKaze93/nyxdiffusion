@@ -1,12 +1,13 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-import { choose, goTo, notice, open } from './helpers'
+import { choose, current, goTo, open } from './helpers'
 
 // The Merge station (critique 2026-12-22, items 1–7): three tabs, the shares as a bar, results on
 // one seed beside the form, and what the file will be before it is written. The fake engine cannot
 // merge: it is made to say it can, and the recipe is taken off a request once it has been read.
 
 interface Sent {
+  prompt: string
   model: string
   seed: number
   count: number
@@ -38,7 +39,11 @@ async function merging(page: Page, about: Record<string, unknown> = {}) {
     return route.fulfill({ status: 400, json: { error: 'Stopped here by the test.' } })
   })
   await open(page)
+  // Each comparison is one picture of each, however many Generate makes.
+  await goTo(page, 'Generate')
+  await page.locator('aside input[type=number]').first().fill('3')
   await goTo(page, 'Merge')
+  await page.getByRole('region', { name: 'Comparison on one seed' }).getByLabel('Prompt').fill('a quiet harbour')
   return { sent, saved }
 }
 const names = async (page: Page) => ((await (await page.request.get('/nyxdiffusion/options')).json()) as { models: string[] }).models
@@ -52,7 +57,7 @@ test('a merge: its shares, its results on one seed, the file it will be, and its
   await pickModel(page, 'A', a)
   await pickModel(page, 'B', b)
   const form = page.getByRole('region', { name: 'Checkpoint merge' })
-  await form.getByRole('slider', { name: 'Share of B' }).press('ArrowRight')
+  await form.getByRole('slider', { name: 'Share of B', exact: true }).press('ArrowRight')
   await expect(form).toContainText('49%')
   await expect(form).toContainText('51%')
 
@@ -63,6 +68,8 @@ test('a merge: its shares, its results on one seed, the file it will be, and its
   await expect(row.locator('img')).toHaveCount(3)
   expect(sent.map((one) => [one.model, one.merge?.ratio, one.count])).toEqual([[a, undefined, 1], [a, 0.51, 1], [b, undefined, 1]])
   expect(sent[0].seed).toBeGreaterThanOrEqual(0)
+  // The prompt is Generate's own.
+  expect(sent.map((one) => one.prompt)).toEqual(['a quiet harbour', 'a quiet harbour', 'a quiet harbour'])
   expect(new Set(sent.map((one) => one.seed)).size).toBe(1)
   // Still on the station; a picture opens large, with the others of its row beside it.
   await row.getByRole('button', { name: 'Open Merge' }).click()
@@ -88,7 +95,7 @@ test('a merge: its shares, its results on one seed, the file it will be, and its
   await form.getByLabel("The new checkpoint's name").fill('mine')
   await expect(form.getByRole('note')).toHaveCount(0)
   await form.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(notice(page)).toContainText('Stopped here by the test.')
+  await expect(page.getByRole('alert')).toContainText('Stopped here by the test.')
   expect(saved[0]).toMatchObject({ name: 'mine', merge: { a, b } })
 
   // The difference is written with the names of the checkpoints.
@@ -153,12 +160,13 @@ test('one checkpoint only: said, with the way to the Catalog; baking works', asy
     return route.fulfill({ json: { ...answer, models: [a], merge: { can: true, ranks: [4, 256], rank: 32, loraWeights: [-2, 2], mostLoras: 8, folder: 'NyxDiffusion' } } })
   })
   await page.route('**/nyxdiffusion/civitai/search?*', (route: Route) => route.fulfill({ json: { items: [], next: null } }))
+  // The page opens where it was.
   await open(page)
-  await goTo(page, 'Merge')
+  await expect(current(page)).toHaveText('Merge')
   await expect(page.getByText('Only one checkpoint is here: two are needed.')).toBeVisible()
   await page.getByRole('tab', { name: 'Bake LoRA' }).click()
   await expect(page.getByRole('combobox', { name: 'Checkpoint', exact: true })).toBeVisible()
   await page.getByRole('tab', { name: 'Checkpoint merge' }).click()
   await page.getByRole('button', { name: 'Open the Catalog' }).click()
-  await expect(page.locator('nav[aria-label="Stations"] [aria-current]')).toHaveText('Catalog')
+  await expect(current(page)).toHaveText('Catalog')
 })

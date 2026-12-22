@@ -4,12 +4,13 @@ import { create } from 'zustand'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
+import { Field, Input, Select, SliderField, Switch, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { shortSize } from '@/lib/civitai'
 import { entryOfCheckpoint, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { MergeAbout, MergeRecipe } from '@/types'
+import { WordsField } from '@/components/WordsField'
 import { t } from '@/lib/i18n'
 
 /* The Merge station (nyxdiffusion/merging.py): checkpoints mixed into one by a share for the whole
@@ -491,6 +492,8 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
   const trials = useMerge((state) => state.trials)
   const sheets = useStore((state) => state.sheets)
   const jobs = useStore((state) => state.jobs)
+  const prompt = useStore((state) => state.request?.prompt ?? '')
+  const styles = useStore((state) => state.request?.cards.length ?? 0)
   const rows = trials.filter((one) => one.tab === tab)
   return (
     <section aria-label={t('Comparison on one seed')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -498,6 +501,13 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
         {children}
         <span className="text-xs text-muted-foreground">{t('With the prompt and settings of Generate; nothing is saved.')}</span>
       </div>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-muted-foreground">
+          {t('Prompt')}
+          {styles > 0 && ` · ${t('and {0} {0|style|styles} chosen in Generate', styles)}`}
+        </span>
+        <WordsField rows={2} className={TEXTAREA} value={prompt} placeholder={t('What the comparison pictures show, e.g. {0}', '1girl, city street')} onChange={(text) => useStore.getState().setRequest({ prompt: text })} />
+      </label>
       {rows.length === 0 && <p className="m-auto max-w-sm text-center text-sm text-muted-foreground">{t('The results stand here side by side, on one seed.')}</p>}
       {rows.map((row) => {
         const ids = row.items.map((item) => sheets.find((sheet) => sheet.id === item.sheet)?.pictures[0]?.id)

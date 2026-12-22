@@ -5098,6 +5098,8 @@
   "With the prompt and settings of Generate; nothing is saved.": "С промптом и настройками генерации; файл не сохраняется.",
   "by {0}": "автор: {0}",
   "Not checked yet": "Проверки ещё не было",
-  "Newer versions of your models will be listed here.": "Здесь появятся новые версии ваших моделей."
+  "Newer versions of your models will be listed here.": "Здесь появятся новые версии ваших моделей.",
+  "What the comparison pictures show, e.g. {0}": "Что на картинках сравнения, например {0}",
+  "and {0} {0|style|styles} chosen in Generate": "и {0} {0|стиль|стиля|стилей} из «Генерации»"
  }
 }
