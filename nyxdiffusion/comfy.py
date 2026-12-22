@@ -1024,6 +1024,7 @@ class ComfyHost(Host):
         self._patch = None          # type: Any  # (name, control patch) of the one used last
         self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
         self._part = 0.0            # how far the picture being made has got
+        self._steps = (0, 0)        # the step it is on, of how many
         self._video = None          # type: Any  # (name, model, clip, vae, audio vae) of the video model used last
         self._sound = None          # type: Any  # (name, model, clip, vae) of the audio model used last
         self._mesh = None           # type: Any  # (name, model, image encoder, vae) of the 3D model used last
@@ -1767,6 +1768,11 @@ class ComfyHost(Host):
 
     def progress(self):
         return self._part
+
+    def steps(self):
+        # Only while they say the same as progress(): work of another kind counts no steps here.
+        step, total = self._steps
+        return (step, total) if total and abs(self._part - step / float(total)) < 1e-6 else (0, 0)
 
     def interrupt(self):
         try:
@@ -3737,6 +3743,7 @@ class ComfyHost(Host):
 
         def callback(step, x0, x, total_steps):
             self._part = min(1.0, (step + 1) / float(max(1, total_steps)))
+            self._steps = (step + 1, total_steps)
             shown(step, x0, x, total_steps)
 
         self._part = 0.0

@@ -356,7 +356,7 @@ function MatrixBlock({
     <section className="flex flex-col">
       <header className="flex h-7 shrink-0 items-center gap-3" title={first ? String(first.params.prompt ?? '') : undefined}>
         <span className="shrink-0 text-[13px] font-semibold tabular-nums">
-          {first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'now'}
+          {first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('now')}
         </span>
         <h2 className="shrink-0 text-[13px]">{axes}</h2>
         <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">

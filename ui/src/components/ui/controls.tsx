@@ -427,11 +427,11 @@ export function TileSizes<Size extends string>({
             title={title(size)}
             onClick={() => onChange(size)}
             className={cn(
-              'flex size-6 items-center justify-center rounded-[5px] text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              'flex h-6 min-w-6 items-center justify-center rounded-[5px] px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
               value === size ? 'bg-raised font-semibold text-foreground shadow-elevation-1' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {size}
+            {size === 'Auto' ? t('Auto') : size}
           </button>
         ))}
       </span>

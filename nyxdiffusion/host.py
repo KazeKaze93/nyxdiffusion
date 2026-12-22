@@ -530,6 +530,11 @@ class Host(object):
         """How far the picture being made has got, 0 to 1."""
         return 0.0
 
+    def steps(self):
+        # type: () -> Tuple[int, int]
+        """The step the picture being made is on and how many there are; (0, 0) when not known."""
+        return (0, 0)
+
     def interrupt(self):
         # type: () -> None
         """Ask for the picture being made to be given up."""
