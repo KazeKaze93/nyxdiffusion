@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { goTo, open, tab } from './helpers'
 
 const CARD = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAQUlEQVR4nGM8YaPBQA3ARBVTGEYNGpqBzYIppLHlBDE6b/hY0MRFTKMGEQSjYUQYjIbRiA4jxtEKkiAYfLFGNYMAVq8FmcVXzlIAAAAASUVORK5CYII=',
@@ -14,7 +14,7 @@ test('the language: English at first, a translation of one’s own with English 
   await open(page)
   expect(await lang(page)).toBe('en')
   const nav = page.getByRole('navigation', { name: 'Stations' })
-  await expect(nav.getByRole('button', { name: 'Pick', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Compose', exact: true })).toBeVisible()
 
   // The language is chosen in Settings › Look, which Settings opens on.
   await goTo(page, 'Settings')
@@ -26,14 +26,15 @@ test('the language: English at first, a translation of one’s own with English 
 
   // The page is drawn anew in it: its texts where the file has them, English elsewhere.
   await page.waitForLoadState('load')
-  await expect(nav.getByRole('button', { name: 'Elekti', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Verki', exact: true })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Compare', exact: true })).toBeVisible()
   expect(await lang(page)).toBe('eo')
   await page.reload()
-  await expect(nav.getByRole('button', { name: 'Elekti', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Verki', exact: true })).toBeVisible()
 
   // A sentence the server says is in the language too, as it comes in.
-  await goTo(page, 'Compose')
+  await nav.getByRole('button', { name: 'Verki', exact: true }).click()
+  await tab(page, 'Styles').click()
   await page.getByRole('button', { name: /^Reference pictures/ }).click()
   await page.getByRole('button', { name: 'walker: press to put into the request' }).click()
   await page.getByRole('button', { name: 'Set the pose by hand' }).click()
@@ -45,6 +46,6 @@ test('the language: English at first, a translation of one’s own with English 
   await expect(menu.getByRole('radio', { name: /^Esperanto/ })).toHaveAttribute('aria-checked', 'true')
   await menu.getByRole('radio', { name: /^English/ }).click()
   await page.waitForLoadState('load')
-  await expect(nav.getByRole('button', { name: 'Pick', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Compose', exact: true })).toBeVisible()
   expect(await lang(page)).toBe('en')
 })

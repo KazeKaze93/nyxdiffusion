@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, notice, open, settled, sheets, station } from './helpers'
+import { current, goTo, notice, onResults, open, results, settled, sheets, station } from './helpers'
 
 // The smoke checklist (docs: "NyxDiffusion — смоук и e2e", section 3), from an empty library:
 // one path through every station, as a person new to NyxDiffusion would take it.
@@ -10,6 +10,8 @@ test('an empty library opens on Compose', async ({ page }) => {
   await open(page)
   await expect(current(page)).toHaveText('Compose')
   await expect(page.locator('footer')).toContainText('Tray0')
+  // One picture unless asked for more (remark 12).
+  await expect(page.locator('aside input[type=number]').last()).toHaveValue('1')
 })
 
 test('a request is put together from cards, cleared and brought back', async ({ page }) => {
@@ -40,7 +42,7 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   await page.locator('aside').getByLabel('Negative', { exact: true }).fill('blurry')
   await page.locator('aside input[type=number]').fill('4')
   await page.getByRole('button', { name: /^Make a sheet of 4$/ }).click()
-  await expect(current(page)).toHaveText('Pick')
+  await onResults(page)
   const tiles = page.getByRole('button', { name: /: press to pick$/ })
   await expect(tiles).toHaveCount(4, { timeout: 20_000 })
   await settled(request)
@@ -70,7 +72,7 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
 
 test('a picture in work goes to Fix and to Letter from its panel', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const thumb = page.locator('footer').getByRole('button', { name: /^Seed \d+, finished$/ }).first()
   await thumb.hover()
   for (const name of ['Fix', 'Letter', 'Remove from tray']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()
@@ -79,7 +81,7 @@ test('a picture in work goes to Fix and to Letter from its panel', async ({ page
   await expect(current(page)).toHaveText('Fix')
   await expect(page.locator('header').getByRole('button', { name: 'Keep', exact: true })).toBeVisible()
   await page.locator('header').getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(current(page)).toHaveText('Pick')
+  await onResults(page)
 
   await thumb.hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
@@ -105,12 +107,12 @@ test('a reload keeps the sheets and the tray, and starts the request empty', asy
   await goTo(page, 'Statistics')
   await page.reload()
   await expect(current(page)).toHaveText('Statistics')
-  await goTo(page, 'Pick')
+  await results(page)
   await expect(page.locator('[data-tile]')).toHaveCount(4)
   await expect(page.locator('footer')).toContainText('Tray2')
   await goTo(page, 'Compose')
   await expect(page.locator('aside ul button')).toHaveCount(0)
   await expect(page.locator('aside').getByLabel('Your own words')).toHaveValue('')
   await expect(page.locator('aside').getByLabel('Negative', { exact: true })).toHaveValue('blurry')
-  await expect(station(page, 'Pick')).toBeVisible()
+  await expect(station(page, 'Compose')).toBeVisible()
 })

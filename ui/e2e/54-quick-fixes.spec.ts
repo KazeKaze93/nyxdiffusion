@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, goTo, makeSheet, notice, open, settled, sheets } from './helpers'
+import { current, goTo, makeSheet, notice, open, results, settled, sheets } from './helpers'
 
 // Remarks from the walk-through of 2026-12-21: hints in empty fields, the large view, the regions
 // and guide chevrons, favourites, the LoRA block, the left list.
@@ -31,7 +31,7 @@ test('remark 22: a hint in an empty field is faint, never the colour of typed te
 test('remark 14: a click beside the picture closes the large view; on the picture or after a drag, not', async ({ page, request }) => {
   await makeSheet(request, 'two bells', 2)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   await page.locator('.tile-box').first().locator('[data-tile]').dblclick()
   const large = page.getByRole('dialog', { name: 'Picture, large' })
   await expect(large).toBeVisible()

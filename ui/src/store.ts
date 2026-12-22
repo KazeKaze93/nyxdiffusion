@@ -84,7 +84,7 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings' | AddonStation['key']
+  station: 'compose' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings' | AddonStation['key']
   /** The stations of the add-ons that are on and trusted, in the rail after the app's own. */
   addonStations: AddonStation[]
   /** Every station of every add-on installed, with why it cannot be opened (lib/addonStations.ts). */
@@ -250,6 +250,13 @@ name`. */
   /** Keep a comic page of Letter as a new picture; `page` says where it is saved, to open it again. */
   keepPage: (session: string, name: string, page?: { project: string; number: number }) => Promise<boolean>
   goTo: (station: State['station']) => void
+  /** What the middle of Compose shows: the styles to choose from, or the sheets made. */
+  middle: 'styles' | 'results'
+  setMiddle: (middle: State['middle']) => void
+  /** Compose with its results in the middle: where every way back from a picture leads. */
+  showResults: () => void
+  /** The sheet asked for here a moment ago: the results go to it once (remark 15). */
+  toSheet: string
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   toggleCard: (card: CardRef) => void
   start: () => Promise<void>
@@ -259,7 +266,7 @@ name`. */
   setFinish: (changes: Partial<FinishHow>) => void
   setLikeness: (value: number) => void
   makeSheet: () => Promise<void>
-  /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown on Pick. */
+  /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown in the results. */
   trySheet: (merge: MergeRecipe) => Promise<void>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
@@ -359,7 +366,6 @@ export const hiddenInUse = (state: State): string => {
   const { request, options } = state
   if (!request || !options) return ''
   const inUse: Record<string, boolean> = {
-    negative: !!request.negative.trim(),
     batch: !!options.batch?.can && (request.batch ?? 1) > 1,
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
@@ -391,7 +397,24 @@ let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxdiffusion.station'
-const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge', 'settings']
+const STATIONS: State['station'][] = ['compose', 'fix', 'letter', 'compare', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge', 'settings']
+/** What the middle of Compose shows, kept across reloads. */
+const MIDDLE_KEY = 'nyxdiffusion.middle'
+const keepMiddle = (middle: State['middle']) => {
+  try {
+    window.localStorage.setItem(MIDDLE_KEY, middle)
+  } catch {
+    // A browser that keeps nothing: it holds until the page is left.
+  }
+}
+const storedMiddle = (): State['middle'] | null => {
+  try {
+    const kept = window.localStorage.getItem(MIDDLE_KEY)
+    return kept === 'styles' || kept === 'results' ? kept : null
+  } catch {
+    return null
+  }
+}
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
@@ -404,22 +427,24 @@ const storedStation = (): { station: State['station'] | null; fixing: string | n
 
 /** The station to open on: the setup's own, when it has one that can be opened now; else the
  * one the page was left on, if it can be opened now. Fix and Letter open again only for the
- * picture they were open for, while it is still in work; Pick only when there is a sheet on
- * it; a station the setup hides, never. Otherwise Compose when there are no sheets (and it is
- * shown), Pick when there are. */
-const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<State, 'station' | 'fixing'> => {
+ * picture they were open for, while it is still in work; a station the setup hides, never.
+ * Otherwise Compose, with the results in its middle when there are sheets. A setup or a page
+ * from before Pick became a part of Compose may still say `pick`: Compose with its results. */
+const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<State, 'station' | 'fixing' | 'middle'> => {
   const stations = shown('stations', setup)
   // A station of an add-on opens again even before the add-ons are read: gone, it says so.
   const open = (id: string) => id === 'settings' || id.startsWith('station:') || stations.includes(id)
+  const usual = sheets.length ? 'results' : 'styles'
+  // Nothing made yet: the styles, whatever was shown last.
+  const middle = sheets.length ? (storedMiddle() ?? usual) : 'styles'
   const start = setup?.start
-  if (start && open(start) && start !== 'fix' && start !== 'letter' && (start !== 'pick' || sheets.length))
-    return { station: start as State['station'], fixing: null }
+  if (start === 'pick') return { station: 'compose', fixing: null, middle: usual }
+  if (start && open(start) && start !== 'fix' && start !== 'letter') return { station: start as State['station'], fixing: null, middle }
   const { station, fixing } = storedStation()
-  if (station && !open(station)) return { station: sheets.length || !open('compose') ? 'pick' : 'compose', fixing: null }
   if (station === 'fix' || station === 'letter') {
-    if (fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing }
-  } else if (station && (station !== 'pick' || sheets.length)) return { station, fixing: null }
-  return { station: sheets.length || !open('compose') ? 'pick' : 'compose', fixing: null }
+    if (open(station) && fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing, middle }
+  } else if (station && open(station)) return { station, fixing: null, middle }
+  return { station: 'compose', fixing: null, middle }
 }
 
 /** The stations the add-ons that are on and trusted bring, in the order of the list. */
@@ -731,6 +756,14 @@ export const useStore = create<State>((set, get) => {
     set({ error: '', jobs: [...get().jobs.filter((entry) => entry.id !== job.id), job] })
     watch()
   }
+  /** A sheet asked for on this page: the results go to it, and are shown at once unless the
+   * person works in another station (a picture asked for from the large view over it). */
+  const startedHere = (job: Job, show = true) => {
+    if (show) get().showResults()
+    else get().setMiddle('results')
+    set({ toSheet: job.sheet ?? '' })
+    started(job)
+  }
 
   return {
     options: null,
@@ -786,7 +819,17 @@ ${one.name}`, one])) } }))
     watchJobs: () => watch(),
     viewing: null,
     versions: {},
-    station: 'pick',
+    station: 'compose',
+    middle: 'styles',
+    toSheet: '',
+    setMiddle: (middle) => {
+      keepMiddle(middle)
+      set({ middle })
+    },
+    showResults: () => {
+      get().goTo('compose')
+      get().setMiddle('results')
+    },
     fixing: null,
     fixTool: 'anatomy',
     addonStations: [],
@@ -1047,7 +1090,10 @@ ${one.name}`, one])) } }))
       get().openFix(picture.id)
     },
 
-    closeFix: () => set({ station: 'pick' }),
+    closeFix: () => {
+      set({ station: 'compose' })
+      get().setMiddle('results')
+    },
 
     goTo: (station) => {
       if (station !== 'fix' && station !== 'letter') return set({ station, error: '', notice: '' })
@@ -1293,11 +1339,12 @@ ${one.name}`, one])) } }))
         const { recipe, request, finish, axes, notes } = await api.useRecipe(id)
         const now = get()
         set({
-          request: { ...(await withChips(request)), recipe: id },
+          // A recipe holds no reference images, and an old one may miss a list the page counts on.
+          request: { ...(await withChips({ ...request, negative: request.negative ?? '', cards: request.cards ?? [], refs: request.refs ?? [], controls: request.controls ?? [] })), recipe: id },
           finish: finish ?? now.finish,
           axisX: axes?.x ?? now.axisX,
           axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
-          station: 'pick',
+          station: 'compose',
           error: '',
           notice: [t('The forms are filled from the recipe “{0}”. Nothing is made until you ask.', recipe.name), ...notes].join(' '),
         })
@@ -1492,7 +1539,7 @@ ${one.name}`, one])) } }))
       const blocked = requestBlock(get())
       if (blocked) return set({ error: blocked, notice: '' })
       try {
-        started((await api.sheet(sendable(get(), request), get().early, get().turbo)).job)
+        startedHere((await api.sheet(sendable(get(), request), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
@@ -1505,8 +1552,7 @@ ${one.name}`, one])) } }))
       if (blocked) return set({ error: blocked, notice: '' })
       try {
         const sent: SheetRequest = { ...sendable(get(), request), model: merge.a, merge, mix: undefined, switch: undefined }
-        started((await api.sheet(sent, get().early, false)).job)
-        get().goTo('pick')
+        startedHere((await api.sheet(sent, get().early, false)).job)
       } catch (error) {
         fail(error)
       }
@@ -1516,7 +1562,7 @@ ${one.name}`, one])) } }))
       const { request, likeness, early, turbo } = get()
       if (!request) return
       try {
-        started((await api.like(id, likeness, request.count, early, turbo, request.batch ?? 1)).job)
+        startedHere((await api.like(id, likeness, request.count, early, turbo, request.batch ?? 1)).job, get().station === 'compose')
       } catch (error) {
         fail(error)
       }

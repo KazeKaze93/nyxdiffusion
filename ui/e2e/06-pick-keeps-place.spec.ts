@@ -1,41 +1,71 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open, settled } from './helpers'
+import { makeSheet, open, results, settled, sheets } from './helpers'
 
-// A sheet put above the ones on show must not move the tile under the pointer: "More like
-// this" on a tile of a sheet below asks for a new sheet, which stands at the top.
-test('More like this keeps the tile under the pointer where it was', async ({ page, request }) => {
+const list = (page: Page) => page.locator('main .scroll-thin').first()
+/** The newest sheet's heading is in the window of the list. */
+const newestInView = (page: Page) =>
+  expect
+    .poll(async () => {
+      const box = (await list(page).boundingBox())!
+      const top = (await list(page).locator('section > header').first().boundingBox())!
+      return top.y >= box.y - 1 && top.y < box.y + box.height
+    })
+    .toBe(true)
+
+// A sheet that came from elsewhere, put above the ones on show, must not move the tile under the
+// pointer.
+test('a sheet made elsewhere keeps the tile under the pointer where it was, and says it is above', async ({ page, request }) => {
   await makeSheet(request, 'a quiet harbour at dawn', 4)
+  const [first] = await sheets(request)
+  await request.post('/nyxdiffusion/mark', { data: { id: first.pictures[3].id, picked: true } })
   await open(page)
-  await goTo(page, 'Pick')
-  const list = page.locator('main .scroll-thin').first()
-  await list.evaluate((element) => (element.scrollTop = 0))
-
+  await results(page)
+  await list(page).evaluate((element) => (element.scrollTop = 0))
   const tile = page.getByRole('button', { name: /: press to pick$/ }).nth(1)
-  const label = await tile.getAttribute('aria-label')
+  const label = (await tile.getAttribute('aria-label'))!
   const box = (await tile.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  const seed = label!.split(':')[0]
-  await page.getByRole('button', { name: `${seed}: more like this` }).click()
 
-  // The new sheet stands above, and the tile has not moved.
-  await expect(page.getByText('More like one of the pictures').or(page.getByText(`Like ${seed.toLowerCase()}`))).toHaveCount(1, { timeout: 10_000 })
-  const after = (await page.getByRole('button', { name: label! }).boundingBox())!
-  expect(Math.abs(after.y - box.y)).toBeLessThan(2)
-  await settled(request)
-  const last = (await page.getByRole('button', { name: label! }).boundingBox())!
-  expect(Math.abs(last.y - box.y)).toBeLessThan(2)
-  // What is under the pointer is still that tile.
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
-  const under = (await page.evaluate(`document.elementFromPoint(${x}, ${y})?.closest('[aria-label]')?.getAttribute('aria-label') ?? ''`)) as string
-  expect(under.startsWith(seed)).toBe(true)
-
-  // The new sheet is ready and above the window: a note says so, and takes the list there.
+  // The page reads the library again when a job of its own ends: a picture finished, by the
+  // keyboard, so that the pointer stays where it is.
+  await makeSheet(request, 'made elsewhere', 2)
+  await page.getByRole('button', { name: /^Finish \d+$/ }).focus()
+  await page.keyboard.press('Enter')
   const note = page.getByRole('button', { name: 'New sheet above ↑' })
-  await expect(note).toBeVisible()
+  await expect(note).toBeVisible({ timeout: 20_000 })
+  const after = (await page.getByRole('button', { name: label }).boundingBox())!
+  expect(Math.abs(after.y - box.y)).toBeLessThan(2)
   await note.click()
   await expect(note).toBeHidden()
-  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeLessThan(10)
+  await expect.poll(() => list(page).evaluate((element) => element.scrollTop)).toBeLessThan(10)
 })
 
+// Remark 15: what was asked for here is what the person waits for.
+test('remark 15: More like this from far below goes to the new sheet at once', async ({ page, request }) => {
+  for (const words of ['one harbour', 'two harbours', 'three harbours']) await makeSheet(request, words, 6)
+  await open(page)
+  await results(page)
+  await page.locator('aside input[type=number]').last().fill('8')
+  await list(page).evaluate((element) => (element.scrollTop = element.scrollHeight))
+  const tile = page.locator('.tile-box').last()
+  await tile.hover()
+  await tile.getByRole('button', { name: /: more like this$/ }).click()
+  await newestInView(page)
+  await settled(request)
+  await expect(list(page).locator('section > header').first()).toContainText(/Like/i)
+  await newestInView(page)
+
+  // Scrolled away while it is made: said to be above once ready, not pulled back.
+  await page.locator('.tile-box').first().hover()
+  await page.locator('.tile-box').first().getByRole('button', { name: /: more like this$/ }).click()
+  await newestInView(page)
+  await page.waitForTimeout(600)
+  await list(page).evaluate((element) => (element.scrollTop = element.scrollHeight))
+  const left = await list(page).evaluate((element) => element.scrollTop)
+  expect(left).toBeGreaterThan(100)
+  const note = page.getByRole('button', { name: 'New sheet above ↑' })
+  await expect(note).toBeVisible({ timeout: 30_000 })
+  await note.click()
+  await newestInView(page)
+})

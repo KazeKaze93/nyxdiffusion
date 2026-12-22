@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import {
-  Archive, AudioLines, BarChart3, BookOpen, Box, Columns3, Download, Film, Images, Layers, Library, MessageSquare, Merge, Puzzle, Settings, Wand2,
+  Archive, AudioLines, BarChart3, BookOpen, Box, Columns3, Download, Film, Layers, Library, MessageSquare, Merge, Puzzle, Settings, Wand2,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
@@ -14,7 +14,6 @@ import { t } from '@/lib/i18n'
 /** Every station and place of the page: its name, a line of what it does, and its sign in the rail. */
 export const STATIONS: Record<StationId | 'settings', { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
   compose: { label: t('Compose'), hint: t('What to make: the request put together from cards'), icon: Layers },
-  pick: { label: t('Pick'), hint: t('Make a sheet and keep the best'), icon: Images },
   fix: { label: t('Fix'), hint: t('Anatomy, the text in the picture, any spot'), icon: Wand2 },
   compare: { label: t('Compare'), hint: t('A sheet with named axes: one seed, one thing changed at a time'), icon: Columns3 },
   letter: { label: t('Letter'), hint: t('Bubbles, captions, sound effects'), icon: MessageSquare },
@@ -66,7 +65,7 @@ export function Rail() {
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
   const allStations = useStore((state) => state.allStations)
   const pins = setup?.addonPins
-  const { goTo } = useStore.getState()
+  const { goTo, showResults } = useStore.getState()
   const low = useLow(FOLD_HEIGHT)
   const [kept, setKept] = useState(false)
 
@@ -89,8 +88,8 @@ export function Rail() {
         disabled={!open}
         aria-current={here ? 'page' : undefined}
         title={open ? hint : t('{0}. Pick a picture first.', hint)}
-        // A place of what is kept, pressed again, leads back to Pick.
-        onClick={() => goTo(here && side ? 'pick' : id)}
+        // A place of what is kept, pressed again, leads back to the results.
+        onClick={() => (here && side ? showResults() : goTo(id))}
         className={cn(ITEM, here ? HERE : AWAY, !open && 'cursor-not-allowed opacity-45 hover:bg-transparent')}
       >
         <Icon className="size-[18px] shrink-0" aria-hidden />

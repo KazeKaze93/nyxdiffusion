@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, goTo, open, zipOf } from './helpers'
+import { current, goTo, open, results, zipOf } from './helpers'
 
 // The folder of the stations of add-ons: every station listed, the pinned ones first, then the
 // others by name; a pin puts a station in the rail after the folder, as many as there is room
@@ -132,7 +132,7 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
   // Unpinned, all of them: no folder is left.
   for (const label of ['Atlas', 'Hues', 'Dots', 'Jars']) await list(page).getByRole('button', { name: `Unpin ${label} from the rail` }).click()
   await page.keyboard.press('Escape')
-  await goTo(page, 'Pick')
+  await results(page)
   await expect(folder(page)).toHaveCount(0)
   const { setup } = await (await request.get('/nyxdiffusion/setup')).json()
   expect(setup?.addonPins ?? []).toEqual([])

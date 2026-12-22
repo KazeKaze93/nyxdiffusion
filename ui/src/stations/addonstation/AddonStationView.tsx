@@ -66,7 +66,7 @@ function UnavailableCard() {
             <Puzzle className="size-4" aria-hidden />
             {t('Manage add-ons')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => useStore.getState().goTo('pick')}>
+          <Button size="sm" variant="ghost" onClick={() => useStore.getState().showResults()}>
             {t('Go to Pick')}
           </Button>
         </div>

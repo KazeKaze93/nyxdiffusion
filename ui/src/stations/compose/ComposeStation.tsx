@@ -4,8 +4,8 @@ import { Braces, ChevronDown, ChevronRight, ImageOff, ImagePlus, Loader2, MoreHo
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { TileSizes } from '@/components/ui/controls'
-import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
+import { TileSizes, ToggleGroup } from '@/components/ui/controls'
+import { ClearButton, FIELD, HiddenInUse, Labeled, RequestForm, ResultsBar, Sheets } from '@/components/Sheet'
 import { counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
@@ -707,7 +707,7 @@ const groupsOf = (cards: Card[]): Found['groups'] => {
 export function ComposeStation() {
   const request = useStore((state) => state.request)
   const loaded = useStore((state) => state.options?.model ?? '')
-  const { setRequest, toggleCard, makeSheet, goTo } = useStore.getState()
+  const { setRequest, toggleCard, makeSheet } = useStore.getState()
   const [packs, setPacks] = useState<Pack[] | null>(null)
   const [total, setTotal] = useState(0)
   const [source, setSource] = useState('')
@@ -735,6 +735,14 @@ export function ComposeStation() {
   // Where a click on a card puts it while there are regions (`Cards go to`).
   const target = useStore((state) => cardTargetOf(state))
   const blocked = useStore(requestBlock)
+  const middle = useStore((state) => state.middle)
+  const made = useStore((state) => state.sheets.reduce((sum, sheet) => sum + sheet.pictures.length, 0))
+  const { setMiddle } = useStore.getState()
+  // Where the grid of cards was left when the results (or an editor) took the middle.
+  const gridTop = useRef(0)
+  const placeGrid = useCallback((grid: HTMLDivElement | null) => {
+    if (grid) grid.scrollTop = gridTop.current
+  }, [])
   /** The checkpoint whose tile the shelf opens with selected (the line hint's link). */
   const [shelfSelect, setShelfSelect] = useState('')
   const [tiles, setTilesState] = useState<CardTiles>(storedCardTiles)
@@ -780,6 +788,7 @@ export function ComposeStation() {
     const asked = useStore.getState().shelfAsk
     if (!asked) return
     useStore.setState({ shelfAsk: null })
+    useStore.getState().setMiddle('styles')
     setSource(MODELS + asked.kind)
     setShelfSelect(asked.file)
   }, [])
@@ -989,7 +998,8 @@ export function ComposeStation() {
   const tipo = useStore((state) => !!state.options?.tipo?.length)
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
-  const ready = !!composed?.prompt.trim()
+  // The words or a card are enough: the prompt as it will be comes a moment later.
+  const ready = !!prompt.trim() || cards.length > 0 || !!composed?.prompt.trim()
   /** The place of each chosen card in the prompt, by pack and name. */
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
   const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
@@ -1103,6 +1113,8 @@ export function ComposeStation() {
             setSource(nextSource)
             setCategory(nextCategory)
             setShelfSelect('')
+            setMiddle('styles')
+            gridTop.current = 0
             // A kind of model chosen: the shelf takes the middle column.
             if (shelfKind(nextSource)) {
               setRegionsOpen(false)
@@ -1117,6 +1129,26 @@ export function ComposeStation() {
             {failed}
           </p>
         )}
+        {/* The middle: the styles to choose from, or what was made. An editor of a region or a guide
+            lies over either; a press on a tab closes it. */}
+        <div className="relative z-10 flex h-11 shrink-0 items-center gap-3 border-b px-4">
+          <ToggleGroup
+            label={t('What the middle shows')}
+            className="mr-auto shrink-0"
+            value={regionsOpen || guideView.mode !== 'none' ? 'editor' : middle}
+            onValueChange={(next) => {
+              if (next === 'editor') return
+              setRegionsOpen(false)
+              setGuideView({ mode: 'none' })
+              setMiddle(next)
+            }}
+            items={[
+              { value: 'styles', label: t('Styles'), hint: t('Styles, models, presets and reference images to choose from') },
+              { value: 'results', label: <>{t('Results')}{made > 0 && <span className="tabular-nums text-muted-foreground">{made}</span>}</>, hint: t('The pictures made, newest first') },
+            ]}
+          />
+          {middle === 'results' && !regionsOpen && guideView.mode === 'none' && <ResultsBar />}
+        </div>
         {regionsOpen ? (
           <RegionEditor onBack={closeRegions} />
         ) : guideView.mode === 'edit' ? (
@@ -1134,6 +1166,8 @@ export function ComposeStation() {
               onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
             }}
           />
+        ) : middle === 'results' ? (
+          <Sheets />
         ) : shelfKind(source) ? (
           <Shelf
             kind={shelfKind(source) as ModelKind}
@@ -1236,6 +1270,8 @@ export function ComposeStation() {
               </div>
             )}
             <div
+              ref={placeGrid}
+              onScroll={(event) => (gridTop.current = event.currentTarget.scrollTop)}
               className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2"
               onPointerLeave={() => point(null)}
               onKeyDown={(event) => {
@@ -1273,7 +1309,15 @@ export function ComposeStation() {
           </>
         )}
       </main>
-      <aside className="flex w-[360px] shrink-0 flex-col border-l bg-card">
+      <aside
+        className="flex w-[360px] shrink-0 flex-col border-l bg-card"
+        onKeyDown={(event) => {
+          // Ctrl+Enter anywhere in the request makes it, as the button does.
+          if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
+          event.preventDefault()
+          if (ready && !blocked) void makeSheet()
+        }}
+      >
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
           <div className="-my-1 flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{t('The request')}</span>
@@ -1561,6 +1605,7 @@ export function ComposeStation() {
             </button>
             {form && <RequestForm place="bottom-full right-0 mb-1" />}
           </div>
+          <HiddenInUse onOpen={() => setForm(true)} />
           <div className="flex items-center gap-2">
             <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               {t('Pictures')}<input
@@ -1578,11 +1623,8 @@ export function ComposeStation() {
             <Button
               className={cn('h-9 min-w-0 flex-1', DISABLED)}
               disabled={!ready || !!blocked}
-              onClick={() => {
-                void makeSheet()
-                goTo('pick')
-              }}
-              title={t('Makes the sheet and goes to Pick')}
+              onClick={() => void makeSheet()}
+              title={t('Ctrl+Enter in the words')}
             >
               {t('Make a sheet of')}{' '}{request.count}
             </Button>

@@ -12,14 +12,14 @@ export const SETUP_MARK = 'nyxdiffusion-setup'
 export const SETUP_VERSION = 1
 
 export type PlaceName = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel'
-export type StationId = 'compose' | 'pick' | 'fix' | 'compare' | 'letter' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
+export type StationId = 'compose' | 'fix' | 'compare' | 'letter' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
 export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face'
 
 /** The groups of the top bar: the path a picture goes through, the stations beside it, and the
  * views of what is kept, at the right. A station moves only inside its group. */
 export type Group = 'path' | 'beside' | 'side'
 export const STATION_GROUP: Record<StationId, Group> = {
-  compose: 'path', pick: 'path', fix: 'path',
+  compose: 'path', fix: 'path',
   compare: 'beside', letter: 'beside', video: 'beside', audio: 'beside', mesh: 'beside',
   library: 'side', recipes: 'side', stats: 'side', civitai: 'side', merge: 'side', addons: 'side',
 }
@@ -36,23 +36,22 @@ const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand']
 
 /** Every part of each place, in the usual order. */
 export const PARTS: Record<PlaceName, readonly string[]> = {
-  stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
+  stations: ['compose', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
   fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'colour', 'face', 'adjust', 'frame', 'motion', 'warp', 'pixel'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
-  request: ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling'],
+  request: ['model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling'],
 }
 /** The fields of the request form that stand in its grid of numbers and lists: those next to each
  * other in the order are drawn together, in one or two columns. */
 export const REQUEST_GRID: readonly string[] = ['width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch']
-/** The parts that are always shown. Pick is where every way back leads; Fix is where a picture's
+/** The parts that are always shown. Compose is where every way back leads; Fix is where a picture's
  * own buttons lead. */
-export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['pick', 'fix'], fixTools: [], request: ['words', 'model'], compose: ['cards'], fixPanel: ['tool'] }
+export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['compose', 'fix'], fixTools: [], request: ['model'], compose: ['cards'], fixPanel: ['tool'] }
 /** Whether a part keeps its place: the path's stations go in the order a picture goes through
- * them, and the words open the request form. */
+ * them. */
 export const pinned = (place: PlaceName, id: string) =>
   (place === 'stations' && STATION_GROUP[id as StationId] === 'path') ||
-  (place === 'request' && id === 'words') ||
   (place === 'compose' && id === 'cards') ||
   (place === 'fixPanel' && id === 'tool')
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, open, settled, sheets } from './helpers'
+import { open, results, settled, sheets } from './helpers'
 
 // ROADMAP 369: a 360° panorama looked round in from the large view. Only a panorama offers it;
 // dragging turns the view, the wheel comes closer, Esc closes it before the large view.
@@ -15,7 +15,7 @@ test('A panorama is looked round in; other pictures do not offer it', async ({ p
   }
   const [panorama, tile] = (await sheets(request)).slice(0, 2).map((sheet: { pictures: { id: string }[] }) => sheet.pictures[0].id)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
 
   const look = page.getByRole('button', { name: 'Look round in 360°' })
   const large = page.getByRole('dialog', { name: 'Picture, large' })

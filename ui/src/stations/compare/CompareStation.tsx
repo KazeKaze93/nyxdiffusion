@@ -625,7 +625,7 @@ export function CompareStation() {
             <span>{t('The request')}</span>
             <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
               {t('Cards')}</button>
-            <button type="button" className="hover:text-foreground hover:underline" onClick={() => goTo('pick')}>
+            <button type="button" className="hover:text-foreground hover:underline" onClick={() => useStore.getState().showResults()}>
               {t('Settings')}</button>
           </div>
           <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
