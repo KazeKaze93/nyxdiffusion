@@ -90,7 +90,7 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await goTo(page, 'Add-ons')
   await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'board.zip', mimeType: 'application/zip', buffer: zipOf(ADDON) })
   await expect(panel(page)).toContainText('2 stations')
-  await page.getByRole('button', { name: 'Trust and add' }).click()
+  await page.getByRole('button', { name: 'Trust and install' }).click()
   await expect(notice(page)).toContainText('Added “Board kit”')
 
   // In the folder of the stations of add-ons; pinned, it stands in the rail after the folder.

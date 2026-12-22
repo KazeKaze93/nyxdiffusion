@@ -12,16 +12,18 @@ export interface SoundSettings {
   on: boolean
   /** 0 to 1. */
   volume: number
+  /** The sounds left out while the rest play. */
+  off: Sound[]
 }
 
 const KEY = 'nyxdiffusion.sounds'
-export const USUAL: SoundSettings = { on: false, volume: 0.5 }
+export const USUAL: SoundSettings = { on: false, volume: 0.5, off: [] }
 
 export function soundSettings(): SoundSettings {
   try {
     const kept = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as Partial<SoundSettings> | null
     const volume = typeof kept?.volume === 'number' && Number.isFinite(kept.volume) ? Math.min(1, Math.max(0, kept.volume)) : USUAL.volume
-    return { on: kept?.on === true, volume }
+    return { on: kept?.on === true, volume, off: SOUNDS.filter((sound) => Array.isArray(kept?.off) && kept.off.includes(sound)) }
   } catch {
     return { ...USUAL }
   }
@@ -49,7 +51,7 @@ export function soundAddress(sound: Sound): string {
 /** Play a sound when sounds are on; `anyway` plays it to try it out while they are off. */
 export function play(sound: Sound, anyway = false) {
   const settings = current()
-  if ((!settings.on && !anyway) || settings.volume <= 0) return
+  if (((!settings.on || settings.off.includes(sound)) && !anyway) || settings.volume <= 0) return
   try {
     const audio = new Audio(soundAddress(sound))
     audio.volume = settings.volume

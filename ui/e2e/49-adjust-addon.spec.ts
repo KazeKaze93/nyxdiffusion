@@ -46,7 +46,7 @@ test('a step of Adjust from an add-on: trusted, set, previewed, kept, off: left 
   await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'poster.zip', mimeType: 'application/zip', buffer: zipOf(ADDON) })
   await expect(panel(page)).toContainText('1 step of Adjust')
   await expect(page.getByText(/runs its own code in the engine/).first()).toBeVisible()
-  await page.getByRole('button', { name: 'Trust and add' }).click()
+  await page.getByRole('button', { name: 'Trust and install' }).click()
   await expect(notice(page)).toContainText('Added “Poster kit”')
 
   await page.evaluate(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)

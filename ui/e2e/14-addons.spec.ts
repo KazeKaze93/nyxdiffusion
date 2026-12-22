@@ -23,8 +23,10 @@ test('an add-on: shown first, added, on Compose while on, gone when off and dele
   await expect(page.getByText(/cards\/run\.py/)).toBeVisible()
 
   await pick(page, 'quiet.zip', ADDON)
-  await expect(page.locator('aside')).toContainText('1 pack (1 style)')
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const check = page.getByRole('region', { name: 'Check before installing' })
+  await expect(check).toContainText('1 pack (1 style)')
+  await expect(check).not.toContainText('Tools')
+  await check.getByRole('button', { name: 'Install', exact: true }).click()
   await expect(notice(page)).toContainText('Added “Quiet places”')
   const card = page.getByRole('article', { name: 'Quiet places' })
   await expect(card.getByRole('switch')).toHaveAttribute('data-state', 'checked')
@@ -39,7 +41,52 @@ test('an add-on: shown first, added, on Compose while on, gone when off and dele
   await expect(packs(page).getByRole('button', { name: /^quiet-places\// })).toHaveCount(0)
 
   await goTo(page, 'Add-ons')
-  await card.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText('1 installed, 0 on')).toBeVisible()
+  await card.getByRole('button', { name: 'More for Quiet places' }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
   await card.getByRole('button', { name: 'Delete for good' }).click()
   await expect(page.getByText(/^No add-ons yet/)).toBeVisible()
+})
+
+test('an archive let go on the page is checked first; its tools stand apart from its resources; an update says so', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Add-ons')
+  await expect(page.getByRole('link', { name: 'How to make an add-on' })).toHaveAttribute('href', /docs\/ADDONS\.md$/)
+  const drop = async (files: Record<string, string>) => {
+    const bytes = [...zipOf(files)]
+    const data = await page.evaluateHandle(`(() => { const data = new DataTransfer(); data.items.add(new File([new Uint8Array(${JSON.stringify(bytes)})], 'kit.zip', { type: 'application/zip' })); return data })()`)
+    await page.getByRole('main').dispatchEvent('dragover', { dataTransfer: data })
+    await page.getByRole('main').dispatchEvent('drop', { dataTransfer: data })
+  }
+  const kit = (version: string) => ({
+    ...ADDON,
+    'nyxdiffusion-addon.json': JSON.stringify({ id: 'mixed-kit', name: 'Mixed kit', version, api: 1, permissions: ['code'] }),
+    'adjust/plain.json': JSON.stringify({ name: 'plain', label: 'Plain', code: 'plain.py', settings: { level: { default: 0, min: 0, max: 1 } } }),
+    'adjust/plain.py': 'def apply(image, settings, ctx):\n    return image\n',
+  })
+  await drop(kit('1.0'))
+  const check = page.getByRole('region', { name: 'Check before installing' })
+  await expect(check.locator('dt')).toHaveText(['Resources', 'Tools'])
+  await expect(check.locator('dd')).toHaveText(['1 pack (1 style)', '1 step of Adjust'])
+  await expect(check.getByRole('note')).toContainText('It runs its own code in the engine')
+  // Nothing of the drop is left over the page, and Cancel adds nothing.
+  await expect.poll(() => page.evaluate('document.body.innerText.includes("Drop")')).toBe(false)
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('article')).toHaveCount(0)
+
+  await drop(kit('1.0'))
+  await check.getByRole('button', { name: 'Trust and install' }).click()
+  const row = page.getByRole('article', { name: 'Mixed kit' })
+  await expect(row).toContainText('Runs its own code in the engine')
+  await drop(kit('1.1'))
+  await expect(check).toContainText('1.0 → 1.1')
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await row.getByRole('button', { name: 'More for Mixed kit' }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await row.getByRole('button', { name: 'Keep' }).click()
+  await expect(row).toBeVisible()
+  await row.getByRole('button', { name: 'More for Mixed kit' }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await row.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByRole('article')).toHaveCount(0)
 })
