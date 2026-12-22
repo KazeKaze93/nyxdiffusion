@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Download, RefreshCw, SquareDashed } from 'lucide-react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { Download, RefreshCw, SquareDashed, ZoomIn } from 'lucide-react'
 
 import { CardMark, useCardMarks } from '@/components/CardMark'
 import { active } from '@/components/Shell'
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useStore, type MatrixAsked } from '@/store'
 import type { CardRef, Sheet } from '@/types'
 
+import { useLinkedZoom, WHOLE, zoomedAt } from './linkedZoom'
 import { plotPicture } from './plotPicture'
 
 export type Size = 'whole' | 'large'
@@ -44,6 +45,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
   const { applyPlace, repeatMatrix, fillMatrix, setRequest } = useStore.getState()
   const [at, setAt] = useState<{ x: number; y: number; z: number } | null>(null)
   const [saving, setSaving] = useState(false)
+  const linked = useLinkedZoom()
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
   // A card axis of a sheet names its cards: their marks go in the headings. Older sheets name
@@ -100,7 +102,12 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
   }
 
   return (
-    <section aria-label={preview ? t('Preview of the plot') : plotName(names)} className="flex flex-col">
+    <section
+      ref={linked.area}
+      aria-label={preview ? t('Preview of the plot') : plotName(names)}
+      className={cn('flex flex-col', linked.on && 'nx-linked')}
+      style={{ '--nx-zoom': linked.zoom.scale, '--nx-left': `${-linked.zoom.left * 100}%`, '--nx-top': `${-linked.zoom.top * 100}%` } as CSSProperties}
+    >
       <header className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1" title={first ? String(first.params.prompt ?? '') : undefined}>
         <span className="shrink-0 text-sm font-semibold tabular-nums">
           {preview ? t('Preview') : first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('now')}
@@ -134,6 +141,18 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
               {t('New seed')}
             </button>
           )}
+          {first && (
+            <button
+              type="button"
+              className={TOOL}
+              aria-pressed={linked.on}
+              title={linked.on ? t('Back to the whole pictures') : t('Zoom every picture of the plot at the same place: Ctrl+wheel over a cell, then drag')}
+              onClick={() => linked.setZoom(linked.on ? WHOLE : zoomedAt(WHOLE, 2, 0.5, 0.3))}
+            >
+              <ZoomIn aria-hidden />
+              {linked.on ? t('Whole · {0}%', Math.round(linked.zoom.scale * 100)) : t('Zoom all')}
+            </button>
+          )}
           {matrix && !job && (
             <button type="button" className={TOOL} disabled={saving} title={t('The whole plot with its headings as one PNG')} onClick={() => void save()}>
               <Download aria-hidden />
@@ -157,6 +176,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
             className="grid gap-2"
             style={{ gridTemplateColumns: template, justifyContent: size === 'whole' ? 'center' : 'stretch' }}
             onMouseLeave={() => setAt(null)}
+            {...linked.handlers}
           >
             {/* In the large size the headings of the columns stay at the top while the plot is scrolled. */}
             <div role="row" className="contents">
@@ -199,7 +219,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
                       onBlur={() => setAt(null)}
                     >
                       {picture ? (
-                        <Tile picture={picture} sheet={sheet} onApply={picture.params.matrix?.set ? () => applyPlace(picture) : undefined} />
+                        <Tile picture={picture} sheet={sheet} large={linked.on} onApply={picture.params.matrix?.set ? () => applyPlace(picture) : undefined} />
                       ) : (
                         <div
                           className="flex items-center justify-center rounded-panel border border-dashed border-input text-center text-xs tabular-nums text-muted-foreground"
