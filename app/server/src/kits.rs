@@ -1,0 +1,240 @@
+//! The models the optional tools need (DDColor for Fix's colouring, LivePortrait, SAM, the text
+//! detectors and the rest), fetched by one button: GET /kits lists them with what is here,
+//! POST /kits/install {"id"} puts the files that are missing into the download line
+//! (downloads.rs), POST /kits/folder {"id"} opens the folder they go to.
+//!
+//! kits.json names every file: its repository on Hugging Face at a fixed revision, its folder (a
+//! kind of the host's facts, "kitFolders", and a folder of its own in it), its size and sha256.
+//! Only models whose licence lets anyone download them stand there. A file counts as here by its
+//! name, or, a large one, by its size under another name. NYXD_KITS names another list (tests).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use crate::civitai::{text_or, Trouble};
+use crate::downloads::{Downloads, Source, Wanted};
+use crate::hf;
+
+const LIST: &str = include_str!("kits.json");
+pub const LIST_ENV: &str = "NYXD_KITS";
+/// A file at least this large is known by its size under any name.
+const TELLING: u64 = 1_000_000;
+/// How deep under its folder a file is looked for, and how many files at most.
+const DEPTH: usize = 3;
+const MOST: usize = 20_000;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct KitFile {
+    repo: String,
+    rev: String,
+    path: String,
+    folder: String,
+    size: u64,
+    #[serde(default)]
+    sha256: String,
+    /// Its name on disk, where it is not the repository's.
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Kit {
+    id: String,
+    name: String,
+    license: String,
+    files: Vec<KitFile>,
+}
+
+impl KitFile {
+    fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or_else(|| self.path.rsplit('/').next().unwrap_or(&self.path))
+    }
+
+    /// The host's folders for it, the one downloads go to first.
+    fn folders(&self, facts: &Value) -> Vec<PathBuf> {
+        let (kind, own) = self.folder.split_once('/').unwrap_or((&self.folder, ""));
+        let listed = facts.get("kitFolders").and_then(|folders| folders.get(kind)).and_then(Value::as_array);
+        listed.into_iter().flatten().filter_map(Value::as_str).filter(|folder| !folder.is_empty())
+            .map(|folder| if own.is_empty() { PathBuf::from(folder) } else { Path::new(folder).join(own) })
+            .collect()
+    }
+
+    /// Where it is on disk, if it is.
+    fn found(&self, facts: &Value) -> Option<PathBuf> {
+        let whole = |path: &Path| std::fs::metadata(path).is_ok_and(|about| about.is_file() && about.len() == self.size);
+        let folders = self.folders(facts);
+        if let Some(path) = folders.iter().map(|folder| folder.join(self.name())).find(|path| whole(path)) {
+            return Some(path);
+        }
+        if self.size < TELLING {
+            return None;
+        }
+        folders.iter().find_map(|folder| same_size(folder, self.size))
+    }
+
+    fn url(&self) -> String {
+        let path: Vec<String> = self.path.split('/').map(hf::quote).collect();
+        format!("{}/{}/resolve/{}/{}", hf::base(), self.repo, self.rev, path.join("/"))
+    }
+}
+
+/// A file of just this size under a folder: the same model, kept under another name.
+fn same_size(folder: &Path, size: u64) -> Option<PathBuf> {
+    let mut left = vec![(folder.to_path_buf(), 0)];
+    let mut seen = 0;
+    while let Some((here, depth)) = left.pop() {
+        for entry in std::fs::read_dir(&here).ok()?.flatten() {
+            seen += 1;
+            if seen > MOST {
+                return None;
+            }
+            // Through links: a models folder may be made of them.
+            let path = entry.path();
+            let Ok(about) = std::fs::metadata(&path) else { continue };
+            if about.is_dir() {
+                if depth < DEPTH {
+                    left.push((path, depth + 1));
+                }
+            } else if about.len() == size && path.extension().is_none_or(|ending| ending != "part") {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+pub fn kits() -> Vec<Kit> {
+    let other = std::env::var(LIST_ENV).ok().filter(|path| !path.is_empty()).and_then(|path| std::fs::read_to_string(path).ok());
+    other.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| serde_json::from_str(LIST).expect("kits.json is a list of kits"))
+}
+
+fn shown(kit: &Kit, facts: &Value) -> Value {
+    let mut missing = 0;
+    let files: Vec<Value> = kit.files.iter().map(|file| {
+        let found = file.found(facts);
+        if found.is_none() {
+            missing += file.size;
+        }
+        let folder = file.folders(facts).first().map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
+        json!({"name": file.name(), "size": file.size, "here": found.is_some(), "folder": folder,
+               "path": found.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+               "page": format!("https://huggingface.co/{}/blob/{}/{}", file.repo, file.rev, file.path)})
+    }).collect();
+    let size: u64 = kit.files.iter().map(|file| file.size).sum();
+    json!({"id": kit.id, "name": kit.name, "license": kit.license, "size": size, "missing": missing,
+           "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
+}
+
+/// GET /kits: every kit, with what of it is here.
+pub fn answer_list(facts: &Value) -> Value {
+    json!({"kits": kits().iter().map(|kit| shown(kit, facts)).collect::<Vec<_>>()})
+}
+
+fn kit_of(body: &Map<String, Value>) -> Result<Kit, (u16, Value)> {
+    let id = text_or(body.get("id"));
+    kits().into_iter().find(|kit| kit.id == id).ok_or_else(|| (404, json!({"error": "There is no such set of models."})))
+}
+
+/// POST /kits/install {"id"}: the files of the kit that are not here into the download line. One
+/// that is being fetched already is left to it.
+pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+    let kit = match kit_of(body) {
+        Ok(kit) => kit,
+        Err(refused) => return refused,
+    };
+    let wanted: Vec<&KitFile> = kit.files.iter().filter(|file| file.found(facts).is_none()).collect();
+    // All of them can be put somewhere, or none is fetched.
+    let mut ready = Vec::new();
+    for file in wanted {
+        let Some(folder) = file.folders(facts).into_iter().next() else {
+            return (400, json!({"error": format!("The engine has no folder for {}.", file.name())}));
+        };
+        let target = folder.join(file.name());
+        if target.exists() {
+            return (400, json!({"error": format!("{} is there, but it is another file or not whole: move it away first.", target.to_string_lossy())}));
+        }
+        ready.push((file, folder, target.to_string_lossy().into_owned()));
+    }
+    let mut jobs = Vec::new();
+    for (file, folder, target) in ready {
+        if downloads.fetching(&target) {
+            continue;
+        }
+        let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": file.repo, "name": kit.name,
+                           "file": file.name(), "kind": "kit", "kit": kit.id, "folder": folder.to_string_lossy(), "size": file.size, "done": 0,
+                           "path": "", "source": "huggingface", "remote": file.path});
+        let Value::Object(shown) = shown else { unreachable!("a JSON object") };
+        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source: Source::Hub };
+        match downloads.enqueue(wanted) {
+            Ok(job) => jobs.push(job),
+            Err(Trouble::Bad(_)) => continue, // fetched or asked for in this very moment
+            Err(trouble) => return trouble.answer(),
+        }
+    }
+    (200, json!({"jobs": jobs}))
+}
+
+/// The folder a kit's first file goes to, made when it is not there: for POST /kits/folder.
+pub fn folder_of(facts: &Value, body: &Map<String, Value>) -> Result<std::io::Result<PathBuf>, (u16, Value)> {
+    let kit = kit_of(body)?;
+    let folder = kit.files.iter().find_map(|file| file.folders(facts).into_iter().next());
+    let Some(folder) = folder else { return Err((400, json!({"error": "The engine has no folder for these models."}))) };
+    Ok(std::fs::create_dir_all(&folder).map(|_| folder))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_is_whole() {
+        let all: Vec<Kit> = serde_json::from_str(LIST).unwrap();
+        let mut ids: Vec<&str> = all.iter().map(|kit| kit.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), all.len(), "an id stands for one kit");
+        for kit in &all {
+            assert!(!kit.name.is_empty() && !kit.license.is_empty() && !kit.files.is_empty(), "{}", kit.id);
+            for file in &kit.files {
+                assert!(hf::id_ok(&file.repo), "{}", file.repo);
+                assert!(file.rev.len() == 40 && file.rev.bytes().all(|byte| byte.is_ascii_hexdigit()), "{}: a fixed revision", file.path);
+                assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
+                assert_eq!(crate::downloads::safe_name(file.name()), file.name(), "a name a disk takes");
+                // Every file that is run or loaded is held to its sha256; only small lists and settings go by size.
+                assert!(file.sha256.len() == 64 || (file.sha256.is_empty() && file.size < TELLING), "{}", file.path);
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_is_known_by_its_name_or_a_large_one_by_its_size() {
+        let root = std::env::temp_dir().join(format!("nyxd-kits-{}", crate::new_id()));
+        let (first, second) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(second.join("mine").join("deep")).unwrap();
+        let facts = json!({"kitFolders": {"colorization": [first.to_string_lossy(), second.to_string_lossy(), ""]}});
+        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), path: "x/model.pth".into(), folder: folder.into(),
+                                                       size, sha256: String::new(), name: None };
+        let large = file(TELLING, "colorization");
+        assert_eq!(large.found(&facts), None, "the first folder is not even there");
+        // Under another name, in a folder of the second place; what is still coming does not count.
+        std::fs::write(second.join("model.part"), vec![0u8; TELLING as usize]).unwrap();
+        assert_eq!(large.found(&facts), None);
+        let mine = second.join("mine").join("deep").join("other.pth");
+        std::fs::write(&mine, vec![0u8; TELLING as usize]).unwrap();
+        assert_eq!(large.found(&facts), Some(mine));
+        // A small one goes by its name and size alone, in its own folder.
+        let small = file(3, "colorization/own");
+        std::fs::write(second.join("other.txt"), b"abc").unwrap();
+        assert_eq!(small.found(&facts), None);
+        std::fs::create_dir_all(second.join("own")).unwrap();
+        std::fs::write(second.join("own").join("model.pth"), b"abcd").unwrap();
+        assert_eq!(small.found(&facts), None, "not whole");
+        std::fs::write(second.join("own").join("model.pth"), b"abc").unwrap();
+        assert_eq!(small.found(&facts), Some(second.join("own").join("model.pth")));
+        assert_eq!(file(3, "nowhere").folders(&facts), Vec::<PathBuf>::new());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

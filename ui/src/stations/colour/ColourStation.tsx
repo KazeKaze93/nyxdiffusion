@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { KitStation } from '@/components/KitInstall'
 import { SizeChip } from '@/components/ui/size-chip'
 import { crisp, fitScale } from '@/lib/fit'
 import { api } from '@/api'
@@ -20,7 +21,6 @@ export interface ColourSettings {
   strength: number
 }
 const COMIC_PAGE = t('A comic page is coloured panel by panel: change its pictures, then open the page again.')
-const NO_MODEL = t('There is no colouring model on disk: put a DDColor file (ddcolor_modelscope.pth) in the models\' colorization folder.')
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 /** A file's name as the list shows it: without its ending. */
@@ -37,7 +37,7 @@ export function ColourStation() {
   const models = useStore((state) => state.options?.colour_models)
   if (!fixing || !picture) return <Refusal picture={picture} words={t('Pick a picture and send it here from the tray.')} />
   if (picture.params.page) return <Refusal picture={picture} words={COMIC_PAGE} />
-  if (!models?.length) return <Refusal picture={picture} words={NO_MODEL} />
+  if (!models?.length) return <KitStation id="colour" picture={picture} />
   return <Colouring key={`${picture.id}|${picture.final || picture.id}`} picture={picture} models={models} />
 }
 

@@ -1147,7 +1147,9 @@ export interface CivitaiDownload {
   file: string
   /** One of the listed kinds, for Hugging Face also diffusion_models, text_encoders, vae; a
    * font family's file: fonts. */
-  kind: ModelKind | HubKind | 'fonts' | 'hdris'
+  kind: ModelKind | HubKind | 'fonts' | 'hdris' | 'kit'
+  /** The set of models this file is fetched for (kind 'kit'). */
+  kit?: KitId
   folder: string
   size: number | null
   done: number
@@ -1156,6 +1158,21 @@ export interface CivitaiDownload {
   source?: 'huggingface' | 'fonts' | 'polyhaven'
   /** The file's path in its Hugging Face repository, or a font family's file name. */
   remote?: string
+}
+
+/** The sets of models of the optional tools (app/server/src/kits.json). */
+export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent'
+
+/** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
+export interface Kit {
+  id: KitId
+  name: string
+  license: string
+  size: number
+  missing: number
+  ready: boolean
+  /** `folder` is where a download goes, `path` where the file is; `page` its page on Hugging Face. */
+  files: { name: string; size: number; here: boolean; folder: string; path: string; page: string }[]
 }
 
 /** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */
@@ -1210,6 +1227,8 @@ export interface HubModel {
   rev: string
   gated: boolean
   pipeline: string
+  /** It writes text (an LLM), which nothing here runs. */
+  language: boolean
   tags: string[]
   license: string
   downloads: number

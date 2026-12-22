@@ -150,9 +150,6 @@ export type Search = 'auto' | 'looks' | 'light' | 'full'
 export interface Models {
   onnx: boolean
   ready: { light: boolean; full: boolean }
-  /** Bytes still to fetch for each detector. */
-  missing: { light: number; full: number }
-  download: { running: boolean; done: number; total: number; current: string; error: string }
   /** The search that actually runs now. */
   inUse: 'looks' | 'light' | 'full'
   folder: string

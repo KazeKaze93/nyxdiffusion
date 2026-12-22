@@ -1,8 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Brush,
   Combine,
-  Download,
   Eraser,
   Grid3x3,
   LoaderCircle,
@@ -19,6 +18,7 @@ import {
 import { useStore } from '@/stations/text/store'
 import type { Effect, Search } from '@/stations/text/types'
 import { Button } from '@/components/ui/button'
+import { KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip, TEXTAREA } from '@/components/ui/controls'
 import { fontFamilyOf } from '@/stations/text/fonts'
@@ -219,8 +219,6 @@ const SEARCHES: { value: Search; label: string }[] = [
   { value: 'looks', label: t('By looks alone') },
 ]
 
-const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e8 ? 1 : 0)} MB`
-
 /** How the text is found and read: by looks, or with the neural detector, and its models. */
 function Finding() {
   const options = useStore((state) => state.options)
@@ -229,11 +227,14 @@ function Finding() {
   const readOld = useStore((state) => state.readOld)
   const setReadOld = useStore((state) => state.setReadOld)
   const models = useStore((state) => state.models)
-  const downloadModels = useStore((state) => state.downloadModels)
   const label = SEARCHES.find((entry) => entry.value === search)?.label ?? SEARCHES[0].label
   const inUse = models?.inUse ?? 'looks'
-  const downloading = models?.download.running
-  const progress = models && models.download.total ? Math.round((models.download.done / models.download.total) * 100) : 0
+  // A detector that has come is used at once.
+  const come = usePage((state) => (['text-light', 'text-full'] as const).filter((id) => state.kits?.find((kit) => kit.id === id)?.ready).join())
+  const known = models ? (['light', 'full'] as const).filter((choice) => models.ready[choice]).map((choice) => `text-${choice}`).join() : null
+  useEffect(() => {
+    if (known !== null && come.length > known.length) void useStore.getState().detectorCame()
+  }, [come, known])
 
   const searchWords = usePage((state) => state.options?.descriptions?.tools.textfix?.search)
   return (
@@ -257,34 +258,7 @@ function Finding() {
       {models && !models.onnx && (
         <p className="text-xs text-amber-500">{t('This engine\'s Python has no onnxruntime: only visual search works.')}</p>
       )}
-      {models?.onnx &&
-        (['light', 'full'] as const).map((choice) =>
-          models.ready[choice] ? null : (
-            <div key={choice} className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-muted-foreground">
-                {t('The')}{' '}{choice} {' '}{t('detector is not here (')}{megabytes(models.missing[choice])})
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7"
-                disabled={downloading}
-                onClick={() => void downloadModels(choice)}
-              >
-                <Download /> {' '}{t('Get it')}</Button>
-            </div>
-          ),
-        )}
-      {downloading && (
-        <div className="space-y-1 text-xs text-muted-foreground">
-          <div className="h-1.5 overflow-hidden rounded bg-muted">
-            <div className="nx-fill h-full bg-primary" style={{ transform: `scaleX(${progress / 100})` }} />
-          </div>
-          <span>
-            {models?.download.current} · {progress}%
-          </span>
-        </div>
-      )}
+      {models?.onnx && (['light', 'full'] as const).map((choice) => (models.ready[choice] ? null : <KitOffer key={choice} id={`text-${choice}`} />))}
       <SwitchField
         label={t('Start with the old text')}
         hint={t('The text field starts with the recognised letters. Correct any nonsense instead of retyping the whole line.')}

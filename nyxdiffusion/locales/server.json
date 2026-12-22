@@ -499,7 +499,6 @@
  "No SAM model is on disk: put a SAM or SAM 2 folder in transformers' layout (such as facebook/sam2.1-hiera-small) into a sams folder beside the models.",
  "No saved page {0} / {1}.",
  "No such colouring model.",
- "No such detector.",
  "No such image in the outputs folder.",
  "No tagger is on disk: put a WD tagger's folder (model.onnx and selected_tags.csv) into a Taggers folder beside the models.",
  "No TensorRT for torch {0} is available here.",

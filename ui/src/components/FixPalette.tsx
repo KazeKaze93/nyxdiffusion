@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { Brush, Clapperboard, Crop, Droplet, Expand, Grid3x3, Hand, Layers, MessageSquareText, Palette, Puzzle, Repeat2, ScanFace, Scissors, Shapes, SlidersHorizontal, Sparkles, Spline, Sun, Type, WandSparkles } from 'lucide-react'
+import { Brush, Clapperboard, Crop, Download, Droplet, Expand, Grid3x3, Hand, Layers, MessageSquareText, Palette, Puzzle, Repeat2, ScanFace, Scissors, Shapes, SlidersHorizontal, Sparkles, Spline, Sun, Type, WandSparkles } from 'lucide-react'
 
+import { useFaceMissing } from '@/components/KitInstall'
 import { Tooltip, TooltipProvider } from '@/components/ui/controls'
 import { shown, TOOL_GROUP, type ToolGroup, type ToolId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -63,6 +64,12 @@ export function FixPalette() {
   const { setFixTool } = useStore.getState()
   const narrow = useNarrow(FOLD_WIDTH)
   const addons = useStore((state) => state.options?.fixAddons) ?? NO_ADDONS
+  // The tools that cannot work before their model is installed: a sign says so before they are opened.
+  const waits: Partial<Record<FixTool, boolean>> = {
+    colour: useStore((state) => state.options?.colour_models?.length === 0),
+    instruct: useStore((state) => state.options?.instruct?.models.length === 0),
+    face: !!useFaceMissing(),
+  }
   const order = shown('fixTools', setup) as ToolId[]
   type Entry = { id: FixTool; label: string; hint: string; icon: ComponentType<{ className?: string }> }
   const groups: [string, Entry[]][] = TOOL_GROUPS.map(([group, caption]) => [caption, order.filter((id) => TOOL_GROUP[id] === group).map((id) => ({ id, ...FIX_TOOLS[id] }))] as [string, Entry[]])
@@ -93,7 +100,7 @@ export function FixPalette() {
                 type="button"
                 aria-pressed={pressed}
                 aria-label={narrow ? label : undefined}
-                title={narrow ? undefined : hint}
+                title={narrow ? undefined : waits[id] ? `${hint}\n${t('Its model is not installed yet.')}` : hint}
                 onClick={() => setFixTool(id)}
                 className={cn(
                   'flex h-8 shrink-0 items-center gap-2 rounded-md text-sm outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -102,7 +109,8 @@ export function FixPalette() {
                 )}
               >
                 <Icon className="size-4 shrink-0" aria-hidden />
-                {!narrow && <span className="min-w-0 truncate">{label}</span>}
+                {!narrow && <span className="min-w-0 flex-1 truncate">{label}</span>}
+                {!narrow && waits[id] && <Download role="img" aria-label={t('its model is not installed')} className="size-3 shrink-0 text-faint" />}
               </button>
             )
             return narrow ? (

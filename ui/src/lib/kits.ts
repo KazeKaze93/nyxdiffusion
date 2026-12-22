@@ -1,0 +1,56 @@
+import { t } from '@/lib/i18n'
+import { shortSize } from '@/lib/civitai'
+import type { CivitaiDownload, Kit, KitId } from '@/types'
+
+/** What each set of models is for, in one line; the server's list has its name, licence and files. */
+export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
+  colour: { title: t('Colour a black-and-white photo'), about: t('Fix › Colour guesses the colours of skin, sky, leaves and more with it.') },
+  face: { title: t('Animate a face'), about: t('Fix › Face makes a video in which the face of the picture follows a video of yours.') },
+  'text-light': { title: t('Find text: fast'), about: t('Finds and reads the letters in a picture. Small and quick.') },
+  'text-full': { title: t('Find text: precise'), about: t('Also finds large, faint and handwritten letters. Slower.') },
+  edit: { title: t('Edit with words'), about: t('For Fix › Change and Relight: say what to change, and the model redraws the picture. It needs about 12 GB of video memory.') },
+  control: { title: t('ControlNet for Anatomy and Repaint'), about: t('Depth, skeleton and outline for SDXL checkpoints, and cleaner repainting of a spot.') },
+  cutout: { title: t('Remove the background'), about: t('Cut-outs with a transparent background, and masks of the figure.') },
+  masks: { title: t('Masks by a click'), about: t('Click a thing in Repaint, and it is selected.') },
+  erase: { title: t('Remove objects cleanly'), about: t('Fills the spot from its surroundings before the model’s pass.') },
+  tags: { title: t('Read tags off a picture'), about: t('Booru tags of a picture for the prompt, and the check of regions.') },
+  transparent: { title: t('Generate on a transparent background'), about: t('For SDXL checkpoints: pictures without a background from the start.') },
+}
+
+export interface KitState {
+  state: 'missing' | 'waiting' | 'running' | 'failed' | 'ready'
+  /** Bytes here or come so far, of kit.size. */
+  done: number
+  error: string
+  jobs: CivitaiDownload[]
+}
+
+const live = (job: CivitaiDownload | undefined) => job?.state === 'waiting' || job?.state === 'running'
+
+/** How far a set is: its files on disk, and the latest download of each that is not. */
+export function kitState(kit: Kit, downloads: CivitaiDownload[]): KitState {
+  let done = 0
+  const jobs: CivitaiDownload[] = []
+  for (const file of kit.files) {
+    if (file.here) {
+      done += file.size
+      continue
+    }
+    // The last one asked for: an earlier one may have failed. A file two sets share is one download.
+    const job = downloads.filter((one) => one.kind === 'kit' && one.file === file.name && one.folder === file.folder).at(-1)
+    if (!job) continue
+    jobs.push(job)
+    if (job.state === 'done') done += file.size
+    else if (live(job)) done += Math.min(job.done, file.size)
+  }
+  // A file shared with another set may be on its way for that one alone: this set still waits to be asked for.
+  const missing = kit.files.filter((file) => !file.here).length
+  const asked = jobs.some((job) => live(job) && job.kit === kit.id) || jobs.filter((job) => live(job) || job.state === 'done').length === missing
+  const running = asked ? jobs.filter(live) : []
+  const failed = jobs.find((job) => job.state === 'failed')
+  const state = kit.ready ? 'ready' : running.some((job) => job.state === 'running') ? 'running' : running.length ? 'waiting' : failed ? 'failed' : 'missing'
+  return { state, done, error: state === 'failed' ? (failed?.error ?? '') : '', jobs: running }
+}
+
+/** What is still to come, as its button says it. */
+export const kitMissing = (kit: Kit) => shortSize(kit.missing)
