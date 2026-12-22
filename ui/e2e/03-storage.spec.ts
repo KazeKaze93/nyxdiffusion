@@ -16,7 +16,13 @@ test('the oldest of the kept sheets says what the next generation deletes', asyn
   const headers = page.locator('main section > header')
   await expect(headers).toHaveCount(keep - 1)
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(0)
-  await expect(page.getByText(`Results keep the ${keep} newest batches.`)).toBeVisible()
+  // How many there are, the rule behind a press; at the limit with drafts to go, it warns.
+  const history = page.getByRole('button', { name: /^Batch history/ })
+  await expect(history).toHaveText(`Batch history · ${keep - 1}/${keep}`)
+  await history.click()
+  await expect(page.getByRole('dialog', { name: 'Batch history' })).toContainText(`Results keep the ${keep} newest batches.`)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Batch history' })).toHaveCount(0)
 
   // The last one kept: the oldest says how many of its drafts go, as the server counts them.
   await makeSheet(request, `sheet ${++made}`)
@@ -26,6 +32,7 @@ test('the oldest of the kept sheets says what the next generation deletes', asyn
   const expected = (await sheets(request)).at(-1)!.deletable
   await expect(oldest).toContainText(expected ? `the next generation deletes ${expected} draft` : 'nothing here will be deleted')
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(1)
+  await expect(history).toHaveText(`Batch history · ${keep}/${keep}${expected ? ` · the next generation deletes ${expected} draft${expected === 1 ? '' : 's'}` : ''}`)
 })
 
 test('picking on the oldest sheet lowers the count, and the next generation deletes exactly that many', async ({ page, request }) => {

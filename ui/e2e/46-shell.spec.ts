@@ -239,11 +239,11 @@ test('the large view: one bar floating under the picture, its state the first bu
 
   // The arrows at the sides step through the sheet; the first has none before it.
   await expect(large.getByRole('button', { name: 'The picture before' })).toBeDisabled()
-  await expect(large).toContainText('1 of 3')
+  await expect(large).toContainText('1 / 3')
   await large.getByRole('button', { name: 'The picture after' }).click()
-  await expect(large).toContainText('2 of 3')
+  await expect(large).toContainText('2 / 3')
   await large.getByRole('button', { name: 'The picture before' }).click()
-  await expect(large).toContainText('1 of 3')
+  await expect(large).toContainText('1 / 3')
   // The rest of what can be done is under ···, with its hints.
   await large.getByRole('button', { name: 'More', exact: true }).click()
   await expect(large.getByRole('menuitem', { name: 'Save as a recipe' })).toHaveAttribute('title', /recipe/)
@@ -254,7 +254,7 @@ test('the large view: one bar floating under the picture, its state the first bu
   await page.keyboard.press('p')
   await page.keyboard.press('c')
   await page.keyboard.press('ArrowRight')
-  await expect(large).toContainText('2 of 3')
+  await expect(large).toContainText('2 / 3')
   await page.keyboard.press('p')
   await expect(large.getByRole('button', { name: /^Picked/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(large.locator('[data-state-chip]')).toHaveCount(1)
@@ -343,7 +343,7 @@ test('Recipes: a recipe shows up to four pictures made from it, picked first; a 
   await expect(strip.getByRole('button')).toHaveCount(listed.pictures.length)
   await strip.getByRole('button').nth(1).click()
   const large = page.getByRole('dialog', { name: 'Picture, large' })
-  await expect(large).toContainText(`2 of ${listed.pictures.length}`)
+  await expect(large).toContainText(`2 / ${listed.pictures.length}`)
   await page.keyboard.press('Escape')
   await request.post('/nyxdiffusion/recipes/delete', { data: { id: recipe.id } })
 })

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Shapes, Undo2, X } from 'lucide-react'
+import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -8,7 +8,7 @@ import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { arrive } from '@/lib/motion'
-import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
+import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
@@ -23,7 +23,7 @@ import { t } from '@/lib/i18n'
 /** The height of the tray with something in work, and with nothing. What is sized by the room
  * on the page (the whole sheet of Compare) counts with the full one, whatever the tray is at
  * the moment, so that picking the first picture moves nothing. */
-export const TRAY_FULL = 60
+export const TRAY_FULL = 66
 export const TRAY_EMPTY = 28
 /** The tray under the tools of Fix and Letter, where the picture needs the height more. */
 const TRAY_TOOL = 44
@@ -256,6 +256,9 @@ const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-[13
 /** The size a picture is enlarged to: as the hosts work it out, to whole eights. */
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
 
+/** What stands under a switch; the whole of it is in the hint at the foot of the panel. */
+const ENLARGE_ONLY_SHORT = t('No model pass: it takes seconds.')
+const IN_TILES_SHORT = t('For a graphics card short of memory at 2× or more.')
 const ENLARGE_ONLY = t('Only the upscaler runs, without a model pass: it takes seconds and preserves the picture. Details still run.')
 const IDLE_LINE = t('Denoising strength, tiles and Keep the pose do nothing with Enlarge only.')
 const IN_TILES =
@@ -271,8 +274,7 @@ function Finishing({ waiting }: { waiting: number }) {
   const finish = useStore((state) => state.finish)
   const tray = useStore((state) => state.tray)
   // Two plain values: a selector that makes an object anew each time would never settle.
-  const width = useStore((state) => state.request?.width ?? 0)
-  const height = useStore((state) => state.request?.height ?? 0)
+  const asked = { width: useStore((state) => state.request?.width ?? 0), height: useStore((state) => state.request?.height ?? 0) }
   const said = useStore((state) => state.options?.descriptions)
   const { setFinish, finishPicked } = useStore.getState()
   const [open, setOpen] = useState(false)
@@ -310,6 +312,11 @@ function Finishing({ waiting }: { waiting: number }) {
     </label>
     </Hinted>
   )
+  // The size they come out at: of the picked pictures when they are of one size, of the next
+  // generation while nothing waits; pictures of several sizes have no one answer.
+  const sizes = [...new Set(tray.filter((picture) => !picture.final).map((picture) => `${picture.width}x${picture.height}`))]
+  const [width, height] = sizes.length === 1 ? sizes[0].split('x').map(Number) : sizes.length ? [0, 0] : [asked.width, asked.height]
+  const becomes = width > 0 && height > 0 ? `${enlarged(width, finish.scale)} × ${enlarged(height, finish.scale)}` : ''
   // In tiles: a finished picture of 1024 or less on both sides is one piece; the picked pictures
   // that cannot go in tiles are finished the plain way (the server judges; this reads ahead).
   const onePiece = width > 0 && height > 0 && enlarged(width, finish.scale) <= 1024 && enlarged(height, finish.scale) <= 1024
@@ -321,13 +328,14 @@ function Finishing({ waiting }: { waiting: number }) {
     : reasons.length === 1
       ? t('{0} of the {1} picked {0|has|have} {2}: Hires fix goes without tiles there.', plain.length, going.length, reasons[0])
       : t('Hires fix of {0} of the {1} picked goes without tiles: {2}.', plain.length, going.length, reasons.join(', '))
+  const details = detailsOn(finish, detail)
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
     scale: finish.scale,
     denoise: finish.denoise,
     enlargeOnly: only,
     tiles: !!finish.tiles,
-    details: detailsOn(finish, detail),
+    details,
     poseKept: posable && !!finish.pose,
   })
   return (
@@ -336,14 +344,15 @@ function Finishing({ waiting }: { waiting: number }) {
         type="button"
         aria-expanded={open}
         aria-label={t('Hires fix: {0}', sentence)}
-        title={t('Hires fix of the picked pictures: upscaler, denoising strength and detailers. Press to change it.')}
+        title={`${sentence}\n${t('Hires fix of the picked pictures: upscaler, denoising strength and detailers. Press to change it.')}`}
         onClick={() => setOpen(!open)}
         className={cn(
-          'h-8 min-w-0 truncate rounded-md border border-input px-2.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+          'flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
           open && 'bg-accent text-foreground',
         )}
       >
-        {sentence}
+        <span className="truncate">{[`×${finish.scale}`, becomes, only ? t('enlarge only') : ''].filter(Boolean).join(' · ')}</span>
+        <Settings2 className="size-3.5 shrink-0" aria-hidden />
       </button>
       <Button
         className={cn('shrink-0', DISABLED)}
@@ -363,19 +372,19 @@ function Finishing({ waiting }: { waiting: number }) {
           <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-sm font-semibold">{t('Hires fix')}</h2>
-            <span className="text-right text-xs text-muted-foreground">{t('Applies by itself. Used for every Hires fix.')}</span>
+            <span className="text-right text-xs text-muted-foreground">{t('Changes are saved automatically')}</span>
           </div>
           {upscalers.length > 0 && (
             <Hinted
               hint={{
-                name: t('Enlarge with'),
-                value: finish.upscaler || 'the host’s own',
+                name: t('Upscaler'),
+                value: finish.upscaler || t('The engine\'s own'),
                 entry: said?.upscalers[finish.upscaler] ?? fields?.upscaler,
               }}
             >
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Enlarge with')}<Select
-                  label={t('Enlarge with')}
+                {t('Upscaler')}<Select
+                  label={t('Upscaler')}
                   className="h-8 bg-background px-2 text-[13px] text-foreground"
                   value={finish.upscaler}
                   placeholder={t('The engine\'s own')}
@@ -386,20 +395,22 @@ function Finishing({ waiting }: { waiting: number }) {
               </label>
             </Hinted>
           )}
-          <div className="flex gap-3">
-            {number('scale', t('How much larger'), 1, 4, 0.25)}
+          <div className="flex items-end gap-3">
+            {number('scale', t('Upscale by'), 1, 4, 0.25)}
             {number('denoise', t('Denoising strength'), 0.05, 1, 0.05, only)}
           </div>
           {width > 0 && height > 0 && (
-            <p className="text-xs tabular-nums text-muted-foreground">
-              {width} × {height} {' '}{t('becomes')}{' '}{enlarged(width, finish.scale)} × {enlarged(height, finish.scale)}.
+            <p className="flex items-baseline gap-2 tabular-nums" aria-label={t('{0} becomes {1}', `${width} × ${height}`, becomes)}>
+              <span className="text-xs text-muted-foreground">{width} × {height} →</span>
+              <span className="text-lg font-semibold">{becomes}</span>
             </p>
           )}
+          {!becomes && going.length > 0 && <p className="text-xs text-muted-foreground">{t('The picked pictures are of several sizes: each is enlarged by this much.')}</p>}
           <Hinted hint={{ name: t('Enlarge only'), value: only ? 'on' : 'off', entry: { summary: ENLARGE_ONLY, source: 'named' } }}>
             <div className="flex items-start justify-between gap-3">
               <label htmlFor="finish-enlarge-only" className="min-w-0 text-[13px]">
                 <span className="font-medium">{t('Enlarge only')}</span>
-                <span className="block text-[11px] leading-snug text-muted-foreground">{ENLARGE_ONLY}</span>
+                <span className="block text-[11px] leading-snug text-muted-foreground">{ENLARGE_ONLY_SHORT}</span>
               </label>
               <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
             </div>
@@ -408,13 +419,19 @@ function Finishing({ waiting }: { waiting: number }) {
             <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
               <label htmlFor="finish-tiles" className="min-w-0 text-[13px]">
                 <span className="font-medium">{t('Tiled Hires fix')}</span>
-                <span className="block text-[11px] leading-snug text-muted-foreground">{IN_TILES}</span>
+                <span className="block text-[11px] leading-snug text-muted-foreground">{IN_TILES_SHORT}</span>
               </label>
               <Switch id="finish-tiles" className="mt-0.5" disabled={only} checked={!!finish.tiles} onCheckedChange={(checked) => setFinish({ tiles: checked })} />
             </div>
           </Hinted>
           {only ? (
-            <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>
+            <>
+              <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>
+              {/* Not a plain enlargement then: said where it is chosen. */}
+              {Array.isArray(details) && (
+                <p className="-mt-1 text-[11px] leading-snug text-warning">{t('Details still run: they may change {0}.', details.map(detailerName).join(', '))}</p>
+              )}
+            </>
           ) : (
             <>
               {onePiece && <p className="-mt-1 text-[11px] text-muted-foreground">{t('The finished picture is one piece: nothing changes.')}</p>}
@@ -433,8 +450,8 @@ function Finishing({ waiting }: { waiting: number }) {
               </Hinted>
               <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-x-2 gap-y-1.5 text-[13px]">
                 <span className="text-xs text-muted-foreground">{t('Step')}</span>
-                <Hinted className="text-xs text-muted-foreground" hint={{ name: t('How sure'), entry: fields?.confidence }}>
-                  {t('How sure')}</Hinted>
+                <Hinted className="text-xs text-muted-foreground" hint={{ name: t('Confidence'), entry: fields?.confidence }}>
+                  {t('Confidence')}</Hinted>
                 <Hinted className="text-xs text-muted-foreground" hint={{ name: t('Denoising strength'), entry: fields?.detail_strength }}>
                   {t('Denoising strength')}</Hinted>
                 {detail.map((step) => {
@@ -442,7 +459,7 @@ function Finishing({ waiting }: { waiting: number }) {
                   const field = (key: 'confidence' | 'strength') => (
                     <input
                       type="number"
-                      aria-label={`${step.name}: ${key === 'confidence' ? t('how sure') : 'strength'}`}
+                      aria-label={`${detailerName(step.name)}: ${key === 'confidence' ? t('Confidence') : t('Denoising strength')}`}
                       className={cn(FIELD, 'h-[30px] tabular-nums disabled:text-disabled-foreground')}
                       min={step.limits[key][0]}
                       max={step.limits[key][1]}
@@ -458,10 +475,10 @@ function Finishing({ waiting }: { waiting: number }) {
                     />
                   )
                   return [
-                    <Hinted key={`${step.name}-on`} className="min-w-0" hint={{ name: step.name, value: step.model, entry: said?.detectors[step.model] }}>
+                    <Hinted key={`${step.name}-on`} className="min-w-0" hint={{ name: detailerName(step.name), value: step.model, entry: said?.detectors[step.model] }}>
                       <label className="flex min-w-0 items-center gap-2">
                         <input type="checkbox" checked={now.on} disabled={!finish.detail} onChange={(event) => setStep(step.name, { on: event.target.checked })} />
-                        <span className="truncate">{step.name}</span>
+                        <span className="truncate">{detailerName(step.name)}</span>
                       </label>
                     </Hinted>,
                     <span key={`${step.name}-confidence`}>{field('confidence')}</span>,
@@ -493,7 +510,7 @@ function Finishing({ waiting }: { waiting: number }) {
               disabled={!(finish.own?.length || Object.keys(finish.steps ?? {}).length)}
               onClick={() => setFinish({ upscaler: base?.upscaler ?? finish.upscaler, scale: base?.scale ?? finish.scale, denoise: base?.denoise ?? finish.denoise, steps: {}, own: [] })}
             >
-              {t('As at first')}</Button>
+              {t('Reset')}</Button>
           </div>
           <FolderFinish />
           </div>
@@ -619,7 +636,8 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
   const { mark, view, openFix, openLetter, openVideo, openMesh } = useStore.getState()
   const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const shapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
-  const inFix = useStore((state) => (state.station === 'fix' || state.station === 'letter') && state.fixing === picture.id)
+  // The one open: in the tool on the page, or large.
+  const active = useStore((state) => ((state.station === 'fix' || state.station === 'letter') && state.fixing === picture.id) || state.viewing?.ids[state.viewing.index] === (picture.final || picture.id))
   const timer = useRef<number | null>(null)
   const shown = picture.final || picture.id
   const state = stateOf(picture)
@@ -659,9 +677,8 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           }}
           className={cn(
             'relative block shrink-0 overflow-hidden rounded-md outline-none transition-transform duration-instant hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-foreground',
-            small ? 'h-9 w-7' : 'h-11 w-[34px]',
-            // The picture the tool on the page is open for.
-            inFix && 'ring-2 ring-foreground',
+            small ? 'h-9 w-7' : 'h-[50px] w-10',
+            active && 'ring-2 ring-chosen',
           )}
         >
           <img
@@ -851,7 +868,7 @@ function TrayMore({ label, pictures, hidden, small, open, setOpen }: { label: st
           aria-label={t('All {0} pictures of {1}', pictures.length, label)}
           className={cn(
             'flex shrink-0 items-center justify-center rounded-md border border-input bg-raised text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-foreground',
-            small ? 'h-9 w-7' : 'h-11 w-[34px]',
+            small ? 'h-9 w-7' : 'h-[50px] w-10',
             shown && 'bg-accent text-foreground',
           )}
         >
@@ -911,7 +928,7 @@ export function Tray() {
     groups.map((group) => group.pictures.length),
     groups.map((_, index) => labelWidths[index] ?? 0),
     labelWidths.length === groups.length ? width : null,
-    inTool ? 28 : 34,
+    inTool ? 28 : 40,
     gap,
   )
   return (
