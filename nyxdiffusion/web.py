@@ -2285,7 +2285,7 @@ class Works(object):
         """Use a setup: body["setup"], or None for the usual layout."""
         done, setup = self.setups.set_current((body or {}).get("setup"))
         if not done:
-            return 400, {"error": "That is not a setup."}
+            return 400, {"error": "That is not a layout."}
         return 200, {"setup": setup}
 
     def answer_setups(self, _body=None):
@@ -2295,14 +2295,14 @@ class Works(object):
         """Keep a setup: body["setup"] with its name and note."""
         saved = self.setups.save((body or {}).get("setup"))
         if saved is None:
-            return 400, {"error": "That is not a setup."}
+            return 400, {"error": "That is not a layout."}
         return 200, {"saved": saved, "setups": self.setups.list()}
 
     def answer_setup_use(self, body):
         """Use a saved setup: body["id"]."""
         setup = self.setups.get(str((body or {}).get("id") or ""))
         if setup is None:
-            return 404, {"error": "There is no such setup."}
+            return 404, {"error": "There is no such layout."}
         setup.pop("id", None)
         setup.pop("addon", None)
         return self.answer_setup_set({"setup": setup})
@@ -2311,7 +2311,7 @@ class Works(object):
         body = body or {}
         setup = self.setups.get(str(body.get("id") or ""))
         if setup is None:
-            return 404, {"error": "There is no such setup."}
+            return 404, {"error": "There is no such layout."}
         for key in ("name", "note"):
             if isinstance(body.get(key), str):
                 setup[key] = body[key]
@@ -2323,21 +2323,21 @@ class Works(object):
         if not self.setups.delete(setup_id):
             setup = self.setups.get(setup_id)
             if setup is not None and setup.get("addon"):
-                return 400, {"error": "This setup comes with the add-on “%s”: switch the add-on off to remove it." % setup["addon"]}
-            return 404, {"error": "There is no such setup."}
+                return 400, {"error": "This layout comes with the add-on “%s”: switch the add-on off to remove it." % setup["addon"]}
+            return 404, {"error": "There is no such layout."}
         return 200, {"setups": self.setups.list()}
 
     def answer_setup_import(self, data):
         """Take a setup file in: the bytes of the file. It is kept, not used."""
         if not data or len(data) > setups.MAX_FILE:
-            return 400, {"error": "That file is not a setup." if not data else "That file is too large for a setup."}
+            return 400, {"error": "That file is not a layout." if not data else "That file is too large for a layout."}
         try:
             given = json.loads(data.decode("utf-8-sig"))
         except (ValueError, UnicodeDecodeError):
-            return 400, {"error": "That file is not a setup."}
+            return 400, {"error": "That file is not a layout."}
         saved = self.setups.save(given)
         if saved is None:
-            return 400, {"error": "That file is not a setup."}
+            return 400, {"error": "That file is not a layout."}
         return 200, {"saved": saved, "setups": self.setups.list()}
 
     def setup_file(self, setup_id):

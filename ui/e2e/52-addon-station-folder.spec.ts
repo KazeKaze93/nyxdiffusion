@@ -32,7 +32,7 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
   await expect(folder(page)).toHaveCount(0)
   await goTo(page, 'Add-ons')
   await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'many.zip', mimeType: 'application/zip', buffer: zipOf(ADDON) })
-  await page.getByRole('button', { name: 'Trust and add' }).click()
+  await page.getByRole('button', { name: 'Trust and install' }).click()
 
   // All in the folder, none in the rail; by their names; a field to find them by.
   await folder(page).click()
@@ -123,7 +123,8 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
 
   // Gone: the pins stay, "Not installed", with the words they had.
   const card = page.locator('article').filter({ hasText: 'Many kit' })
-  await card.getByRole('button', { name: 'Delete', exact: true }).click()
+  await card.getByRole('button', { name: /^More/ }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
   await card.getByRole('button', { name: 'Delete for good' }).click()
   await expect.poll(async () => (await (await request.get('/nyxdiffusion/addons')).json()).addons.some((addon: { id: string }) => addon.id === 'many-kit')).toBe(false)
   await folder(page).click()

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Volume2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { SliderField, SwitchField } from '@/components/ui/controls'
+import { SliderField, Switch, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { SOUNDS, keepSoundSettings, play, soundSettings, type Sound } from '@/lib/sounds'
 import { chosenOwn } from '@/lib/theme'
@@ -13,7 +13,7 @@ const named = (): Record<Sound, string> => ({
   done: t('A job done'),
   failed: t('A job failed'),
   pick: t('A picture picked'),
-  keep: t('Something kept'),
+  keep: t('A file saved'),
 })
 
 export function SoundsSection() {
@@ -29,7 +29,7 @@ export function SoundsSection() {
   return (
     <section className="flex max-w-md flex-col gap-3">
       <h3 className="text-sm font-medium">{t('Sounds')}</h3>
-      <p className="text-xs text-muted-foreground">{t('Short, quiet sounds when a job is done or fails, a picture is picked or something is kept. Kept in this browser.')}</p>
+      <p className="text-xs text-muted-foreground">{t('Short, quiet sounds: a job done or failed, a picture picked, a file saved.')}</p>
       <SwitchField label={t('Play sounds')} checked={settings.on} onChange={(on) => change({ on })} />
       <SliderField
         label={t('Volume')}
@@ -42,8 +42,14 @@ export function SoundsSection() {
       />
       <ul className="flex flex-col gap-1" aria-label={t('The sounds')}>
         {SOUNDS.map((sound) => (
-          <li key={sound} className="flex items-center justify-between gap-3 text-xs">
-            <span>
+          <li key={sound} className="flex items-center gap-3 text-xs">
+            <Switch
+              aria-label={t('Sound: {0}', names[sound])}
+              disabled={!settings.on}
+              checked={!settings.off.includes(sound)}
+              onCheckedChange={(on) => change({ off: on ? settings.off.filter((one) => one !== sound) : [...settings.off, sound] })}
+            />
+            <span className="min-w-0 flex-1">
               {names[sound]}
               {own.includes(sound) && <span className="text-muted-foreground"> · {t('from the theme')}</span>}
             </span>

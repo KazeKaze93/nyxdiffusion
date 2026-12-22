@@ -136,6 +136,38 @@ pub fn clean(given: &Value, fallback_name: &str) -> Option<Map<String, Value>> {
     Some(made)
 }
 
+/// POST /themes/import?name=…, the file as the body: a theme put into the data folder's themes,
+/// under a name of its own when that one is taken. It is kept as it was given (its comments and
+/// sounds too), once it reads as a theme.
+pub fn answer_import(data: &Path, name: &str, bytes: &[u8]) -> (u16, Value) {
+    let refuse = |why: &str| (400, serde_json::json!({"error": why}));
+    let base = name.replace('\\', "/");
+    let base = base.rsplit('/').next().unwrap_or("");
+    let given = base.strip_suffix(".json").unwrap_or(base);
+    let stem: String = given.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '-' }).take(60).collect();
+    let stem = Some(stem.trim().trim_matches('-').to_string()).filter(|stem| !stem.is_empty()).unwrap_or_else(|| "theme".into());
+    if bytes.len() as u64 > MOST_BYTES {
+        return refuse("That file is too large.");
+    }
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if serde_json::from_slice::<Value>(text).ok().and_then(|given| clean(&given, &stem)).is_none() {
+        return refuse("This file is not a theme: a theme is a .json file with its colours under \"tokens\".");
+    }
+    let folder = data.join("themes");
+    let mut place = folder.join(format!("{stem}.json"));
+    let mut again = 2;
+    while place.exists() {
+        place = folder.join(format!("{stem}-{again}.json"));
+        again += 1;
+    }
+    if std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&place, text)).is_err() {
+        return (500, serde_json::json!({"error": "The theme could not be saved."}));
+    }
+    let file = place.clone();
+    let added = found(data).into_iter().find(|one| one["id"].as_str() == file.file_stem().and_then(|stem| stem.to_str()));
+    (200, serde_json::json!({"theme": added}))
+}
+
 /// `themes._read`: a theme file, or None.
 pub fn read(path: &Path) -> Option<Map<String, Value>> {
     clean(&read_json(path, MOST_BYTES)?, &stem(path))
@@ -273,6 +305,25 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), TOKENS.len());
+    }
+
+    #[test]
+    fn a_theme_is_taken_in_under_a_name_of_its_own() {
+        let data = std::env::temp_dir().join(format!("nyxd-themes-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let dusk = json!({"name": "Dusk", "base": "light", "tokens": {"--primary": "#ff0055"}}).to_string();
+        for (name, id) in [("dusk.json", "dusk"), ("dusk.json", "dusk-2"), ("C:\\up\\../night:sky.json", "night-sky"), ("..", "theme")] {
+            let (status, answer) = answer_import(&data, name, dusk.as_bytes());
+            assert_eq!((status, answer["theme"]["id"].as_str(), answer["theme"]["name"].as_str()), (200, Some(id), Some("Dusk")), "{name}");
+        }
+        // With a byte-order mark, as Notepad writes it.
+        assert_eq!(answer_import(&data, "bom.json", &[b"\xef\xbb\xbf", dusk.as_bytes()].concat()).0, 200);
+        for wrong in ["", "{", "[]", "{\"name\": \"x\"}", "{\"tokens\": {\"nothing\": 1}}"] {
+            assert_eq!(answer_import(&data, "wrong.json", wrong.as_bytes()).0, 400, "{wrong}");
+        }
+        assert_eq!(answer_import(&data, "long.json", &vec![b' '; MOST_BYTES as usize + 1]).0, 400);
+        assert_eq!(std::fs::read_dir(data.join("themes")).unwrap().count(), 5);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

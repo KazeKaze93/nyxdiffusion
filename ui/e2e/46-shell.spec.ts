@@ -21,7 +21,7 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
   expect(kept[0]).toBe('Library')
   expect(kept[kept.length - 1]).toBe('Add-ons')
   await expect(rail(page).getByRole('button').last()).toHaveText('Settings')
-  // Language and theme are no longer in any bar: they are in Settings › Look.
+  // Language and theme are no longer in any bar: they are in Settings › Appearance.
   await expect(page.getByRole('button', { name: 'Language', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Theme', exact: true })).toHaveCount(0)
 
@@ -32,9 +32,9 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
   await goTo(page, 'Library')
   await rail(page).getByRole('button', { name: 'Library', exact: true }).click()
   await onResults(page)
-  // Settings opens on Look.
+  // Settings opens on Appearance.
   await goTo(page, 'Settings')
-  await expect(page.getByRole('navigation', { name: 'Settings' }).locator('[aria-current]')).toHaveText('Look')
+  await expect(page.getByRole('navigation', { name: 'Settings' }).locator('[aria-current]')).toHaveText('Appearance')
   await expect(page.getByRole('radiogroup', { name: 'Language' })).toBeVisible()
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
 })
@@ -348,29 +348,29 @@ test('Recipes: a recipe shows up to four pictures made from it, picked first; a 
   await request.post('/nyxdiffusion/recipes/delete', { data: { id: recipe.id } })
 })
 
-test('Settings › Look › Motion: like the system, less or none, kept in the browser', async ({ page }) => {
+test('Settings › Appearance › Interface animation: like the system, reduced or off, kept in the browser', async ({ page }) => {
   await open(page)
   await goTo(page, 'Settings')
-  const motion = page.getByRole('radiogroup', { name: 'Motion' })
+  const motion = page.getByRole('radiogroup', { name: 'Interface animation' })
   await expect(motion.getByRole('radio', { name: 'Like the system' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'system')
   // In milliseconds, however the built style sheet writes it (200ms or .2s).
   const token =
     "(() => { const value = getComputedStyle(document.documentElement).getPropertyValue('--duration-base').trim(); return value.endsWith('ms') ? parseFloat(value) : parseFloat(value) * 1000 })()"
   expect(await page.evaluate(token)).toBe(200)
-  await motion.getByRole('radio', { name: 'Less' }).click()
+  await motion.getByRole('radio', { name: 'Reduced' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'less')
   expect(await page.evaluate(token)).toBe(120)
-  await motion.getByRole('radio', { name: 'None' }).click()
+  await motion.getByRole('radio', { name: 'Off' }).click()
   expect(await page.evaluate(token)).toBe(0)
   // Nothing moves: a button's own transition is taken off too.
-  await expect(motion.getByRole('radio', { name: 'None' })).toHaveCSS('transition-duration', '0s')
+  await expect(motion.getByRole('radio', { name: 'Off' })).toHaveCSS('transition-duration', '0s')
   // Kept after the page is opened again.
   await open(page)
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'none')
   // The page opens again where it was: Settings (pressed again, it would lead back to Pick).
   await expect(current(page)).toHaveText('Settings')
-  await page.getByRole('radiogroup', { name: 'Motion' }).getByRole('radio', { name: 'Like the system' }).click()
+  await page.getByRole('radiogroup', { name: 'Interface animation' }).getByRole('radio', { name: 'Like the system' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'system')
 })
 

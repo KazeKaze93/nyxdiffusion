@@ -5,7 +5,7 @@ import {
 import { Popover } from 'radix-ui'
 
 import { AddonFolder, StationSign } from '@/components/AddonFolder'
-import { Mark } from '@/components/Mark'
+import { LayoutSwitch } from '@/components/LayoutSwitch'
 import { folderRows, type StationRow } from '@/lib/addonStations'
 import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -27,7 +27,7 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
   civitai: { label: t('Catalog'), hint: t('Find models on Civitai and Hugging Face, download them and keep them up to date'), icon: Download },
   merge: { label: t('Merge'), hint: t('Merge checkpoints, bake in LoRAs or extract a LoRA from two checkpoints'), icon: Merge },
   addons: { label: t('Add-ons'), hint: t('Style packs, LUTs, fonts, presets, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
-  settings: { label: t('Settings'), hint: t('Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others'), icon: Settings },
+  settings: { label: t('Settings'), hint: t('Language and theme; which stations and tools are shown, and in what order; layouts to save and share'), icon: Settings },
 }
 
 /** Below this height of the window the places of what is kept fold into one item. */
@@ -35,8 +35,8 @@ export const FOLD_HEIGHT = 860
 
 const ITEM =
   'relative flex w-[78px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
-/** The station on the page: a raised pill and a bar at the rail's edge, no accent colour. */
-const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
+/** The station on the page: a raised pill and an orange bar at the rail's edge. */
+const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-primary before:content-['']"
 const AWAY = 'text-muted-foreground hover:bg-accent hover:text-foreground'
 
 /** Whether the window is lower than `height`, followed as it changes. */
@@ -208,14 +208,7 @@ export function Rail() {
   const line = <span aria-hidden className="my-1.5 h-px w-8 shrink-0 bg-divider" />
   return (
     <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-0.5 py-2">
-      <span
-        aria-label={t('NyxDiffusion')}
-        title={t('NyxDiffusion')}
-        role="img"
-        className="mb-2 flex size-9 shrink-0 items-center justify-center"
-      >
-        <Mark className="size-8" />
-      </span>
+      <LayoutSwitch />
       <div data-group="path" className="flex flex-col items-center gap-0.5">{group('path').map(item)}</div>
       {group('beside').length > 0 && line}
       <div data-group="beside" className="flex flex-col items-center gap-0.5">{group('beside').map(item)}</div>

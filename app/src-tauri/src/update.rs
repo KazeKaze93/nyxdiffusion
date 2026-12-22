@@ -45,6 +45,8 @@ pub struct View {
     pub checking: bool,
     /// Whether it has looked at least once in this run.
     pub checked: bool,
+    /// When a check last succeeded, in milliseconds since 1970; none until one has.
+    pub checked_at: Option<u64>,
     pub found: Option<Found>,
     /// Why the last look or install failed, in the updater's words: shown only under Details.
     pub error: String,
@@ -71,6 +73,7 @@ impl Updates {
                 auto,
                 checking: false,
                 checked: false,
+                checked_at: None,
                 found: None,
                 error: String::new(),
                 trouble: String::new(),
@@ -207,7 +210,10 @@ pub async fn check(app: &AppHandle) -> View {
         view.checking = false;
         view.checked = true;
         match seen {
-            Ok(found) => view.found = found,
+            Ok(found) => {
+                view.found = found;
+                view.checked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|age| age.as_millis() as u64);
+            }
             Err((trouble, error)) => {
                 view.trouble = trouble.code().into();
                 view.error = error;

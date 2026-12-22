@@ -9,7 +9,8 @@
 //!   named in its METADATA.pb, in the folder of its licence (ofl, apache, ufl).
 //! - Only Google's fonts: their licences (OFL, Apache, Ubuntu) let them be used in pictures
 //!   and shared; the licence's text is fetched beside the files.
-//! - The catalogue is kept a day. For tests, the addresses: NYXD_FONTSOURCE, NYXD_GOOGLE_FONTS.
+//! - The catalogue is kept a day. For tests, the addresses: NYXD_FONTSOURCE, NYXD_GOOGLE_FONTS,
+//!   NYXD_FONT_SAMPLES.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -26,6 +27,12 @@ pub const API: &str = "https://api.fontsource.org";
 pub const API_ENV: &str = "NYXD_FONTSOURCE";
 pub const REPO: &str = "https://raw.githubusercontent.com/google/fonts/main";
 pub const REPO_ENV: &str = "NYXD_GOOGLE_FONTS";
+/// Fontsource's small cuts of each font by script, to show a name in its own letters.
+pub const FILES: &str = "https://cdn.jsdelivr.net/fontsource/fonts";
+pub const FILES_ENV: &str = "NYXD_FONT_SAMPLES";
+/// Where those cuts are kept, in the data folder; a cut larger than SAMPLE_MOST is not taken.
+const SAMPLES: &str = "cache/font-samples";
+const SAMPLE_MOST: usize = 2 * 1024 * 1024;
 const NAME: &str = "Fontsource";
 const REPO_NAME: &str = "Google Fonts";
 /// Where the families are kept, in the data folder.
@@ -147,8 +154,8 @@ fn fetched(data: &Path, family: &str) -> bool {
     })).unwrap_or(false)
 }
 
-/// GET /fonts/catalog?q&category&subset: the fonts whose family holds the words, of the kind
-/// and the script asked for, MOST at most, and how many there are.
+/// GET /fonts/catalog?q&category&subset&fetched&ids: the fonts whose family holds the words, of
+/// the kind and the script asked for, only those there or only those named when asked, MOST at most, and how many there are.
 pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<String, String>) -> (u16, Value) {
     let words = query.get("q").map(|q| q.trim().to_lowercase()).unwrap_or_default();
     let category = query.get("category").cloned().unwrap_or_default();
@@ -160,22 +167,57 @@ pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<Strin
         Ok(list) => list,
         Err(trouble) => return trouble.answer(),
     };
+    let only_fetched = query.get("fetched").is_some_and(|one| one == "1");
+    let ids: Option<Vec<&str>> = query.get("ids").map(|ids| ids.split(',').collect());
     let matching: Vec<&Value> = list.iter()
+        .filter(|one| ids.as_ref().is_none_or(|ids| one["id"].as_str().is_some_and(|id| ids.contains(&id))))
+        .filter(|one| !only_fetched || fetched(data, one["family"].as_str().unwrap_or("")))
         .filter(|one| words.is_empty() || one["family"].as_str().unwrap_or("").to_lowercase().contains(&words))
         .filter(|one| category.is_empty() || one["category"].as_str() == Some(category.as_str()))
         .filter(|one| subset.is_empty() || one["subsets"].as_array().is_some_and(|all| all.iter().any(|it| it.as_str() == Some(subset.as_str()))))
         .collect();
-    let data = data.to_path_buf();
     let fonts: Vec<Value> = matching.iter().take(MOST).map(|one| {
         let family = one["family"].as_str().unwrap_or("");
         json!({
             "id": one["id"], "family": family, "category": text_or(one.get("category")),
             "subsets": strings(&one["subsets"]), "weights": strings(&one["weights"]), "styles": strings(&one["styles"]),
             "variable": one["variable"] == json!(true), "license": text_or(one.get("license")),
-            "fetched": fetched(&data, family),
+            "fetched": fetched(data, family),
         })
     }).collect();
     (200, json!({"fonts": fonts, "total": matching.len()}))
+}
+
+/// GET /fonts/sample?id&subset: the font's regular (else its first) weight cut to one script, as
+/// woff2, kept once fetched. Only of a font and a script the catalogue names.
+pub async fn answer_sample(data: &Path, query: &std::collections::HashMap<String, String>) -> Result<Vec<u8>, (u16, Value)> {
+    let id = query.get("id").map(String::as_str).unwrap_or("");
+    let subset = query.get("subset").map(String::as_str).unwrap_or("latin");
+    if !id_ok(id) || !id_ok(subset) {
+        return Err((400, json!({"error": WHICH})));
+    }
+    let kept = data.join(SAMPLES).join(format!("{id}.{subset}.woff2"));
+    if let Ok(font) = std::fs::read(&kept) {
+        return Ok(font);
+    }
+    let list = catalogue().await.map_err(Trouble::answer)?;
+    let font = list.iter().find(|one| one["id"].as_str() == Some(id)).ok_or_else(|| (404, json!({"error": NO_SUCH})))?;
+    if !strings(&font["subsets"]).iter().any(|one| one.as_str() == Some(subset)) {
+        return Err((404, json!({"error": NO_SUCH})));
+    }
+    let weights: Vec<u64> = font["weights"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
+    let weight = if weights.contains(&400) { 400 } else { weights.first().copied().unwrap_or(400) };
+    let style = if font["styles"].as_array().is_some_and(|all| !all.is_empty() && !all.iter().any(|one| one == "normal")) { "italic" } else { "normal" };
+    let url = format!("{}/{id}@latest/{subset}-{weight}-{style}.woff2", address(FILES_ENV, FILES));
+    let bytes = fetch_text(url, &site(NAME, false)).await.map_err(Trouble::answer)?;
+    if !bytes.starts_with(b"wOF2") || bytes.len() > SAMPLE_MOST {
+        return Err((502, json!({"error": UNREADABLE})));
+    }
+    // Not kept is not lost: it is fetched again the next time.
+    if let Some(folder) = kept.parent() {
+        let _ = std::fs::create_dir_all(folder).and_then(|_| std::fs::write(&kept, &bytes));
+    }
+    Ok(bytes)
 }
 
 /// POST /fonts/download {"id"}: the family's files and its licence's text into fonts/<family>/.

@@ -55,13 +55,13 @@ test('off at first: nothing played, but each can be tried at the volume set', as
   expect(await played(page)).toEqual([])
 
   await openSounds(page)
-  const on = page.getByRole('switch')
+  const on = page.getByRole('switch', { name: 'Play sounds' })
   await expect(on).not.toBeChecked()
   await expect(page.getByText('50%', { exact: true })).toBeVisible()
   const list = page.getByRole('list', { name: 'The sounds' })
-  await expect(list.getByRole('listitem')).toHaveText(['A job doneTry', 'A job failedTry', 'A picture pickedTry', 'Something keptTry'])
+  await expect(list.getByRole('listitem')).toHaveText(['A job doneTry', 'A job failedTry', 'A picture pickedTry', 'A file savedTry'])
   await list.getByRole('button', { name: 'Try: A job failed' }).click()
-  await list.getByRole('button', { name: 'Try: Something kept' }).click()
+  await list.getByRole('button', { name: 'Try: A file saved' }).click()
   expect(await played(page)).toEqual([['/nyxdiffusion/static/sounds/failed.wav', 0.5], ['/nyxdiffusion/static/sounds/keep.wav', 0.5]])
   // The files are served as sound.
   for (const name of ['done', 'failed', 'pick', 'keep']) {
@@ -72,13 +72,32 @@ test('off at first: nothing played, but each can be tried at the volume set', as
   }
 })
 
+test('one event off: a pick is silent, a job done is still heard', async ({ page, request }) => {
+  await settled(request)
+  await listen(page)
+  await open(page)
+  await openSounds(page)
+  await page.getByRole('switch', { name: 'Play sounds' }).click()
+  await page.getByRole('switch', { name: 'Sound: A picture picked' }).click()
+  await makeOne(page, 'a green kite')
+  await settled(request)
+  await expect.poll(() => names(page)).toEqual(['done'])
+  await page.getByRole('button', { name: /: press to pick$/ }).first().click()
+  await page.waitForTimeout(500)
+  expect(await names(page)).toEqual(['done'])
+  // As it was, for the tests after this one.
+  await openSounds(page)
+  await page.getByRole('switch', { name: 'Sound: A picture picked' }).click()
+  await page.getByRole('switch', { name: 'Play sounds' }).click()
+})
+
 test('on: a sheet done and a pick are heard; the switch and volume kept after a reload; at 0 nothing', async ({ page, request }) => {
   // A job of an earlier file still running would be heard here.
   await settled(request)
   await listen(page)
   await open(page)
   await openSounds(page)
-  await page.getByRole('switch').click()
+  await page.getByRole('switch', { name: 'Play sounds' }).click()
   const volume = page.getByRole('slider')
   await volume.focus()
   await page.keyboard.press('ArrowRight')
@@ -86,7 +105,7 @@ test('on: a sheet done and a pick are heard; the switch and volume kept after a 
   await expect(page.getByText('60%', { exact: true })).toBeVisible()
   await page.reload()
   await openSounds(page)
-  await expect(page.getByRole('switch')).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Play sounds' })).toBeChecked()
   await expect(page.getByText('60%', { exact: true })).toBeVisible()
 
   await makeOne(page, 'a red kite')
@@ -110,8 +129,8 @@ test('on: a sheet done and a pick are heard; the switch and volume kept after a 
   await page.waitForTimeout(300)
   expect((await played(page)).length).toBe(heard)
   await page.keyboard.press('End')
-  await page.getByRole('switch').click()
-  await expect(page.getByRole('switch')).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Play sounds' }).click()
+  await expect(page.getByRole('switch', { name: 'Play sounds' })).not.toBeChecked()
 })
 
 test('a job that fails is heard; jobs already over when the page opens, one cancelled and the engine’s own are not', async ({ page }) => {

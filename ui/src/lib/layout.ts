@@ -131,18 +131,75 @@ export const named = (setup: Setup | null | undefined, name: string, note: strin
   return { ...base, kind: SETUP_MARK, version: SETUP_VERSION, known: [...new Set([...base.known, ...Object.values(PARTS).flat()])], name, note, created: undefined }
 }
 
+/** The group a part moves in. */
+const groupOf = (place: PlaceName, id: string): string =>
+  place === 'stations' ? STATION_GROUP[id as StationId] : place === 'fixTools' ? TOOL_GROUP[id as ToolId] : place === 'request' ? REQUEST_GROUP[id] : 'all'
+
 /** A part moved one step up or down inside its group, past the parts this host does not have
  * (`absent`); the list as it was when it cannot move. */
 export function moved(place: PlaceName, parts: Arranged[], id: string, step: -1 | 1, absent: (id: string) => boolean = () => false): Arranged[] {
-  const group = (other: string) => (place === 'stations' ? STATION_GROUP[other as StationId] : place === 'fixTools' ? TOOL_GROUP[other as ToolId] : place === 'request' ? REQUEST_GROUP[other] : 'all')
   const from = parts.findIndex((part) => part.id === id)
   if (from < 0 || pinned(place, id)) return parts
   let to = from + step
-  while (to >= 0 && to < parts.length && (group(parts[to].id) !== group(id) || absent(parts[to].id))) to += step
+  while (to >= 0 && to < parts.length && (groupOf(place, parts[to].id) !== groupOf(place, id) || absent(parts[to].id))) to += step
   if (to < 0 || to >= parts.length || pinned(place, parts[to].id)) return parts
   const next = [...parts]
   ;[next[from], next[to]] = [next[to], next[from]]
   return next
+}
+
+/** A part put where another one stands, inside its group (a drag); the list as it was when it
+ * cannot go there. */
+export function movedTo(place: PlaceName, parts: Arranged[], id: string, onto: string): Arranged[] {
+  const from = parts.findIndex((part) => part.id === id)
+  const to = parts.findIndex((part) => part.id === onto)
+  if (from < 0 || to < 0 || from === to || pinned(place, id) || pinned(place, onto) || groupOf(place, id) !== groupOf(place, onto)) return parts
+  const next = parts.filter((part) => part.id !== id)
+  next.splice(to, 0, parts[from])
+  return next
+}
+
+/** The quick choices of the generation settings: what each hides. */
+export type RequestPreset = 'minimal' | 'standard' | 'all'
+const STANDARD_HIDES = ['vae', 'shift', 'prediction', 'clipSkip', 'likeness', 'batch', 'early']
+export const REQUEST_PRESETS: Record<RequestPreset, readonly string[]> = {
+  minimal: [...STANDARD_HIDES, 'transparent', 'seamless', 'sampler', 'scheduler', 'sampling', 'turbo'],
+  standard: STANDARD_HIDES,
+  all: [],
+}
+/** Which of them the fields shown are now, or 'custom'. */
+export function requestPreset(setup: Setup | null | undefined): RequestPreset | 'custom' {
+  const hidden = arranged('request', setup).filter((part) => part.hidden).map((part) => part.id).sort().join()
+  return (Object.keys(REQUEST_PRESETS) as RequestPreset[]).find((name) => [...REQUEST_PRESETS[name]].sort().join() === hidden) ?? 'custom'
+}
+
+/** The layouts that come with the app. A setup of the user's own is never written over: each is
+ * used in place of the layout on the page, and that one can be had back. */
+export type LayoutName = 'standard' | 'minimal' | 'artist' | 'comics' | 'research' | 'video'
+const hides = (places: Partial<Record<PlaceName, readonly string[]>>, start?: StationId): Setup =>
+  ({
+    kind: SETUP_MARK, version: SETUP_VERSION, name: '', note: '', known: [...new Set(Object.values(PARTS).flat())],
+    places: Object.fromEntries(Object.entries(places).map(([place, hidden]) => [place, { order: [...PARTS[place as PlaceName]], hidden: [...hidden!] }])),
+    ...(start ? { start } : {}),
+  }) as Setup
+export const LAYOUTS: Record<LayoutName, Setup | null> = {
+  standard: null,
+  minimal: hides({
+    stations: ['compare', 'letter', 'video', 'audio', 'mesh', 'recipes', 'stats', 'merge', 'addons'],
+    request: REQUEST_PRESETS.minimal,
+    compose: ['guides', 'regions', 'prompt', 'held'],
+  }),
+  artist: hides({ stations: ['compare', 'video', 'audio', 'mesh', 'stats', 'merge'], request: STANDARD_HIDES }),
+  comics: hides({ stations: ['compare', 'video', 'audio', 'mesh', 'stats', 'merge'], request: STANDARD_HIDES, fixTools: ['motion', 'warp', 'face', 'pixel'] }),
+  research: hides({ stations: ['letter', 'video', 'audio', 'mesh'] }, 'compare'),
+  video: hides({ stations: ['compare', 'letter', 'mesh', 'stats', 'merge'], request: STANDARD_HIDES }, 'video'),
+}
+/** The built-in layout the page is in, '' when it is one's own. */
+export function layoutOf(setup: Setup | null | undefined): LayoutName | '' {
+  const look = (one: Setup | null | undefined) =>
+    JSON.stringify([one?.start ?? '', ...(Object.keys(PARTS) as PlaceName[]).map((place) => [columnsOf(place, one), arranged(place, one)])])
+  const now = look(setup)
+  return (Object.keys(LAYOUTS) as LayoutName[]).find((name) => look(LAYOUTS[name]) === now) ?? ''
 }
 
 /** Whether a setup leaves the page as it always is: nothing hidden, every part in its usual order. */

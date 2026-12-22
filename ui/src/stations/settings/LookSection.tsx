@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Check } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, CircleHelp, RotateCcw, Upload } from 'lucide-react'
 
 import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
@@ -7,7 +7,11 @@ import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
 import { chooseMotion, storedMotion, type Motion } from '@/lib/motion'
 import { canScale, chooseScale, SCALES, storedScale, watchScale } from '@/lib/scale'
 import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, type Splash } from '@/lib/splash'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useStore } from '@/store'
+
+import { MiniWindow } from './Preview'
 
 const BUILT_IN: [string, string][] = [
   ['system', t('Like the system')],
@@ -26,6 +30,42 @@ function Choice({ checked, onPick, children, lang }: { checked: boolean; onPick:
     </button>
   )
 }
+
+/** A section's name, with what one rarely needs to know under a sign. */
+function Heading({ children, hint }: { children: string; hint?: string }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <h3 className="text-md font-semibold">{children}</h3>
+      {hint && (
+        <button type="button" title={hint} aria-label={t('About: {0}', children)} className="rounded text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+          <CircleHelp className="size-3.5" aria-hidden />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A choice drawn as a small picture of itself, its name under it. */
+function Tile({ checked, onPick, label, note, children }: { checked: boolean; onPick: () => void; label: string; note?: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onPick}
+      className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', checked && 'border-primary')}
+    >
+      {children}
+      <span className="flex items-center gap-1.5 text-sm font-medium">
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {checked && <Check className="size-3.5 shrink-0" aria-hidden />}
+      </span>
+      {note && <span className="truncate text-xs text-muted-foreground">{note}</span>}
+    </button>
+  )
+}
+
+const TILES = { gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }
 
 /** The language of the page: English and every translation there is. A choice draws the page anew. */
 function LanguageChoice() {
@@ -48,17 +88,14 @@ function LanguageChoice() {
     </Choice>
   )
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-md font-semibold">{t('Language')}</h3>
+    <section data-setting="language" className="flex flex-col gap-2">
+      <Heading hint={t('A custom translation is a .json file in {0}, or in an add-on\'s locales folder. Missing texts stay in English.', folder || 'locales')}>{t('Language')}</Heading>
       <div role="radiogroup" aria-label={t('Language')} className="flex max-w-md flex-col gap-0.5">
         {row('en', t('English'))}
         {languages.map((language) =>
           row(language.code, language.name, language.from === 'own' ? t('Your own file') : language.from ? t('from {0}', language.from) : undefined),
         )}
       </div>
-      <p className="max-w-md text-xs text-muted-foreground">
-        {t('A custom translation is a .json file in {0}, or in an add-on\'s locales folder. Missing texts stay in English.', folder || 'locales')}
-      </p>
     </section>
   )
 }
@@ -85,35 +122,66 @@ function ThemeChoice() {
     setChoice(next)
     chooseTheme(next, own ?? null)
   }
-  const row = (id: string, label: string, own?: Theme) => (
-    <Choice key={id} checked={choice === id} onPick={() => pick(id, own)}>
-      <span className="flex items-center gap-2">
-        <span className="min-w-0 flex-1">
-          {label}
-          {own?.from && <span className="block truncate text-xs text-muted-foreground">{t('from')}{' '}{own.from}</span>}
-        </span>
-        {own && (
-          <span aria-hidden className="flex shrink-0 gap-0.5">
-            {['background', 'primary', 'foreground'].map((name) => (
-              <span key={name} className="size-2.5 rounded-full ring-1 ring-border" style={{ background: own.tokens[name] ? `hsl(${own.tokens[name]})` : 'transparent' }} />
-            ))}
-          </span>
-        )}
-      </span>
-    </Choice>
-  )
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const take = async (given: File) => {
+    setBusy(true)
+    try {
+      const { theme } = await api.importTheme(given)
+      const answer = await api.themes()
+      setThemes(answer.themes)
+      if (theme) pick(`own:${theme.id}`, theme)
+      useStore.setState({ error: '', notice: t('Theme added: {0}', theme?.name ?? given.name) })
+    } catch (error) {
+      useStore.setState({ error: (error as Error).message })
+    }
+    setBusy(false)
+  }
+  const opened = () => void api.openNamedFolder('themes').catch((error: Error) => useStore.setState({ error: error.message }))
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-md font-semibold">{t('Theme')}</h3>
-      <div role="radiogroup" aria-label={t('Theme')} className="flex max-w-md flex-col gap-0.5">
-        {BUILT_IN.map(([id, label]) => row(id, label))}
-        <span aria-hidden className="mx-2.5 my-1 h-px bg-divider" />
-        {themes.map((theme) => row(`own:${theme.id}`, theme.name, theme))}
+    <section data-setting="theme" className="flex flex-col gap-2">
+      <Heading hint={t('A theme of your own is a .json file of colours in {0}, or in an add-on’s themes folder. It shows here under the others.', folder || 'themes')}>{t('Theme')}</Heading>
+      <div role="radiogroup" aria-label={t('Theme')} className="grid gap-3" style={TILES}>
+        {BUILT_IN.map(([id, label]) => (
+          <Tile key={id} checked={choice === id} onPick={() => pick(id)} label={label}>
+            {id === 'system' ? (
+              // Both halves of one picture: the system decides which.
+              <span className="relative block">
+                <MiniWindow className="light" />
+                <MiniWindow className="dark absolute inset-0" style={{ clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }} />
+              </span>
+            ) : (
+              <MiniWindow className={id} />
+            )}
+          </Tile>
+        ))}
+        {themes.map((theme) => (
+          <Tile key={theme.id} checked={choice === `own:${theme.id}`} onPick={() => pick(`own:${theme.id}`, theme)} label={theme.name} note={theme.from ? t('from {0}', theme.from) : undefined}>
+            <MiniWindow className={theme.base} style={Object.fromEntries(Object.entries(theme.tokens).map(([name, value]) => [`--${name}`, value]))} />
+          </Tile>
+        ))}
       </div>
       {/* Own themes are listed only once there are some: say so, or nothing shows they exist. */}
-      {themes.length === 0 && <p data-no-own-theme className="max-w-md px-2.5 text-sm text-muted-foreground">{t('No theme of your own yet.')}</p>}
-      <p className="max-w-md text-xs text-muted-foreground">
-        {t('A theme of your own is a .json file of colours in {0}, or in an add-on’s themes folder. It shows here under the others.', folder || 'themes')}</p>
+      {themes.length === 0 && <p data-no-own-theme className="text-sm text-muted-foreground">{t('No theme of your own yet.')}</p>}
+      <div className="flex gap-2">
+        <input
+          ref={file}
+          type="file"
+          accept=".json,application/json"
+          aria-label={t('Theme file')}
+          className="hidden"
+          onChange={(event) => {
+            const given = event.target.files?.[0]
+            if (given) void take(given)
+            event.target.value = ''
+          }}
+        />
+        <Button variant="outline" className="h-8 gap-1.5" disabled={busy} onClick={() => file.current?.click()}>
+          <Upload className="size-3.5" aria-hidden />
+          {t('Import a theme')}</Button>
+        <Button variant="outline" className="h-8" onClick={opened}>
+          {t('Open the folder')}</Button>
+      </div>
     </section>
   )
 }
@@ -123,8 +191,8 @@ function ScaleChoice() {
   const [scale, setScale] = useState(storedScale)
   useEffect(() => watchScale(() => setScale(storedScale())), [])
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-md font-semibold">{t('Interface size')}</h3>
+    <section data-setting="scale" className="flex flex-col gap-2">
+      <Heading>{t('Interface size')}</Heading>
       {canScale() ? (
         <>
           <div role="radiogroup" aria-label={t('Interface size')} className="flex max-w-md flex-wrap gap-1">
@@ -155,17 +223,17 @@ function ScaleChoice() {
 
 const MOTIONS: [Motion, string][] = [
   ['system', t('Like the system')],
-  ['less', t('Less')],
-  ['none', t('None')],
+  ['less', t('Reduced')],
+  ['none', t('Off')],
 ]
 
 /** How much the page moves: panels opening, tiles lifting, the lines that run while work goes on. */
 function MotionChoice() {
   const [motion, setMotion] = useState<Motion>(storedMotion)
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-md font-semibold">{t('Motion')}</h3>
-      <div role="radiogroup" aria-label={t('Motion')} className="flex max-w-md flex-col gap-0.5">
+    <section data-setting="motion" className="flex flex-col gap-2">
+      <Heading hint={t('Like the system follows the system\'s reduced motion setting. Reduced keeps short transitions and stops automatic animation. Off stops all of it.')}>{t('Interface animation')}</Heading>
+      <div role="radiogroup" aria-label={t('Interface animation')} className="flex max-w-md flex-col gap-0.5">
         {MOTIONS.map(([id, label]) => (
           <Choice
             key={id}
@@ -179,46 +247,91 @@ function MotionChoice() {
           </Choice>
         ))}
       </div>
-      <p className="max-w-md text-xs text-muted-foreground">
-        {t('Like the system follows the system\'s reduced motion setting. Less keeps short transitions and stops automatic animation. None stops all motion.')}</p>
     </section>
   )
 }
 
 const SPLASHES: [Splash, string][] = [
   ['list', t('Steps in a list')],
-  ['ring', t('A ring round the sign')],
+  ['ring', t('A ring round the logo')],
   ['path', t('A path of parts')],
 ]
 
 const FIGURES: [Figure, string][] = [
-  ['spark', t('A spark')],
-  ['none', t('Nothing')],
+  ['spark', t('Spark')],
+  ['none', t('No effect')],
 ]
+
+/** A start screen, small; its steps come one after another once. */
+function StartPicture({ splash, spark }: { splash: Splash; spark: boolean }) {
+  const steps = [0, 1, 2, 3]
+  return (
+    <svg viewBox="0 0 160 90" aria-hidden data-start={splash} className="nx-start h-24 w-full rounded-md border bg-background">
+      {splash === 'list' &&
+        steps.map((step) => (
+          <g key={step} className="nx-start-step" style={{ animationDelay: `${step * 350}ms` }}>
+            <circle cx="48" cy={21 + step * 16} r="3.5" className="fill-primary" />
+            <rect x="58" y={18.5 + step * 16} width={54 - step * 7} height="5" rx="2.5" className="fill-muted-foreground" />
+          </g>
+        ))}
+      {splash === 'ring' && (
+        <>
+          <circle cx="80" cy="45" r="27" fill="none" strokeWidth="3" className="stroke-border" />
+          <circle cx="80" cy="45" r="27" fill="none" strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray="100" transform="rotate(-90 80 45)" className="nx-start-line stroke-primary" />
+          <path d="M71 55V35l18 20V35" fill="none" strokeWidth="4" className="stroke-foreground" />
+        </>
+      )}
+      {splash === 'path' && (
+        <>
+          <path d="M26 45H134" strokeWidth="3" className="stroke-border" />
+          <path d="M26 45H134" strokeWidth="3" pathLength={100} strokeDasharray="100" className="nx-start-line stroke-primary" />
+          {steps.map((step) => (
+            <circle key={step} cx={26 + step * 36} cy="45" r="7" strokeWidth="2.5" className="nx-start-step fill-background stroke-primary" style={{ animationDelay: `${step * 400}ms` }} />
+          ))}
+        </>
+      )}
+      {spark && (
+        <circle
+          r="3"
+          className="nx-start-spark fill-foreground"
+          style={{ offsetPath: splash === 'ring' ? "path('M80 18a27 27 0 1 1 -0.1 0')" : splash === 'path' ? "path('M26 45H134')" : "path('M48 21V69')" }}
+        />
+      )}
+    </svg>
+  )
+}
 
 /** The app's own start page: how it shows the steps of a start, and what runs along its line. */
 function StartChoice() {
   const [splash, setSplash] = useState<Splash>(storedSplash)
   const [figure, setFigure] = useState<Figure>(storedFigure)
+  const [played, setPlayed] = useState(0)
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-md font-semibold">{t('The start')}</h3>
-      <div role="radiogroup" aria-label={t('The start')} className="flex max-w-md flex-col gap-0.5">
+    <section data-setting="start" className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <Heading hint={t('How the app shows the engine starting, from its next start. With reduced animation the light stands still.')}>{t('Start screen')}</Heading>
+        <button type="button" onClick={() => setPlayed(played + 1)} className="flex items-center gap-1.5 rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+          <RotateCcw className="size-3" aria-hidden />
+          {t('Play again')}
+        </button>
+      </div>
+      <div role="radiogroup" aria-label={t('Start screen')} className="grid gap-3" style={TILES}>
         {SPLASHES.map(([id, label]) => (
-          <Choice
+          <Tile
             key={id}
             checked={splash === id}
+            label={label}
             onPick={() => {
               setSplash(id)
               chooseSplash(id)
             }}
           >
-            {label}
-          </Choice>
+            <StartPicture key={`${played}:${figure}`} splash={id} spark={figure === 'spark'} />
+          </Tile>
         ))}
       </div>
-      <h4 className="mt-2 text-sm font-semibold">{t('Along the line')}</h4>
-      <div role="radiogroup" aria-label={t('Along the line')} className="flex max-w-md flex-col gap-0.5">
+      <h4 className="mt-2 text-sm font-semibold">{t('Progress effect')}</h4>
+      <div role="radiogroup" aria-label={t('Progress effect')} className="flex max-w-md flex-col gap-0.5">
         {FIGURES.map(([id, label]) => (
           <Choice
             key={id}
@@ -232,8 +345,6 @@ function StartChoice() {
           </Choice>
         ))}
       </div>
-      <p className="max-w-md text-xs text-muted-foreground">
-        {t('How the app shows the engine starting, from its next start. Under less motion the light stands still.')}</p>
     </section>
   )
 }

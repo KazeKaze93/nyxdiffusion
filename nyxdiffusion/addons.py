@@ -582,7 +582,7 @@ def check(folder):
             templates += 1
     for path in found["setups"]:
         if setups.read_file(path) is None:
-            raise Refused("setups/%s is not a setup of the page." % os.path.basename(path))
+            raise Refused("setups/%s is not a layout of the page." % os.path.basename(path))
     theme_files = [path for path in found["themes"] if path.lower().endswith(".json")]
     for path in theme_files:
         if themes._read(path) is None:
