@@ -70,6 +70,9 @@ class ServerSentencesTest(unittest.TestCase):
         found = server_strings.sentences()
         self.assertIn("There is no such folder.", found)
         self.assertFalse([one for one in found if "%s" in one or "\n" in one])
+        # The list the translations are made from is the one the sources give now.
+        with io.open(server_strings.OUT, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), found, "run python scripts/server_strings.py")
 
 
 class BuiltInTest(unittest.TestCase):

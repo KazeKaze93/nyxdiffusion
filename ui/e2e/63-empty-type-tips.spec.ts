@@ -7,7 +7,15 @@ import { goTo, open, results, station, tab } from './helpers'
 // the interface, the sign).
 
 const panel = (page: Page) => page.locator('aside').last()
+/** One prompt for the frame: another test's regions may be remembered. */
+async function whole(page: Page) {
+  const off = panel(page).getByRole('button', { name: 'Remove regions' })
+  if (await off.count()) await off.click()
+}
 const tip = (page: Page) => page.locator('body > [role="tooltip"]')
+
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 test('no pictures yet: two ways to begin, then what will be made and its button', async ({ page }) => {
   await page.route('**/nyxdiffusion/library', async (route) => {
@@ -41,6 +49,7 @@ test('no pictures yet: two ways to begin, then what will be made and its button'
   await expect(empty).toContainText('Knight')
 
   // A reason not to generate is said, and the button waits.
+  await whole(page)
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
   await results(page)
   const make = empty.getByRole('button', { name: /^Generate \d+$/ })
@@ -59,7 +68,7 @@ test('sizes of text: 12 px the least at every station, titles 18 and 16, body 14
   expect(await size('header h1')).toBe('18px')
   expect(await size('aside h2')).toBe('16px')
   expect(await size('#compose-prompt')).toBe('14px')
-  for (const name of ['Generate', 'Compare', 'Library', 'Recipes', 'Statistics', 'Civitai', 'Add-ons', 'Settings']) {
+  for (const name of ['Generate', 'X/Y/Z plot', 'Library', 'Recipes', 'Statistics', 'Civitai', 'Add-ons', 'Settings']) {
     if (!(await station(page, name).count())) continue
     await goTo(page, name)
     const small = (await page.evaluate(`[...document.querySelectorAll('body *')].filter((element) => {
@@ -76,7 +85,7 @@ test('sizes of text: 12 px the least at every station, titles 18 and 16, body 14
 test('tooltips: the page’s own in place of the system’s, with the key apart', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  const compare = station(page, 'Compare')
+  const compare = station(page, 'X/Y/Z plot')
   const words = (await compare.getAttribute('title'))!
   await compare.hover()
   await expect(tip(page)).toHaveText(words)
@@ -141,6 +150,7 @@ test('tooltips: a title that goes or changes under the pointer does not come bac
   await page.locator('main').getByRole('button', { name: 'Random style per image' }).first().hover()
   await expect(tip(page)).toBeVisible()
   // The split button has a title only while it can be pressed.
+  await whole(page)
   const split = panel(page).getByRole('button', { name: 'Split the frame' })
   await split.hover()
   await expect(tip(page)).toContainText('One prompt for the whole frame')

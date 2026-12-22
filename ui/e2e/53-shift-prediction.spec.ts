@@ -36,6 +36,9 @@ async function sent(page: Page) {
   return ((await asked).postDataJSON() as { request: Record<string, unknown> }).request
 }
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('a checkpoint: the prediction and no shift; v-pred sent and said, as its file says sends none', async ({ page, request }) => {
   await compose(page)
   await expect(shift(page)).toHaveCount(0)

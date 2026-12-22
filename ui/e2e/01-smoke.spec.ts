@@ -93,11 +93,11 @@ test('a picture in work goes to Fix and to Letter from its panel', async ({ page
   await expect(current(page)).not.toHaveText('Letter')
 })
 
-test('Compare, Recipes and Statistics open', async ({ page }) => {
+test('X/Y/Z plot, Recipes and Statistics open', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compare')
-  await expect(page.getByText('Across', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Generate / })).toBeVisible()
+  await goTo(page, 'X/Y/Z plot')
+  await expect(page.getByRole('combobox', { name: 'X axis' })).toBeVisible()
+  await expect(page.locator('aside').getByRole('button', { name: 'Generate', exact: true })).toBeVisible()
   await goTo(page, 'Recipes')
   await expect(page.getByRole('button', { name: 'Save as a recipe' })).toBeVisible()
   await goTo(page, 'Statistics')

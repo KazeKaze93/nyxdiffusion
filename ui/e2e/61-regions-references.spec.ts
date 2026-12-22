@@ -17,6 +17,9 @@ async function split(page: Page) {
   await expect(words(page, 1)).toBeVisible()
 }
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('regions: nothing is red until a prompt was left empty', async ({ page }) => {
   await split(page)
   await panel(page).getByLabel('Prompt', { exact: true }).fill('two girls in a garden')
@@ -96,8 +99,8 @@ test('references: one place to drop a picture, which is kept and not read for it
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
   const zone = page.getByRole('button', { name: 'Drop a picture here, or choose a file' })
   await expect(zone).toHaveCount(1)
-  const tall = (await zone.locator('xpath=..').boundingBox())!.height
-  expect(tall).toBeGreaterThan(200)
+  // Tall once the list is read; a row until then.
+  await expect.poll(async () => (await zone.locator('xpath=..').boundingBox())!.height).toBeGreaterThan(200)
 
   const before = await count()
   const drop = (name: string, type: string) =>

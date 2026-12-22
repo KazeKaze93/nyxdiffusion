@@ -104,6 +104,9 @@ const fix = async (page: Page, tool: string) => {
   await tools(page).getByRole('button', { name: tool }).click()
 }
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('Colour without its model: the picture stays, one button installs it, the tool opens by itself', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)

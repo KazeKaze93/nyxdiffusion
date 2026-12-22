@@ -1,0 +1,222 @@
+import { useState, type ReactNode } from 'react'
+import { Download, RefreshCw, SquareDashed } from 'lucide-react'
+
+import { CardMark, useCardMarks } from '@/components/CardMark'
+import { active } from '@/components/Shell'
+import { Tile } from '@/components/Sheet'
+import { axisNamed, headingOf, lasting, paceOf, plotName } from '@/lib/axes'
+import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
+import { useStore, type MatrixAsked } from '@/store'
+import type { CardRef, Sheet } from '@/types'
+
+import { plotPicture } from './plotPicture'
+
+export type Size = 'whole' | 'large'
+
+/** The gap between cells, and the narrowest a tile may get. */
+const GAP = 8
+const FLOOR = 72
+/** Above the tiles of a sheet: its heading; above each value of Z: that value. */
+const HEADING = 32
+const DEEP_HEAD = 28
+
+const TOOL =
+  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground [&_svg]:size-3.5'
+
+/** Letters that go on a line of the column of row headings, and its width by the longest of them. */
+const headWidth = (rows: string[]) => {
+  const longest = Math.max(0, ...rows.map((row) => row.length))
+  return longest <= 9 ? 72 : longest <= 14 ? 96 : 150
+}
+
+/** A plot as a table: the first axis across, the second down, and such a table for each value
+ * of the third, under one another.
+ *
+ * `shape` is given for a plot that has no picture yet: only how many cells it has and what the
+ * form calls them is known then; with `preview` it was not even asked for. `room` is the size of
+ * the area the plots are in; with `size` 'whole' the tiles are made so small that every row and
+ * column of a table is in view at once. */
+export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet: Sheet; shape?: MatrixAsked; preview?: boolean; room: { width: number; height: number }; size: Size; tools?: ReactNode }) {
+  const job = useStore((state) => active(state.jobs).find((entry) => entry.sheet === sheet.id))
+  const asked = useStore((state) => state.matrixAsked[sheet.id])
+  const sheets = useStore((state) => state.sheets)
+  const { applyPlace, repeatMatrix, fillMatrix, setRequest } = useStore.getState()
+  const [at, setAt] = useState<{ x: number; y: number; z: number } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const first = sheet.pictures[0]
+  const matrix = first?.params.matrix
+  // A card axis of a sheet names its cards: their marks go in the headings. Older sheets name
+  // them by title only.
+  const markOf = useCardMarks([...(matrix?.xcards ?? []), ...(matrix?.ycards ?? [])].filter((card): card is CardRef => !!card))
+  // The picture shows under a column's mark and left of a row's, so it never covers the heading's name.
+  const markFor = (card: CardRef | null | undefined, side: 'bottom' | 'left') =>
+    card ? <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} focusable side={side} /> : null
+  if (!matrix && !shape) return null
+  // Before the first picture the headings are the ones the form that asked for the sheet had.
+  const names = matrix ?? { xname: shape?.xname ?? '', xs: shape?.xs ?? [], yname: shape?.yname ?? '', ys: shape?.ys ?? [], zname: shape?.zname, zs: shape?.zs }
+  const columns = names.xs.map((value) => headingOf(names.xname, value))
+  const rows = names.ys.length ? names.ys.map((value) => headingOf(names.yname, value)) : ['']
+  const tables = names.zs?.length ? names.zs.map((value) => headingOf(names.zname ?? '', value)) : ['']
+  const headed = names.ys.length > 0
+  const width = first?.width ?? shape?.width ?? 1
+  const height = first?.height ?? shape?.height ?? 1
+  const place = (x: number, y: number, z: number) =>
+    sheet.pictures.find((picture) => picture.params.matrix?.x === x && picture.params.matrix?.y === y && (picture.params.matrix?.z ?? 0) === z)
+  const picked = sheet.pictures.filter((picture) => picture.picked).length
+  const rejected = sheet.pictures.filter((picture) => picture.rejected).length
+  const total = columns.length * rows.length * tables.length
+  // The first cell with no picture yet is the one being made: cells are made row by row.
+  const lacking = tables.flatMap((_, z) => rows.flatMap((__, y) => columns.flatMap((___, x) => (place(x, y, z) ? [] : [[x, y, z]]))))
+  const next = job?.state === 'running' ? lacking[0] : undefined
+  const seedOfPlot = names.xname === 'Seed' || names.yname === 'Seed' || names.zname === 'Seed' ? undefined : first?.params.seed
+
+  // Whole plot: the largest tile with which every row and column is in view, never under the floor.
+  const aside = headed ? headWidth(rows) : 0
+  const across = room.width - 32 - (headed ? aside + GAP : 0) - GAP * (columns.length - 1)
+  const wide = Math.max(...columns.map((name) => name.length)) * 7 > across / columns.length - 12 ? 38 : 24
+  const down = room.height - GAP - HEADING - (tables.length > 1 ? DEEP_HEAD : 0) - wide - GAP * rows.length
+  const tile = Math.max(FLOOR, Math.floor(Math.min(across / columns.length, ((down / rows.length) * width) / height)))
+  const template = (headed ? `${aside}px ` : '') + (size === 'whole' ? `repeat(${columns.length}, ${tile}px)` : `repeat(${columns.length}, minmax(110px, 1fr))`)
+  const steps = Number(first?.params.steps ?? shape?.sent?.request.steps ?? 0)
+  // How long the rest takes: by this plot's own pictures, else by the ones made lately.
+  const each = job && lacking.length ? (paceOf([sheet]) || paceOf(sheets)) * ((width * height * steps) / 1e6) : 0
+  const lit = (on: boolean) => (on ? 'text-foreground' : at ? 'text-muted-foreground' : '')
+
+  const save = async () => {
+    if (!matrix) return
+    setSaving(true)
+    try {
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await plotPicture(sheet, matrix))
+      link.download = `xyz-${String(first.params.seed ?? '')}-${sheet.id.slice(0, 8)}.png`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+    } catch (error) {
+      useStore.setState({ error: t('The plot could not be saved: {0}', error instanceof Error ? error.message : String(error)) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section aria-label={preview ? t('Preview of the plot') : plotName(names)} className="flex flex-col">
+      <header className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1" title={first ? String(first.params.prompt ?? '') : undefined}>
+        <span className="shrink-0 text-sm font-semibold tabular-nums">
+          {preview ? t('Preview') : first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('now')}
+        </span>
+        <h2 className="shrink-0 text-sm">{plotName(names)}</h2>
+        <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+          {[
+            job ? t('{0} of {1} arrived', sheet.pictures.length, total) : t('{0} {0|picture|pictures}', preview ? total : sheet.pictures.length),
+            each > 0 ? t('about {0} left', lasting(each * lacking.length)) : '',
+            picked ? t('{0} picked', picked) : '',
+            rejected ? t('{0} rejected', rejected) : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+        {seedOfPlot !== undefined && (
+          <button type="button" className="shrink-0 rounded text-xs tabular-nums text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" title={t('Put this seed into the settings')} onClick={() => setRequest({ seed: seedOfPlot })}>
+            {t('seed {0}', String(seedOfPlot))}
+          </button>
+        )}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {first && !job && asked?.sent && lacking.length > 0 && (
+            <button type="button" className={TOOL} title={t('Its run was stopped or failed: make only what is missing')} onClick={() => void fillMatrix(sheet.id, seedOfPlot, lacking)}>
+              <SquareDashed aria-hidden />
+              {t('Make the missing {0}', lacking.length)}
+            </button>
+          )}
+          {first && !job && asked?.sent && (
+            <button type="button" className={TOOL} title={t('The same plot again with a new seed: does the difference hold?')} onClick={() => void repeatMatrix(sheet.id)}>
+              <RefreshCw aria-hidden />
+              {t('New seed')}
+            </button>
+          )}
+          {matrix && !job && (
+            <button type="button" className={TOOL} disabled={saving} title={t('The whole plot with its headings as one PNG')} onClick={() => void save()}>
+              <Download aria-hidden />
+              {t('Save as PNG')}
+            </button>
+          )}
+          {tools}
+        </span>
+      </header>
+      {tables.map((name, z) => (
+        <div key={z} className="flex flex-col [&+&]:mt-4">
+          {name && (
+            <h3 className="flex h-7 items-center justify-center gap-1.5 text-sm font-semibold">
+              {names.zname && name === names.zs?.[z] && <span className="font-normal text-muted-foreground">{axisNamed(names.zname)}</span>}
+              {name}
+            </h3>
+          )}
+          <div
+            role="table"
+            aria-label={[plotName(names), name].filter(Boolean).join(' · ')}
+            className="grid gap-2"
+            style={{ gridTemplateColumns: template, justifyContent: size === 'whole' ? 'center' : 'stretch' }}
+            onMouseLeave={() => setAt(null)}
+          >
+            {/* In the large size the headings of the columns stay at the top while the plot is scrolled. */}
+            <div role="row" className="contents">
+              {headed && <span role="columnheader" className={cn('bg-background', size === 'large' && 'sticky top-0 z-10')} style={{ height: wide }} />}
+              {columns.map((heading, x) => (
+                <span
+                  role="columnheader"
+                  key={x}
+                  data-lit={at?.x === x && at.z === z ? '' : undefined}
+                  className={cn('flex min-w-0 items-center justify-center gap-1.5 bg-background text-center text-sm font-semibold leading-tight transition-colors', lit(at?.x === x && at.z === z), size === 'large' && 'sticky top-0 z-10')}
+                  style={{ height: wide }}
+                  title={heading}
+                >
+                  {matrix?.xcards && <span className="flex shrink-0">{markFor(matrix.xcards[x], 'bottom')}</span>}
+                  <span className="line-clamp-2 min-w-0 break-words">{heading}</span>
+                </span>
+              ))}
+            </div>
+            {rows.map((heading, y) => (
+              <div role="row" key={y} className="contents">
+                {headed && (
+                  <div role="rowheader" title={heading} data-lit={at?.y === y && at.z === z ? '' : undefined} className={cn('flex min-w-0 justify-end text-right text-sm font-semibold leading-tight transition-colors', lit(at?.y === y && at.z === z), size === 'whole' ? 'items-center' : 'items-start')}>
+                    {/* Large: the words stay in view for as long as any part of their row is. */}
+                    <span className={cn('flex min-w-0 items-center gap-1.5', size === 'large' && 'sticky top-10')}>
+                      {matrix?.ycards && markFor(matrix.ycards[y], 'left')}
+                      <span className="line-clamp-6 min-w-0 break-words">{heading}</span>
+                    </span>
+                  </div>
+                )}
+                {columns.map((_, x) => {
+                  const picture = place(x, y, z)
+                  const here = next && next[0] === x && next[1] === y && next[2] === z
+                  return (
+                    <div
+                      role="cell"
+                      key={x}
+                      className={cn('min-w-0 rounded-panel', at && at.x === x && at.y === y && at.z === z && 'ring-1 ring-foreground/60')}
+                      onMouseEnter={() => setAt({ x, y, z })}
+                      onFocus={() => setAt({ x, y, z })}
+                      onBlur={() => setAt(null)}
+                    >
+                      {picture ? (
+                        <Tile picture={picture} sheet={sheet} onApply={picture.params.matrix?.set ? () => applyPlace(picture) : undefined} />
+                      ) : (
+                        <div
+                          className="flex items-center justify-center rounded-panel border border-dashed border-input text-center text-xs tabular-nums text-muted-foreground"
+                          style={{ aspectRatio: `${width} / ${height}` }}
+                          title={job || preview ? undefined : t('Not made or abandoned')}
+                        >
+                          {here ? t('being made') : ''}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}

@@ -27,7 +27,7 @@ test('the language: English at first, a translation of one’s own with English 
   // The page is drawn anew in it: its texts where the file has them, English elsewhere.
   await page.waitForLoadState('load')
   await expect(nav.getByRole('button', { name: 'Verki', exact: true })).toBeVisible()
-  await expect(nav.getByRole('button', { name: 'Compare', exact: true })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'X/Y/Z plot', exact: true })).toBeVisible()
   expect(await lang(page)).toBe('eo')
   await page.reload()
   await expect(nav.getByRole('button', { name: 'Verki', exact: true })).toBeVisible()

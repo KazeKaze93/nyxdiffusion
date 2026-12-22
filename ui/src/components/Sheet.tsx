@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, Undo2, X } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, SlidersHorizontal, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
@@ -22,6 +22,7 @@ import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
 import { alongside } from '@/lib/sizes'
 import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
+import { plotName } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 
 export const FIELD =
@@ -751,8 +752,9 @@ const GLASS =
   'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
- * more like it; the arrows go to the pictures beside it. */
-export function Tile({ picture, sheet, large }: { picture: Picture; sheet: SheetData; large?: boolean }) {
+ * more like it; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
+ * axes changed for it into the form. */
+export function Tile({ picture, sheet, large, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; onApply?: () => void }) {
   const { mark, moreLike, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
   const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
@@ -762,6 +764,7 @@ export function Tile({ picture, sheet, large }: { picture: Picture; sheet: Sheet
     if (key === 'x') void mark(picture.id, { rejected: !picture.rejected })
     else if (key === 'v') open()
     else if (key === 'm') void moreLike(picture.id)
+    else if (key === 'a' && onApply) onApply()
     else if (key === 'arrowright' || key === 'arrowleft') {
       // The tiles of every sheet, in the order they are on the page.
       const tiles = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tile]'))
@@ -835,6 +838,13 @@ export function Tile({ picture, sheet, large }: { picture: Picture; sheet: Sheet
             <span className="glass-label whitespace-nowrap">{t('Large')}</span>
             <Kbd glass>V</Kbd>
           </button>
+          {onApply && (
+            <button type="button" aria-label={t('Seed {0}: apply its settings', seed)} title={t('Put what the axes changed for this picture into the settings (A)')} onClick={onApply} className={GLASS}>
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              <span className="glass-label whitespace-nowrap">{t('Apply')}</span>
+              <Kbd glass>A</Kbd>
+            </button>
+          )}
           <button type="button" aria-label={t('Seed {0}: more like this', seed)} title={t('More like this (M)')} onClick={() => void moreLike(picture.id)} className={GLASS}>
             <CopyPlus className="size-3.5" aria-hidden />
             <span className="glass-label whitespace-nowrap">{t('More like it')}</span>
@@ -853,7 +863,7 @@ export function Tile({ picture, sheet, large }: { picture: Picture; sheet: Sheet
 function naming(sheet: SheetData): { what: string; more: string } {
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
-  if (matrix) return { what: `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`, more: t('from Compare · seed {0}', String(first.params.seed ?? '')) }
+  if (matrix) return { what: plotName(matrix), more: t('X/Y/Z plot · seed {0}', String(first.params.seed ?? '')) }
   if (first?.parent) return { what: t('Like seed {0}', String(first.params.seed ?? '')), more: '' }
   if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || t('a picture')), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
@@ -1204,7 +1214,7 @@ export function Sheets() {
           key={job.sheet}
           room={auto && lead === job.sheet ? room : undefined}
           sheet={{ id: job.sheet, created: 0, pictures: [] }}
-          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y plot from Compare') : words }}
+          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y/Z plot') : words }}
         />
       ))}
       {sheets.map((sheet, place) => (
