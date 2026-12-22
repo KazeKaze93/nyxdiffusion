@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
-import { Search } from 'lucide-react'
+import { Check, ImageOff, Plus, Search, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,8 @@ import type { OpenversePicture, ReferenceCard } from '@/types'
 /* Reference pictures found on Openverse (ROADMAP 3a): openly licensed pictures searched by
  * words, one kept as a reference card with who made it and its licence. Openverse's terms ask
  * an app to say it is made using Openverse and is not endorsed or certified by it. */
+
+const TILES = { gridTemplateColumns: 'repeat(auto-fill, minmax(min(190px, 100%), 1fr))' }
 
 /** "CC BY 2.0", "CC0", "Public domain". */
 export function licenceName(licence: string, version: string) {
@@ -45,12 +47,56 @@ export function Attribution({ card, className }: { card: ReferenceCard; classNam
   )
 }
 
+/** A found picture's thumbnail, by way of the app's server (Openverse turns a browser away). It
+ * is asked for once more by itself; then a quiet tile says so, with a button to try again. */
+function Thumb({ picture }: { picture: OpenversePicture }) {
+  const [attempt, setAttempt] = useState(0)
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const later = useRef(0)
+  useEffect(() => () => window.clearTimeout(later.current), [])
+  return (
+    <div data-thumb={state} className="relative aspect-[4/3] w-full overflow-hidden rounded-md border bg-muted">
+      {state === 'loading' && <span aria-hidden className="absolute inset-0 animate-pulse bg-accent" />}
+      {state === 'failed' ? (
+        <div className="flex size-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+          <ImageOff className="size-5" aria-hidden />
+          {t('No preview')}
+          <button
+            type="button"
+            onClick={() => {
+              setAttempt(attempt + 1)
+              setState('loading')
+            }}
+            className="rounded-md border border-input px-2 py-0.5 text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            {t('Try again')}</button>
+        </div>
+      ) : (
+        <img
+          key={attempt}
+          src={api.openverseThumb(picture.id, attempt)}
+          alt=""
+          loading="lazy"
+          className={cn('size-full object-cover', state === 'loading' && 'opacity-0')}
+          onLoad={() => setState('ready')}
+          onError={() => {
+            // A site that had too much asked of it at once answers a moment later.
+            if (attempt === 0) later.current = window.setTimeout(() => setAttempt(1), 1000)
+            else setState('failed')
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
 export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [words, setWords] = useState('')
   const [asked, setAsked] = useState('')
   const [page, setPage] = useState(1)
   const [found, setFound] = useState<{ pictures: OpenversePicture[]; pages: number; count: number } | null>(null)
   const [problem, setProblem] = useState('')
+  const [again, setAgain] = useState(0)
   const [taking, setTaking] = useState('')
   const [taken, setTaken] = useState<string[]>([])
 
@@ -69,12 +115,14 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
     }
     const control = new AbortController()
     setProblem('')
+    // The tiles of the last page do not stay for the next one.
+    setFound(null)
     api
       .openverseSearch({ q: asked, page: String(page) }, control.signal)
       .then(setFound)
       .catch((error: Error) => !control.signal.aborted && (setFound(null), setProblem(error.message)))
     return () => control.abort()
-  }, [open, asked, page])
+  }, [open, asked, page, again])
 
   const take = async (picture: OpenversePicture) => {
     setTaking(picture.id)
@@ -97,43 +145,63 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
         <Dialog.Content
           aria-describedby={undefined}
           onKeyDown={(event) => event.stopPropagation()}
-          className="fixed left-1/2 top-1/2 z-50 flex h-[calc(100vh-96px)] w-[880px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
+          className="fixed left-1/2 top-1/2 z-50 flex h-[calc(100vh-96px)] w-[1040px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Reference images from Openverse')}</Dialog.Title>
+          <div className="flex items-center gap-3">
+            <Dialog.Title className="mr-auto text-[15px] font-bold">{t('Reference images from Openverse')}</Dialog.Title>
+            <Dialog.Close
+              aria-label={t('Close')}
+              title={t('Close')}
+              className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <X className="size-4" aria-hidden />
+            </Dialog.Close>
+          </div>
           <p className="text-xs leading-snug text-muted-foreground">
             {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything. The reference image keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="relative block w-80">
-              <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <label className="relative block w-full shrink-0">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <input type="search" autoFocus aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words}
                 onChange={(event) => setWords(event.target.value)}
-                className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60" />
+                className="h-10 w-full rounded-md border border-input bg-transparent pl-9 pr-3 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60" />
             </label>
-          </div>
-          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-            {problem && <p className="mb-2 text-xs text-destructive">{problem}</p>}
+          {problem && (
+            <p role="alert" className="flex shrink-0 items-center gap-2 text-xs text-destructive">
+              {problem}
+              {found === null && <Button size="sm" variant="outline" className="h-7 text-foreground" onClick={() => setAgain(again + 1)}>{t('Try again')}</Button>}
+            </p>
+          )}
+          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             {!asked ? (
               <p className="text-xs text-muted-foreground">{t('Say what to look for.')}</p>
             ) : found === null ? (
-              !problem && <p className="text-xs text-muted-foreground">{t('Searching Openverse…')}</p>
+              !problem && (
+                <>
+                  <p role="status" className="mb-2 text-xs text-muted-foreground">{t('Searching Openverse…')}</p>
+                  <div aria-hidden className="grid gap-3" style={TILES}>
+                    {Array.from({ length: 8 }, (_, index) => <span key={index} className="aspect-[4/3] animate-pulse rounded-md bg-muted" />)}
+                  </div>
+                </>
+              )
             ) : found.pictures.length === 0 ? (
               <p className="text-xs text-muted-foreground">{t('Nothing on Openverse matches.')}</p>
             ) : (
-              <ul aria-label={t('Pictures on Openverse')} className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+              <ul aria-label={t('Pictures on Openverse')} className="grid gap-3" style={TILES}>
                 {found.pictures.map((picture) => {
                   const kept = taken.includes(picture.id)
                   return (
-                    <li key={picture.id} aria-label={picture.title || t('Picture')} className="flex flex-col gap-1">
-                      <img src={picture.thumbnail || picture.url} alt="" loading="lazy" className="aspect-[4/3] w-full rounded-md border bg-muted object-cover" />
+                    <li key={picture.id} aria-label={picture.title || t('Picture')} className="flex min-w-0 flex-col gap-1">
+                      <Thumb picture={picture} />
                       <span className="truncate text-xs">{picture.title || t('Picture')}</span>
                       <span className="flex min-w-0 gap-1 whitespace-nowrap text-[10px] text-muted-foreground">
                         <span className="min-w-0 truncate">{picture.creator || t('Unknown')}</span>
                         <span aria-hidden>·</span>
                         <span className="shrink-0">{licenceName(picture.license, picture.licenseVersion)}</span>
                       </span>
-                      <Button size="sm" variant={kept ? 'secondary' : 'outline'} className="h-7 text-xs" disabled={kept || taking === picture.id}
-                        onClick={() => void take(picture)}>
-                        {kept ? t('Kept as a reference image') : taking === picture.id ? t('Taking…') : t('Keep as a reference image')}</Button>
+                      <Button size="sm" variant={kept ? 'secondary' : 'outline'} className="mt-auto h-7 w-full min-w-0 gap-1 text-xs" disabled={kept || taking === picture.id}
+                        title={t('Add to the reference images')} onClick={() => void take(picture)}>
+                        {kept ? <Check className="size-3.5" aria-hidden /> : <Plus className="size-3.5" aria-hidden />}
+                        {kept ? t('Added') : taking === picture.id ? t('Adding…') : t('Add')}</Button>
                     </li>
                   )
                 })}

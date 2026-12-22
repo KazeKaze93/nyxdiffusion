@@ -27,7 +27,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
-  await expect(panel(page)).toContainText('Side by side · 50 : 50')
+  await expect(panel(page)).toContainText('Columns · 50 : 50')
 
   // The grip: whole percents, none under 10.
   const grip = page.getByRole('separator', { name: 'Between region 1 and region 2' })
@@ -36,9 +36,9 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await page.mouse.down()
   await page.mouse.move(box.x - 2000, box.y + box.height / 2, { steps: 5 })
   await page.mouse.up()
-  await expect(panel(page)).toContainText('Side by side · 10 : 90')
+  await expect(panel(page)).toContainText('Columns · 10 : 90')
   await page.getByRole('button', { name: 'Make them equal' }).click()
-  await expect(panel(page)).toContainText('Side by side · 50 : 50')
+  await expect(panel(page)).toContainText('Columns · 50 : 50')
   await expect(page.getByRole('button', { name: 'Make them equal' })).toBeDisabled()
 
   // An empty part stops the sheet.
@@ -48,7 +48,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
 
   // Three parts: a Middle one, equal shares; back to two with Undo, since it had words.
   await page.getByRole('button', { name: '3 regions' }).click()
-  await expect(panel(page)).toContainText('Side by side · 34 : 33 : 33')
+  await expect(panel(page)).toContainText('Columns · 34 : 33 : 33')
   await expect(page.getByText('Middle', { exact: true })).toBeVisible()
   await words(page, 3).fill('a cat')
   await page.getByRole('button', { name: '2 regions' }).click()
@@ -57,15 +57,15 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await expect(words(page, 3)).toHaveValue('a cat')
   await page.getByRole('button', { name: '2 regions' }).click()
 
-  // One above the other: Top and Bottom, words kept.
+  // Rows: Top and Bottom, words kept.
   await words(page, 1).fill('red hair, maid dress')
-  await page.getByRole('button', { name: 'One above the other' }).click()
+  await page.getByRole('button', { name: 'Rows' }).click()
   await expect(page.getByText('Top', { exact: true })).toBeVisible()
   await expect(words(page, 1)).toHaveValue('red hair, maid dress')
-  await page.getByRole('button', { name: 'Side by side' }).click()
+  await page.getByRole('button', { name: 'Columns' }).click()
 
   // Keeping apart shows its steps only above 0.
-  await expect(page.getByText('Share of the steps')).toHaveCount(0)
+  await expect(page.getByText('Isolation: share of the steps')).toHaveCount(0)
   await words(page, 2).fill('blue hair, school uniform')
   await expect(page.getByRole('button', { name: /^Generate / })).toBeEnabled()
 

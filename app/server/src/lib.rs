@@ -360,6 +360,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
         .route(&format!("{PREFIX}/hdri/catalog"), get(hdri_catalog))
         .route(&format!("{PREFIX}/openverse/search"), get(openverse_search))
+        .route(&format!("{PREFIX}/openverse/thumb"), get(openverse_thumb))
         .route(&format!("{PREFIX}/openverse/take"), axum::routing::post(openverse_take))
         .route(&format!("{PREFIX}/hdri/download"), axum::routing::post(hdri_download))
         .route(&format!("{PREFIX}/hdri/list"), get(hdri_list))
@@ -1335,6 +1336,14 @@ async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -
 async fn openverse_search(Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let (status, answer) = openverse::answer_search(&card_answers::query_of(pairs)).await;
     answered(status, answer)
+}
+
+async fn openverse_thumb(Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    match openverse::answer_thumb(&card_answers::query_of(pairs)).await {
+        // A thumbnail does not change: the page keeps it for a day.
+        Ok((bytes, kind)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=86400")], bytes).into_response(),
+        Err((status, answer)) => answered(status, answer),
+    }
 }
 
 async fn openverse_take(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

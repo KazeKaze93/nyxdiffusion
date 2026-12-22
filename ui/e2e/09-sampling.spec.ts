@@ -107,7 +107,7 @@ test('criterion 5: regions win; an option turned off with Undo, Perp-Neg greyed 
   await settingsButton(page).click()
 
   // Keep the parts apart above 0: SAG goes off, with Undo.
-  const apart = page.getByText('Keep the regions apart', { exact: true }).locator('xpath=ancestor::*[.//*[@role="slider"]][1]').getByRole('slider')
+  const apart = page.getByText('Region isolation', { exact: true }).locator('xpath=ancestor::*[.//*[@role="slider"]][1]').getByRole('slider')
   await apart.focus()
   await page.keyboard.press('ArrowRight')
   await expect(notice(page)).toContainText('SAG is off: it can’t go with regions kept apart.')

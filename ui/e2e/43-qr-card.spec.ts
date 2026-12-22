@@ -17,7 +17,7 @@ test('A QR code: typed, made into a card, refused when empty or too long', async
   const text = page.getByLabel('What the code says: a link or a few words')
   const make = page.getByRole('button', { name: 'Make the QR code' })
   await expect(make).toBeDisabled()
-  // Cancel puts the tile back.
+  // Cancel puts the form away.
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(text).toHaveCount(0)
   await page.getByRole('button', { name: 'A QR code', exact: true }).click()

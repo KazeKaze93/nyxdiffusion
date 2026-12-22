@@ -69,8 +69,9 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   await panel(page).getByRole('radio', { name: 'Game Boy' }).click()
 
   // The Game Boy's four greens are all the preview has.
-  await expect.poll(() => shown.evaluate((image) => (image as unknown as Natural).naturalWidth)).toBe(16)
-  const colours = (await page.evaluate(`(async () => {
+  // The preview before it was 16 wide too: waited for by its colours, not by its size.
+  const greens = new Set(['15,56,15', '48,98,48', '139,172,15', '155,188,15'])
+  const seen = async () => (await page.evaluate(`(async () => {
     const image = document.querySelector('img[alt="The picture as pixel art"]')
     await image.decode()
     const canvas = document.createElement('canvas')
@@ -83,9 +84,8 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
     for (let index = 0; index < data.length; index += 4) seen.add(data[index] + ',' + data[index + 1] + ',' + data[index + 2])
     return [...seen]
   })()`)) as string[]
-  expect(colours.length).toBeGreaterThan(1)
-  const greens = new Set(['15,56,15', '48,98,48', '139,172,15', '155,188,15'])
-  expect(colours.every((colour) => greens.has(colour))).toBe(true)
+  await expect.poll(async () => (await seen()).filter((colour) => !greens.has(colour))).toEqual([])
+  expect((await seen()).length).toBeGreaterThan(1)
 
   // Kept: a new version at the size shown, with what made it.
   await page.locator('header').getByRole('button', { name: 'Keep', exact: true }).click()
