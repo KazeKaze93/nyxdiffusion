@@ -251,6 +251,12 @@ name`. */
   openLetter: (id: string) => void
   /** The picture a film of the Video station starts on, or null. */
   videoFirst: string | null
+  /** The picture a video ends on. */
+  videoLast: string | null
+  setVideoLast: (id: string | null) => void
+  /** The model chosen in Video, Audio or 3D, by station: what the top bar names there. */
+  stationModels: Record<string, string>
+  setStationModel: (station: string, name: string) => void
   setVideoFirst: (id: string | null) => void
   /** The Video station, with a film to start on this picture. */
   openVideo: (id: string) => void
@@ -1150,6 +1156,10 @@ ${one.name}`, one])) } }))
 
     openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
     videoFirst: null,
+    videoLast: null,
+    setVideoLast: (id) => set({ videoLast: id }),
+    stationModels: {},
+    setStationModel: (station, name) => set((state) => (state.stationModels[station] === name ? state : { stationModels: { ...state.stationModels, [station]: name } })),
     setVideoFirst: (id) => set({ videoFirst: id }),
     openVideo: (id) => set({ station: 'video', videoFirst: id, viewing: null, error: '', notice: '' }),
     meshFrom: null,

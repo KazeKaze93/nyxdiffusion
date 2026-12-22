@@ -3310,6 +3310,9 @@ class Works(object):
         carried = self.library.video_path(request["after"]) if request.get("after") else None
         if carried:
             pictures[0] = self.host.video_frame(carried, 1e9).convert("RGB")
+        size = (request["width"], request["height"])
+        pictures[0] = video.cropped(pictures[0], size, request.get("first_crop"))
+        pictures[-1] = video.cropped(pictures[-1], size, request.get("last_crop"))
         # Wan Animate: the film whose motion the picture takes, given to the host as a file.
         motion = self.library.video_path(request["motion_from"]) if request.get("motion_from") else None
         if request.get("motion_from") and motion is None:
@@ -3334,16 +3337,22 @@ class Works(object):
                 params["keys"] = {"film": film_number, "part": part, "of": stretches}
                 if part:
                     params["after"] = ""  # only the first stretch starts where the film carried on ends
+                    params.pop("first_crop", None)
+                if part < stretches - 1:
+                    params.pop("last_crop", None)
             film = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+            told = dict(params, prompt=video.words_of(params))
+            started = time.time()
             try:
                 if motion:
-                    made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop, motion=motion)
+                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop, motion=motion)
                 elif voice:
-                    made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop, voice=voice)
+                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop, voice=voice)
                 else:
-                    made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop)
+                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop)
                 if made is None or job.stop:
                     return
+                params["took"] = round(time.time() - started, 1)  # what the page says before the next one like it
                 params["frames"] = made["frames"]
                 if made.get("lora"):
                     params["lora"] = made["lora"]

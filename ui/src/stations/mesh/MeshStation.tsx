@@ -4,8 +4,9 @@ import { Box, X } from 'lucide-react'
 import { api } from '@/api'
 import { jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, SwitchField } from '@/components/ui/controls'
-import { cn } from '@/lib/utils'
+import { useVariants, VariantsField } from '@/components/Variants'
+import { FrameSlot } from '@/stations/video/Stage'
+import { Field, Input, Select, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 import type { MeshOptions, Picture, Sheet } from '@/types'
@@ -24,14 +25,13 @@ interface Form {
   cut: boolean
   texture: boolean
   refine: number
-  count: number
   seed: number
 }
 
 function startForm(shapes: MeshOptions): Form {
   const model = shapes.models[0]
   const defaults = shapes.families[model.family].defaults
-  const usual: Form = { model: model.name, detail: defaults.detail, faces: defaults.faces, cut: true, texture: true, refine: 0, count: 1, seed: -1 }
+  const usual: Form = { model: model.name, detail: defaults.detail, faces: defaults.faces, cut: true, texture: true, refine: 0, seed: -1 }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     const merged = { ...usual, ...(kept ?? {}) }
@@ -112,14 +112,18 @@ function Viewer({ shape, onClose }: { shape: Picture; onClose: () => void }) {
 
 export function MeshStation() {
   const shapes = useStore((state) => state.options?.mesh)
-  const tray = useStore((state) => state.tray)
   const chosen = useStore((state) => state.meshFrom)
   const jobs = useStore((state) => state.jobs)
-  const { setMeshFrom, watchJobs, cancel } = useStore.getState()
+  const { setMeshFrom, watchJobs, cancel, setStationModel } = useStore.getState()
+  const [count, setCount] = useVariants('mesh', shapes?.most)
   const [form, setFormState] = useState<Form | null>(() => (shapes?.models.length ? startForm(shapes) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [open, setOpen] = useState<Picture | null>(null)
   const [error, setError] = useState('')
+  const modelName = form?.model ?? ''
+  useEffect(() => {
+    if (modelName) setStationModel('mesh', modelName)
+  }, [modelName, setStationModel])
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -149,16 +153,15 @@ export function MeshStation() {
   const model = shapes.models.find((one) => one.name === form.model) ?? shapes.models[0]
   const family = shapes.families[model.family]
   const detail = family.details.includes(form.detail) ? form.detail : family.defaults.detail
-  const picture = tray.find((one) => one.id === chosen) ?? null
   const shapeJobs = jobs.filter((job) => job.kind === 'mesh' && (job.state === 'waiting' || job.state === 'running'))
   const now = shapeJobs.find((job) => job.state === 'running') ?? shapeJobs[0]
   const make = async () => {
-    if (!picture) return
+    if (!chosen) return
     setError('')
     try {
-      await api.makeMesh({ model: model.name, image: picture.id, detail, faces: form.faces, cut: form.cut && shapes.cut,
+      await api.makeMesh({ model: model.name, image: chosen, detail, faces: form.faces, cut: form.cut && shapes.cut,
         texture: family.texture && form.texture, refine: shapes.refines.includes(form.refine) ? form.refine : 0,
-        count: form.count, seed: form.seed })
+        count, seed: form.seed })
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
@@ -168,33 +171,14 @@ export function MeshStation() {
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t('The 3D model to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('From the picture')}</span>
-          {tray.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t('Pick a picture in the results to make a 3D model of it.')}</p>
-          ) : (
-            <div role="group" aria-label={t('From the picture')} className="flex flex-wrap gap-1.5">
-              {tray.map((one) => (
-                <button
-                  key={one.id}
-                  type="button"
-                  aria-pressed={one.id === chosen}
-                  aria-label={t('Seed {0}', String(one.params.seed ?? ''))}
-                  onClick={() => setMeshFrom(one.id)}
-                  className={cn('size-14 overflow-hidden rounded-[5px] border-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                    one.id === chosen ? 'border-primary' : 'border-transparent opacity-80 hover:opacity-100')}
-                >
-                  <img src={api.imageUrl(one.id, 'thumb')} alt="" className="size-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex justify-center">
+            <FrameSlot label={t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={(id) => setMeshFrom(id || null)} />
+          </div>
           <p className="text-2xs text-muted-foreground">{t('Works best with one object, seen whole, on a plain background.')}</p>
         </div>
-        {shapes.models.length > 1 && (
-          <Field label={t('Model')}>
-            <Select label={t('Model')} value={model.name} options={shapes.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
-          </Field>
-        )}
+        <Field label={t('Model')}>
+          <Select label={t('Model')} value={model.name} options={shapes.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+        </Field>
         {shapes.cut && (
           <SwitchField label={t('Cut out the background first')} checked={form.cut} onChange={(cut) => setForm({ cut })} />
         )}
@@ -218,15 +202,17 @@ export function MeshStation() {
           <Select label={t('Faces')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
             onValueChange={(one) => setForm({ faces: Number(one) })} />
         </Field>
-        <SliderField label={t('3D models')} value={form.count} min={1} max={shapes.most} step={1} format={(value) => String(value)}
-          onChange={(count) => setForm({ count })} />
-        <Field label={t('Seed')} hint={t('-1: a new one each time; each model takes the next')}>
-          <Input aria-label={t('Seed')} type="number" value={form.seed} onChange={(event) => setForm({ seed: Math.trunc(Number(event.target.value) || -1) })} />
+        <Field label={t('Seed')} hint={t('Empty: a new one each time. Each model of a batch takes the next one.')}>
+          <Input aria-label={t('Seed')} type="number" min={0} placeholder={t('random')} value={form.seed < 0 ? '' : form.seed}
+            onChange={(event) => setForm({ seed: event.target.value === '' || Number(event.target.value) < 0 ? -1 : Math.trunc(Number(event.target.value)) })} />
         </Field>
+        <div className="sticky bottom-0 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <Button onClick={() => void make()} disabled={!picture || shapeJobs.length > 0}>
-          {t('Make {0} {0|3D model|3D models}', form.count)}
+        <VariantsField value={count} onChange={setCount} most={shapes.most} className="justify-between" />
+        <Button onClick={() => void make()} disabled={!chosen}>
+          {t('Generate {0} {0|3D model|3D models}', count)}
         </Button>
+        </div>
       </aside>
       <main aria-label={t('3D models')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
         {now && (

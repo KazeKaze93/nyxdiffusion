@@ -49,7 +49,7 @@ FAMILIES = {
                         "defaults": {"steps": 15, "seconds": 60.0}},
 }  # type: Dict[str, Dict[str, Any]]
 
-MAX_COUNT = 8            # sounds of one sheet
+MAX_COUNT = 64           # sounds of one sheet
 MAX_TEXT = 4000
 # What ACE-Step's text encoder takes besides the words (TextEncodeAceStepAudio1.5).
 KEYS = ["%s %s" % (root, quality) for quality in ("major", "minor")

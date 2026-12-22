@@ -2428,7 +2428,7 @@ class ComfyHost(Host):
         if frames.dim() == 5:  # a video VAE gives [batch, frames, h, w, c]
             frames = frames.reshape(-1, *frames.shape[-3:])
         sound = None
-        if audio_vae is not None:
+        if audio_vae is not None and request.get("sound") is not False:
             decoded = nodes_audio.VAEDecodeAudio.execute(audio_vae, made)
             sound = getattr(decoded, "result", decoded)[0]
         film = nodes_video.CreateVideo.execute(frames, float(parts["fps"]), audio=sound)

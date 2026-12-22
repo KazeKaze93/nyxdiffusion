@@ -41,7 +41,7 @@ class FamiliesTest(unittest.TestCase):
 
 class RequestTest(unittest.TestCase):
     def test_a_song_is_brought_into_range_and_sung_without_words_when_there_are_none(self):
-        made = audio.clean({"prompt": "lo-fi piano", "model": "a", "seconds": 999, "count": 50, "bpm": 9, "key": "H major",
+        made = audio.clean({"prompt": "lo-fi piano", "model": "a", "seconds": 999, "count": 500, "bpm": 9, "key": "H major",
                             "language": "ru", "meter": "3", "lyrics": "  "}, "ace_step15", seed=5)
         self.assertEqual((made["seconds"], made["count"], made["bpm"], made["seed"]), (240.0, audio.MAX_COUNT, 40, 5))
         self.assertEqual((made["key"], made["language"], made["meter"]), ("C major", "ru", "3"))

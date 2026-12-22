@@ -115,7 +115,7 @@ FAMILIES = {
 }  # type: Dict[str, Dict[str, Any]]
 
 SECONDS = (1.0, 15.0)    # the length a request may ask for
-MAX_COUNT = 8            # films of one sheet
+MAX_COUNT = 64           # films of one sheet, as many as pictures
 MAX_BETWEEN = 4          # pictures a film passes through between its first and its last
 ENLARGE = (1.5, 4.0)     # how many times larger a film is made by a video upscaler
 ENLARGE_STEPS = (1.5, 2.0, 3.0, 4.0)
@@ -240,6 +240,18 @@ def clean(body, family, seed=None):
         "voice2": str(body.get("voice2") or "") if parts.get("talk_two") and body.get("voice") else "",
         "first_side": "right" if body.get("first_side") == "right" else "left",
     }
+    # Which part of a picture of another shape is kept: 0 its left or top, 1 its right or bottom.
+    for key in ("first_crop", "last_crop"):
+        at = body.get(key)
+        if (request[key[:-5]] and isinstance(at, (list, tuple)) and len(at) == 2
+                and all(isinstance(one, (int, float)) and not isinstance(one, bool) and one == one for one in at)):
+            request[key] = [round(max(0.0, min(1.0, float(one))), 3) for one in at]
+    if parts.get("sound"):
+        request["sound"] = body.get("sound") is not False
+        for key in ("sound_words", "speech"):
+            said = str(body.get(key) or "").strip()[:MAX_TEXT] if request["sound"] else ""
+            if said:
+                request[key] = said
     if request["after"]:
         request["first"] = ""
     # Keyframes: pictures the film passes through, in order, between its first and its last; it
@@ -248,6 +260,34 @@ def clean(body, family, seed=None):
     request["between"] = ([str(one) for one in between if isinstance(one, str) and one][:MAX_BETWEEN]
                           if isinstance(between, list) and (request["first"] or request["after"]) and request["last"] else [])
     return request
+
+
+def words_of(request):
+    # type: (Dict[str, Any]) -> str
+    """What the model is told: the prompt, and after it what is heard and what is said, for the
+    models that make the sound with the film and take one text for both."""
+    words = [str(request.get("prompt") or "")]
+    if request.get("sound_words"):
+        words.append("Sound: %s" % request["sound_words"])
+    if request.get("speech"):
+        words.append('Spoken words: "%s"' % request["speech"])
+    return "\n".join(words)
+
+
+def cropped(picture, size, at):
+    # type: (Any, Tuple[int, int], Any) -> Any
+    """A picture (PIL) cut to the shape of `size` (width, height), the part kept told by `at`
+    ([x, y], 0 to 1); as it is when nothing is told, so the engine cuts it round the middle."""
+    if picture is None or not at:
+        return picture
+    width, height = picture.size
+    shape = size[0] / float(size[1])
+    if width / float(height) > shape:
+        kept = (max(1, int(round(height * shape))), height)
+    else:
+        kept = (width, max(1, int(round(width / shape))))
+    left, top = int(round((width - kept[0]) * at[0])), int(round((height - kept[1]) * at[1]))
+    return picture.crop((left, top, left + kept[0], top + kept[1]))
 
 
 def fit_to_motion(request, frames, fps):
