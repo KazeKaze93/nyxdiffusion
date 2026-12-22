@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, makeSheet, open, results, settled, sheets } from './helpers'
+import { clearFrame, current, frameSlot, goTo, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The Video station on the fake host: a sheet of films, a film finished, a frame taken to Fix,
 // and a film started on a picture in work. The fake host's films are a few frames without sound.
@@ -13,10 +13,12 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   await open(page)
   await goTo(page, 'Video')
   const form = page.getByRole('complementary', { name: 'Video to make' })
-  const make = form.getByRole('button', { name: 'Make 2 videos' })
+  await expect(form.getByRole('button', { name: 'Generate 1 video' })).toBeVisible() // one, unless asked for more
+  await form.getByRole('button', { name: 'One variant more' }).click()
+  const make = form.getByRole('button', { name: 'Generate 2 videos' })
   await expect(make).toBeDisabled()
-  await form.getByLabel('What happens').fill('circles drift across the frame')
-  await expect(form.getByRole('switch', { name: 'Fast drafts' })).toBeChecked()
+  await form.getByLabel('Prompt', { exact: true }).fill('circles drift across the frame')
+  await expect(form.getByRole('radio', { name: 'Draft' })).toBeChecked()
   // The job is asked for before it is waited for: else settled() may look before it is there.
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
   await make.click()
@@ -114,10 +116,9 @@ test('a picture in work starts a film, and Settings can hide the station', async
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).last().hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Animate', exact: true }).click()
   await expect(current(page)).toHaveText('Video')
-  const start = page.getByRole('group', { name: 'Start on' })
-  await expect(start.getByRole('button', { pressed: true })).not.toHaveText('None')
-  await start.getByRole('button', { name: 'None' }).click()
-  await expect(start.getByRole('button', { name: 'None' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(frameSlot(page, 'First frame').locator('img')).toHaveCount(1)
+  await clearFrame(page, 'First frame')
+  await expect(frameSlot(page, 'First frame').locator('img')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Stations', exact: true }).click()

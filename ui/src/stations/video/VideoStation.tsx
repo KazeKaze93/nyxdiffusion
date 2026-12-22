@@ -3,13 +3,15 @@ import { Dialog } from 'radix-ui'
 import { Film, Scissors, Volume2, X } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
+import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { t } from '@/lib/i18n'
-import { jobLine } from '@/components/Shell'
+import { jobLine, roughly } from '@/components/Shell'
 import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
+import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
 import { SOUND_FILES } from '../audio/AudioStation'
 import type { FilmEdit, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
@@ -20,10 +22,12 @@ interface Form {
   prompt: string
   size: string
   seconds: number
-  count: number
   seed: number
   fast: boolean
-  last: string
+  /** Off: a model that makes the sound with the video leaves it out. */
+  sound: boolean
+  soundWords: string
+  speech: string
   /** Pictures to pass through between the first and the last, in order. */
   between: string[]
   /** The film whose motion the picture takes (Wan Animate). */
@@ -46,10 +50,11 @@ function startForm(video: VideoOptions): Form {
     prompt: '',
     size: family ? sizeKey(family.defaults.width, family.defaults.height) : '',
     seconds: family?.defaults.seconds ?? 5,
-    count: 2,
     seed: -1,
     fast: !!family?.fast,
-    last: '',
+    sound: true,
+    soundWords: '',
+    speech: '',
     between: [],
     motion: '',
     voice: '',
@@ -59,7 +64,7 @@ function startForm(video: VideoOptions): Form {
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
-    const merged = { ...usual, ...kept, last: '', between: [], motion: '', voice: '', voice2: '' }
+    const merged = { ...usual, ...kept, between: [], motion: '', voice: '', voice2: '' }
     if (merged.firstSide !== 'right') merged.firstSide = 'left'
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
@@ -135,7 +140,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
       }}
       aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
       className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
-      style={{ aspectRatio: `${film.width} / ${film.height}` }}
+      style={{ aspectRatio: `${film.width} / ${film.height}`, maxWidth: Math.round((420 * (film.width || 1)) / (film.height || 1)) }}
     >
       <video
         ref={player}
@@ -448,43 +453,6 @@ function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
   )
 }
 
-/** The pictures in work to start (or end) a film on. */
-function FramePicker({ label, value, tray, onChange }: { label: string; value: string; tray: Picture[]; onChange: (id: string) => void }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      {tray.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('Pick a picture in the results to start a video on it.')}</p>
-      ) : (
-        <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            aria-pressed={value === ''}
-            onClick={() => onChange('')}
-            className={cn('h-12 rounded-[5px] border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-              value === '' ? 'border-foreground text-foreground' : 'text-muted-foreground hover:text-foreground')}
-          >
-            {t('None')}
-          </button>
-          {tray.map((picture) => (
-            <button
-              key={picture.id}
-              type="button"
-              aria-pressed={value === picture.id}
-              aria-label={t('Seed {0}', String(picture.params.seed ?? ''))}
-              onClick={() => onChange(picture.id)}
-              className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                value === picture.id ? 'ring-2 ring-foreground' : 'opacity-80 hover:opacity-100')}
-            >
-              <img src={api.imageUrl(picture.id, 'thumb')} alt="" className="size-full object-cover" />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 /** The offered size of the same shape as a film (landscape, portrait or square), the nearest
  * to `now` in area: a character moved as a film moves is made in the film's shape, or the
  * film's people are cut off. `now` when no size has that shape. */
@@ -534,17 +502,20 @@ function chosenModelOf(video: VideoOptions | undefined, name: string | undefined
 
 export function VideoStation() {
   const video = useStore((state) => state.options?.video)
-  const tray = useStore((state) => state.tray)
   const first = useStore((state) => state.videoFirst)
   const jobs = useStore((state) => state.jobs)
-  const { setVideoFirst, takeFrame, watchJobs, cancel } = useStore.getState()
+  const last = useStore((state) => state.videoLast) ?? ''
+  const { setVideoFirst, setVideoLast, takeFrame, watchJobs, cancel, setStationModel } = useStore.getState()
+  const [count, setCount] = useVariants('video', video?.most)
+  // Which part of each picture is kept, by the picture: chosen again, it is as it was left.
+  const [crops, setCrops] = useState<Record<string, Crop>>({})
   const [form, setFormState] = useState<Form | null>(() => (video?.models.length ? startForm(video) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [open, setOpen] = useState<Picture | null>(null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  // A sheet of films through keyframes asked for here: its stretches are joined once all are made.
-  const toJoin = useRef<{ sheet: string; films: number } | null>(null)
+  // The batches of films through keyframes asked for here: their stretches are joined once all are made.
+  const toJoin = useRef<{ sheet: string; films: number }[]>([])
   // A film to carry on from its end: the new film starts on its last frame.
   const [after, setAfter] = useState('')
   const [joining, setJoining] = useState(false)
@@ -577,20 +548,20 @@ export function VideoStation() {
   }, [load])
   // The films through keyframes asked for here, joined as soon as every stretch of them is made.
   useEffect(() => {
-    const waiting = toJoin.current
-    const sheet = waiting && sheets.find((one) => one.id === waiting.sheet)
-    if (!waiting || !sheet) return
-    const groups = stretchesOf(sheet.pictures)
-    if (groups.length < waiting.films) return
-    toJoin.current = null
-    void join(groups)
+    for (const waiting of toJoin.current) {
+      const sheet = sheets.find((one) => one.id === waiting.sheet)
+      const groups = sheet ? stretchesOf(sheet.pictures) : []
+      if (groups.length < waiting.films) continue
+      toJoin.current = toJoin.current.filter((one) => one !== waiting)
+      void join(groups)
+    }
   }, [sheets, join])
 
   const filmJobs = jobs.filter((job) => (job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth' || job.kind === 'portrait') && (job.state === 'waiting' || job.state === 'running'))
-  const running = filmJobs.length > 0
   const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
-  const films = (
-    <div className="flex min-w-0 flex-1 flex-col">
+  const films = (stage?: React.ReactNode) => (
+    <div className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+      {stage}
       {sheets.length > 0 && (
         <div className="flex justify-end px-4 pt-3">
           <Button size="sm" variant="outline" onClick={() => setEditing(true)}
@@ -600,7 +571,7 @@ export function VideoStation() {
           </Button>
         </div>
       )}
-    <main aria-label={t('Videos')} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+    <main aria-label={t('Videos')} className="min-w-0 p-4">
       {now && (
         <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
           <span className="flex-1">{jobLine(now, jobs)}</span>
@@ -608,10 +579,10 @@ export function VideoStation() {
         </div>
       )}
       {sheets.length === 0 ? (
-        <p className="mt-16 text-center text-sm text-muted-foreground">{t('The videos you make appear here, newest first.')}</p>
+        <p className="mt-6 text-center text-sm text-muted-foreground">{t('The videos you make appear here, newest first.')}</p>
       ) : (
         <div className="flex flex-col gap-6">
-          {sheets.map((sheet) => (
+          {sheets.map((sheet, index) => (
             <section key={sheet.id} aria-label={t('Batch of videos')} className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
@@ -626,7 +597,8 @@ export function VideoStation() {
                   </Button>
                 )}
               </div>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+              {/* The newest batch fills the width: one video stands large. */}
+              <div className={cn('grid gap-3', index ? 'grid-cols-[repeat(auto-fill,minmax(280px,1fr))]' : 'grid-cols-[repeat(auto-fit,minmax(280px,min(100%,640px)))]')}>
                 {sheet.pictures.map((film) => (
                   <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
                 ))}
@@ -638,9 +610,9 @@ export function VideoStation() {
     </main>
     </div>
   )
-  const shown = editing ? (
+  const shown = (stage?: React.ReactNode) => editing ? (
     <FilmEditor films={sheets.flatMap((sheet) => sheet.pictures)} onMade={load} onClose={() => setEditing(false)} />
-  ) : films
+  ) : films(stage)
   const finish = async (id: string) => {
     setOpen(null)
     try {
@@ -711,6 +683,10 @@ export function VideoStation() {
       if (voiceFile.current) voiceFile.current.value = ''
     }
   }
+  const modelName = chosenModelOf(video, form?.model)?.name ?? ''
+  useEffect(() => {
+    if (modelName) setStationModel('video', modelName)
+  }, [modelName, setStationModel])
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
   const enlarge = async (id: string, scale: number) => {
@@ -761,7 +737,7 @@ export function VideoStation() {
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
         </aside>
-        {shown}
+        {shown()}
         {player}
       </div>
     )
@@ -773,18 +749,20 @@ export function VideoStation() {
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
   const talking = family.talk && !!form.voice
   const twoTalking = talking && !!family.talkTwo && !!form.voice2
-  const keyed = family.lastFrame && (!!first || !!carried) && !!form.last
+  const keyed = family.lastFrame && (!!first || !!carried) && !!last
   const between = keyed ? form.between.filter(Boolean) : []
   const make = async () => {
     setError('')
     try {
       const { sheet } = await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
-        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? form.last : '',
+        count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? last : '',
+        ...(family.firstFrame && !carried && first && crops[first] ? { first_crop: crops[first] } : {}), ...(family.lastFrame && last && crops[last] ? { last_crop: crops[last] } : {}),
+        ...(family.sound ? { sound: form.sound, sound_words: form.soundWords, speech: form.speech } : {}),
         between, after: carried ? after : '', motion_from: family.motion ? form.motion : '', voice: talking ? form.voice : '',
         ...(twoTalking ? { voice2: form.voice2, first_side: form.firstSide } : {}),
       })
-      toJoin.current = between.length ? { sheet, films: form.count } : null
+      if (between.length) toJoin.current = [...toJoin.current, { sheet, films: count }]
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
@@ -796,21 +774,63 @@ export function VideoStation() {
     const shape = found.width > found.height ? t('landscape') : found.width < found.height ? t('portrait') : t('square')
     return `${found.width}×${found.height} · ${shape}`
   }
+  const shape = { width: size.width, height: size.height, tall: sheets.length ? 200 : 380 }
+  const cropped = (id: string) => ({ crop: crops[id] ?? MIDDLE, onCrop: (crop: Crop) => setCrops((was) => ({ ...was, [id]: crop })) })
+  const fast = form.fast && !!family.fast
+  const steps = fast ? family.defaults.fast_steps : family.defaults.steps
+  // How long the last one like it took: the same model, size, length and quality.
+  const like = allFilms.find((one) => one.params.took && one.params.model === model.name && one.params.width === size.width && one.params.height === size.height
+    && one.params.seconds === form.seconds && !!one.params.fast === fast)
+  const mode = family.motion ? t('Motion of a video to a picture') : talking ? t('Picture that speaks') : carried ? (last ? t('Continues a video to a last frame') : t('Continues a video'))
+    : first && family.firstFrame ? (between.length ? t('Through keyframes') : last && family.lastFrame ? t('First and last frame to video') : t('Image to video'))
+    : last && family.lastFrame ? t('Video ending on a picture') : t('Text to video')
+  const stage = (
+    <Stage
+      shape={shape}
+      mode={mode}
+      words={!family.firstFrame}
+      line={[`${size.width} × ${size.height}`, talking ? t('as long as the voice') : t('{0} s', (form.seconds * (between.length + 1)).toFixed(1)), t('{0} FPS', talking ? family.talkFps ?? family.fps : family.fps), family.sound && (form.sound ? t('with sound') : t('no sound'))].filter(Boolean).join(' · ')}
+      slots={[
+        carried ? (
+          <div key="first" role="group" aria-label={t('Continues a video')} className="relative min-w-[96px] flex-1 overflow-hidden rounded-lg border bg-card"
+            style={{ aspectRatio: `${shape.width} / ${shape.height}`, maxWidth: Math.round((shape.tall * shape.width) / shape.height) }}>
+            <img src={api.imageUrl(after, 'thumb')} alt="" className="size-full object-cover" />
+            <p className="absolute inset-x-0 bottom-0 bg-[hsl(var(--canvas)/0.8)] px-2 py-1 text-2xs text-foreground">{t('The last frame of a video: the new one continues from it')}</p>
+            <button type="button" aria-label={t('Start on a picture instead')} title={t('Start on a picture instead')} onClick={() => setAfter('')}
+              className="absolute right-1.5 top-1.5 rounded bg-[hsl(var(--canvas)/0.8)] p-1.5 text-foreground outline-none hover:bg-[hsl(var(--canvas))] focus-visible:ring-2 focus-visible:ring-ring/60">
+              <X className="size-3" aria-hidden />
+            </button>
+          </div>
+        ) : (
+          <FrameSlot key="first" shape={shape} label={family.motion ? t('The picture to move') : talking ? t('The picture that speaks') : t('First frame')} value={first ?? ''}
+            onChange={(id) => setVideoFirst(id || null)} {...cropped(first ?? '')} />
+        ),
+        family.lastFrame && !talking && (
+          <FrameSlot key="last" shape={shape} label={t('Last frame')} value={last} onChange={(id) => setVideoLast(id || null)} {...cropped(last)} />
+        ),
+      ]}
+      between={keyed ? form.between.map((id, place) => (
+        <FrameSlot key={`between-${place}`} shape={shape} label={t('Keyframe {0}', place + 1)} value={id}
+          onChange={(chosen) => setForm({ between: form.between.map((one, at) => (at === place ? chosen : one)) })}
+          onRemove={() => setForm({ between: form.between.filter((_, at) => at !== place) })} />
+      )) : []}
+      onAdd={keyed && form.between.length < video.between ? () => setForm({ between: [...form.between, ''] }) : undefined}
+      onSwap={!carried && (first || last) ? () => { setVideoFirst(last || null); setVideoLast(first || null) } : undefined}
+    />
+  )
   return (
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
-        {video.models.length > 1 && (
-          <Field label={t('Model')}>
-            <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
-          </Field>
-        )}
-        <Field label={t('What happens')} hint={t('The scene, what moves and how, the camera, and the sound: voices, noises, music.')}>
+        <Field label={t('Model')}>
+          <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+        </Field>
+        <Field label={t('Prompt')} hint={t('The scene, what moves and how, and the camera.')}>
           <WordsField className={TEXTAREA}
-            aria-label={t('What happens')}
+            aria-label={t('Prompt')}
             value={form.prompt}
             onChange={(text) => setForm({ prompt: text })}
             rows={6}
-            placeholder={t('e.g. {0}', t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.'))}
+            placeholder={t('e.g. {0}', t('A sailboat drifts across a calm lake at sunrise, the camera slowly moves closer.'))}
           />
         </Field>
         {family.motion && (
@@ -841,82 +861,59 @@ export function VideoStation() {
             )}
           </Field>
         )}
-        {carried ? (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs text-muted-foreground">{t('Start on')}</span>
-            <div role="group" aria-label={t('Continues a video')} className="flex items-center gap-2">
-              <img src={api.imageUrl(after, 'thumb')} alt="" className="h-12 w-12 rounded-[5px] object-cover" />
-              <p className="min-w-0 flex-1 text-xs">{t('The last frame of a video: the new one continues from it')}</p>
-              <button type="button" aria-label={t('Start on a picture instead')} onClick={() => setAfter('')}
-                className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
-                <X className="size-3.5" />
-              </button>
-            </div>
-          </div>
-        ) : family.firstFrame ? (
-          <FramePicker label={family.motion ? t('The picture to move') : talking ? t('The picture that speaks') : t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
-        ) : (
-          <p className="text-xs text-muted-foreground">{t('This model makes a video from words alone.')}</p>
-        )}
-        {family.lastFrame && <FramePicker label={t('End on')} value={form.last} tray={tray} onChange={(id) => setForm({ last: id })} />}
-        {keyed && (
-          <div className="flex flex-col gap-2">
-            {form.between.map((id, place) => (
-              <div key={place} className="flex items-start gap-1">
-                <div className="min-w-0 flex-1">
-                  <FramePicker label={t('Pass through {0}', place + 1)} value={id} tray={tray}
-                    onChange={(chosen) => setForm({ between: form.between.map((one, at) => (at === place ? chosen : one)) })} />
-                </div>
-                <button type="button" aria-label={t('Remove pass-through picture {0}', place + 1)}
-                  onClick={() => setForm({ between: form.between.filter((_, at) => at !== place) })}
-                  className="mt-5 rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            ))}
-            {form.between.length < video.between && (
-              <Button size="sm" variant="outline" onClick={() => setForm({ between: [...form.between, ''] })}
-                title={t('Keyframes: the video passes through these pictures in order, with a clip between each pair')}>
-                {t('Add a picture to pass through')}
-              </Button>
+        {family.sound && (
+          <>
+            <SwitchField label={t('Sound')} hint={t('This model makes the sound together with the video')} checked={form.sound} onChange={(sound) => setForm({ sound })} />
+            {form.sound && (
+              <>
+                <Field label={t('What is heard')}>
+                  <Input aria-label={t('What is heard')} value={form.soundWords} placeholder={t('e.g. {0}', t('water lapping, birds far away'))} onChange={(event) => setForm({ soundWords: event.target.value })} />
+                </Field>
+                <Field label={t('Spoken words')}>
+                  <Textarea aria-label={t('Spoken words')} rows={2} value={form.speech} placeholder={t('What someone in the video says')} onChange={(event) => setForm({ speech: event.target.value })} />
+                </Field>
+              </>
             )}
-          </div>
+          </>
         )}
-        <Field label={t('Size')}>
-          <Select label={t('Size')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
+        <Field label={t('Resolution')}>
+          <Select label={t('Resolution')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
             renderOption={sizeLabel} onValueChange={(key) => setForm({ size: key })} />
         </Field>
         {!talking && (
-          <SliderField label={between.length ? t('Length of each stretch') : t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
+          <SliderField label={between.length ? t('Duration of each stretch') : t('Duration')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
             format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
         )}
-        <SliderField label={t('Videos')} value={form.count} min={1} max={video.most} step={1} format={(value) => String(value)}
-          onChange={(count) => setForm({ count })} />
-        <Field label={t('Seed')} hint={t('-1: a new one each time; each video takes the next')}>
-          <Input aria-label={t('Seed')} type="number" value={form.seed} onChange={(event) => setForm({ seed: Math.trunc(Number(event.target.value) || -1) })} />
+        <Field label={t('Seed')} hint={t('Empty: a new one each time. Each video of a batch takes the next one.')}>
+          <Input aria-label={t('Seed')} type="number" min={0} placeholder={t('random')} value={form.seed < 0 ? '' : form.seed}
+            onChange={(event) => setForm({ seed: event.target.value === '' || Number(event.target.value) < 0 ? -1 : Math.trunc(Number(event.target.value)) })} />
         </Field>
-        <SwitchField
-          label={t('Fast drafts')}
-          hint={family.fast ? t('With {0}: a few steps each. Make in full makes the video you like again with all of them.', family.fast) : t('No fast LoRA for this model is on disk.')}
-          checked={form.fast && !!family.fast}
-          disabled={!family.fast}
-          onChange={(fast) => setForm({ fast })}
-        />
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">{t('Quality')}</span>
+          {family.fast && (
+            <ToggleGroup label={t('Quality')} columns={2} value={fast ? 'draft' : 'full'} onValueChange={(value) => setForm({ fast: value === 'draft' })}
+              items={[{ value: 'draft', label: t('Draft') }, { value: 'full', label: t('Full') }]} />
+          )}
+          <p className="text-2xs leading-snug text-muted-foreground" title={fast ? family.fast : undefined}>
+            {fast ? t('{0} steps with a fast LoRA. Make in full later repeats the video you like with all {1}.', steps, family.defaults.steps) : t('{0} steps.', steps)}
+            {like?.params.took ? ` ${t('The last one like this took {0}.', roughly(like.params.took))}` : ''}
+          </p>
+        </div>
         {family.motion && (
           <p className="text-xs text-muted-foreground">{t('The character in the picture follows the people in the video, including face and hands. The result keeps the video\'s sound and is no longer than the source.')}</p>
         )}
         {talking && (
           <p className="text-xs text-muted-foreground">{t('The picture speaks or sings in the voice: lips, face and body move with it, {1} frames a second. The video lasts as long as the voice, up to {0} s, and keeps its sound.', video.seconds[1], family.talkFps ?? 25)}</p>
         )}
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
-          {t('Make {0} {0|video|videos}', form.count)}
+        <div className="sticky bottom-0 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
+          {t('Generate {0} {0|video|videos}', count)}
         </Button>
-        <p className="text-xs text-muted-foreground">
-          {t('{0} frames a second{1}.', family.fps, family.sound ? t(', with sound') : '')}
-        </p>
+        </div>
       </aside>
-      {shown}
+      {shown(stage)}
       {player}
     </div>
   )

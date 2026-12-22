@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Select, SliderField, Textarea } from '@/components/ui/controls'
+import { useVariants, VariantsField } from '@/components/Variants'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 import type { AudioOptions, Picture, Sheet } from '@/types'
@@ -15,7 +16,6 @@ interface Form {
   prompt: string
   lyrics: string
   seconds: number
-  count: number
   seed: number
   bpm: number
   key: string
@@ -27,7 +27,7 @@ function startForm(sound: AudioOptions): Form {
   const model = sound.models[0]
   const defaults = sound.families[model.family].defaults
   const usual: Form = {
-    model: model.name, prompt: '', lyrics: '', seconds: defaults.seconds, count: 2, seed: -1,
+    model: model.name, prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
     bpm: defaults.bpm ?? 120, key: defaults.key ?? 'C major', language: defaults.language ?? 'en', meter: defaults.meter ?? '4',
   }
   try {
@@ -78,12 +78,18 @@ function SoundRow({ sound }: { sound: Picture }) {
 export function AudioStation() {
   const sound = useStore((state) => state.options?.audio)
   const jobs = useStore((state) => state.jobs)
-  const { watchJobs, cancel } = useStore.getState()
+  const { watchJobs, cancel, setStationModel } = useStore.getState()
+  const [count, setCount] = useVariants('audio', sound?.most)
+
   const [form, setFormState] = useState<Form | null>(() => (sound?.models.length ? startForm(sound) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [error, setError] = useState('')
   const [taking, setTaking] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const modelName = form?.model ?? ''
+  useEffect(() => {
+    if (modelName) setStationModel('audio', modelName)
+  }, [modelName, setStationModel])
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -135,7 +141,7 @@ export function AudioStation() {
     setError('')
     try {
       await api.makeAudio({
-        model: model.name, prompt: form.prompt, seconds, count: form.count, seed: form.seed,
+        model: model.name, prompt: form.prompt, seconds, count, seed: form.seed,
         ...(family.lyrics ? { lyrics: form.lyrics } : {}),
         ...(family.tune ? { bpm: form.bpm, key: form.key, language: form.language, meter: form.meter } : {}),
       })
@@ -147,11 +153,9 @@ export function AudioStation() {
   return (
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t('The sound to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
-        {sound.models.length > 1 && (
-          <Field label={t('Model')}>
-            <Select label={t('Model')} value={model.name} options={sound.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
-          </Field>
-        )}
+        <Field label={t('Model')}>
+          <Select label={t('Model')} value={model.name} options={sound.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+        </Field>
         <Field
           label={family.lyrics ? t('Style') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
@@ -177,7 +181,7 @@ export function AudioStation() {
             />
           </Field>
         )}
-        <SliderField label={t('Length')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
+        <SliderField label={t('Duration')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
         {family.tune && (
           <>
@@ -196,15 +200,17 @@ export function AudioStation() {
             </div>
           </>
         )}
-        <SliderField label={t('Sounds')} value={form.count} min={1} max={sound.most} step={1} format={(value) => String(value)}
-          onChange={(count) => setForm({ count })} />
-        <Field label={t('Seed')} hint={t('-1: a new one each time; each sound takes the next')}>
-          <Input aria-label={t('Seed')} type="number" value={form.seed} onChange={(event) => setForm({ seed: Math.trunc(Number(event.target.value) || -1) })} />
+        <Field label={t('Seed')} hint={t('Empty: a new one each time. Each sound of a batch takes the next one.')}>
+          <Input aria-label={t('Seed')} type="number" min={0} placeholder={t('random')} value={form.seed < 0 ? '' : form.seed}
+            onChange={(event) => setForm({ seed: event.target.value === '' || Number(event.target.value) < 0 ? -1 : Math.trunc(Number(event.target.value)) })} />
         </Field>
+        <div className="sticky bottom-0 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || soundJobs.length > 0}>
-          {t('Make {0} {0|sound|sounds}', form.count)}
+        <VariantsField value={count} onChange={setCount} most={sound.most} className="justify-between" />
+        <Button onClick={() => void make()} disabled={!form.prompt.trim()}>
+          {t('Generate {0} {0|sound|sounds}', count)}
         </Button>
+        </div>
       </aside>
       <main aria-label={t('Sounds')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
         <div className="mb-3 flex justify-end">
