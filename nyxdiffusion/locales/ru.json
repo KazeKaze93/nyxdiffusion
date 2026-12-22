@@ -5079,6 +5079,9 @@
   "The token ends in {0}.": "Токен кончается на {0}.",
   "Token set": "Токен задан",
   "Type": "Тип",
-  "Updated": "Обновлено"
+  "Updated": "Обновлено",
+  "by {0}": "автор: {0}",
+  "Not checked yet": "Проверки ещё не было",
+  "Newer versions of your models will be listed here.": "Здесь появятся новые версии ваших моделей."
  }
 }
