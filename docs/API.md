@@ -6,6 +6,8 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
 - The server listens on 127.0.0.1 only and answers only this computer's own page: a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` (a DNS name pointed at this computer by another site), or whose `Origin` is another page's, gets 403. The engine behind it answers only requests carrying the key the server got for this run (`x-nyxd-worker-key`, from `NYXD_WORKER_KEY`), so a page cannot go round the server to the engine's port. There is no access from other computers.
 
+The routes keep the names of the code: a sheet is a batch, a card a style, a reference card a reference image, a guide a ControlNet unit, to finish is Hires fix. The whole list is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## The page
 
 | Route | Query | What it gives |
@@ -215,7 +217,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /warp/film/keep` *server* | the same | The film at its size kept as a film of its own, a draft on a sheet of its own made from the version: `picture`; `params.warp_loop` |
 | `POST /motion/preview` *server* | `id`, `source`, `motion` {`move` (`push`, `orbit`, `sway`, `zoom`, `pan`, `paint`), `strength`, `focus` (0 to 100), `seconds` (2 to 12), `fps` (24 or 30), `size` (720, 1080, or 0: the picture's own), `overlay` (`none`, `snow`, `rain`, `petals`, `embers`, `dust`), `amount`, `place` (`front`, `behind`), `light` (`none`, `ripples`, `caustics`, `rays`, `shine`, `glitter`), `glow`, `part` (`none`, `sway`, `pulse`, `shake`, `spin`), `swing`, `blink`, `glance`, `paint` (up to 64 strokes, each `how` `flow`/`sway`/`area`/`part`/`eyes`, `width`, `points`)} | Motion: a looping film from one still with no model, the camera moving over it cut into layers by its depth map (worked out first; zoom and pan need none), small (480 px on its long side, 12 frames a second), as `video/mp4`. 400 when what moves is not painted, the eyes' frames are not made, or there is no depth reader |
 | `POST /motion/keep` *server* | the same | The film at its size kept as a film of its own, a draft on a sheet of its own made from the version (not a version of the picture): `picture`; `params.motion` |
-| `POST /motion/eyes` *server* | `id`, `source`, `variant` (a variant Repaint made of the picture), `which` (`closed`, `aside`) | The variant kept beside the version as its eyes closed or looking aside, for `blink` and `glance`; it never becomes a version: `{which, source}`. 404 when the variant is gone, 400 when it was made for another version |
+| `POST /motion/eyes` *server* | `id`, `source`, `variant` (a variant Inpaint made of the picture), `which` (`closed`, `aside`) | The variant kept beside the version as its eyes closed or looking aside, for `blink` and `glance`; it never becomes a version: `{which, source}`. 404 when the variant is gone, 400 when it was made for another version |
 | `POST /motion/eyes/made` *server* | `id`, `source` | `{closed, aside}`: which eyes' frames the version has |
 | `POST /mockup` *server* | `id`, `template` | The newest version of a picture put on a template: a PNG as large as the template, the middle of the picture cut to its place, in its perspective and under its light |
 | `POST /fix/redraw` | `id`, `prompt`, `negative`, `strength`, `count`, `seed` | Redraw the whole picture with new words (image to image), as variants |
@@ -224,7 +226,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /fix/promote` *server* | `id`, `variant` | A variant becomes the newest version of the picked picture |
 | `POST /fix/keep` | `tool`, `session`, `id`, `from` | Keep what the anatomy tool, the text tool or the Letter station made of a picture. `from` is the version the tool was opened on; one that is not a live version of that picture is written as unknown |
 
-Every new version records what it was made from: a finish its draft, a variant of Repaint, Redraw or Extend the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
+Every new version records what it was made from: a finish its draft, a variant of Inpaint, img2img or Outpaint the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
 
 The copied tools keep their own routes under their own prefixes: `/nyxdiffusion/anatomy/...`, `/nyxdiffusion/text/...` and `/nyxdiffusion/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them.
 
