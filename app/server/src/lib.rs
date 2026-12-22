@@ -50,6 +50,7 @@ pub mod jobs;
 pub mod luts;
 pub mod card_answers;
 pub mod card_pictures;
+pub mod card_presets;
 pub mod composing;
 pub mod using;
 pub mod looks;
@@ -199,6 +200,8 @@ struct Shared {
     card_pictures: Arc<card_pictures::CardPictures>,
     /// Held while card-favourites.json is read and written.
     favourites: Arc<std::sync::Mutex<()>>,
+    /// Held while card-presets.json is read and written.
+    presets: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
@@ -234,7 +237,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
-        favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
+        favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
@@ -328,6 +331,15 @@ pub fn router(config: Config, worker: Worker) -> Router {
         )
         .route(&format!("{PREFIX}/cards/compose"), axum::routing::post(cards_compose))
         .route(&format!("{PREFIX}/cards/favourite"), axum::routing::post(cards_favourite))
+        .route(&format!("{PREFIX}/cards/presets"), axum::routing::get(cards_presets))
+        .route(&format!("{PREFIX}/cards/presets/save"), axum::routing::post(|state, body| cards_preset_change(state, body, "save")))
+        .route(&format!("{PREFIX}/cards/presets/rename"), axum::routing::post(|state, body| cards_preset_change(state, body, "rename")))
+        .route(&format!("{PREFIX}/cards/presets/delete"), axum::routing::post(|state, body| cards_preset_change(state, body, "delete")))
+        .route(&format!("{PREFIX}/cards/presets/used"), axum::routing::post(|state, body| cards_preset_change(state, body, "used")))
+        .route(
+            &format!("{PREFIX}/cards/presets/import"),
+            axum::routing::post(|state, body| cards_preset_change(state, body, "import")).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
         .route(&format!("{PREFIX}/cards/picture/hide"), axum::routing::post(|state, body| cards_hide(state, body, true)))
         .route(&format!("{PREFIX}/cards/picture/show"), axum::routing::post(|state, body| cards_hide(state, body, false)))
         .route(&format!("{PREFIX}/cards/picture/remove"), axum::routing::post(cards_remove))
@@ -1671,6 +1683,29 @@ async fn worker_said(State(shared): State<Shared>, headers: axum::http::HeaderMa
 async fn cards_favourite(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let (status, answer) = on_files(move || card_answers::answer_favourite(&shared.library.cards, &shared.packs(), &shared.favourites, &given)).await;
+    answered(status, answer)
+}
+
+/// The presets of cards, each with its cards as the packs know them now.
+async fn cards_presets(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || card_presets::answer_list(&shared.library.cards, &shared.packs())).await;
+    answered(200, answer)
+}
+
+/// A preset of cards saved, renamed, deleted, marked used, or Style Grid's read in.
+async fn cards_preset_change(State(shared): State<Shared>, body: axum::body::Bytes, what: &'static str) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || {
+        let (cards, places, lock) = (&shared.library.cards, shared.packs(), &shared.presets);
+        match what {
+            "save" => card_presets::answer_save(cards, &places, lock, &given),
+            "rename" => card_presets::answer_rename(&places, lock, &given),
+            "delete" => card_presets::answer_delete(&places, lock, &given),
+            "used" => card_presets::answer_used(&places, lock, &given),
+            _ => card_presets::answer_import(cards, &places, lock, &given),
+        }
+    })
+    .await;
     answered(status, answer)
 }
 

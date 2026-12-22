@@ -27,6 +27,7 @@ import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
+import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
 import { t } from '@/lib/i18n'
 import { arranged } from '@/lib/layout'
@@ -42,6 +43,8 @@ const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-x
 const REFERENCES = '\u0000references'
 /** In place of a pack's file name: the favourite cards of every pack. */
 const FAVOURITES = '\u0000favourites'
+/** In place of a pack's file name: the presets of cards (remark 38). */
+const PRESETS = '\u0000presets'
 /** In place of a pack's file name: a kind of the host's models is shown on the shelf. */
 const MODELS = '\u0000models:'
 const KINDS: ModelKind[] = ['checkpoints', 'loras', 'embeddings']
@@ -152,9 +155,10 @@ function PackList({
   make: (ask: MakeAsk) => void
 }) {
   /** The packs whose categories are shown. */
-  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES && !shelfKind(source) ? [source] : []))
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES && source !== PRESETS && !shelfKind(source) ? [source] : []))
   // How many models of each kind there are, once that kind was read.
   const counts = useStore((state) => state.models)
+  const presets = usePresetCount()
   // Each kind is read once, so the three entries have their counts before one is opened.
   useEffect(() => {
     for (const kind of KINDS) {
@@ -211,6 +215,7 @@ function PackList({
           {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
         </button>
       </RowMore>
+      {row(t('Presets'), presets, source === PRESETS, () => choose(PRESETS, ''))}
       <hr className="my-1" />
       {row(t('All packs'), total, source === '', () => choose('', ''))}
       {packs.map((pack) => {
@@ -748,9 +753,9 @@ export function ComposeStation() {
   const [makeAsk, setMakeAsk] = useState<MakeAsk | null>(null)
   const run = useCardRun()
   // A search with results offers to make their pictures, in a chip after the count.
-  const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && !shelfKind(source)
+  const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && source !== PRESETS && !shelfKind(source)
   // One pack shown: its pictures can be made from here too, not only from its menu in the list.
-  const onePack = source !== '' && source !== REFERENCES && source !== FAVOURITES && !shelfKind(source) && found.total > 0
+  const onePack = source !== '' && source !== REFERENCES && source !== FAVOURITES && source !== PRESETS && !shelfKind(source) && found.total > 0
   const stamp = useStore((state) => state.cardPictureStamp)
   const events = useMemo<TileEvents>(
     () => ({
@@ -822,7 +827,7 @@ export function ComposeStation() {
   // The cards shown follow the pack, the category and the search, a moment after the last change.
   useEffect(() => {
     const mine = ++asked.current
-    if (source === REFERENCES || shelfKind(source)) return
+    if (source === REFERENCES || source === PRESETS || shelfKind(source)) return
     const liked = source === FAVOURITES
     const timer = window.setTimeout(() => {
       api
@@ -845,7 +850,7 @@ export function ComposeStation() {
   useEffect(() => {
     if (seen.current.stamp === stamp && seen.current.runStep === runStep) return
     seen.current = { stamp, runStep }
-    if (source === REFERENCES || shelfKind(source)) return
+    if (source === REFERENCES || source === PRESETS || shelfKind(source)) return
     const mine = asked.current
     const liked = source === FAVOURITES
     // /cards/find gives 200 cards a page: as many pages as are shown.
@@ -1140,6 +1145,8 @@ export function ComposeStation() {
           />
         ) : source === REFERENCES ? (
           <ReferenceGrid />
+        ) : source === PRESETS ? (
+          <PresetList />
         ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
             <p className="text-foreground">{t('No packs of cards found.')}</p>
