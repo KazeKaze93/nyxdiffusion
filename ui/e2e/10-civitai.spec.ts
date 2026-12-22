@@ -398,8 +398,12 @@ test('catalog: what a tile knows, the filters, a preview that fails, the page sh
   await expect(page.getByText('2 installed hidden')).toBeVisible()
   await page.getByRole('switch', { name: 'Hide installed' }).click()
   await expect(page.getByRole('option')).toHaveCount(3)
-  await page.getByLabel('Author', { exact: true }).fill('maker')
-  await page.getByLabel('Tag', { exact: true }).fill('style')
+  // Both at once: their timers fire one after the other with no drawing between, and neither is lost.
+  await page.evaluate(`for (const [name, value] of [['Author', 'maker'], ['Tag', 'style']]) {
+    const input = [...document.querySelectorAll('label')].find((label) => label.firstElementChild?.textContent === name).querySelector('input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
   await expect.poll(() => [asked[asked.length - 1].get('username'), asked[asked.length - 1].get('tag')]).toEqual(['maker', 'style'])
   await page.getByLabel('Author', { exact: true }).fill('')
   await page.getByLabel('Tag', { exact: true }).fill('')
