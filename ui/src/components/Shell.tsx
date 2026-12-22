@@ -9,7 +9,7 @@ import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
-import { pageable } from '@/lib/pages'
+import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
@@ -662,6 +662,13 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           aria-label={t('Seed {0}, {1}{2}', seed, STATE_WORDS[state], lettered ? t(', lettered') : '')}
           aria-haspopup="dialog"
           aria-expanded={open}
+          // Onto a panel of a comic page (Letter).
+          draggable={pageable(picture)}
+          onDragStart={(event) => {
+            now(false)
+            event.dataTransfer.setData(PICTURE_DRAG, picture.clean || picture.id)
+            event.dataTransfer.effectAllowed = 'copy'
+          }}
           // A finished picture opens beside the version it was made from, found once its
           // versions are known (handoff 25).
           onClick={() => view({ ids: [shown], index: 0, beside: null, before: picture.final ? '' : null })}
@@ -681,6 +688,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           <img
             src={api.imageUrl(shown, 'thumb', shown === picture.id && picture.early)}
             alt=""
+            draggable={false}
             onLoad={(event) => arrive(event.currentTarget, `tray:${shown}`)}
             className="h-full w-full object-cover"
           />
@@ -726,12 +734,12 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           )}
         </p>
         <div className="flex gap-1.5">
-          {saved ? (
+          {saved ? saved.number !== null && (
             // A comic page kept from Letter opens again as a page: its panels, crops and text.
             <button
               type="button"
               onClick={act(() => {
-                useLetter.getState().requestPage({ kind: 'saved', project: saved.project, number: saved.number })
+                useLetter.getState().requestPage({ kind: 'saved', project: saved.project, number: saved.number ?? 1 })
                 openLetter(picture.id)
               })}
               title={t('Open this page in Letter, panels and text')}

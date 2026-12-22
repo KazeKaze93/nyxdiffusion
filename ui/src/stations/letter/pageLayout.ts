@@ -35,7 +35,25 @@ export const TEMPLATES: { id: string; name: string; layout: LayoutNode }[] = [
   { id: 'tall-right', name: t('Tall panel right'), layout: cols([1, 1], [rows([1, 1], [leaf('1'), leaf('2')]), leaf('3')]) },
   { id: 'tall-left-4', name: t('Tall left, row under'), layout: rows([2, 1], [cols([1, 1], [leaf('1'), rows([1, 1], [leaf('2'), leaf('3')])]), leaf('4')]) },
   { id: 'tall-right-4', name: t('Tall right, row under'), layout: rows([2, 1], [cols([1, 1], [rows([1, 1], [leaf('1'), leaf('2')]), leaf('3')]), leaf('4')]) },
+  { id: 'four-rows', name: t('Four rows'), layout: rows([1, 1, 1, 1], [leaf('1'), leaf('2'), leaf('3'), leaf('4')]) },
+  { id: 'one-three', name: t('One over three'), layout: rows([3, 2], [leaf('1'), cols([1, 1, 1], [leaf('2'), leaf('3'), leaf('4')])]) },
+  { id: 'two-one-two', name: t('Two, one, two'), layout: rows([1, 1, 1], [cols([1, 1], [leaf('1'), leaf('2')]), leaf('3'), cols([1, 1], [leaf('4'), leaf('5')])]) },
+  { id: 'one-two-two', name: t('One, two, two'), layout: rows([1, 1, 1], [leaf('1'), cols([1, 1], [leaf('2'), leaf('3')]), cols([1, 1], [leaf('4'), leaf('5')])]) },
+  { id: 'two-three', name: t('Two over three'), layout: rows([3, 2], [cols([1, 1], [leaf('1'), leaf('2')]), cols([1, 1, 1], [leaf('3'), leaf('4'), leaf('5')])]) },
+  { id: 'three-by-two', name: t('Three rows of two'), layout: rows([1, 1, 1], [cols([1, 1], [leaf('1'), leaf('2')]), cols([1, 1], [leaf('3'), leaf('4')]), cols([1, 1], [leaf('5'), leaf('6')])]) },
+  { id: 'one-two-three', name: t('One, two, three'), layout: rows([3, 2, 2], [leaf('1'), cols([1, 1], [leaf('2'), leaf('3')]), cols([1, 1, 1], [leaf('4'), leaf('5'), leaf('6')])]) },
+  { id: 'eight', name: t('Four rows of two'), layout: rows([1, 1, 1, 1], [1, 3, 5, 7].map((first) => cols([1, 1], [leaf(String(first)), leaf(String(first + 1))]))) },
+  { id: 'nine', name: t('Three by three'), layout: rows([1, 1, 1], [1, 4, 7].map((first) => cols([1, 1, 1], [0, 1, 2].map((step) => leaf(String(first + step)))))) },
 ]
+
+/** The most panels a layout above has. */
+export const MOST_PANELS = 9
+
+/** Whether two pages are cut the same way, however their panels are named and sized. */
+export function sameCut(one: LayoutNode, other: LayoutNode): boolean {
+  if (isLeaf(one) || isLeaf(other)) return isLeaf(one) && isLeaf(other)
+  return one.split === other.split && one.children.length === other.children.length && one.children.every((child, index) => sameCut(child, other.children[index]))
+}
 
 export function isLeaf(node: LayoutNode): node is { panel: string } {
   return 'panel' in node

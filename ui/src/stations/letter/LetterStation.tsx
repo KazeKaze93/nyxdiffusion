@@ -3,16 +3,18 @@ import { useEffect, type DragEvent } from 'react'
 import { api as works } from '@/api'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { PICTURE_DRAG } from '@/lib/pages'
 import { useStore as useWorks } from '@/store'
 
 import { onEditorMessage, tellHost } from './bridge'
 import { Canvas } from './components/Canvas'
+import { ComicStrip, ExportMenu } from './components/ComicStrip'
 import { QuickBar } from './components/QuickBar'
 import { SidePanel } from './components/SidePanel'
 import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
 import { areaOf } from './objects'
-import { chosenKey, drawn, useStore } from './store'
+import { chosenKey, drawn, pageChanged, setWords, useStore } from './store'
 import type { Region, Slot, Tool } from './types'
 import { t } from '@/lib/i18n'
 
@@ -104,19 +106,6 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
   // is worth keeping as soon as it is there: it is a new picture, lettered or not.
   const lettered = !!slot && !slot.empty && slot.version > 0
   const keepable = onPage ? !!slot : lettered
-  /** Keep on a page (handoff 16): the page is saved first, so that it opens again as a page; if
-   * that fails nothing is kept. A number held by another saved page gives way to the next free one. */
-  const keepPage = async () => {
-    await drawn()
-    const letter = useStore.getState()
-    const note = await letter.freeNumber()
-    if (!(await letter.exportPage())) return
-    const { page, slots } = useStore.getState()
-    if (!slots.page) return
-    const name = t('{0} page {1}', page.project || 'comic', String(page.number).padStart(2, '0'))
-    const kept = await useWorks.getState().keepPage(slots.page.session, name, { project: page.project, number: page.number })
-    if (kept && note) useStore.setState({ status: note, warning: false })
-  }
   useToolBar({
     seed: onPage ? '' : seed,
     size: onPage ? `${pageSize[0]} × ${pageSize[1]}` : size,
@@ -128,14 +117,16 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
     redoHint: t('Redo (Ctrl+Shift+Z)'),
     keep: () => {
       if (!slot) return
-      if (onPage) void keepPage()
+      if (onPage) void useStore.getState().savePage()
       // What is being typed is kept too: the picture the server holds has to be the one shown.
       else void drawn().then(() => tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session }))
     },
+    // What Keep makes of a page is its saved copy in the comic; Export makes a picture of it.
+    keepLabel: onPage ? t('Save page') : undefined,
     canKeep: keepable && !busy,
     keepHint: onPage
       ? slot
-        ? t('Put the page into the tray as a new picture')
+        ? t('Save the page into the comic, to open and change it again')
         : t('Put pictures into the panels first: there is no page yet')
       : lettered
         ? t('Put the lettered picture into the tray in place of this one')
@@ -175,6 +166,7 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
           <circle cx="8" cy="8" r="2" />
         </Icon>
         {t('Hold to see original')}</Button>
+      {onPage && <ExportMenu />}
     </header>
   )
 }
@@ -225,8 +217,10 @@ export function LetterStation() {
   const clean = picture ? picture.clean || picture.id : null
   const ready = useStore((state) => state.options !== null)
   // Something lettered and not kept yet: leaving the page asks first.
+  const onPage = useStore((state) => state.source === 'page')
   const own = useStore((state) => state.slots[state.source])
-  useUnkept(t('Letter has unsaved text'), own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
+  const pageLeft = useStore((state) => state.source === 'page' && pageChanged(state))
+  useUnkept(t('Letter has unsaved text'), onPage ? (pageLeft && own ? `${own.session}:${own.version}` : '') : own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
 
   // Start: the editor's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {
@@ -248,17 +242,12 @@ export function LetterStation() {
       keepHeld()
     }
     const kept = readKept(fixing)
-    // A page asked for from the tray (below) keeps the words Letter's page has: they are what
-    // Undo brings back with that page, and the new page then starts without them.
-    if ((!held || held.picture !== fixing) && !editor.pending) {
+    if (!held || held.picture !== fixing) {
       // Another picture: what was written for the last one is not for this one. What was kept
       // for this one earlier comes back. A picture sent from the tray is lettered as itself, not
-      // as a page.
-      if (editor.source === 'page') editor.setSource('own')
-      for (const field of ['text', 'caption', 'sfx'] as const) {
-        const value = kept ? kept[field] : ''
-        if (editor[field] !== value) editor.setField(field, value)
-      }
+      // as a page, unless a page was asked for (below); a page has words of its own.
+      if (editor.source === 'page' && !editor.pending) editor.setSource('own')
+      setWords('own', { text: kept?.text ?? '', caption: kept?.caption ?? '', sfx: kept?.sfx ?? '' })
     }
     held = { picture: fixing, clean, ready: false }
     const mine = held
@@ -456,7 +445,9 @@ export function LetterStation() {
   // The editor would open a dropped file in place of the picture from the tray. Here dropped
   // pictures are read first, as anywhere else in NyxDiffusion (handoff 28).
   const takeIn = (event: DragEvent) => {
-    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    if (!Array.from(event.dataTransfer.types).includes('Files') || event.dataTransfer.types.includes(PICTURE_DRAG)) return
+    // Onto a panel of the comic page: that panel's picture.
+    if (event.target instanceof Element && event.target.closest('[data-comic-panel]')) return
     event.preventDefault()
     event.stopPropagation()
     const files = Array.from(event.dataTransfer.files).filter((entry) => entry.type.startsWith('image/'))
@@ -472,6 +463,7 @@ export function LetterStation() {
         <ToolRail />
         <div className="flex min-w-0 flex-1 flex-col">
           <Canvas />
+          {onPage && <ComicStrip />}
           <StatusLine />
         </div>
         <SidePanel />

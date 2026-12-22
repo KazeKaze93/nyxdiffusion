@@ -19,6 +19,7 @@ pub mod wildcards;
 pub mod adjust;
 pub mod cards;
 pub mod civitai;
+pub mod comics;
 pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
@@ -322,6 +323,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/letter/page/recent"), get(letter_page_recent))
         .route(&format!("{PREFIX}/letter/page/saved"), get(letter_page_saved))
         .route(&format!("{PREFIX}/letter/page/thumb"), get(letter_page_thumb))
+        .route(&format!("{PREFIX}/letter/page/picture"), get(letter_page_picture))
+        .route(&format!("{PREFIX}/letter/comic/thumb"), get(comic_thumb))
+        .route(&format!("{PREFIX}/letter/comic/export"), get(comic_export))
+        .route(&format!("{PREFIX}/letter/comic/{{what}}"), axum::routing::post(comic_change))
         .route(&format!("{PREFIX}/letter/font"), get(letter_font))
         .route(&format!("{PREFIX}/edits/editors"), axum::routing::post(edits_editors))
         .route(&format!("{PREFIX}/edits/open"), axum::routing::post(edits_open))
@@ -1018,6 +1023,106 @@ async fn letter_page_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec
         None => not_here(),
         Some(Err(())) => answered(500, json!({"error": "That picture could not be read."})),
         Some(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+    }
+}
+
+/// A picture of the library to put into a panel (?id=): its file, and its name in the panel.
+async fn letter_page_picture(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let id = card_answers::query_of(pairs).remove("id").unwrap_or_default();
+    let data = shared.config.data.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let Some(record) = library.record(&id)? else { return Ok(None) };
+        let path = library::picture_file(&data, &id, false);
+        let params = record.get("params").cloned().unwrap_or(json!({}));
+        let name = match params.get("imported").filter(|value| library::truthy(Some(value))) {
+            Some(imported) => imported.clone(),
+            None => json!(format!("seed {}", params.get("seed").map(py::py_str).unwrap_or_default())),
+        };
+        Ok(path.is_file().then(|| json!({"id": id, "path": absolute_text(&path), "name": name})))
+    })
+    .await;
+    match answer {
+        Ok(Some(found)) => answered(200, found),
+        Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => response,
+    }
+}
+
+/// A page of a comic as a small picture for the strip (?project=, ?number=).
+async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let mut asked = card_answers::query_of(pairs);
+    let comic = comics::Comic::new(&shared.config.data.join("letter"), &asked.remove("project").unwrap_or_default());
+    let Some(number) = asked.remove("number").and_then(|number| number.parse::<i64>().ok()) else { return not_here() };
+    match on_files(move || comic.thumb(number)).await {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        None => not_here(),
+    }
+}
+
+/// The whole comic as a file to save (?project=, ?as=pdf, cbz or zip).
+async fn comic_export(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let mut asked = card_answers::query_of(pairs);
+    let (project, format) = (asked.remove("project").unwrap_or_default(), asked.remove("as").unwrap_or_default());
+    let comic = comics::Comic::new(&shared.config.data.join("letter"), &project);
+    let wanted = format.clone();
+    match on_files(move || comic.export(&wanted)).await {
+        Ok(bytes) => {
+            let kind = match format.as_str() {
+                "pdf" => "application/pdf",
+                "cbz" => "application/vnd.comicbook+zip",
+                _ => "application/zip",
+            };
+            // The page names the file as it saves it; a header holds plain letters only.
+            let named = format!("attachment; filename=\"comic.{format}\"");
+            ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store"), (header::CONTENT_DISPOSITION, named.as_str())], bytes).into_response()
+        }
+        Err((status, why)) => answered(status, json!({"error": why})),
+    }
+}
+
+/// POST /letter/comic/{arrange, duplicate, delete, restore} {project, order or number}: answers
+/// what moved, [[old, new], ...], and the number of the page that came (a copy, one brought back).
+/// The library's pictures kept from pages follow their pages.
+async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): axum::extract::Path<String>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let project = comics::slug(given.get("project").and_then(Value::as_str).unwrap_or(""));
+    let root = shared.config.data.join("letter");
+    let done = ask_library(&shared, move |library, _| {
+        // One change at a time: two would number the same files.
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let comic = comics::Comic::new(&root, &project);
+        let number = given.get("number").and_then(Value::as_i64).unwrap_or(0);
+        let mut links = std::collections::BTreeMap::new();
+        let mut back = Vec::new();
+        let changed = match what.as_str() {
+            "arrange" => {
+                let order: Vec<i64> = given.get("order").and_then(Value::as_array).map(|order| order.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+                comic.arrange(&order).map(|moved| (None, moved))
+            }
+            "duplicate" => comic.duplicate(number).map(|(copy, moved)| (Some(copy), moved)),
+            "delete" => {
+                links.insert(number, None);
+                comic.delete(number, &library.of_page(&project, number)?).map(|moved| (None, moved))
+            }
+            "restore" => comic.restore().map(|(number, moved, pictures)| {
+                back = pictures;
+                (Some(number), moved)
+            }),
+            _ => Err((404, "There is no such thing here.")),
+        };
+        let (number, moved) = match changed {
+            Ok(changed) => changed,
+            Err((status, why)) => return Ok((status, json!({"error": why}))),
+        };
+        links.extend(moved.iter().map(|(old, new)| (*old, Some(*new))));
+        library.renumber_pages(&project, &links, number.filter(|_| !back.is_empty()).map(|number| (number, back.as_slice())))?;
+        Ok((200, json!({"number": number, "moved": moved.into_iter().collect::<Vec<_>>()})))
+    })
+    .await;
+    match done {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
     }
 }
 

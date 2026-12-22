@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, makeSheet, open, sheets } from './helpers'
+import { current, makeSheet, open, settled, sheets } from './helpers'
 
 // Handoff 16: a comic page made from the tray, opened in Letter, kept so that it opens again as a page.
 test.describe.configure({ mode: 'serial' })
@@ -22,6 +22,12 @@ async function fivePicked(page: Page) {
   const [second, first] = await sheets(page.request)
   const ids = [...first.pictures, ...second.pictures].map((picture) => picture.id)
   for (const id of ids) expect((await page.request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  // One of them after hires fix: the page takes its newest version, which has an id of its own.
+  const { settings } = (await (await page.request.get('/nyxdiffusion/options')).json()) as { settings: { finish?: unknown } }
+  expect((await page.request.post('/nyxdiffusion/finish', { data: { ids: [ids[0]], how: settings.finish ?? {} } })).ok()).toBe(true)
+  await settled(page.request)
+  const done = (await (await page.request.get('/nyxdiffusion/library')).json()) as { tray: { id: string; clean: string }[] }
+  expect(done.tray.find((entry) => entry.id === ids[0])!.clean).not.toBe(ids[0])
   return ids
 }
 
@@ -40,7 +46,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(dialog(page)).toContainText('Choose pictures first.')
   await expect(dialog(page).getByRole('button', { name: 'Open in Letter' })).toBeDisabled()
 
-  // 2. Numbers in the order of clicks; unticking renumbers; a fifth is refused with the red line.
+  // 2. Numbers in the order of clicks; unticking renumbers; a fifth is taken too.
   const box = (index: number) => pictures.nth(index)
   for (const index of [0, 1, 2]) await box(index).click()
   await expect(box(2)).toHaveAccessibleName(/panel 3$/)
@@ -50,8 +56,9 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(box(1)).toHaveAccessibleName(/panel 3$/)
   await box(3).click()
   await box(4).click()
-  await expect(dialog(page)).toContainText('A page holds up to 4 pictures.')
-  await expect(box(4)).toHaveAttribute('aria-checked', 'false')
+  await expect(dialog(page)).toContainText('Panels · for 5 pictures')
+  await expect(dialog(page).getByRole('radio', { name: 'Two, one, two' }).or(dialog(page).getByTitle('Two, one, two')).first()).toBeVisible()
+  await box(4).click()
   await box(3).click()
   await expect(dialog(page)).toContainText('Tray pictures · 3 chosen')
 
@@ -64,11 +71,10 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   // 4. Letter on the comic page, filled in order, said on the status line.
   await dialog(page).getByRole('button', { name: 'Open in Letter' }).click()
   await expect(current(page)).toHaveText('Letter')
-  await expect(page.locator('footer').getByText(/^A page of 3 pictures. Write on it, then Keep./)).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('footer').getByText(/^A page of 3 pictures. Write on it, then save it./)).toBeVisible({ timeout: 30_000 })
 
-  // 5. No Save page; In work open, with the three numbered.
-  await expect(header(page).getByRole('button', { name: 'Save page' })).toHaveCount(0)
-  await expect(page.getByText('Tray: click to use, or drag onto a panel')).toBeVisible()
+  // 5. The pictures in work, with the three numbered.
+  await expect(page.getByRole('tab', { name: 'Tray' })).toHaveAttribute('aria-selected', 'true')
   await expect(badges(page)).toHaveCount(3)
   // The order of the panels is the order of the clicks: the second picture ticked last is panel 3.
   await expect(page.getByRole('button', { name: /./ }).filter({ has: page.getByLabel('In panel 3') })).toHaveCount(1)
@@ -79,10 +85,14 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await header(page).getByRole('button', { name: 'Redo' }).click()
   await expect(badges(page)).toHaveCount(3)
 
-  // 6. Keep: saved, then a new picture in the tray that knows where its page is.
-  const keep = header(page).getByRole('button', { name: 'Keep', exact: true })
-  await expect(keep).toBeEnabled({ timeout: 30_000 })
-  await keep.click()
+  // 6. Exported into the tray: saved, then a new picture there that knows where its page is.
+  const save = header(page).getByRole('button', { name: 'Save page' })
+  const intoTray = async () => {
+    await expect(save).toBeEnabled({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Into the tray' }).click()
+  }
+  await intoTray()
   await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).length).toBe(1)
   const kept = (await library(page)).tray.find((entry) => entry.params.page)!
   expect(kept.params.page).toEqual({ project: 'comic', number: 1 })
@@ -102,19 +112,17 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(panel.getByRole('button', { name: 'Fix', exact: true })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Letter', exact: true })).toHaveCount(0)
 
-  // 7. Another page with the same project and number is kept as page 02.
+  // 7. Another page goes after it, as page 2.
   await page.locator('footer').getByRole('button', { name: 'With these' }).click()
   await page.getByRole('menu', { name: 'With these' }).getByRole('menuitem', { name: 'Make a comic page…' }).click()
   await expect(pictures).toHaveCount((await library(page)).tray.filter((entry) => !entry.params.page).length) // the kept page is not offered
   await pictures.nth(3).click()
   await pictures.nth(4).click()
   await expect(dialog(page)).toContainText('Panels · for 2 pictures')
-  await expect(dialog(page)).toContainText('This replaces the open page in Letter. Undo restores it.')
+  await expect(dialog(page)).not.toContainText('The page open in Letter is saved into its comic first.')
   await dialog(page).getByRole('button', { name: 'Open in Letter' }).click()
-  await expect(page.locator('footer').getByText(/^A page of 2 pictures. Write on it, then Keep./)).toBeVisible({ timeout: 30_000 })
-  await expect(keep).toBeEnabled({ timeout: 30_000 })
-  await keep.click()
-  await expect(page.locator('footer').getByText('Kept as comic page 02: page 01 is another page.')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('footer').getByText(/^A page of 2 pictures. Write on it, then save it./)).toBeVisible({ timeout: 30_000 })
+  await intoTray()
   await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).map((entry) => entry.params.page!.number).sort()).toEqual([1, 2])
 
   // Open the page of the first: its three panels come back.
@@ -128,8 +136,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await header(page).getByRole('button', { name: 'Undo' }).click()
   await expect(badges(page)).toHaveCount(2)
   // Kept now, it is page 02 again, saved in its own place: no new number.
-  await expect(keep).toBeEnabled({ timeout: 30_000 })
-  await keep.click()
+  await intoTray()
   await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).map((entry) => entry.params.page!.number).sort()).toEqual([1, 2, 2])
   await expect(page.locator('footer').getByText(/^Replaced /)).toBeVisible()
   expect(ids).toHaveLength(5)

@@ -171,6 +171,24 @@ class LeftOut(unittest.TestCase):
             web.save_edit(root, "comic", 1, {"panels": {}}, {"pins": {}, "regions": [area()], "flags": flags})
             code, opened = web.answer_page_load({"project": "comic", "number": 1}, root)
             self.assertEqual((code, opened["lettering"]["flags"]), (200, flags))
+            self.assertNotIn("texts", opened["lettering"])
+
+    def test_a_saved_page_keeps_its_words_and_which_picture_is_in_a_panel(self):
+        with tempfile.TemporaryDirectory() as root:
+            session = web.new_session(picture(), "seed 5")
+            fill = {"session": session["id"], "name": "seed 5", "picture": "abc", "zoom": 2}
+            texts = {"text": u"Раз\nДва", "caption": "Later", "sfx": None, "more": "x"}
+            web.save_edit(root, u"Моя книга", 3, {"panels": {"1": fill, "2": dict(fill, picture=7)}}, {"texts": texts})
+            code, opened = web.answer_page_load({"project": u"Моя_книга", "number": 3}, root)
+            self.assertEqual((code, opened["page"]["project"]), (200, u"Моя_книга"))
+            self.assertEqual(opened["lettering"]["texts"], {"text": u"Раз\nДва", "caption": "Later", "sfx": ""})
+            panels = opened["page"]["panels"]
+            self.assertEqual((panels["1"]["picture"], panels["1"]["zoom"]), ("abc", 2))
+            self.assertNotIn("picture", panels["2"])
+
+    def test_a_comic_is_a_folder_named_in_any_alphabet_and_never_outside(self):
+        for name, folder in (("My book!", "My_book"), (u"Книга 2", u"Книга_2"), ("../../up", "up"), ("  ", "comic"), (None, "comic"), ("x" * 90, "x" * 60)):
+            self.assertEqual(web._slug(name, "comic"), folder)
 
 
 if __name__ == "__main__":
