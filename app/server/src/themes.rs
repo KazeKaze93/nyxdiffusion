@@ -308,6 +308,25 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_is_taken_in_under_a_name_of_its_own() {
+        let data = std::env::temp_dir().join(format!("nyxd-themes-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let dusk = json!({"name": "Dusk", "base": "light", "tokens": {"--primary": "#ff0055"}}).to_string();
+        for (name, id) in [("dusk.json", "dusk"), ("dusk.json", "dusk-2"), ("C:\\up\\../night:sky.json", "night-sky"), ("..", "theme")] {
+            let (status, answer) = answer_import(&data, name, dusk.as_bytes());
+            assert_eq!((status, answer["theme"]["id"].as_str(), answer["theme"]["name"].as_str()), (200, Some(id), Some("Dusk")), "{name}");
+        }
+        // With a byte-order mark, as Notepad writes it.
+        assert_eq!(answer_import(&data, "bom.json", &[b"\xef\xbb\xbf", dusk.as_bytes()].concat()).0, 200);
+        for wrong in ["", "{", "[]", "{\"name\": \"x\"}", "{\"tokens\": {\"nothing\": 1}}"] {
+            assert_eq!(answer_import(&data, "wrong.json", wrong.as_bytes()).0, 400, "{wrong}");
+        }
+        assert_eq!(answer_import(&data, "long.json", &vec![b' '; MOST_BYTES as usize + 1]).0, 400);
+        assert_eq!(std::fs::read_dir(data.join("themes")).unwrap().count(), 5);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn the_folder_then_the_addons() {
         let data = crate::tests::scratch("themes");
         let folder = data.join("themes");
