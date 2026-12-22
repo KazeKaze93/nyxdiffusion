@@ -62,7 +62,7 @@ REFINE = {"encoder": ("dino_v3_vit_h", "dinov3_vith", "dino_v3_h"), "steps": 15,
 # The tensors that tell a Direct3D-V3 stage (ComfyUI's model detection checks the same).
 REFINE_TELL = ("decoder.res_blocks.0.compact_proj.weight", "decoder.input_proj.weight")
 
-MAX_COUNT = 4
+MAX_COUNT = 64
 TEXTURE = 2048  # the side of the textures baked (TRELLIS.2's template bakes 4096: four times the file)
 # The most faces the mesh is brought down to (DecimateMesh); 0 keeps all.
 MOST_FACES = 2000000

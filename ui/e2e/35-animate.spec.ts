@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, open, settled, sheets } from './helpers'
+import { clearFrame, frameSlot, goTo, makeSheet, open, putFrame, settled, sheets } from './helpers'
 
 // A picture moved as the people of a film move (Wan Animate, web.py answer_video with "motion")
 // on the fake host, whose Animate model lays the picture half over the motion film's frames.
@@ -35,18 +35,16 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   await expect(form.getByRole('group', { name: 'Motion from' })).toHaveCount(0)
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-wan-animate.safetensors', exact: true }).click()
-  await form.getByLabel('What happens').fill('a red figure dances')
-  await form.getByRole('slider').nth(1).focus() // Films: one
-  await page.keyboard.press('Home')
-  const make = form.getByRole('button', { name: 'Make 1 video' })
+  await form.getByLabel('Prompt', { exact: true }).fill('a red figure dances')
+  const make = form.getByRole('button', { name: 'Generate 1 video' })
   // Both the film and the picture are needed.
   await expect(make).toBeDisabled()
-  await expect(form.getByRole('group', { name: 'Start on' })).toHaveCount(0)
-  await form.getByRole('group', { name: 'The picture to move' }).getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
+  await expect(frameSlot(page, 'First frame')).toHaveCount(0)
+  await putFrame(page, 'The picture to move', seed)
   await expect(make).toBeDisabled()
   const films = form.getByRole('group', { name: 'Motion from' })
   const choice = films.locator('button[aria-pressed]').filter({ has: page.locator(`img[src*="${motion.id}"]`) })
-  const size = form.getByRole('combobox', { name: 'Size' })
+  const size = form.getByRole('combobox', { name: 'Resolution' })
   await expect(size).toHaveText(/1344×768/) // the size kept from before
   // The size takes the shape of the film chosen, the nearest in area: its people are not cut off.
   await films.locator('button[aria-pressed]').filter({ has: page.locator(`img[src*="${square.id}"]`) }).click()
@@ -60,10 +58,9 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   await expect(make).toBeDisabled()
   await choice.click()
   // The film without the picture: nothing either.
-  const pictures = form.getByRole('group', { name: 'The picture to move' })
-  await pictures.getByRole('button', { name: 'None', exact: true }).click()
+  await clearFrame(page, 'The picture to move')
   await expect(make).toBeDisabled()
-  await pictures.getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
+  await putFrame(page, 'The picture to move', seed)
   await expect(make).toBeEnabled()
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')

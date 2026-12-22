@@ -216,9 +216,35 @@ class FamiliesTest(unittest.TestCase):
 
 
 class RequestTest(unittest.TestCase):
+    def test_which_part_of_a_picture_is_kept(self):
+        from PIL import Image
+
+        made = video.clean({"prompt": "x", "first": "a", "last": "b", "first_crop": [0.2, 7], "last_crop": [True, 1]}, "minimax_h3")
+        self.assertEqual((made["first_crop"], "last_crop" in made), ([0.2, 1.0], False))
+        self.assertNotIn("first_crop", video.clean({"prompt": "x", "first_crop": [0, 0]}, "minimax_h3"))  # no picture to cut
+        wide = Image.new("RGB", (400, 100), (255, 0, 0))
+        wide.paste((0, 0, 255), (300, 0, 400, 100))
+        for at, colour in (([0, 0.5], (255, 0, 0)), ([1, 0.5], (0, 0, 255))):
+            cut = video.cropped(wide, (64, 64), at)
+            self.assertEqual((cut.size, cut.getpixel((50, 50))), ((100, 100), colour))
+        tall = video.cropped(Image.new("RGB", (100, 400)), (200, 100), [0.5, 1])
+        self.assertEqual(tall.size, (100, 50))
+        self.assertIs(video.cropped(wide, (64, 64), None), wide)
+        self.assertIsNone(video.cropped(None, (64, 64), [0, 0]))
+
+    def test_the_sound_and_the_spoken_words(self):
+        asked = {"prompt": "a boat", "sound_words": " waves ", "speech": "Land ahoy"}
+        made = video.clean(asked, "minimax_h3")
+        self.assertIs(made["sound"], True)
+        self.assertEqual(video.words_of(made), 'a boat\nSound: waves\nSpoken words: "Land ahoy"')
+        silent = video.clean(dict(asked, sound=False), "minimax_h3")
+        self.assertEqual((silent["sound"], video.words_of(silent)), (False, "a boat"))
+        quiet = video.clean(asked, "wan_flf2v")  # a family that makes no sound is not told of any
+        self.assertEqual(("sound" in quiet, video.words_of(quiet)), (False, "a boat"))
+
     def test_a_request_is_brought_into_range(self):
         made = video.clean({"prompt": "a boat at dawn", "model": "h3.safetensors", "width": 1000, "height": 9999,
-                            "seconds": 40, "steps": 0, "count": 50, "seed": -1, "last": "x"}, "minimax_h3", seed=7)
+                            "seconds": 40, "steps": 0, "count": 500, "seed": -1, "last": "x"}, "minimax_h3", seed=7)
         self.assertEqual((made["width"], made["height"]), (992, 2048))
         self.assertEqual(made["seconds"], 15.0)
         self.assertEqual(made["frames"], video.frames_for("minimax_h3", 15))

@@ -88,7 +88,7 @@ class RefineTest(unittest.TestCase):
 
 class RequestTest(unittest.TestCase):
     def test_a_request_is_brought_into_range(self):
-        made = mesh.clean({"image": "a", "model": "m", "steps": 0, "count": 9, "detail": 300, "faces": -5, "cut": False}, "hunyuan3d21", seed=4)
+        made = mesh.clean({"image": "a", "model": "m", "steps": 0, "count": 900, "detail": 300, "faces": -5, "cut": False}, "hunyuan3d21", seed=4)
         self.assertEqual((made["steps"], made["count"], made["detail"], made["faces"], made["cut"], made["seed"]),
                          (1, mesh.MAX_COUNT, 256, 0, False, 4))
         made = mesh.clean({"detail": 512, "faces": 10 ** 9}, "hunyuan3d21")

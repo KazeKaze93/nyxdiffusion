@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, open, settled, sheets } from './helpers'
+import { clearFrame, frameSlot, goTo, makeSheet, open, putFrame, settled, sheets } from './helpers'
 
 // A film through keyframes in the Video station (web.py answer_video with "between"): one stretch
 // from each picture to the next, on the fake host whose films blend the first picture into the
@@ -17,33 +17,31 @@ test('a film through keyframes: pictures to pass through, stretches made and joi
   await open(page)
   await goTo(page, 'Video')
   const form = page.getByRole('complementary', { name: 'Video to make' })
-  const add = form.getByRole('button', { name: 'Add a picture to pass through' })
-  await form.getByLabel('What happens').fill('the squares turn into one another')
+  const add = page.getByRole('button', { name: 'Add a keyframe' })
+  await form.getByLabel('Prompt', { exact: true }).fill('the squares turn into one another')
   // Only between a first and a last picture.
   await expect(add).toHaveCount(0)
-  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: `Seed ${seeds[0]}`, exact: true }).click()
+  await putFrame(page, 'First frame', seeds[0])
   await expect(add).toHaveCount(0)
-  await form.getByRole('group', { name: 'End on' }).getByRole('button', { name: `Seed ${seeds[3]}`, exact: true }).click()
+  await putFrame(page, 'Last frame', seeds[3])
   await expect(add).toHaveCount(1)
-  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: 'None', exact: true }).click()
+  await clearFrame(page, 'First frame')
   await expect(add).toHaveCount(0)
-  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: `Seed ${seeds[0]}`, exact: true }).click()
-  await expect(form.getByText('Length', { exact: true })).toBeVisible()
+  await putFrame(page, 'First frame', seeds[0])
+  await expect(form.getByText('Duration', { exact: true })).toBeVisible()
   await add.click()
-  await form.getByRole('group', { name: 'Pass through 1' }).getByRole('button', { name: `Seed ${seeds[1]}`, exact: true }).click()
+  await putFrame(page, 'Keyframe 1', seeds[1])
   await add.click()
-  await form.getByRole('group', { name: 'Pass through 2' }).getByRole('button', { name: `Seed ${seeds[2]}`, exact: true }).click()
-  await expect(form.getByText('Length of each stretch')).toBeVisible()
+  await putFrame(page, 'Keyframe 2', seeds[2])
+  await expect(form.getByText('Duration of each stretch')).toBeVisible()
   // At most four; one taken out and put back.
   await add.click()
   await add.click()
   await expect(add).toHaveCount(0)
-  await form.getByRole('button', { name: 'Remove pass-through picture 4' }).click()
+  await frameSlot(page, 'Keyframe 4').getByRole('button', { name: 'Take the keyframe away' }).click()
   // A place left empty (picture 3) is not sent.
-  await expect(form.getByRole('group', { name: /^Pass through \d$/ })).toHaveCount(3)
-  await form.getByRole('slider').nth(1).focus() // Films: one
-  await page.keyboard.press('Home')
-  const make = form.getByRole('button', { name: 'Make 1 video' })
+  await expect(page.getByRole('group', { name: /^Keyframe \d$/ })).toHaveCount(3)
+  const make = form.getByRole('button', { name: 'Generate 1 video' })
 
   const making = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const made = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
