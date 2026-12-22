@@ -161,7 +161,7 @@ export interface RenderInfo {
 
 export type Source = 'generation' | 'own' | 'page'
 /** The parts of the side panel that fold. */
-export type SectionId = 'page' | 'objects' | 'bubbles' | 'caption' | 'sfx' | 'all'
+export type SectionId = 'pictures' | 'panel' | 'layout' | 'page' | 'objects' | 'bubbles' | 'caption' | 'sfx' | 'all'
 
 /** How a comic page is cut: a panel, or a split of its room into rows (one above the other) or
  * columns (side by side), with a weight for each part. The parts always fill the split. */
@@ -177,6 +177,8 @@ export interface PageImage {
   path?: string
   /** Which image of which generation, for one taken from the host's gallery. */
   origin?: string
+  /** The library's picture it is. */
+  picture?: string
 }
 
 /** The image a panel shows, and which part of it: the middle in source pixels and a zoom, 1
@@ -198,18 +200,30 @@ export interface PageDoc {
   panels: Record<string, PanelFill>
   project: string
   number: number
-  /** Export the grid, the crops and report.json too, into a _debug folder. */
-  debug: boolean
   /** Images put aside for the page, to put into its panels. */
   tray: PageImage[]
   /** The bubbles' font on this page only (a spec's font): the editor's own font is left as it is. */
   font?: string
 }
 
+/** The words that are not in areas: a line per bubble found in the art, the caption, the effects. */
+export interface Texts {
+  text: string
+  caption: string
+  sfx: string
+}
+
+/** A saved page of a comic, as the strip shows it. */
+export interface ComicPageEntry {
+  project: string
+  number: number
+  mtime: number
+}
+
 /** A page opened from a file: saved by the editor, or a page of a spec. */
 export interface OpenedPage {
   page: Partial<PageDoc> & { panels: Record<string, PanelFill> }
-  lettering: { pins: Record<string, Pin>; regions: Region[]; flags?: Record<string, Flags> }
+  lettering: { pins: Record<string, Pin>; regions: Region[]; flags?: Record<string, Flags>; texts?: Texts }
   tray: PageImage[]
   warnings: string[]
 }

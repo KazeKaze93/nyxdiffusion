@@ -665,6 +665,54 @@ class LetterTest(Both):
         self.assertEqual(status, 200)
         self.same(answer["pages"], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
 
+    def test_the_pages_of_a_comic_move_and_the_pictures_kept_from_them_follow(self):
+        works = web.Works(Host(), self.engine_folder)
+        root = os.path.join(self.engine_folder, "letter")
+        kept = {}
+        for project, number in (("Book", 1), ("Book", 2), ("Book", 3), ("Other", 1)):
+            folder = os.path.join(root, "comic-pages", project)
+            os.makedirs(os.path.join(folder, "_edit"), exist_ok=True)
+            with io.open(os.path.join(folder, "_edit", "page_%02d.json" % number), "w") as handle:
+                handle.write("{}")
+            with io.open(os.path.join(folder, "page_%02d.png" % number), "wb") as handle:
+                handle.write(png((number * 60, 0, 0)))
+            answer = works.answer_keep_page({"session": "s", "page": {"project": project, "number": number}}, lambda _id: Image.new("RGB", (30, 40)))
+            kept[(project, number)] = answer[1]["picture"]["id"]
+        works.library.close()
+        self.start()
+
+        def links():
+            tray = dict((entry["id"], entry["params"]["page"]) for entry in self.get("/library")[1]["tray"])
+            return [tray[kept[key]]["number"] for key in (("Book", 1), ("Book", 2), ("Book", 3), ("Other", 1))]
+
+        def red(number):
+            status, headers, body = self.raw("GET", "/letter/comic/thumb?project=Book&number=%d" % number)
+            self.assertEqual((status, headers["content-type"]), (200, "image/jpeg"))
+            return round(Image.open(io.BytesIO(body)).convert("RGB").getpixel((5, 5))[0] / 60.0)
+
+        ask = lambda what, **body: self.post("/letter/comic/" + what, dict({"project": "Book"}, **body))
+        self.assertEqual(ask("arrange", order=[3, 1, 2]), (200, {"number": None, "moved": [[1, 2], [2, 3], [3, 1]]}))
+        self.assertEqual((links(), [red(n) for n in (1, 2, 3)]), ([2, 3, 1, 1], [3, 1, 2]))
+        self.assertEqual(ask("duplicate", number=1), (200, {"number": 2, "moved": [[2, 3], [3, 4]]}))
+        self.assertEqual((links(), [red(n) for n in (1, 2, 3, 4)]), ([3, 4, 1, 1], [3, 3, 1, 2]))
+        self.assertEqual(ask("delete", number=3), (200, {"number": None, "moved": [[4, 3]]}))
+        self.assertEqual((links(), [red(n) for n in (1, 2, 3)]), ([None, 3, 1, 1], [3, 3, 2]))
+        self.assertEqual(ask("restore"), (200, {"number": 3, "moved": [[3, 4]]}))
+        self.assertEqual((links(), [red(n) for n in (1, 2, 3, 4)]), ([3, 4, 1, 1], [3, 3, 1, 2]))
+        # Refused, and nothing moved.
+        for what, body, status in (("arrange", {"order": [1, 2]}, 409), ("arrange", {"order": "x"}, 409), ("arrange", {}, 409), ("duplicate", {"number": 9}, 404),
+                                   ("delete", {"number": "1"}, 404), ("restore", {}, 404), ("burn", {}, 404), ("delete", {"number": 1, "project": "../Book/x"}, 404)):
+            self.assertEqual(ask(what, **body)[0], status, (what, body))
+        self.assertEqual((links(), [red(n) for n in (1, 2, 3, 4)]), ([3, 4, 1, 1], [3, 3, 1, 2]))
+        for path, status in (("thumb?project=Book&number=9", 404), ("thumb?project=Book&number=x", 404), ("export?project=None&as=pdf", 404), ("export?project=Book&as=exe", 400)):
+            self.assertEqual(self.raw("GET", "/letter/comic/" + path)[0], status, path)
+        status, headers, body = self.raw("GET", "/letter/comic/export?project=Book&as=pdf")
+        self.assertEqual((status, headers["content-type"], body[:5]), (200, "application/pdf", b"%PDF-"))
+        # A picture for a panel, by its id.
+        status, found = self.get("/letter/page/picture?id=" + kept[("Other", 1)])
+        self.assertEqual((status, os.path.isfile(found["path"])), (200, True))
+        self.assertEqual(self.get("/letter/page/picture?id=nothing")[0], 404)
+
     def test_no_saved_pages_yet(self):
         self.start()
         lettering = web.attach_lettering(self.engine_folder)

@@ -4,11 +4,17 @@ import { dragGutter, layoutRects, MAX_ZOOM, readingOrder, UPSCALE_WARN, viewCrop
 import { useStore } from '../store'
 import type { LayoutNode, PageImage, PanelFill, Slot } from '../types'
 import { t } from '@/lib/i18n'
+import { pageable, PICTURE_DRAG } from '@/lib/pages'
+import { useStore as useWorks } from '@/store'
 
 /** What an image dragged from Images carries. */
 export const TRAY_DRAG = 'application/x-comic-lettering-image'
-/** What an image dragged from Recent outputs carries: its path in the outputs folder. */
-export const OUTPUT_DRAG = 'application/x-comic-lettering-output'
+
+/** Black or white, whichever reads better on the page's colour. */
+function inkOn(background: string) {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16) || 0)
+  return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#000000' : '#ffffff'
+}
 
 type View = Pick<PanelFill, 'cx' | 'cy' | 'zoom'>
 
@@ -30,6 +36,7 @@ function upscaleOf(fill: PanelFill, rect: Rect, view: View) {
 /** One panel: a click picks it, a drag moves its image, the wheel zooms it, an image file dropped on it fills it. */
 function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; number: number; rect: Rect; fill: PanelFill | undefined; scale: number; picked: boolean }) {
   const revision = useStore((state) => state.slots.page?.revision ?? 0)
+  const background = useStore((state) => state.page.background)
   const { pickPanel, setPanelView } = useStore.getState()
   // What a drag or the wheel shows at once, before the page is built again.
   const [draft, setDraft] = useState<View | null>(null)
@@ -126,9 +133,9 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
   return (
     <div
       ref={box}
-      role="button"
-      tabIndex={0}
-      aria-label={t('Panel {0}{1}', number, fill ? `: ${fill.name}. Drag to move the image, wheel to zoom.` : ': empty. Drop an image here.')}
+      data-comic-panel={number}
+      role="group"
+      aria-label={fill ? t('Panel {0}: {1}. Drag to move the image, wheel to zoom.', number, fill.name) : t('Panel {0} is empty', number)}
       className={`absolute touch-none overflow-hidden ${fill ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${
         picked ? 'outline outline-2 outline-cl-accent' : over ? 'outline outline-2 outline-cl-hand' : 'outline outline-1 outline-cl-accent/40 hover:outline-cl-accent'
       }`}
@@ -156,9 +163,9 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
           useStore.getState().putImage(JSON.parse(kept) as PageImage, id)
           return
         }
-        const output = event.dataTransfer.getData(OUTPUT_DRAG)
-        if (output) {
-          void useStore.getState().openRecent(output, id)
+        const picture = event.dataTransfer.getData(PICTURE_DRAG)
+        if (picture) {
+          void useStore.getState().putPicture(picture, id)
           return
         }
         const files = Array.from(event.dataTransfer.files)
@@ -167,9 +174,22 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
     >
       {preview}
       {!fill && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-cl-bg/60 text-center text-xs text-cl-muted">
-          <span className="text-cl-text">{t('Panel')}{' '}{number} {' '}{t('is empty')}</span>
-          <span>{t('Drop an image here, or pick one in Page')}</span>
+        // The page's own colour shows through: the words are written in ink that reads on it.
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 p-2 text-center" style={{ color: inkOn(background) }}>
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => {
+              const state = useStore.getState()
+              pickPanel(id)
+              state.setOpen('pictures', true)
+              useStore.setState({ picturesFrom: state.picturesFrom === 'tray' && !useWorks.getState().tray.some(pageable) ? 'library' : state.picturesFrom })
+              document.getElementById('cl-pictures-body')?.scrollIntoView({ block: 'nearest' })
+            }}
+            className="rounded px-2 py-1 text-sm font-semibold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            {t('+ Add image')}</button>
+          {panelW * scale > 150 && panelH * scale > 90 && <span className="text-xs opacity-70">{t('drop it here or choose on the right')}</span>}
         </div>
       )}
       <span
@@ -179,7 +199,7 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
         title={soft ? t('Each source pixel becomes {0} panel pixels: the panel will look soft. Zoom out or use a larger image.', upscale?.toFixed(2)) : undefined}
       >
         {number}
-        {upscale !== null && ` · ×${upscale.toFixed(2)}${soft ? ' soft' : ''}`}
+        {upscale !== null && ` · ×${upscale.toFixed(2)}${soft ? ` ${t('soft')}` : ''}`}
       </span>
     </div>
   )

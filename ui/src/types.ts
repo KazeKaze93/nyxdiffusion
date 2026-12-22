@@ -822,7 +822,8 @@ export interface Picture {
     /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
     drawn?: { category: string; name: string; source: string; region?: number }[]
     /** A comic page kept from Letter: where it is saved, to open it again as a page. */
-    page?: { project: string; number: number }
+    /** number: null once that page was deleted from its comic. */
+    page?: { project: string; number: number | null }
     /** The tool that made this version ('letter' for the Letter station). */
     fixed?: string
     /** A version Adjust made: the version it was graded from and the grade. */

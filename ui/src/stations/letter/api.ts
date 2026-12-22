@@ -1,5 +1,5 @@
 import { translateAnswer } from '@/lib/i18n'
-import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, RenderResult, Settings, SpecEntry } from './types'
+import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
 
 const BASE = '/nyxdiffusion/letter'
 
@@ -74,13 +74,14 @@ export const api = {
 
   /** The newest images of the host's outputs folder. */
   recentOutputs: () => fetch(`${BASE}/page/recent`).then((response) => unwrap<{ images: RecentImage[] }>(response)),
-  outputThumbUrl: (path: string) => `${BASE}/page/thumb?path=${encodeURIComponent(path)}`,
+  /** The file and the name of a picture of the library, to open it for a page. */
+  pagePicture: (id: string) => fetch(`${BASE}/page/picture?id=${encodeURIComponent(id)}`).then((response) => unwrap<{ id: string; path: string; name: string }>(response)),
   /** Open an image of the outputs folder for a comic page. */
   openOutput: (path: string) => post<NewSession & { path: string }>('/page/open', { path }),
   thumbUrl: (image: PageImage) => `${BASE}/thumb/${image.session}`,
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
-  exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags> }) =>
+  exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts }) =>
     post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string }>('/page/export', {
       session,
       project,
@@ -91,7 +92,14 @@ export const api = {
     }),
 
   /** The pages saved to open again, newest first. */
-  savedPages: () => fetch(`${BASE}/page/saved`).then((response) => unwrap<{ pages: { project: string; number: number; mtime: number }[] }>(response)),
+  savedPages: () => fetch(`${BASE}/page/saved`).then((response) => unwrap<{ pages: ComicPageEntry[] }>(response)),
+  comicThumbUrl: (page: ComicPageEntry) => `${BASE}/comic/thumb?project=${encodeURIComponent(page.project)}&number=${page.number}&v=${page.mtime}`,
+  /** Change the pages of a comic: what moved, old numbers to new, and the number of the page that came. */
+  changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number }) =>
+    post<{ number: number | null; moved: [number, number][] }>(`/comic/${what}`, body),
+  /** The whole comic as one file. */
+  exportComic: (project: string, as: 'pdf' | 'cbz' | 'zip') =>
+    fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=${as}`).then(async (response) => (response.ok ? response.blob() : unwrap<Blob>(response))),
   loadPage: (project: string, number: number) => post<OpenedPage>('/page/load', { project, number }),
   /** The spec files of a folder on this machine, and their pages. */
   specs: (folder: string) =>

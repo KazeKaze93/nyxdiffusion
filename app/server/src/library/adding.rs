@@ -296,6 +296,12 @@ fn upsert(transaction: &rusqlite::Transaction, id: &str, seq: i64, record: &Map<
     Ok(())
 }
 
+/// The page of a comic a picture was kept from: the comic's folder and the page's number.
+fn page_of(rec: &Rec) -> Option<(&str, i64)> {
+    let page = rec.params()?.get("page")?;
+    Some((page.get("project")?.as_str()?, page.get("number")?.as_i64()?))
+}
+
 /// Writes `rows` and deletes `dropped` in one transaction (`_save`), and keeps them in memory.
 fn save(state: &mut State, rows: Vec<(String, i64, Map<String, Value>)>, dropped: &[String]) -> Result<(), Trouble> {
     let db = state.db.as_mut().expect("open while a question is answered");
@@ -536,6 +542,38 @@ impl Library {
             }
             save(state, vec![(variant.to_string(), seq, record.clone())], &dropped)?;
             Ok(Some(record))
+        })
+    }
+
+    /// The pictures kept from a page of a comic (params["page"]).
+    pub fn of_page(&self, comic: &str, number: i64) -> Result<Vec<String>, Trouble> {
+        self.with(|state| Ok(state.in_order().filter(|(_, rec)| page_of(rec) == Some((comic, number))).map(|(id, _)| id.clone()).collect()))
+    }
+
+    /// The pictures kept from pages of a comic after the pages were numbered anew: `moved` old to
+    /// new, None for a page that is gone; `back` the pictures of a page that came back.
+    pub fn renumber_pages(&self, comic: &str, moved: &std::collections::BTreeMap<i64, Option<i64>>, back: Option<(i64, &[String])>) -> Result<(), Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let rows: Vec<(String, i64, Map<String, Value>)> = state
+                .in_order()
+                .filter_map(|(id, rec)| {
+                    let next = match back {
+                        Some((number, ids)) if ids.contains(id) => Some(number),
+                        _ => {
+                            let (named, number) = page_of(rec)?;
+                            if named != comic {
+                                return None;
+                            }
+                            *moved.get(&number)?
+                        }
+                    };
+                    let mut record = whole(rec);
+                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": next}));
+                    Some((id.clone(), rec.seq, record))
+                })
+                .collect();
+            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
         })
     }
 

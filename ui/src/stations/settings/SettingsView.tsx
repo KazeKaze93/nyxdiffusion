@@ -14,6 +14,7 @@ import { FIXED, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, moved, pinned, u
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
+import { DeveloperSection } from './DeveloperSection'
 import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
 import { ModelsSection } from './ModelsSection'
@@ -22,7 +23,7 @@ import { TagsSection } from './TagsSection'
 import { UpdatesSection, desktopInvoke } from './UpdatesSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'updates'
+type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'updates' | 'developer'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -393,6 +394,7 @@ export function SettingsView() {
     ['sounds', t('Sounds')],
     // Only in the desktop app's window: a browser tab has nothing to update.
     ...(desktopInvoke() ? [['updates', t('Updates')] as [Section, string]] : []),
+    ['developer', t('Developer')],
   ]
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -434,6 +436,8 @@ export function SettingsView() {
             <SoundsSection />
           ) : section === 'updates' ? (
             <UpdatesSection />
+          ) : section === 'developer' ? (
+            <DeveloperSection />
           ) : (
             <SetupsSection />
           )}
