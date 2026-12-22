@@ -5098,6 +5098,8 @@
   "With the prompt and settings of Generate; nothing is saved.": "使用生成页的提示词和设置；不会保存文件。",
   "by {0}": "作者：{0}",
   "Not checked yet": "尚未检查",
-  "Newer versions of your models will be listed here.": "您的模型的新版本将在此列出。"
+  "Newer versions of your models will be listed here.": "您的模型的新版本将在此列出。",
+  "What the comparison pictures show, e.g. {0}": "对比图片的内容，例如 {0}",
+  "and {0} {0|style|styles} chosen in Generate": "以及“生成”中选择的 {0} 个样式"
  }
 }
