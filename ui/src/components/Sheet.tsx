@@ -643,6 +643,39 @@ const SMALL_BUTTON =
 /** The request in one line above the sheets: its words (a button that opens the whole form),
  * its settings as a sentence, the size of the tiles, and the button that asks for a sheet.
  * While a job runs, how far it has got stands in place of that button. */
+/** How many batches there are of those kept, and at the limit what the next one deletes; a press explains. */
+function BatchHistory() {
+  const keep = useStore((state) => state.keep)
+  const count = useStore((state) => state.sheets.length)
+  const going = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? (state.sheets[state.sheets.length - 1].deletable ?? 0) : 0))
+  const [open, setOpen] = useState(false)
+  const inside = useRef<HTMLDivElement>(null)
+  useClosing(open, () => setOpen(false), inside)
+  if (!count || keep <= 0) return null
+  return (
+    <div ref={inside} className="relative flex min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          'h-7 min-w-0 truncate rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+          going ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
+          open && 'bg-accent',
+        )}
+      >
+        {t('Batch history · {0}/{1}', count, keep)}
+        {going > 0 && ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}`}
+      </button>
+      {open && (
+        <div role="dialog" aria-label={t('Batch history')} className="absolute right-0 top-full z-30 mt-1 w-[320px] rounded-lg border bg-card p-3 text-xs leading-snug text-muted-foreground shadow-lg">
+          {t('Results keep the {0} newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.', keep)}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** The bar over the results: the job at work with its Cancel, the size of the tiles, the keys. */
 export function ResultsBar() {
   const jobs = useStore((state) => state.jobs)
@@ -666,6 +699,7 @@ export function ResultsBar() {
             {t('Cancel')}</Button>
         </span>
       )}
+      <BatchHistory />
       <TileSizes label={t('Size of the tiles')} value={tileSize} sizes={['Auto', 'S', 'M', 'L'] as TileSize[]} onChange={setTileSize} title={(size) => (size === 'Auto' ? t('The newest batch as large as it fits, the older ones small') : t('Tiles at least {0} pixels wide', TILE_WIDTH[size]))} />
       <div ref={keysInside} className="relative flex shrink-0">
         <button type="button" aria-label={t('Keys')} aria-expanded={keys} title={t('Keyboard shortcuts')} onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
@@ -1131,10 +1165,6 @@ export function Sheets() {
       {sheets.map((sheet, place) => (
         <SheetBlock key={sheet.id} sheet={sheet} room={auto && lead === sheet.id ? room : undefined} oldest={keep > 0 && sheets.length >= keep && place === sheets.length - 1} />
       ))}
-      {sheets.length > 0 && keep > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {t('Results keep the')}{' '}{keep} {' '}{t('newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.')}</p>
-      )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
     </div>
     </div>
