@@ -41,7 +41,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 3.0;
+const CACHE_VERSION: f64 = 4.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -220,6 +220,11 @@ fn base_by_tensors(names: &[String]) -> &'static str {
     let table = patterns(
         &TABLE,
         &[
+            // Not models of pictures, though some of them lie among the checkpoints.
+            (r"hk_music_token_pair_proj|(^|\.)to_global_embed\.0\.weight$", "Audio"),
+            (r"^model\.blocks\.0\.attn1\.k_norm\.weight$", "3D"),
+            (r"(^|\.)patchify_proj\.weight$", "Video"),
+            (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
             (r"double_stream_modulation_img", "FLUX.2"),
             (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
             (r"cap_embedder|context_refiner", "Z-Image"),
@@ -552,7 +557,7 @@ impl ModelIndex {
                 made.push((cached.files[&key].get("entry").cloned().unwrap_or(Value::Null), path.clone()));
             }
             if changed {
-                let text = py::dumps_line(&json!({"version": 3, "files": cached.files}));
+                let text = py::dumps_line(&json!({"version": 4, "files": cached.files}));
                 if py::write_whole(&self.path, &text).is_ok() {
                     cached.stamp = stamp_of(&self.path);
                 }
@@ -978,6 +983,17 @@ mod tests {
     }
 
     #[test]
+    fn a_checkpoint_that_makes_no_pictures_is_told_from_one_that_does() {
+        let base = |names: &[&str]| super::base_by_tensors(&names.iter().map(|name| name.to_string()).collect::<Vec<_>>());
+        assert_eq!(base(&["model.diffusion_model.embeddings.hk_music_token_pair_proj.weight"]), "Audio");
+        assert_eq!(base(&["model.model.to_global_embed.0.weight"]), "Audio");
+        assert_eq!(base(&["conditioner.main_image_encoder.model.embeddings.cls_token", "model.blocks.0.attn1.k_norm.weight"]), "3D");
+        assert_eq!(base(&["model.diffusion_model.patchify_proj.weight"]), "Video");
+        assert_eq!(base(&["transformer_blocks.0.img_mlp.gate_up.weight"]), "Qwen-Image 2.1");
+        assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");
+    }
+
+    #[test]
     fn a_list_is_kept_until_its_folders_change_or_a_minute_goes_by() {
         let root = std::env::temp_dir().join(format!("nyxd-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -998,7 +1014,7 @@ mod tests {
         std::fs::write(data.join("models-index.json"), "{broken").unwrap();
         names(&index, &loras, "");
         assert_eq!(made(), 2);
-        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with("{\"version\": 3"));
+        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with("{\"version\": 4"));
         names(&index, &loras, "");
         assert_eq!(made(), 2);
         // A query picks from the kept list.

@@ -218,6 +218,10 @@ export function madeFor(options: Options | null, model: string, checkpoints: Mod
   return { base: entry?.base ?? '', line: options?.checkpointLines?.[model] ?? '' }
 }
 
+/** Checkpoints of these make sounds, models or videos in stations of their own, not pictures. */
+const NOT_PICTURES = ['Audio', '3D', 'Video']
+export const makesPictures = (entry: ModelEntry) => entry.kind !== 'checkpoints' || !NOT_PICTURES.includes(entry.base)
+
 /** Why a model is for another base than the model of the next sheet, as its line on a tile
  * ('made for Pony'); '' when it is not, or when that cannot be told. A model whose base is not
  * known is never one; lines count only when both are known (decisions 8 and 9). */

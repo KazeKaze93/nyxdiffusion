@@ -63,14 +63,22 @@ export function useLinkedZoom() {
         const picture = (event.target as Element).closest('[data-tile]')
         if (!on || !picture || event.button !== 0) return
         const box = picture.getBoundingClientRect()
-        drag.current = { x: event.clientX, y: event.clientY, from: zoom, width: box.width, height: box.height, moved: false }
-      },
-      onPointerMove: (event: PointerEvent) => {
-        const held = drag.current
-        if (!held || !(event.buttons & 1)) return
-        const [dx, dy] = [event.clientX - held.x, event.clientY - held.y]
-        if (Math.hypot(dx, dy) > 4) held.moved = true
-        if (held.moved) setZoom(kept(held.from.scale, held.from.left - dx / held.width / held.from.scale, held.from.top - dy / held.height / held.from.scale))
+        const held = { x: event.clientX, y: event.clientY, from: zoom, width: box.width, height: box.height, moved: false }
+        drag.current = held
+        // On the window: the drag goes on past the edge of the table, however fast it leaves it.
+        const move = (event: globalThis.PointerEvent) => {
+          const [dx, dy] = [event.clientX - held.x, event.clientY - held.y]
+          if (Math.hypot(dx, dy) > 4) held.moved = true
+          if (held.moved) setZoom(kept(held.from.scale, held.from.left - dx / held.width / held.from.scale, held.from.top - dy / held.height / held.from.scale))
+        }
+        const done = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', done)
+          window.removeEventListener('pointercancel', done)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', done)
+        window.addEventListener('pointercancel', done)
       },
       onClickCapture: (event: React.MouseEvent) => {
         if (!drag.current?.moved) return

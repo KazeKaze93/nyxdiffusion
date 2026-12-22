@@ -108,6 +108,13 @@ test('the list is pulled wider by its edge, by mouse and keys, and keeps its wid
   await expect.poll(wide).toBe(320)
   await edge.press('Home')
   expect(await wide()).toBe(176)
+  // Pulled past the most it can be, it stops there.
+  const again = (await edge.boundingBox())!
+  await page.mouse.move(again.x + 4, again.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(again.x + 704, again.y + 200, { steps: 4 })
+  await page.mouse.up()
+  expect(await wide()).toBe(420)
   await edge.dblclick()
   expect(await wide()).toBe(224)
 })

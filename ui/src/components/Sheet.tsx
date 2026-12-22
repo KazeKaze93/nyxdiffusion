@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, SlidersHorizontal, Undo2, X } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Maximize2, SlidersHorizontal, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
@@ -654,20 +654,26 @@ function BatchHistory() {
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
   if (!count || keep <= 0) return null
+  const said = `${t('Batch history · {0}/{1}', count, keep)}${going > 0 ? ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}` : ''}`
   return (
-    <div ref={inside} className="relative flex min-w-0">
+    <div ref={inside} className="relative flex min-w-0 max-xl:shrink-0">
       <button
         type="button"
+        aria-label={said}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className={cn(
-          'h-7 min-w-0 truncate rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+          'h-7 min-w-0 truncate max-xl:shrink-0 rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
           going ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
           open && 'bg-accent',
         )}
       >
-        {t('Batch history · {0}/{1}', count, keep)}
-        {going > 0 && ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}`}
+        {/* A narrow window has no room for the words: the sign and the numbers. */}
+        <span className="flex items-center gap-1 xl:hidden">
+          <History className="size-3.5 shrink-0" aria-hidden />
+          {count}/{keep}
+        </span>
+        <span className="hidden xl:inline">{said}</span>
       </button>
       {open && (
         <div role="dialog" aria-label={t('Batch history')} className="absolute right-0 top-full z-30 mt-1 w-[320px] rounded-lg border bg-card p-3 text-xs leading-snug text-muted-foreground shadow-lg">

@@ -5185,7 +5185,9 @@
   "Width of the list": "列表宽度",
   "Back to the whole pictures": "恢复完整图片",
   "Zoom every picture of the plot at the same place: Ctrl+wheel over a cell, then drag": "在同一位置放大所有图片：在单元格上按 Ctrl+滚轮，然后拖动",
-  "Whole · {0}%": "完整 · {0}%",
-  "Zoom all": "全部缩放"
+  "Zoom all": "全部缩放",
+  "Reset zoom · {0}%": "重置缩放 · {0}%",
+  "This page opens by itself once it is ready.": "引擎就绪后，本页面会自动打开。",
+  "Generate pictures": "生成图片"
  }
 }

@@ -5,7 +5,7 @@ import { api } from '@/api'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
-import { embeddingWord, entryOfCheckpoint, madeFor, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { embeddingWord, entryOfCheckpoint, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { modelOf, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
@@ -514,7 +514,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         const asking = plainList ? readModels(kind, true) : api.models(kind, { q: query, favourites, sort }).then((answer) => answer.models)
         asking
           .then((models) => {
-            if (mine === asked.current) setFound(models)
+            if (mine === asked.current) setFound(models.filter(makesPictures))
           })
           .catch((error: Error) => {
             if (mine === asked.current) {
