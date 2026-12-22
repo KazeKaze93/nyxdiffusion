@@ -11,6 +11,7 @@ import random
 import struct
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 import zlib
@@ -169,7 +170,7 @@ class Engine(object):
 
     def __init__(self, name):
         self.spec = HOSTS[name]
-        works = types.SimpleNamespace(host=Host(self.spec))
+        works = types.SimpleNamespace(host=Host(self.spec), folder=tempfile.gettempdir())
         works._control_types = lambda: web.Works._control_types(works)
         works.detail_plan = lambda settings=None: web.Works.detail_plan(works, settings)
         packs = types.SimpleNamespace(get=lambda source, name: {} if (source, name) in CARDS else None)
