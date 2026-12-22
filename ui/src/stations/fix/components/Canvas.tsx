@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { FIT_UP, crisp } from '@/lib/fit'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
 import { api } from '@/stations/fix/api'
 import {
   addFan,
@@ -12,9 +14,10 @@ import {
   useStore,
   type Marks,
 } from '@/stations/fix/store'
+import { Views } from '@/stations/fix/components/Bars'
 import { eyeFrom, lids, radiusHandle } from '@/stations/fix/eyes'
 import { POSES } from '@/stations/fix/store'
-import type { DonorItem, EyeItem, Line, MouthItem, Point } from '@/stations/fix/types'
+import type { DonorItem, EyeItem, Line, MouthItem, Point, Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -37,9 +40,6 @@ type Gesture =
   | { kind: 'line'; points: Point[] }
   | { kind: 'handle'; grip: Grip; start: Point; origin: Point }
 
-const MIN_ZOOM = 0.05
-const MAX_ZOOM = 16
-const ZOOM = 'flex h-6 min-w-6 items-center justify-center rounded px-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** Keep getting the pointer's moves while it is outside the canvas. A pointer the browser
  * no longer knows (lifted already, or made up by a script) cannot be captured: the drag
@@ -202,9 +202,12 @@ function movePoint(marks: Marks, grip: Grip, to: Point): Marks {
   }
 }
 
-function hint(tool: string, marks: Marks, canRun: boolean): string {
+function hint(tool: string, preset: Preset, marks: Marks): string {
   if (tool === 'mask') return t('Paint over the bad area. Alt or the eraser takes paint away.')
-  if (tool === 'bones') return t('Drag from the base of each finger to its tip, one stroke per finger; a limb from shoulder (hip) through elbow (knee) to wrist (ankle).')
+  if (tool === 'bones') {
+    if (preset === 'limb') return t('Drag from the shoulder (hip) through the elbow (knee) to the wrist (ankle), in one stroke.')
+    return preset === 'toe' ? t('Drag from the base of each toe to its tip, one stroke per toe.') : t('Drag from the base of each finger to its tip, one stroke per finger.')
+  }
   if (tool === 'fan') return t('Drag from the wrist to the tip of the middle finger (heel to second toe for a foot).')
   if (tool === 'split') return t('Drag along where two fused fingers should part, from the web towards the tips.')
   if (tool === 'model') return t('Drag from the wrist to the tip of the middle finger (heel to second toe); pose it in the panel, see it in the Draft view.')
@@ -220,10 +223,10 @@ function hint(tool: string, marks: Marks, canRun: boolean): string {
     if (!d.from) return t('Now drag along the good fragment, base to tip.')
     return t('Now drag where the copy goes, base to tip.')
   }
-  return canRun ? t('Drag handles to adjust; click a mark to select it, Delete removes it.') : ''
+  return t('Drag handles to adjust; click a mark to select it, Delete removes it.')
 }
 
-export function Canvas() {
+export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.ReactNode }) {
   const session = useStore((s) => s.session)
   const marks = useStore((s) => s.marks)
   const tool = useStore((s) => s.tool)
@@ -234,25 +237,20 @@ export function Canvas() {
   const seed = useStore((s) => s.seed)
 
   const box = useRef<HTMLDivElement>(null)
-  const [frame, setFrame] = useState({ width: 0, height: 0 })
-  const [zoom, setZoom] = useState<View | null>(null)
   const gesture = useRef<Gesture | null>(null)
   const [live, setLive] = useState<Point[] | null>(null)
   const [pointer, setPointer] = useState<Point | null>(null)
-  const [space, setSpace] = useState(false)
   const [hideMarks, setHideMarks] = useState(false)
 
-  useLayoutEffect(() => {
-    const element = box.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setFrame({ width: element.clientWidth, height: element.clientHeight }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
+  // A variant is judged clean: the marks come back with a tool in hand, another view, or Marks.
+  const judged = showing === 'variant' && seed !== null
+  const [marked, setMarked] = useState(false)
+  useEffect(() => setMarked(false), [judged, seed])
+  const compare = useCompare(judged)
+  const canvas = useCanvasView(session, { pad: 24, columns: compare.columns, grab: judged && !marked })
+  const view: View = { scale: canvas.scale || 1, x: canvas.x, y: canvas.y }
 
-  useEffect(() => setZoom(null), [session?.session, session?.version])
-
-  // Space pans while held; H hides the marks to see the picture under them.
+  // H held hides the marks to see the picture under them.
   useEffect(() => {
     const typing = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
@@ -260,14 +258,9 @@ export function Canvas() {
     }
     const down = (event: KeyboardEvent) => {
       if (typing(event)) return
-      if (event.code === 'Space') {
-        setSpace(true)
-        event.preventDefault()
-      }
       if (event.code === 'KeyH') setHideMarks(true)
     }
     const up = (event: KeyboardEvent) => {
-      if (event.code === 'Space') setSpace(false)
       if (event.code === 'KeyH') setHideMarks(false)
     }
     window.addEventListener('keydown', down)
@@ -278,31 +271,9 @@ export function Canvas() {
     }
   }, [])
 
-  const fit = useCallback((): View => {
-    if (!session || !frame.width || !frame.height) return { scale: 1, x: 0, y: 0 }
-    const pad = 24
-    // A small picture is made larger to fill the canvas, up to FIT_UP times.
-    const scale = Math.min((frame.width - pad * 2) / session.width, (frame.height - pad * 2) / session.height, FIT_UP)
-    return { scale, x: (frame.width - session.width * scale) / 2, y: (frame.height - session.height * scale) / 2 }
-  }, [session, frame])
-
-  const view = zoom ?? fit()
-
-  const zoomAt = (factor: number, cx: number, cy: number) => {
-    const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.scale * factor))
-    const ratio = scale / view.scale
-    setZoom({ scale, x: cx - (cx - view.x) * ratio, y: cy - (cy - view.y) * ratio })
-  }
-
   const imagePoint = (event: { clientX: number; clientY: number }): Point => {
     const rect = box.current!.getBoundingClientRect()
     return [(event.clientX - rect.left - view.x) / view.scale, (event.clientY - rect.top - view.y) / view.scale]
-  }
-
-  const onWheel = (event: React.WheelEvent) => {
-    if (!session) return
-    const rect = box.current!.getBoundingClientRect()
-    zoomAt(Math.exp(-event.deltaY * 0.0015), event.clientX - rect.left, event.clientY - rect.top)
   }
 
   const grab = (grip: Grip, event: React.PointerEvent) => {
@@ -325,7 +296,7 @@ export function Canvas() {
   const onPointerDown = (event: React.PointerEvent) => {
     if (!session) return
     capture(box.current, event.pointerId)
-    const panning = event.button === 1 || (event.button === 0 && (space || tool === 'move'))
+    const panning = event.button === 0 && tool === 'move'
     if (panning) {
       if (tool === 'move' && event.button === 0) useStore.setState({ selected: null })
       gesture.current = { kind: 'pan', x: event.clientX, y: event.clientY, view }
@@ -342,7 +313,7 @@ export function Canvas() {
     const now = gesture.current
     if (!now) return
     if (now.kind === 'pan') {
-      setZoom({ ...now.view, x: now.view.x + event.clientX - now.x, y: now.view.y + event.clientY - now.y })
+      canvas.place(now.view.x + event.clientX - now.x, now.view.y + event.clientY - now.y)
       return
     }
     if (now.kind === 'handle') {
@@ -420,7 +391,7 @@ export function Canvas() {
   }
 
   if (!session) {
-    return <div ref={box} className="relative flex-1 bg-canvas" />
+    return <CanvasFrame view={canvas} strip={strip}>{empty}</CanvasFrame>
   }
 
   const which =
@@ -437,199 +408,193 @@ export function Canvas() {
   const src = api.imageUrl(session.session, which, version)
   const handle = 7 / view.scale
   const thin = 1.5 / view.scale
-  const cursor = space || gesture.current?.kind === 'pan' ? 'grab' : tool === 'move' ? 'default' : 'crosshair'
-  const showMarks = !hideMarks && which !== 'levels' && which !== 'guide'
+  const cursor = gesture.current?.kind === 'pan' ? 'grab' : tool === 'move' ? 'default' : 'crosshair'
+  const showMarks = !hideMarks && which !== 'levels' && which !== 'guide' && (!judged || marked)
 
   return (
-    <div
-      ref={box}
-      className="relative flex-1 select-none overflow-hidden bg-canvas"
-      style={{ cursor: tool === 'mask' && !space ? 'none' : cursor, touchAction: 'none' }}
-      onWheel={onWheel}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerLeave={() => setPointer(null)}
-      onContextMenu={(event) => event.preventDefault()}
+    <CanvasFrame
+      view={canvas}
+      size={session}
+      compare={compare}
+      hint={judged ? '' : hint(tool, tools.preset, marks)}
+      strip={strip}
+      views={
+        <>
+          <Views />
+          {judged && (
+            <button
+              type="button"
+              aria-pressed={marked}
+              title={t('Show the marks over the variant')}
+              onClick={() => setMarked(!marked)}
+              className={cn('flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', marked ? 'bg-accent' : 'text-muted-foreground')}
+            >
+              {t('Show marks')}
+            </button>
+          )}
+        </>
+      }
     >
-      <img
-        src={src}
-        alt=""
-        draggable={false}
-        className="pointer-events-none absolute max-w-none"
-        style={{ left: view.x, top: view.y, width: session.width * view.scale, height: session.height * view.scale, imageRendering: crisp(view.scale) }}
-      />
-      <svg
-        className="absolute overflow-visible"
-        style={{ left: view.x, top: view.y, width: session.width * view.scale, height: session.height * view.scale }}
-        viewBox={`0 0 ${session.width} ${session.height}`}
+      <div
+        ref={box}
+        className="absolute inset-0 flex select-none items-center justify-center overflow-hidden"
+        style={{ cursor: judged && !marked ? 'grab' : tool === 'mask' ? 'none' : cursor, touchAction: 'none' }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={() => setPointer(null)}
+        onContextMenu={(event) => event.preventDefault()}
       >
-        {showMarks && (
-          <>
-            <defs>
-              <mask id="af-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={session.width} height={session.height}>
-                {marks.mask.map((s, i) => (
+        <Compared view={canvas} compare={compare} before={judged ? api.imageUrl(session.session, 'image', session.version) : src} after={judged ? src : null}>
+          <svg
+            className="absolute inset-0 h-full w-full overflow-visible"
+            viewBox={`0 0 ${session.width} ${session.height}`}
+          >
+            {showMarks && (
+              <>
+                <defs>
+                  <mask id="af-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={session.width} height={session.height}>
+                    {marks.mask.map((s, i) => (
+                      <polyline
+                        key={i}
+                        points={s.points.map((p) => p.join(',')).join(' ')}
+                        fill="none"
+                        stroke={s.erase ? 'black' : 'white'}
+                        strokeWidth={s.width}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ))}
+                    {live && gesture.current?.kind === 'paint' && (
+                      <polyline
+                        points={live.map((p) => p.join(',')).join(' ')}
+                        fill="none"
+                        stroke={tools.erase ? 'black' : 'white'}
+                        strokeWidth={tools.brush}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                  </mask>
+                </defs>
+                <rect width={session.width} height={session.height} fill="hsl(var(--primary))" opacity={0.35} mask="url(#af-mask)" />
+
+                {marks.bones.map((b) => {
+                  const on = b.id === selected
+                  const pts = b.points.map((p) => p.join(',')).join(' ')
+                  return (
+                    <g key={b.id} onPointerDown={(e) => select(b.id, e)} style={{ cursor: tool === 'move' ? 'pointer' : undefined }}>
+                      <polyline points={pts} fill="none" stroke="hsl(var(--chosen))" strokeOpacity={on ? 0.35 : 0.2} strokeWidth={b.width} strokeLinecap="round" strokeLinejoin="round" />
+                      <polyline points={pts} fill="none" stroke="hsl(var(--chosen))" strokeWidth={thin * (on ? 2 : 1.2)} />
+                      <circle cx={b.points[b.points.length - 1][0]} cy={b.points[b.points.length - 1][1]} r={thin * 2.5} fill="hsl(var(--chosen))" />
+                    </g>
+                  )
+                })}
+                {marks.creases.map((c) => (
                   <polyline
-                    key={i}
-                    points={s.points.map((p) => p.join(',')).join(' ')}
+                    key={c.id}
+                    points={c.points.map((p) => p.join(',')).join(' ')}
                     fill="none"
-                    stroke={s.erase ? 'black' : 'white'}
-                    strokeWidth={s.width}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                    stroke="hsl(var(--warning))"
+                    strokeWidth={thin * (c.id === selected ? 2.5 : 1.6)}
+                    strokeDasharray={`${thin * 4} ${thin * 3}`}
+                    onPointerDown={(e) => select(c.id, e)}
                   />
                 ))}
-                {live && gesture.current?.kind === 'paint' && (
+                {marks.donors.map((d) => (
+                  <g key={d.id} onPointerDown={(e) => select(d.id, e)}>
+                    <polygon points={d.source.map((p) => p.join(',')).join(' ')} fill="hsl(var(--found) / 0.12)" stroke="hsl(var(--found))" strokeWidth={thin * (d.id === selected ? 2 : 1.2)} />
+                    {d.from && <Arrow line={d.from} color="hsl(195 90% 55%)" thin={thin} />}
+                    {d.to && <Arrow line={d.to} color="hsl(300 80% 65%)" thin={thin} />}
+                  </g>
+                ))}
+
+                {marks.eyes.map((e) => {
+                  const [upper, lower] = lids(e)
+                  const path = [...upper, ...lower.slice().reverse()].map((p) => p.join(',')).join(' ')
+                  const color = e.redraw ? 'hsl(var(--chosen))' : 'hsl(195 90% 55%)'
+                  const on = e.id === selected
+                  return (
+                    <g key={e.id} onPointerDown={(ev) => select(e.id, ev)}>
+                      <polygon points={path} fill={e.redraw ? 'hsl(var(--chosen) / 0.12)' : 'none'} stroke={color} strokeWidth={thin * (on ? 2 : 1.2)} />
+                      <circle cx={e.iris[0]} cy={e.iris[1]} r={e.radius} fill="none" stroke={color} strokeWidth={thin * (on ? 1.8 : 1)} strokeDasharray={e.redraw ? undefined : `${thin * 3} ${thin * 2}`} />
+                      <circle cx={e.inner[0]} cy={e.inner[1]} r={thin * 2.5} fill={color} />
+                    </g>
+                  )
+                })}
+
+                {marks.models.map((m) => (
+                  <g key={m.id} onPointerDown={(ev) => select(m.id, ev)}>
+                    <line x1={m.line[0][0]} y1={m.line[0][1]} x2={m.line[1][0]} y2={m.line[1][1]} stroke="hsl(var(--chosen))" strokeWidth={thin * (m.id === selected ? 2.5 : 1.5)} strokeDasharray={`${thin * 6} ${thin * 3}`} />
+                    <circle cx={m.line[0][0]} cy={m.line[0][1]} r={thin * 4} fill="none" stroke="hsl(var(--chosen))" strokeWidth={thin * 1.5} />
+                    <circle cx={m.line[1][0]} cy={m.line[1][1]} r={thin * 2.5} fill="hsl(var(--chosen))" />
+                  </g>
+                ))}
+                {marks.mouths.map((m) => {
+                  const [upper, lower] = lipCurves(m)
+                  const path = [...upper, ...lower.slice().reverse()].map((p) => p.join(',')).join(' ')
+                  return (
+                    <polygon
+                      key={m.id}
+                      points={path}
+                      fill="hsl(var(--chosen) / 0.12)"
+                      stroke="hsl(var(--chosen))"
+                      strokeWidth={thin * (m.id === selected ? 2 : 1.2)}
+                      onPointerDown={(ev) => select(m.id, ev)}
+                    />
+                  )
+                })}
+
+                {live && gesture.current?.kind === 'line' && (
                   <polyline
                     points={live.map((p) => p.join(',')).join(' ')}
                     fill="none"
-                    stroke={tools.erase ? 'black' : 'white'}
-                    strokeWidth={tools.brush}
+                    stroke="hsl(var(--foreground))"
+                    strokeWidth={tool === 'bones' ? tools.width : thin * 1.5}
+                    strokeOpacity={tool === 'bones' ? 0.3 : 0.9}
                     strokeLinecap="round"
-                    strokeLinejoin="round"
                   />
                 )}
-              </mask>
-            </defs>
-            <rect width={session.width} height={session.height} fill="hsl(var(--primary))" opacity={0.35} mask="url(#af-mask)" />
 
-            {marks.bones.map((b) => {
-              const on = b.id === selected
-              const pts = b.points.map((p) => p.join(',')).join(' ')
-              return (
-                <g key={b.id} onPointerDown={(e) => select(b.id, e)} style={{ cursor: tool === 'move' ? 'pointer' : undefined }}>
-                  <polyline points={pts} fill="none" stroke="hsl(var(--chosen))" strokeOpacity={on ? 0.35 : 0.2} strokeWidth={b.width} strokeLinecap="round" strokeLinejoin="round" />
-                  <polyline points={pts} fill="none" stroke="hsl(var(--chosen))" strokeWidth={thin * (on ? 2 : 1.2)} />
-                  <circle cx={b.points[b.points.length - 1][0]} cy={b.points[b.points.length - 1][1]} r={thin * 2.5} fill="hsl(var(--chosen))" />
-                </g>
-              )
-            })}
-            {marks.creases.map((c) => (
-              <polyline
-                key={c.id}
-                points={c.points.map((p) => p.join(',')).join(' ')}
-                fill="none"
-                stroke="hsl(var(--warning))"
-                strokeWidth={thin * (c.id === selected ? 2.5 : 1.6)}
-                strokeDasharray={`${thin * 4} ${thin * 3}`}
-                onPointerDown={(e) => select(c.id, e)}
-              />
-            ))}
-            {marks.donors.map((d) => (
-              <g key={d.id} onPointerDown={(e) => select(d.id, e)}>
-                <polygon points={d.source.map((p) => p.join(',')).join(' ')} fill="hsl(var(--found) / 0.12)" stroke="hsl(var(--found))" strokeWidth={thin * (d.id === selected ? 2 : 1.2)} />
-                {d.from && <Arrow line={d.from} color="hsl(195 90% 55%)" thin={thin} />}
-                {d.to && <Arrow line={d.to} color="hsl(300 80% 65%)" thin={thin} />}
-              </g>
-            ))}
-
-            {marks.eyes.map((e) => {
-              const [upper, lower] = lids(e)
-              const path = [...upper, ...lower.slice().reverse()].map((p) => p.join(',')).join(' ')
-              const color = e.redraw ? 'hsl(var(--chosen))' : 'hsl(195 90% 55%)'
-              const on = e.id === selected
-              return (
-                <g key={e.id} onPointerDown={(ev) => select(e.id, ev)}>
-                  <polygon points={path} fill={e.redraw ? 'hsl(var(--chosen) / 0.12)' : 'none'} stroke={color} strokeWidth={thin * (on ? 2 : 1.2)} />
-                  <circle cx={e.iris[0]} cy={e.iris[1]} r={e.radius} fill="none" stroke={color} strokeWidth={thin * (on ? 1.8 : 1)} strokeDasharray={e.redraw ? undefined : `${thin * 3} ${thin * 2}`} />
-                  <circle cx={e.inner[0]} cy={e.inner[1]} r={thin * 2.5} fill={color} />
-                </g>
-              )
-            })}
-
-            {marks.models.map((m) => (
-              <g key={m.id} onPointerDown={(ev) => select(m.id, ev)}>
-                <line x1={m.line[0][0]} y1={m.line[0][1]} x2={m.line[1][0]} y2={m.line[1][1]} stroke="hsl(var(--chosen))" strokeWidth={thin * (m.id === selected ? 2.5 : 1.5)} strokeDasharray={`${thin * 6} ${thin * 3}`} />
-                <circle cx={m.line[0][0]} cy={m.line[0][1]} r={thin * 4} fill="none" stroke="hsl(var(--chosen))" strokeWidth={thin * 1.5} />
-                <circle cx={m.line[1][0]} cy={m.line[1][1]} r={thin * 2.5} fill="hsl(var(--chosen))" />
-              </g>
-            ))}
-            {marks.mouths.map((m) => {
-              const [upper, lower] = lipCurves(m)
-              const path = [...upper, ...lower.slice().reverse()].map((p) => p.join(',')).join(' ')
-              return (
-                <polygon
-                  key={m.id}
-                  points={path}
-                  fill="hsl(var(--chosen) / 0.12)"
-                  stroke="hsl(var(--chosen))"
-                  strokeWidth={thin * (m.id === selected ? 2 : 1.2)}
-                  onPointerDown={(ev) => select(m.id, ev)}
-                />
-              )
-            })}
-
-            {live && gesture.current?.kind === 'line' && (
-              <polyline
-                points={live.map((p) => p.join(',')).join(' ')}
-                fill="none"
-                stroke="hsl(var(--foreground))"
-                strokeWidth={tool === 'bones' ? tools.width : thin * 1.5}
-                strokeOpacity={tool === 'bones' ? 0.3 : 0.9}
-                strokeLinecap="round"
-              />
-            )}
-
-            {tool === 'move' && (
-              <>
-                {marks.bones.map((b) => b.points.map((p, i) => <Handle key={`${b.id}${i}`} at={p} r={handle} onDown={(e) => grab({ id: b.id, list: 'points', index: i }, e)} />))}
-                {marks.creases.map((c) => c.points.map((p, i) => <Handle key={`${c.id}${i}`} at={p} r={handle} onDown={(e) => grab({ id: c.id, list: 'points', index: i }, e)} />))}
-                {marks.models.map((m) =>
-                  [0, 1].map((i) => <Handle key={`${m.id}l${i}`} at={m.line[i]} r={handle} onDown={(ev) => grab({ id: m.id, list: 'line', index: i }, ev)} />),
+                {tool === 'move' && (
+                  <>
+                    {marks.bones.map((b) => b.points.map((p, i) => <Handle key={`${b.id}${i}`} at={p} r={handle} onDown={(e) => grab({ id: b.id, list: 'points', index: i }, e)} />))}
+                    {marks.creases.map((c) => c.points.map((p, i) => <Handle key={`${c.id}${i}`} at={p} r={handle} onDown={(e) => grab({ id: c.id, list: 'points', index: i }, e)} />))}
+                    {marks.models.map((m) =>
+                      [0, 1].map((i) => <Handle key={`${m.id}l${i}`} at={m.line[i]} r={handle} onDown={(ev) => grab({ id: m.id, list: 'line', index: i }, ev)} />),
+                    )}
+                    {marks.mouths.map((m) =>
+                      (['left', 'right', 'upper', 'lower'] as const).map((list) => (
+                        <Handle key={`${m.id}${list}`} at={m[list]} r={handle} onDown={(ev) => grab({ id: m.id, list, index: 0 }, ev)} />
+                      )),
+                    )}
+                    {marks.eyes.map((e) =>
+                      (['inner', 'outer', 'iris', 'radius'] as const).map((list) => (
+                        <Handle
+                          key={`${e.id}${list}`}
+                          at={list === 'radius' ? radiusHandle(e) : e[list]}
+                          r={list === 'radius' ? handle * 0.75 : handle}
+                          onDown={(ev) => grab({ id: e.id, list, index: 0 }, ev)}
+                        />
+                      )),
+                    )}
+                    {marks.donors.map((d) =>
+                      (['from', 'to'] as const).map((list) =>
+                        (d[list] ?? []).map((p, i) => <Handle key={`${d.id}${list}${i}`} at={p} r={handle} onDown={(e) => grab({ id: d.id, list, index: i }, e)} />),
+                      ),
+                    )}
+                  </>
                 )}
-                {marks.mouths.map((m) =>
-                  (['left', 'right', 'upper', 'lower'] as const).map((list) => (
-                    <Handle key={`${m.id}${list}`} at={m[list]} r={handle} onDown={(ev) => grab({ id: m.id, list, index: 0 }, ev)} />
-                  )),
-                )}
-                {marks.eyes.map((e) =>
-                  (['inner', 'outer', 'iris', 'radius'] as const).map((list) => (
-                    <Handle
-                      key={`${e.id}${list}`}
-                      at={list === 'radius' ? radiusHandle(e) : e[list]}
-                      r={list === 'radius' ? handle * 0.75 : handle}
-                      onDown={(ev) => grab({ id: e.id, list, index: 0 }, ev)}
-                    />
-                  )),
-                )}
-                {marks.donors.map((d) =>
-                  (['from', 'to'] as const).map((list) =>
-                    (d[list] ?? []).map((p, i) => <Handle key={`${d.id}${list}${i}`} at={p} r={handle} onDown={(e) => grab({ id: d.id, list, index: i }, e)} />),
-                  ),
+
+                {tool === 'mask' && pointer && (
+                  <circle cx={pointer[0]} cy={pointer[1]} r={tools.brush / 2} fill="none" stroke="white" strokeWidth={thin} style={{ mixBlendMode: 'difference' }} />
                 )}
               </>
             )}
-
-            {tool === 'mask' && pointer && !space && (
-              <circle cx={pointer[0]} cy={pointer[1]} r={tools.brush / 2} fill="none" stroke="white" strokeWidth={thin} style={{ mixBlendMode: 'difference' }} />
-            )}
-          </>
-        )}
-      </svg>
-
-      <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-background/80 px-2 py-1 text-xs text-muted-foreground">
-        {hint(tool, marks, true)}
+          </svg>
+        </Compared>
       </div>
-      {/* Its presses are its own: they start no stroke on the canvas under it. */}
-      <div role="group" aria-label={t('Zoom')} onPointerDown={(event) => event.stopPropagation()} className="absolute bottom-2 right-3 flex h-7 items-center gap-0.5 rounded-md border bg-popover px-0.5 text-xs shadow-elevation-2">
-        <button type="button" aria-label={t('Smaller')} className={ZOOM} onClick={() => zoomAt(1 / 1.25, frame.width / 2, frame.height / 2)}>
-          −
-        </button>
-        <button
-          type="button"
-          title={zoom ? t('Back to the whole picture') : t('The picture fits the canvas')}
-          className={cn(ZOOM, 'gap-1.5 tabular-nums')}
-          onClick={() => setZoom(null)}
-        >
-          <span className="text-muted-foreground">{t('{0} × {1}', session.width, session.height)}</span>
-          <span aria-hidden className="text-faint">·</span>
-          <span>{Math.round(view.scale * 100)}%</span>
-        </button>
-        <button type="button" aria-label={t('Larger')} className={ZOOM} onClick={() => zoomAt(1.25, frame.width / 2, frame.height / 2)}>
-          +
-        </button>
-      </div>
-    </div>
+    </CanvasFrame>
   )
 }
 

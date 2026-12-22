@@ -106,11 +106,12 @@ test('a tool of Fix hidden and moved: Fix opens on the first one shown', async (
   await openSettings(page)
   await page.getByRole('button', { name: 'Fix tools', exact: true }).click()
   await row(page, 'anatomy').getByRole('switch', { name: 'Show Anatomy' }).click()
-  // A tool moves inside its group: Pixel art goes to the head of the tools done by hand, no further.
-  for (let step = 0; step < 4; step++) await row(page, 'pixel').getByRole('button', { name: 'Move Pixel art up' }).click()
+  // A tool moves inside its group: Pixel art goes to the head of the editing tools, no further.
+  for (let step = 0; step < 2; step++) await row(page, 'pixel').getByRole('button', { name: 'Move Pixel art up' }).click()
+  await expect(row(page, 'pixel').getByRole('button', { name: 'Move Pixel art up' })).toBeDisabled()
   await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Fix', exact: true }).click()
   const tools = page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button')
-  await expect(tools).toHaveText(['Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Face', 'Pixel art', 'Adjust', 'Frame', 'Motion', 'Warp'])
+  await expect(tools).toHaveText(['Text', 'Inpaint', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Pixel art', 'Adjust', 'Crop', 'Motion', 'Puppet warp', 'LivePortrait'])
   await expect(tools.nth(0)).toHaveAttribute('aria-pressed', 'true')
 })
 

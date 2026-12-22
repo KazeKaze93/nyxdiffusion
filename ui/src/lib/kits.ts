@@ -4,14 +4,14 @@ import type { CivitaiDownload, Kit, KitId } from '@/types'
 
 /** What each set of models is for, in one line; the server's list has its name, licence and files. */
 export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
-  colour: { title: t('Colour a black-and-white photo'), about: t('Fix › Colour guesses the colours of skin, sky, leaves and more with it.') },
-  face: { title: t('Animate a face'), about: t('Fix › Face makes a video in which the face of the picture follows a video of yours.') },
+  colour: { title: t('Colour a black-and-white photo'), about: t('Fix › Colorize guesses the colours of skin, sky, leaves and more with it.') },
+  face: { title: t('Animate a face'), about: t('Fix › LivePortrait makes a video in which the face of the picture follows a video of yours.') },
   'text-light': { title: t('Find text: fast'), about: t('Finds and reads the letters in a picture. Small and quick.') },
   'text-full': { title: t('Find text: precise'), about: t('Also finds large, faint and handwritten letters. Slower.') },
   edit: { title: t('Edit with words'), about: t('For Fix › Change and Relight: say what to change, and the model redraws the picture. It needs about 12 GB of video memory.') },
-  control: { title: t('ControlNet for Anatomy and Repaint'), about: t('Depth, skeleton and outline for SDXL checkpoints, and cleaner repainting of a spot.') },
+  control: { title: t('ControlNet for Anatomy and Inpaint'), about: t('Depth, skeleton and outline for SDXL checkpoints, and cleaner repainting of a spot.') },
   cutout: { title: t('Remove the background'), about: t('Cut-outs with a transparent background, and masks of the figure.') },
-  masks: { title: t('Masks by a click'), about: t('Click a thing in Repaint, and it is selected.') },
+  masks: { title: t('Masks by a click'), about: t('Click a thing in Inpaint, and it is selected.') },
   erase: { title: t('Remove objects cleanly'), about: t('Fills the spot from its surroundings before the model’s pass.') },
   tags: { title: t('Read tags off a picture'), about: t('Booru tags of a picture for the prompt, and the check of regions.') },
   transparent: { title: t('Generate on a transparent background'), about: t('For SDXL checkpoints: pictures without a background from the start.') },

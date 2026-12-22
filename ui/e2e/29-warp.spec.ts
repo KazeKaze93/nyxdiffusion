@@ -31,7 +31,7 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   })
   await open(page)
   await expect(current(page)).toHaveText('Fix')
-  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Warp', exact: true }).click()
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Puppet warp', exact: true }).click()
 
   // Nothing cut out: a hint, nothing to keep, and no pins before the part.
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
@@ -74,6 +74,8 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   await page.keyboard.press('Control+y')
   await expect(pins.locator('[data-pin]')).toHaveCount(2)
   await panel(page).getByRole('radio', { name: 'Bones' }).click()
+  // Another hint, or none, does not move the picture.
+  expect(await pins.boundingBox()).toEqual(box)
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5)
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5)
   await expect(pins.locator('[data-bone]')).toHaveCount(1)
@@ -131,7 +133,7 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
 
   // In the Video station: said to be made by Warp, with no Finish and no loop to make.
   await goTo(page, 'Video')
-  await expect(page.getByText('Made from a still by Warp, a tool of Fix')).toBeVisible()
+  await expect(page.getByText('Made from a still by Puppet warp, a tool of Fix')).toBeVisible()
   await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
 })

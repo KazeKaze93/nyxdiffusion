@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
-import { FittedPicture } from '@/components/FittedPicture'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { VariantStrip } from '@/components/VariantStrip'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
@@ -15,14 +16,11 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 import { t } from '@/lib/i18n'
-import { useHoldKey } from '@/lib/holdKey'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
-const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
-const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -108,7 +106,6 @@ export function RedrawStation() {
   // How many variants the last press asked for; 0 before the first. The strip stands from then on.
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
-  const [original, setOriginal] = useState(false) // held: the picture instead of the variant
 
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
@@ -155,7 +152,7 @@ export function RedrawStation() {
   }
 
   // Variants made and none kept yet: leaving the page asks first.
-  useUnkept(t('Redraw has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('img2img has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
@@ -181,64 +178,28 @@ export function RedrawStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, prompt, strength, count])
 
-  // `\` held shows the picture, as the button under it does.
-  useHoldKey(setOriginal, !!shown)
+  const compare = useCompare(!!shown)
+  const view = useCanvasView(size, { columns: compare.columns, grab: true })
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
-  const onShow = shown && !original ? shown : source
-  // The places of the variants still to come, while the job runs.
-  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          {size ? (
-            <FittedPicture src={api.imageUrl(onShow, 'full')} />
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
-          )}
-        </div>
-        {asked > 0 && (
-          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture as it is')}>
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>{t('Picture')}</span>
-            </button>
-            {variants.map((id, index) => (
-              <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                <span className={LABEL}>{index + 1}</span>
-              </button>
-            ))}
-            {Array.from({ length: coming }, (_, place) => (
-              <div
-                key={`coming-${place}`}
-                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
-              >
-                {variants.length + place + 1}
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={!shown}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setOriginal(true)}
-              onPointerUp={() => setOriginal(false)}
-              onPointerLeave={() => setOriginal(false)}
-              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
-            >
-              {t('Hold to see original')}</button>
-          </div>
+      <CanvasFrame view={view} size={size} compare={compare} className="cursor-grab"
+        strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} />}>
+        {size ? (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')} />
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
         <Labeled label={t('What the picture should show')} hint={t('The prompt of the whole picture: change the light, the colours, or the scene')}>
           {(id) => (
             <div className="flex flex-col gap-1">
               <WordsField id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(text) => setPrompt(text)} />
-              {token && <p className="text-xs leading-snug text-destructive">{t('Redraw does not draw random styles: write the style’s text in place of')}{' '}{token}.</p>}
+              {token && <p className="text-xs leading-snug text-destructive">{t('img2img does not draw random styles: write the style’s text in place of')}{' '}{token}.</p>}
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-2xs text-muted-foreground">
                 <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own prompt.')}</span>
                 {prompt !== own && (
@@ -279,13 +240,13 @@ export function RedrawStation() {
           <div className="flex flex-col gap-1.5">
             <VariantsField className="justify-between" value={count} onChange={setCount} />
             <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-              {t('Redraw · {0} {0|variant|variants}', count)}
+              {t('img2img · {0} {0|variant|variants}', count)}
             </Button>
           </div>
           {!prompt.trim() ? (
             <p className="text-2xs text-muted-foreground">{t('Write what the picture should show.')}</p>
           ) : (
-            token && <p className="text-2xs text-muted-foreground">{t('Redraw does not draw random styles.')}</p>
+            token && <p className="text-2xs text-muted-foreground">{t('img2img does not draw random styles.')}</p>
           )}
         </div>
       </aside>

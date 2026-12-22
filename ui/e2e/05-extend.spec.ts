@@ -11,7 +11,7 @@ const field = (page: Page, name: string) => panel(page).getByRole('spinbutton', 
 async function openExtend(page: Page) {
   await open(page)
   await expect(current(page)).toHaveText('Fix')
-  await page.getByRole('button', { name: 'Extend', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Outpaint', exact: true }).first().click()
   await expect(panel(page).getByText('What the whole frame should show')).toBeVisible()
 }
 
@@ -32,7 +32,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
 
   // 1. All sides at 0, the size under the frame, the button disabled.
   await expect(page.getByText('896 × 1152', { exact: true })).toBeVisible()
-  const main = panel(page).getByRole('button', { name: /^Extend/ })
+  const main = panel(page).getByRole('button', { name: /^Outpaint/ })
   await expect(main).toBeDisabled()
   await expect(panel(page)).toContainText('Extend a side first: drag an edge or pick a shape.')
 
@@ -42,7 +42,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   await expect(field(page, 'Right')).toHaveValue('416')
   await expect(field(page, 'Top')).toHaveValue('0')
   await expect(panel(page).getByRole('button', { name: '3:2', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(main).toHaveText('Extend to 1728 × 1152 · 1 variant')
+  await expect(main).toHaveText('Outpaint to 1728 × 1152 · 1 variant')
   await expect(panel(page).getByRole('button', { name: '16:9', exact: true })).toBeDisabled()
   await expect(panel(page).getByRole('button', { name: '21:9', exact: true })).toBeDisabled()
   await expect(panel(page)).toContainText('16:9 needs 576 px on each side; one pass takes 448 at most.')
@@ -88,14 +88,14 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   // 11. Words go as typed; 14. the strip at the press, the variants larger.
   await panel(page).getByLabel('What the whole frame should show').fill('a wide meadow, hills on the right')
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/fix/extend'))
-  await panel(page).getByRole('button', { name: /^Extend to 1344 × 1152/ }).click()
+  await panel(page).getByRole('button', { name: /^Outpaint to 1344 × 1152/ }).click()
   const body = (await sent).postDataJSON() as { sides: Record<string, number>; prompt: string; strength: number; count: number; inpaint?: boolean }
   expect(body.sides).toEqual({ left: 0, right: 448, top: 0, bottom: 0 })
   expect(body.prompt).toBe('a wide meadow, hills on the right')
   expect(body.strength).toBe(1)
   expect(body.count).toBe(1)
   expect(body.inpaint).toBeUndefined()
-  await expect(page.getByRole('button', { name: 'Hold to see original' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Original/ })).toBeVisible()
   await settled(request)
   // `\` held shows the picture as it was, as the button does; let go, the variant again. Not while typing.
   const pictures = () => page.evaluate("Array.from(document.querySelectorAll('img')).map((image) => image.getAttribute('src')).filter((src) => src && src.endsWith('/full')).join(' ')")
@@ -120,6 +120,6 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
 
   // 12, 17. Strength and Variants are kept across a reload; the sides are not.
   await page.reload()
-  await page.getByRole('button', { name: 'Extend', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Outpaint', exact: true }).first().click()
   await expect(field(page, 'Left')).toHaveValue('0')
 })

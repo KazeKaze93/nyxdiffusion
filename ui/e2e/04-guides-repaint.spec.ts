@@ -114,7 +114,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await open(page)
   await page.evaluate("window.localStorage.removeItem('nyxdiffusion.repaint.colours')") // no recent colours yet
   await goTo(page, 'Fix')
-  await page.getByRole('button', { name: 'Repaint', exact: true }).click()
+  await page.getByRole('button', { name: 'Inpaint', exact: true }).click()
 
   await expect(page.getByRole('radio', { name: 'Brush', exact: true })).toHaveAttribute('data-state', 'on')
   await expect(page.getByRole('button', { name: 'Other…' })).toBeVisible()
@@ -148,7 +148,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await expect(page.getByText(/Colour strokes turn into things at a strength of about 0\.9/)).toBeVisible()
   await page.getByText('Soft edges', { exact: true }).click()
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/fix/repaint'))
-  await page.getByRole('button', { name: /^Repaint · \d+ variants?$/ }).click()
+  await page.getByRole('button', { name: /^Inpaint · \d+ variants?$/ }).click()
   const body = (await sent).postDataJSON() as { strokes: unknown[]; colours: { colour: string }[]; soft?: boolean; inpaint?: boolean }
   expect(body.strokes).toHaveLength(0)
   expect(body.colours.map((entry) => entry.colour)).toEqual(['#2266cc'])
@@ -158,7 +158,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
 
   // The recent colour and the switch are kept across a reload.
   await page.reload()
-  await page.getByRole('button', { name: 'Repaint', exact: true }).click()
+  await page.getByRole('button', { name: 'Inpaint', exact: true }).click()
   await expect(page.getByRole('button', { name: '#2266cc' })).toBeVisible()
   await expect(page.getByRole('switch').first()).toHaveAttribute('data-state', 'checked')
 })
@@ -196,7 +196,7 @@ test('in a tab of its own the page asks before it is left while Repaint holds st
     )
   await open(page)
   await goTo(page, 'Fix')
-  await page.getByRole('button', { name: 'Repaint', exact: true }).click()
+  await page.getByRole('button', { name: 'Inpaint', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Undo stroke' })).toBeDisabled()
   expect(await held()).toBe(false)
   await page.getByRole('radio', { name: 'Brush', exact: true }).click()

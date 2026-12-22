@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { FIT_UP, crisp } from '@/lib/fit'
-import { ImageUp, LoaderCircle, Maximize, ZoomIn, ZoomOut } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { ImageUp, LoaderCircle } from 'lucide-react'
 
 import { api } from '@/stations/text/api'
 import { useStore } from '@/stations/text/store'
 import type { Item, Point, Shape, Stroke } from '@/stations/text/types'
-import { Button } from '@/components/ui/button'
-import { ToggleGroup, Tooltip } from '@/components/ui/controls'
+import { Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 
-const MIN_ZOOM = 0.05
-const MAX_ZOOM = 8
 const DRAG = 4 // pixels the pointer may move and still make a click
 const HANDLE = 6 // radius of a handle, in screen pixels
 
@@ -35,7 +34,6 @@ type Gesture =
   | { kind: 'brush'; key: string; points: Point[] }
   | { kind: 'path'; key: string; points: Point[] }
   | { kind: 'warp'; key: string; row: number; col: number; start: Point; moves: Point[][] }
-  | { kind: 'split' }
 
 const WARP_ROWS = 3
 const WARP_COLS = 4
@@ -310,52 +308,34 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
   const setStatus = useStore((state) => state.setStatus)
 
   const box = useRef<HTMLDivElement>(null)
-  const [frame, setFrame] = useState({ width: 0, height: 0 })
-  const [zoom, setZoom] = useState<View | null>(null) // null: fit to the window
   const gesture = useRef<Gesture | null>(null)
   const [draft, setDraft] = useState<{ key: string; draft: Draft } | null>(null)
   const [painting, setPainting] = useState<Stroke | null>(null)
   const [drawing, setDrawing] = useState<Point[] | null>(null)
   const [warping, setWarping] = useState<{ key: string; moves: Point[][] } | null>(null)
-  const [split, setSplit] = useState(0.5) // where the compare view parts the image, as a share of its width
   const [pointer, setPointer] = useState<Point | null>(null)
   const [hover, setHover] = useState<number | null>(null)
 
-  useLayoutEffect(() => {
-    const element = box.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setFrame({ width: element.clientWidth, height: element.clientHeight }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  // A new image starts fitted to the window.
-  useEffect(() => setZoom(null), [session?.session, session?.version])
-
-  const fit = useCallback((): View => {
-    if (!session || !frame.width || !frame.height) return { scale: 1, x: 0, y: 0 }
-    const pad = 24
-    const scale = Math.min((frame.width - pad * 2) / session.width, (frame.height - pad * 2) / session.height, FIT_UP)
-    return { scale, x: (frame.width - session.width * scale) / 2, y: (frame.height - session.height * scale) / 2 }
-  }, [session, frame])
-
-  const current = zoom ?? fit()
-
-  const zoomAt = (factor: number, cx: number, cy: number) => {
-    const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current.scale * factor))
-    const ratio = scale / current.scale
-    setZoom({ scale, x: cx - (cx - current.x) * ratio, y: cy - (cy - current.y) * ratio })
-  }
+  const compare = useCompare(resultVersion !== null, {
+    base: {
+      label: t('Lines'),
+      hint: t('The image as it is, with the outlines to click (O)'),
+      on: view === 'image',
+      choose: () => setView('image'),
+      leave: () => setView('result'),
+    },
+  })
+  // While the two are compared nothing is picked or bent: the outlines are away, and a press moves the picture.
+  const comparing = compare.mode !== 'result' || compare.held
+  // The variants of the model are judged clean; everything else is worked on, with its outlines.
+  const [marked, setMarked] = useState(true)
+  useEffect(() => setMarked(variants === null), [variants === null])
+  const canvas = useCanvasView(session, { pad: 24, columns: compare.columns, grab: comparing })
+  const current: View = { scale: canvas.scale || 1, x: canvas.x, y: canvas.y }
 
   const imagePoint = (event: React.PointerEvent | React.WheelEvent): Point => {
     const rect = box.current!.getBoundingClientRect()
     return [(event.clientX - rect.left - current.x) / current.scale, (event.clientY - rect.top - current.y) / current.scale]
-  }
-
-  const onWheel = (event: React.WheelEvent) => {
-    if (!session) return
-    const rect = box.current!.getBoundingClientRect()
-    zoomAt(Math.exp(-event.deltaY * 0.0015), event.clientX - rect.left, event.clientY - rect.top)
   }
 
   const activeItem: Item | undefined = items.find((item) => item.key === active)
@@ -440,22 +420,17 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
       setWarping({ key: now.key, moves: warpedBy(now, imagePoint(event)) })
       return
     }
-    if (now.kind === 'split') {
-      if (session) setSplit(Math.min(1, Math.max(0, imagePoint(event)[0] / session.width)))
-      return
-    }
     const dx = event.clientX - now.x
     const dy = event.clientY - now.y
     if (!now.moved && Math.hypot(dx, dy) < DRAG) return
     now.moved = true
-    setZoom({ ...now.view, x: now.view.x + dx, y: now.view.y + dy })
+    canvas.place(now.view.x + dx, now.view.y + dy)
   }
 
   const onPointerUp = (event: React.PointerEvent) => {
     const done = gesture.current
     gesture.current = null
     if (!done || !session) return
-    if (done.kind === 'split') return
     if (done.kind === 'handle') {
       const final = moved(done.draft, done.grip, done.start, imagePoint(event))
       const unchanged = final.bend === done.draft.bend && final.corners.every((c, i) => c === done.draft.corners[i])
@@ -522,17 +497,9 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
     )
   }
 
-  const comparing = view === 'compare' && resultVersion !== null
-  const showResult = (view === 'result' || comparing) && resultVersion !== null
-  const resultUrl = resultVersion !== null ? api.imageUrl(session.session, 'result', resultVersion) : ''
+  const showResult = view === 'result' && resultVersion !== null
   const imageUrl = api.imageUrl(session.session, 'image', session.version)
-  const url = showResult && !comparing ? resultUrl : imageUrl
-  const grabSplit = (event: React.PointerEvent) => {
-    if (event.button !== 0) return
-    event.stopPropagation()
-    box.current?.setPointerCapture(event.pointerId)
-    gesture.current = { kind: 'split' }
-  }
+  const resultUrl = showResult ? api.imageUrl(session.session, 'result', resultVersion) : null
   const stroke = 2 / current.scale
   const label = 14 / current.scale
   const brushing = mode === 'brush'
@@ -545,66 +512,37 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
     : null
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-canvas">
+    <CanvasFrame
+      view={canvas}
+      size={session}
+      compare={compare}
+      views={
+        <button
+          type="button"
+          aria-pressed={marked}
+          disabled={comparing}
+          title={t('Show the outlines of the lines over the picture')}
+          onClick={() => setMarked(!marked)}
+          className={cn('flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground', marked ? 'bg-accent' : 'text-muted-foreground')}
+        >
+          {t('Outlines')}
+        </button>
+      }
+    >
       <div
         ref={box}
         className={cn(
-          'relative min-h-0 flex-1 touch-none overflow-hidden',
-          picking ? 'cursor-progress' : brushing ? 'cursor-none' : drawingPath ? 'cursor-cell' : 'cursor-crosshair',
+          'absolute inset-0 flex touch-none items-center justify-center overflow-hidden',
+          comparing ? 'cursor-grab' : picking ? 'cursor-progress' : brushing ? 'cursor-none' : drawingPath ? 'cursor-cell' : 'cursor-crosshair',
         )}
-        onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={() => setPointer(null)}
         onAuxClick={(event) => event.preventDefault()}
       >
-        <div
-          className="absolute top-0 left-0 origin-top-left"
-          style={{
-            width: session.width,
-            height: session.height,
-            transform: `translate(${current.x}px, ${current.y}px) scale(${current.scale})`,
-          }}
-        >
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            className="pointer-events-none block size-full select-none shadow-2xl"
-            style={{ imageRendering: crisp(current.scale) }}
-          />
-          {comparing && (
-            <>
-              {/* The result over the image, cut away left of the divider: before on the left, after on the right. */}
-              <img
-                src={resultUrl}
-                alt=""
-                draggable={false}
-                className="pointer-events-none absolute inset-0 block size-full select-none"
-                style={{
-                  imageRendering: crisp(current.scale),
-                  clipPath: `inset(0 0 0 ${split * 100}%)`,
-                }}
-              />
-              <div
-                className="absolute top-0 bottom-0 z-10 cursor-ew-resize"
-                style={{ left: `${split * 100}%`, width: 16 / current.scale, marginLeft: -8 / current.scale }}
-                onPointerDown={grabSplit}
-              >
-                <div className="mx-auto h-full bg-white shadow" style={{ width: 2 / current.scale }} />
-                <div
-                  className="absolute top-1/2 left-1/2 rounded-full border-white bg-black/60 shadow"
-                  style={{
-                    width: 22 / current.scale,
-                    height: 22 / current.scale,
-                    borderWidth: 2 / current.scale,
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                />
-              </div>
-            </>
-          )}
+        <Compared view={canvas} compare={compare} before={imageUrl} after={resultUrl}>
+          {marked && !comparing && (
           <svg
             className="absolute inset-0 size-full overflow-visible"
             viewBox={`0 0 ${session.width} ${session.height}`}
@@ -703,7 +641,8 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
               />
             )}
           </svg>
-        </div>
+          )}
+        </Compared>
         {(loading || blending) && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
             <div className="flex items-center gap-2 rounded-full bg-popover px-4 py-2 text-sm shadow-lg">
@@ -712,25 +651,6 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             </div>
           </div>
         )}
-      </div>
-
-      <div className="pointer-events-none absolute top-3 left-3 flex gap-2">
-        <div className="pointer-events-auto rounded-md bg-popover/90 shadow backdrop-blur">
-          <ToggleGroup
-            value={comparing ? 'compare' : showResult ? 'result' : 'image'}
-            onValueChange={(value) => setView(value)}
-            items={[
-              { value: 'image', label: t('Original'), hint: t('The image as it is, with the outlines to click (O)') },
-              { value: 'result', label: t('Result'), hint: t('The image with the new text (O)') },
-              {
-                value: 'compare',
-                label: t('Side by side'),
-                hint: t('Before on the left, after on the right: drag the divider across the text'),
-              },
-            ]}
-            className="border-0"
-          />
-        </div>
       </div>
 
       {variants && (
@@ -761,41 +681,6 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
         </div>
       )}
 
-      <div className="pointer-events-none absolute right-3 bottom-3 flex items-center gap-1 rounded-md bg-popover/90 p-1 shadow backdrop-blur">
-        <Tooltip content={t('Zoom out')} side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="pointer-events-auto"
-            onClick={() => zoomAt(1 / 1.25, frame.width / 2, frame.height / 2)}
-          >
-            <ZoomOut />
-          </Button>
-        </Tooltip>
-        <span
-          title={t('The picture is {0} × {1} pixels, shown at {2}%', session.width, session.height, Math.round(current.scale * 100))}
-          className="px-1 text-center text-xs tabular-nums"
-        >
-          <span className="text-muted-foreground">{t('{0} × {1}', session.width, session.height)}</span>
-          <span aria-hidden className="text-faint"> · </span>
-          {Math.round(current.scale * 100)}%
-        </span>
-        <Tooltip content={t('Zoom in')} side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="pointer-events-auto"
-            onClick={() => zoomAt(1.25, frame.width / 2, frame.height / 2)}
-          >
-            <ZoomIn />
-          </Button>
-        </Tooltip>
-        <Tooltip content={t('Fit to the window')} side="top">
-          <Button variant="ghost" size="icon-sm" className="pointer-events-auto" onClick={() => setZoom(null)}>
-            <Maximize />
-          </Button>
-        </Tooltip>
-      </div>
-    </div>
+    </CanvasFrame>
   )
 }

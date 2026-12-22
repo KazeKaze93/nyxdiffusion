@@ -1,4 +1,4 @@
-import { Box, Brush, Copy, Eye, Hand, Layers, Move, ScanEye, Scissors, Smile, Spline, Trash2, Waypoints } from 'lucide-react'
+import { Box, Brush, Copy, Eye, Hand, Layers, Move, ScanEye, Scissors, Smile, Spline, Waypoints } from 'lucide-react'
 
 import { api } from '@/stations/fix/api'
 import { Button } from '@/components/ui/button'
@@ -6,12 +6,10 @@ import { ToggleGroup, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { arrive } from '@/lib/motion'
 import {
-  clearMarks,
   goOn,
   setShowing,
   setTool,
   showVariant,
-  undoImage,
   useStore,
 } from '@/stations/fix/store'
 import type { Showing, ToolId } from '@/stations/fix/types'
@@ -51,43 +49,26 @@ export function ToolRail() {
   )
 }
 
-export function TopBar() {
+/** The tool's own views of the picture, in the canvas bar: apart from the comparison of a result. */
+export function Views() {
   const session = useStore((s) => s.session)
   const draft = useStore((s) => s.draft)
   const showing = useStore((s) => s.showing)
-  const past = useStore((s) => s.past)
-  const embedded = useStore((s) => s.embedded)
-  const seed = useStore((s) => s.seed)
-
+  if (!session) return null
   const views: { value: Showing; label: React.ReactNode; hint: string }[] = [
     { value: 'image', label: <><Eye /> {' '}{t('Image')}</>, hint: t('The picture as it is') },
     { value: 'draft', label: <><Brush /> {' '}{t('Draft')}</>, hint: t('What the model gets: the picture with the tools applied') },
     { value: 'levels', label: <><Layers /> {' '}{t('Strength')}</>, hint: t('How strongly each place may be repainted (white: most)') },
   ]
   if (draft?.guide) views.push({ value: 'guide', label: <><Waypoints /> {' '}{t('ControlNet')}</>, hint: t('What the ControlNet follows') })
-  if (seed !== null) views.push({ value: 'variant', label: t('Variant {0}', seed), hint: t('The variant chosen below') })
-
   return (
-    // In NyxDiffusion the name, the seed, undo and redo, Keep and Close are in the top bar of the page.
-    <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-background px-3">
-      {session && (
-        <ToggleGroup<Showing>
-          value={showing === 'draft' && !draft ? 'image' : showing}
-          onValueChange={(value) => (value === 'variant' && seed !== null ? showVariant(seed) : setShowing(value))}
-          items={views}
-        />
-      )}
-      <div className="flex-1" />
-      <Tooltip content={t('Clear all marks')}>
-        <Button size="icon-sm" variant="ghost" disabled={!past.length && !session} onClick={clearMarks}><Trash2 /></Button>
-      </Tooltip>
-      {session && session.history > 0 && (
-        <Button size="sm" variant="ghost" onClick={() => void undoImage()}>{t('Undo image')}</Button>
-      )}
-      {!embedded && seed !== null && (
-        <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Continue here')}</Button>
-      )}
-    </header>
+    <ToggleGroup<Showing | ''>
+      label={t('What the canvas shows')}
+      // With a variant on show none of these is: the strip below says which one.
+      value={showing === 'variant' ? '' : showing === 'draft' && !draft ? 'image' : showing}
+      onValueChange={(value) => value && setShowing(value)}
+      items={views}
+    />
   )
 }
 

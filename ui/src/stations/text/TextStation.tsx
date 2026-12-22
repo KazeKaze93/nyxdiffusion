@@ -89,7 +89,7 @@ export function TextStation() {
   useUnkept(t('Text has unsaved lines'), written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
   // In the top bar of the page: what the tool's own row had before, and every tool has. The
   // tool has one step back, to the image before the last "Use as the image", and no redo.
-  const opened = useStore((state) => !!state.session)
+  const opened = useStore((state) => !!state.session && (state.resultVersion !== null || state.session.history > 0))
   const steps = useStore((state) => state.session?.history ?? 0)
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
@@ -99,7 +99,7 @@ export function TextStation() {
     undoHint: t('Go back to the image before the last “Use as the image”'),
     keep: () => useStore.getState().toGallery(),
     canKeep: opened,
-    keepHint: t('Keep the result: it takes the place of this picture in the tray'),
+    keepHint: opened ? t('Keep the result: it takes the place of this picture in the tray') : t('Nothing to keep yet: pick a line and write its new text.'),
     close: () => tellHost({ type: 'TF_CLOSE' }),
   })
   useEffect(() => {

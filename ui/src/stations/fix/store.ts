@@ -251,7 +251,8 @@ export function removeSelected() {
 }
 
 export function setTool(tool: ToolId) {
-  set({ tool, selected: tool === 'move' ? get().selected : null })
+  // Taking a tool up means drawing: a variant on show gives way to the picture with its marks.
+  set({ tool, selected: tool === 'move' ? get().selected : null, ...(get().showing === 'variant' ? { showing: 'image' as const } : {}) })
 }
 
 export function setTools(change: Partial<ToolSettings>) {

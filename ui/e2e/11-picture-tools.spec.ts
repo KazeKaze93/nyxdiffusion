@@ -31,12 +31,12 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   await expect(current(page)).toHaveText('Fix')
 
   // 1. The fifth tool, opened with the picture's own words.
-  for (const tool of ['Anatomy', 'Text', 'Repaint', 'Extend', 'Redraw']) await expect(page.getByRole('button', { name: tool, exact: true }).first()).toBeVisible()
-  await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
+  for (const tool of ['Anatomy', 'Text', 'Inpaint', 'Outpaint', 'img2img']) await expect(page.getByRole('button', { name: tool, exact: true }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'img2img', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')
   await expect(field).toHaveValue('a lighthouse on a cliff')
-  const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
-  await expect(main).toHaveText('Redraw · 1 variant')
+  const main = panel(page).getByRole('button', { name: /^img2img · \d+ variants?$/ })
+  await expect(main).toHaveText('img2img · 1 variant')
 
   // 3. Empty words: disabled, with its line.
   await field.fill('')
@@ -67,17 +67,17 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
   expect(drawn).not.toContain('{sg:')
   await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
-  await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
+  await page.getByRole('button', { name: 'img2img', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')
   await expect(field).toHaveValue(drawn)
   await expect(panel(page)).toContainText('Styles drawn for it: light → Torchlight.')
   await expect(panel(page)).not.toContainText('Starts as the picture’s own prompt.')
 
-  const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
+  const main = panel(page).getByRole('button', { name: /^img2img · \d+ variants?$/ })
   await field.fill(`${drawn}, {sg:mood}`)
   await expect(main).toBeDisabled()
-  await expect(panel(page)).toContainText('Redraw does not draw random styles: write the style’s text in place of {sg:mood}.')
-  await expect(panel(page)).toContainText('Redraw does not draw random styles.')
+  await expect(panel(page)).toContainText('img2img does not draw random styles: write the style’s text in place of {sg:mood}.')
+  await expect(panel(page)).toContainText('img2img does not draw random styles.')
   // Back to its words: the words as drawn, never the token.
   await panel(page).getByText('Back to its own prompt').click()
   await expect(field).toHaveValue(drawn)

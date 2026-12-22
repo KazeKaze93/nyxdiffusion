@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Clapperboard, Upload } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Field, Select, SliderField, SwitchField } from '@/components/ui/controls'
 import { KitStation, useFaceMissing } from '@/components/KitInstall'
-import { SizeChip } from '@/components/ui/size-chip'
 import { jobLine } from '@/components/Shell'
-import { crisp, fitScale } from '@/lib/fit'
+import { CanvasFrame } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { crisp } from '@/lib/fit'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useStore } from '@/store'
@@ -120,38 +121,27 @@ function Moving({ picture }: { picture: Picture }) {
     }
   }
 
-  const area = useRef<HTMLDivElement | null>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const element = area.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  const scale = size ? fitScale(room.width, room.height, size.width, size.height) : 0
-  const shown = size ? { width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) } : { width: 0, height: 0 }
+  const view = useCanvasView(size, { grab: true })
 
   useToolBar({ seed: String(picture.params.seed ?? ''), size: useVersionSize(picture, picture.final), keep: () => undefined, canKeep: false,
     close: () => useStore.getState().closeFix() })
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
-        {size && shown.width > 0 ? (
-          <div className="relative shrink-0 overflow-hidden" style={{ width: shown.width, height: shown.height }} data-face-shown>
+      <CanvasFrame view={view} size={size} className="cursor-grab">
+        {view.scale ? (
+          <div className="relative shrink-0 overflow-hidden" style={view.style} data-face-shown>
             {made ? (
               <video key={made} src={api.videoUrl(made)} aria-label={t('Output video')} className="absolute inset-0 h-full w-full"
                 autoPlay loop controls playsInline data-face-made={made} />
             ) : (
-              <img src={api.imageUrl(source, 'full')} alt={t('The picture')} className="absolute inset-0 h-full w-full" style={{ imageRendering: crisp(scale) }} />
+              <img src={api.imageUrl(source, 'full')} alt={t('The picture')} draggable={false} className="absolute inset-0 h-full w-full max-w-none" style={{ imageRendering: crisp(view.scale) }} />
             )}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-        {size && <SizeChip width={size.width} height={size.height} scale={scale} className="absolute bottom-3 right-3" />}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t('The face in the picture follows the expressions, eyes, mouth and head turns in a video. Record yourself or anyone facing the camera; one well-lit face works best.')}</p>

@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Pipette } from 'lucide-react'
 
 import { api } from '@/api'
@@ -17,7 +15,11 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import type { Finds, ReferenceCard, Stroke } from '@/types'
 import { t } from '@/lib/i18n'
-import { useHoldKey } from '@/lib/holdKey'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { VariantStrip } from '@/components/VariantStrip'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { useHistory } from '@/lib/history'
 
 /** The buttons of Find, and what each makes a mask of. */
 const FIND_NAMES: Record<Finds, string> = { face: t('Faces'), hand: t('Hands'), body: t('Bodies'), figure: t('Figure'), background: t('Background') }
@@ -119,8 +121,6 @@ async function colourAt(url: string, x: number, y: number): Promise<string | nul
   return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('')}`
 }
 
-const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
@@ -164,12 +164,18 @@ export function RepaintStation() {
   // The strip of variants stands from that press on, so the picture is fitted anew only once.
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
-  const [original, setOriginal] = useState(false) // held: the picture instead of the variant
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
   const [hand, setHand] = useState<'spot' | 'colour' | 'click'>('spot')
   // A mask without a brush: points clicked on a thing (SAM), or what the detectors found.
   const [points, setPoints] = useState<{ x: number; y: number; on: boolean }[]>([])
   const [mask, setMask] = useState<string | null>(null)
+  // The masks made here by number: a step of Undo holds the number, not the picture.
+  const masks = useRef<string[]>([])
+  const maskNumber = (url: string | null) => {
+    if (!url) return null
+    if (!masks.current.includes(url)) masks.current.push(url)
+    return masks.current.indexOf(url)
+  }
   const [masking, setMasking] = useState(false)
   const sam = limits?.mask?.sam ?? ''
   const finds = limits?.mask?.finds ?? []
@@ -182,17 +188,6 @@ export function RepaintStation() {
   const inpaintModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
   const drawing = useRef(false)
   const svg = useRef<SVGSVGElement>(null)
-  // The room the picture is fitted to, measured once the canvas is there.
-  const [box, setBox] = useState({ width: 0, height: 0 })
-  const watching = useRef<ResizeObserver | null>(null)
-  const room = useCallback((element: HTMLDivElement | null) => {
-    watching.current?.disconnect()
-    watching.current = null
-    if (!element) return
-    watching.current = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }))
-    watching.current.observe(element)
-  }, [])
-
   /** A colour chosen in any way: it is in hand, and first among the recent ones. */
   const choose = (chosen: string) => {
     const hex = chosen.toLowerCase()
@@ -291,15 +286,16 @@ export function RepaintStation() {
     setPoints(next)
     void askMask({ points: next })
   }
-  const undo = () => {
-    if (hand === 'click' && points.length) {
-      const next = points.slice(0, -1)
-      setPoints(next)
-      void askMask({ points: next })
-    } else {
-      setStrokes((list) => list.slice(0, -1))
-    }
-  }
+  // One step of Undo: a stroke, a click with the mask it made, a mask found, or Clear.
+  const marks = { strokes, points, mask: maskNumber(mask) }
+  const settledMarks = useRef(marks)
+  if (!masking) settledMarks.current = marks
+  const history = useHistory(settledMarks.current, (next) => {
+    setStrokes(next.strokes)
+    setPoints(next.points)
+    setMask(next.mask === null ? null : masks.current[next.mask])
+    setShown(null)
+  }, { of: source })
   const clear = () => {
     setStrokes([])
     setPoints([])
@@ -329,10 +325,14 @@ export function RepaintStation() {
   }
 
   // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept(t('Repaint has unsaved strokes'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
+  useUnkept(t('Inpaint has unsaved strokes'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo && !running,
+    canRedo: history.canRedo && !running,
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
@@ -349,9 +349,6 @@ export function RepaintStation() {
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
         event.preventDefault()
         void run()
-      } else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ' && !typing(event.target)) {
-        event.preventDefault()
-        undo()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -381,7 +378,7 @@ export function RepaintStation() {
     if (dropper) {
       // The colour under the click, from the picture shown (a variant when one is on show).
       setDropper(false)
-      void colourAt(api.imageUrl(onShow, 'full'), point[0], point[1]).then((found) => found && choose(found))
+      void colourAt(api.imageUrl(shown && !compare.held ? shown : source!, 'full'), point[0], point[1]).then((found) => found && choose(found))
       return
     }
     if (shown || running) return
@@ -402,30 +399,23 @@ export function RepaintStation() {
     drawing.current = false
   }
 
-  // `\` held shows the picture, as the button under it does.
-  useHoldKey(setOriginal, !!shown)
+  const compare = useCompare(!!shown)
+  const view = useCanvasView(size, { columns: compare.columns, grab: !!shown && !dropper })
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
-  const onShow = shown && !original ? shown : source
-  const scale = size ? fitScale(box.width, box.height, size.width, size.height) : 0
-  // The places of the variants still to come, while the job runs.
-  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div ref={room} className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          {size && <SizeChip width={size.width} height={size.height} scale={scale} className="absolute bottom-3 right-3 z-10" />}
-          {size ? (
+      <CanvasFrame view={view} size={size} compare={compare} className={shown && !dropper ? 'cursor-grab' : undefined}
+        strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} hint={t('The picture with the painted spot')} />}>
+        {size ? (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')}>
             <svg
               ref={svg}
               viewBox={`0 0 ${size.width} ${size.height}`}
               preserveAspectRatio="xMidYMid meet"
-              // Fitted to the room, a small picture up to four times its size.
-              className={scale ? 'shrink-0' : 'h-full w-full'}
-              width={scale ? size.width * scale : undefined}
-              height={scale ? size.height * scale : undefined}
+              className="absolute inset-0 h-full w-full"
               style={{ cursor: dropper || hand === 'click' ? 'crosshair' : shown || running ? 'default' : 'none', touchAction: 'none' }}
               onContextMenu={(event) => hand === 'click' && event.preventDefault()}
               onPointerDown={onDown}
@@ -434,10 +424,9 @@ export function RepaintStation() {
               onPointerCancel={onUp}
               onPointerLeave={() => setPointer(null)}
             >
-              <image href={api.imageUrl(onShow, 'full')} width={size.width} height={size.height} style={{ imageRendering: crisp(scale) }} />
               {/* The strokes are shown over the picture they were painted on, not over a variant:
                   a spot stroke as the translucent orange mark, a colour stroke in its colour, solid. */}
-              {(!shown || original) &&
+              {!shown &&
                 strokes.map((stroke, index) => {
                   const paint = stroke.colour ?? 'hsl(var(--primary))'
                   const opacity = stroke.colour ? 1 : 0.5
@@ -457,7 +446,7 @@ export function RepaintStation() {
                   )
                 })}
               {/* The mask made by clicks or by the detectors, as the spot's orange; the points clicked. */}
-              {mask && (!shown || original) && (
+              {mask && !shown && (
                 <g pointerEvents="none">
                   <defs>
                     <mask id="repaint-found">
@@ -467,7 +456,7 @@ export function RepaintStation() {
                   <rect width={size.width} height={size.height} fill="hsl(var(--primary))" fillOpacity={0.5} mask="url(#repaint-found)" />
                 </g>
               )}
-              {(!shown || original) &&
+              {!shown &&
                 points.map((point, index) => (
                   <circle
                     key={`point-${index}`}
@@ -513,50 +502,11 @@ export function RepaintStation() {
                 </g>
               )}
             </svg>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
-          )}
-        </div>
-        {/* The strip stands from the press of Repaint on, with a dashed place for every variant
-            still to come: the picture above is fitted anew once, and stays when they arrive. */}
-        {asked > 0 && (
-          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button
-              type="button"
-              onClick={() => setShown(null)}
-              className={cn(THUMB, shown === null && 'ring-2 ring-foreground')}
-              title={t('The picture with the painted spot')}
-            >
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>{t('Picture')}</span>
-            </button>
-            {variants.map((id, index) => (
-              <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                <span className={LABEL}>{index + 1}</span>
-              </button>
-            ))}
-            {Array.from({ length: coming }, (_, place) => (
-              <div
-                key={`coming-${place}`}
-                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
-              >
-                {variants.length + place + 1}
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={!shown}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setOriginal(true)}
-              onPointerUp={() => setOriginal(false)}
-              onPointerLeave={() => setOriginal(false)}
-              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
-            >
-              {t('Hold to see original')}</button>
-          </div>
+          </Compared>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
         <ToggleGroup
           value={mode}
@@ -566,7 +516,7 @@ export function RepaintStation() {
           }}
           className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
           items={[
-            { value: 'repaint', label: t('Repaint it') },
+            { value: 'repaint', label: t('Redraw it') },
             { value: 'take', label: t('Remove it') },
             ...(faceLimits?.can ? [{ value: 'face' as const, label: t('Another face') }] : []),
           ]}
@@ -798,8 +748,8 @@ export function RepaintStation() {
         <div className="flex shrink-0 gap-2">
           <button
             type="button"
-            disabled={(hand === 'click' ? !points.length : !strokes.length) || running}
-            onClick={undo}
+            disabled={!history.canUndo || running}
+            onClick={history.undo}
             title="Ctrl+Z"
             className={cn(QUIET, 'flex-1')}
           >
@@ -830,7 +780,7 @@ export function RepaintStation() {
               disabled={!ready}
               title="Ctrl+Enter"
             >
-              {take ? t('Remove it') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
+              {take ? t('Remove it') : faceMode ? t('Put the face on') : t('Inpaint')} · {t('{0} {0|variant|variants}', runs)}
             </Button>
           </div>
           <p className="text-2xs leading-snug text-muted-foreground">

@@ -616,7 +616,7 @@ export function VideoStation() {
               <div className="flex items-center gap-2">
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
                   {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
-                    : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Warp, a tool of Fix')
+                    : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Puppet warp, a tool of Fix')
                     : sheet.pictures[0]?.params.portrait ? t('Made from a still by Face, a tool of Fix')
                     : sheet.pictures[0]?.params.edit ? t('Made in the video editor') : sheet.pictures[0]?.params.prompt}</p>
                 {stretchesOf(sheet.pictures).length > 0 && (
