@@ -71,8 +71,8 @@ test('remark 18k: the tile being made says the picture, the step and the share; 
   await page.route('**/nyxdiffusion/jobs', async (route) => {
     const answer = await route.fetch()
     const body = await answer.json()
-    const last = body.jobs.at(-1)
-    if (held && last?.kind === 'sheet') Object.assign(last, { state: 'running', done: 1, total: 2, progress: share, ...(counted && share ? { step: 13, steps: 25 } : {}) })
+    const last = body.jobs.filter((job: { kind: string }) => job.kind === 'sheet').at(-1)
+    if (held && last) Object.assign(last, { state: 'running', done: 1, total: 2, progress: share, ...(counted && share ? { step: 13, steps: 25 } : {}) })
     await route.fulfill({ response: answer, json: body })
   })
   await open(page)
@@ -97,4 +97,30 @@ test('remark 18k: the tile being made says the picture, the step and the share; 
   held = false
   await settled(request)
   await expect(main).toHaveText(/^Generate \d+$/)
+})
+
+test('marks made fast one after the other: a late answer to an earlier one does not undo the last', async ({ page, request }) => {
+  await makeSheet(request, 'marked fast', 1)
+  await open(page)
+  await results(page)
+  // The first answer is slow, the ones after it are not.
+  const sent: boolean[] = []
+  await page.route('**/nyxdiffusion/mark', async (route) => {
+    sent.push(route.request().postDataJSON().picked)
+    if (sent.length === 1) await new Promise((done) => setTimeout(done, 700))
+    await route.continue()
+  })
+  const tile = batch(page, 0).locator('[data-tile]')
+  await tile.click()
+  await expect(tile).toHaveAttribute('aria-pressed', 'true')
+  await tile.click()
+  await tile.click()
+  await tile.click()
+  await expect(tile).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => sent).toEqual([true, false, true, false])
+  await page.waitForLoadState('networkidle')
+  await expect(tile).toHaveAttribute('aria-pressed', 'false')
+  await page.reload()
+  await results(page)
+  await expect(tile).toHaveAttribute('aria-pressed', 'false')
 })
