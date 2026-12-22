@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttribut
 
 import { api } from '@/api'
 import { triggersOf } from '@/lib/loras'
+import { packName } from '@/lib/packName'
 import { LEAST, matching, pieceAt, putIn, spliced, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
 import { cn } from '@/lib/utils'
 import { isSentences } from '@/lib/words'
@@ -85,7 +86,7 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
           .slice(0, CARDS)
           .map((card) => ({
             text: card.title || card.name, // The same name can be in several packs: the pack tells them apart.
-            note: t('style · {0} · {1}', card.category, card.source.replace(/^styles_/i, '').replace(/\.csv$/i, '')),
+            note: t('style · {0} · {1}', card.category, packName(card.source)),
             kind: 'card',
             card: { source: card.source, name: card.name },
           }))

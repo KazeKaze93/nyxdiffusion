@@ -10,6 +10,7 @@ import { DateRangeChip, dayKey, FilterChip } from '@/components/ui/filter'
 import { modelFile } from '@/lib/captions'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
+import { packName } from '@/lib/packName'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { LibraryQuery, Stats, Tally } from '@/types'
@@ -245,7 +246,7 @@ export function StatsView() {
                     key={`${card.source}\n${card.name}`}
                     label={card.title}
                     name={<CardName card={markOf(card)}>{card.title}</CardName>}
-                    hint={`${card.category}${card.category ? ' · ' : ''}${card.source.replace(/\.csv$/i, '').replace(/^styles[_-]?/i, '')}`}
+                    hint={`${card.category}${card.category ? ' · ' : ''}${packName(card.source)}`}
                     tally={card}
                     rate={rate}
                     onOpen={() => open({ card: { source: card.source, name: card.name } })}

@@ -201,7 +201,7 @@ export const embeddingWord = (entry: ModelEntry) => `embedding:${entry.file.repl
 
 // ------------------------------------------------------------------ bases and lines
 
-/** The lines a LoRA or a checkpoint can be made for (model_index.LINES). */
+/** The lines told by a file's name or header (model_index.LINES); a user may name others (FamilyChoice). */
 export const LINES = ['NoobAI', 'Illustrious', 'Pony', 'Animagine']
 /** NoobAI is built on Illustrious: their LoRAs work with each other's checkpoints. */
 const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line)

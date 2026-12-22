@@ -3,7 +3,8 @@ import { useRef, useState } from 'react'
 import { useHintTarget, useInHintScope } from '@/components/Hint'
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
-import { entryOfCheckpoint, finishingSentence, LINES, ownSettingsLine, shortName } from '@/lib/loras'
+import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
+import { entryOfCheckpoint, finishingSentence, ownSettingsLine, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { goOnBlock, mixBlock, modelOf, useStore } from '@/store'
 import type { CheckpointDefaults, SheetRequest } from '@/types'
@@ -71,6 +72,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
   const request = useStore((state) => state.request)
   const finish = useStore((state) => state.finish)
   const fileLine = useStore((state) => entryOfCheckpoint(model, state.models.checkpoints ?? [])?.line ?? '')
+  const base = useStore((state) => (state.options?.modelDefaults?.[model]?.family ? 'other' : entryOfCheckpoint(model, state.models.checkpoints ?? [])?.base))
   const lineEntry = useStore((state) => state.options?.descriptions?.fields.checkpoint_line)
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
@@ -128,17 +130,12 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               </span>
             </label>
           ))}
-          <label className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
-            <span className="shrink-0">{t('Family')}</span>
-            <Select
-              small
-              label={t('Model family of {0}', name)}
-              className="flex-1 text-foreground"
-              value={line}
-              onValueChange={setLine}
-              items={[{ value: '', label: fileLine ? t('From its files: {0}', fileLine) : t('Not set') }, ...LINES.map((entry) => ({ value: entry, label: entry }))]}
-            />
-          </label>
+          {hasFamily(base) && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
+              <span className="shrink-0">{t('Family')}</span>
+              <FamilyChoice name={name} value={line} fileLine={fileLine} onChange={setLine} />
+            </div>
+          )}
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"

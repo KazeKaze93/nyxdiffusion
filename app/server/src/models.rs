@@ -641,7 +641,8 @@ const MOST_TRIGGERS: usize = 50;
 const MOST_TRIGGER: usize = 200;
 const MOST_NOTE: usize = 2000;
 const MOST_NAME: usize = 80;
-const LINE_NAMES: [&str; 4] = ["NoobAI", "Illustrious", "Pony", "Animagine"];
+/// A family of checkpoints is any name: the user may write one of their own.
+const MOST_LINE: usize = 40;
 
 /// `model_notes._number`: a number that is no bool and no NaN, or None.
 fn usable(value: Option<&Value>) -> Option<f64> {
@@ -679,7 +680,8 @@ fn clean_defaults(given: Option<&Value>) -> Map<String, Value> {
         }
     }
     if let Some(Value::String(line)) = given.get("line") {
-        if LINE_NAMES.contains(&line.as_str()) {
+        let line = cut(py::strip(line), MOST_LINE);
+        if !line.is_empty() {
             made.insert("line".into(), json!(line));
         }
     }

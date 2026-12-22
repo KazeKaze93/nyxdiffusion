@@ -60,7 +60,7 @@ test('a tool of Fix from an add-on: trusted, in the palette, run on a spot, kept
   await expect(current(page)).toHaveText('Fix')
   await expect(palette(page)).toContainText('From add-ons')
   await palette(page).getByRole('button', { name: 'Ink wash', exact: true }).click()
-  await expect(page.locator('header')).toContainText('Greys a spot, then lets the model draw it.')
+  await expect(page.locator('header').getByTitle('Greys a spot, then lets the model draw it.')).toHaveText('Ink wash')
   await expect(panel(page)).toContainText('Greys a spot, then lets the model draw it. From the add-on “Ink kit”.')
 
   // Nothing painted yet: it cannot run.

@@ -77,7 +77,7 @@ test('remark 4: the regions chevron opens and closes the editor, and says which'
 test('remark 5: a card unstarred under Favourites leaves at once, the count follows, Undo puts it back', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await nav(page).getByRole('button', { name: /^All categories \d+$/ }).click()
   for (const name of ['Dragon', 'Griffin']) {
     const tile = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name, exact: true }) })
     await tile.hover()
@@ -122,7 +122,7 @@ test('remark 8: the favourites menu says what it makes, and is off with no favou
   await expect(item).toContainText('No favourite styles yet: star a style first.')
   await page.keyboard.press('Escape')
 
-  await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await nav(page).getByRole('button', { name: /^All categories \d+$/ }).click()
   const tile = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name: 'Dragon', exact: true }) })
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()

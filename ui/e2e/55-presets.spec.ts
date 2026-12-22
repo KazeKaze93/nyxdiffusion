@@ -21,7 +21,7 @@ test('a preset: saved from the chosen cards, put back in one click, Undo, rename
   await expect(page.getByRole('button', { name: 'Save the chosen styles as a preset…' })).toBeDisabled()
 
   // Two cards chosen, saved as a preset with a note.
-  await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await nav(page).getByRole('button', { name: /^All categories \d+$/ }).click()
   await page.getByRole('button', { name: 'Dragon', exact: true }).click()
   await page.getByRole('button', { name: 'Griffin', exact: true }).click()
   await expect(inRequest(page, 'Dragon')).toBeVisible()
@@ -54,7 +54,7 @@ test('a preset: saved from the chosen cards, put back in one click, Undo, rename
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(none(page)).toBeVisible()
   // A card already in the request is not put in twice.
-  await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await nav(page).getByRole('button', { name: /^All categories \d+$/ }).click()
   await page.getByRole('button', { name: 'Dragon', exact: true }).click()
   await nav(page).getByRole('button', { name: /^Presets 1$/ }).click()
   await preset(page, 'Beasts').getByRole('button', { name: 'Use it' }).click()

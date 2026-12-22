@@ -27,7 +27,8 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
 
   await goTo(page, 'Generate')
   await expect(page.locator('header h1')).toHaveText('Generate')
-  await expect(page.locator('header')).toContainText('Prompt, styles and settings; the results beside them')
+  // What the station is for is the tooltip of its name; the line beside it says where one is (remark 2d).
+  await expect(page.locator('header h1')).toHaveAttribute('title', 'Prompt, styles and settings; the results beside them')
   // A place of what is kept, pressed again, leads back to Pick.
   await goTo(page, 'Library')
   await rail(page).getByRole('button', { name: 'Library', exact: true }).click()
@@ -156,7 +157,7 @@ test('one of each control: no list or slider of the browser anywhere, one disabl
 test('Compose: a card without a picture is a neutral tile with its words; chosen, a blue edge and its number', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All categories \d+$/ }).click()
   // Categories are not in capitals, with a round dot.
   const heading = page.locator('main h3').filter({ hasText: /^Creature/ })
   await expect(heading).toBeVisible()

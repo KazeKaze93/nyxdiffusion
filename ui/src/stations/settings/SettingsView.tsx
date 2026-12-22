@@ -13,6 +13,7 @@ import { DISABLED } from '@/components/Shell'
 import { FIXED, LAYOUTS, REQUEST_PRESETS, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, layoutOf, moved, movedTo, pinned, requestPreset, usual, withColumns, type Arranged, type Group, type LayoutName, type PlaceName, type RequestPreset, type StationId, type ToolId } from '@/lib/layout'
 import { LAYOUT_WORDS, takeLayout } from '@/lib/takeLayout'
 import { cn } from '@/lib/utils'
+import { useSayPlace } from '@/lib/headerPlace'
 import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
 import { DeveloperSection } from './DeveloperSection'
@@ -501,6 +502,7 @@ export function SettingsView() {
     ]],
   ]
   const sections = groups.flatMap(([, list]) => list)
+  useSayPlace(sections.find(([id]) => id === section)?.[1] ?? '')
 
   // Every setting by its name and its line, found by any word of either; its section's name counts.
   const asked = words.trim().toLowerCase()

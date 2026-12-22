@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, notice, open, zipOf } from './helpers'
+import { choose, goTo, notice, open, zipOf } from './helpers'
 
 // Add-ons (handoff: REPORT_40 §6): a .zip of data is shown before it is added, its pack is on
 // Compose while it is on and gone when it is off, and one with a script in it is refused.
@@ -32,13 +32,17 @@ test('an add-on: shown first, added, on Compose while on, gone when off and dele
   await expect(card.getByRole('switch')).toHaveAttribute('data-state', 'checked')
 
   await goTo(page, 'Generate')
-  await expect(packs(page).getByRole('button', { name: /^quiet-places\/quiet \d+$/ })).toBeVisible()
+  // Its pack is one of the packs to choose, called by its file.
+  const pack = packs(page).getByRole('combobox', { name: 'Style pack' })
+  await choose(page, pack, /^Quiet/)
+  await expect(pack).toHaveText('Quiet')
 
   await goTo(page, 'Add-ons')
   await card.getByRole('switch').click()
   await expect(card.getByRole('switch')).toHaveAttribute('data-state', 'unchecked')
   await goTo(page, 'Generate')
-  await expect(packs(page).getByRole('button', { name: /^quiet-places\// })).toHaveCount(0)
+  // The pack went with its add-on: all packs again.
+  await expect(pack).toHaveText('All packs')
 
   await goTo(page, 'Add-ons')
   await expect(page.getByText('1 installed, 0 on')).toBeVisible()

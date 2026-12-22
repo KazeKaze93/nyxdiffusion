@@ -106,7 +106,7 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await expect(board).toHaveAttribute('title', 'Copies a picked picture. (from the add-on “Board kit”)')
   await board.click()
   await expect(current(page)).toHaveText('Board')
-  await expect(page.locator('header')).toContainText('Copies a picked picture.')
+  await expect(page.locator('header h1')).toHaveAttribute('title', 'Copies a picked picture.')
   await expect(page.locator('header')).toContainText('Board kit')
   await expect(page.locator('iframe[title="Board"]')).toHaveAttribute('sandbox', 'allow-scripts')
 
