@@ -85,7 +85,19 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   const finishing = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video/finish'))
   await player.getByRole('button', { name: 'Make in full', exact: true }).click()
   expect((await finishing).ok()).toBe(true)
+  // Opened before the page has heard of the full version: it comes into the open window.
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/nyxdiffusion/videos', async (route) => {
+    await held
+    await route.continue()
+  })
   await settled(request)
+  await page.locator(`[data-film="${carried.id}"]`).click()
+  await expect(player.getByRole('button', { name: 'Carry on from its end' })).toBeVisible()
+  release()
+  await expect(player.getByRole('button', { name: 'Full steps', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await player.getByRole('button', { name: 'Close' }).click()
   const { sheets: later } = await (await request.get('/nyxdiffusion/videos')).json()
   const finished = later.find((one: { id: string }) => one.id === second).pictures[0].finished
   expect(finished).toBeTruthy()

@@ -117,7 +117,7 @@ test('remark 8: the favourites menu says what it makes, and is off with no favou
   await expect(favourites).toHaveText(/0$/)
   await favourites.hover()
   await nav(page).getByRole('button', { name: 'More for Favourites' }).click()
-  const item = page.getByRole('menuitem', { name: /^Make preview pictures…/ })
+  const item = page.getByRole('menuitem', { name: /^Make previews…/ })
   await expect(item).toBeDisabled()
   await expect(item).toContainText('No favourite styles yet: star a style first.')
   await page.keyboard.press('Escape')
@@ -137,12 +137,12 @@ test('remark 8: the favourites menu says what it makes, and is off with no favou
   await tile.getByRole('button', { name: 'Remove from favourites' }).click()
 })
 
-test('remarks 6, 3, 3a: no second way to LoRAs; one column of counts; Models is a heading', async ({ page }) => {
+test('remarks 6, 3, 3a: LoRAs in one line, its + leads to their shelf; one column of counts; Models is a heading', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const loras = page.getByRole('region', { name: 'LoRAs' })
   await expect(loras.getByRole('button', { name: 'Browse' })).toHaveCount(0)
-  await expect(loras).toContainText('Pick them under LoRAs in the list on the left.')
+  await expect(loras).toHaveText('LoRAs0')
 
   await expect(nav(page).getByRole('heading', { name: 'Models' })).toBeVisible()
   // Every count of the list ends at the same x.

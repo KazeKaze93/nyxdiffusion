@@ -21,14 +21,14 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   }
   await open(page)
   await goTo(page, 'Generate')
-  await expect(panel(page)).toContainText('ControlNet 0 of 4')
+  await expect(panel(page)).toContainText('ControlNet0/4')
 
   // Add a guide: the reference cards open under a heading; a click makes the guide, not a reference.
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
   await expect(page.getByRole('heading', { name: 'Pick the picture for ControlNet 1' })).toBeVisible()
   await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
   await expect(page.getByText('ControlNet 1 of 1')).toBeVisible()
-  await expect(panel(page)).toContainText('ControlNet 1 of 4')
+  await expect(panel(page)).toContainText('ControlNet1/4')
   // Remark 4: the guide's chevron closes the open guide and opens it again.
   await panel(page).getByRole('button', { name: 'Close ControlNet 1' }).click()
   await expect(page.getByText('ControlNet 1 of 1')).toHaveCount(0)
@@ -79,7 +79,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   // Esc goes back to the cards; the request keeps the guide.
   await page.keyboard.press('Escape')
   await expect(page.getByText('ControlNet 1 of 1')).toHaveCount(0)
-  await expect(panel(page)).toContainText('ControlNet 1 of 4')
+  await expect(panel(page)).toContainText('ControlNet1/4')
 
   // The sheet carries the guide as it is on the screen.
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse')
@@ -99,12 +99,12 @@ test('Clear takes the guides out and Undo brings them back; four is the most', a
     await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
     await page.getByRole('button', { name: 'Back to the styles' }).click()
   }
-  await expect(panel(page)).toContainText('ControlNet 4 of 4')
+  await expect(panel(page)).toContainText('ControlNet4/4')
   await expect(panel(page).getByRole('button', { name: 'Add a ControlNet' })).toBeDisabled()
   await page.getByRole('button', { name: 'Clear the prompt' }).click()
-  await expect(panel(page)).toContainText('ControlNet 0 of 4')
+  await expect(panel(page)).toContainText('ControlNet0/4')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(panel(page)).toContainText('ControlNet 4 of 4')
+  await expect(panel(page)).toContainText('ControlNet4/4')
 })
 
 test('Repaint: two brushes, a colour from the picker, undo in order, and what is sent', async ({ page, request }) => {

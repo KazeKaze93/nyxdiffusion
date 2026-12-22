@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, notice, onResults, open, results, settled, sheets, station } from './helpers'
+import { current, goTo, notice, onResults, open, results, settled, sheets, station, unfold } from './helpers'
 
 // The smoke checklist (docs: "NyxDiffusion — смоук и e2e", section 3), from an empty library:
 // one path through every station, as a person new to NyxDiffusion would take it.
@@ -20,8 +20,10 @@ test('a request is put together from cards, cleared and brought back', async ({ 
   for (const name of ['Knight', 'Dragon', 'Meadow']) await page.locator('main').getByRole('button', { name, exact: true }).click()
   await expect(panel.locator('ul button')).toHaveText([/^1\s*Knight/, /^2\s*Dragon/, /^3\s*Meadow/])
   await panel.getByLabel('Prompt', { exact: true }).fill('on a hill, wind')
+  await unfold(page, 'Negative prompt')
+  await unfold(page, 'Full prompt')
   await panel.getByLabel('Negative prompt', { exact: true }).fill('blurry')
-  await expect(panel.getByText('Full prompt').locator('..')).toContainText('knight')
+  await expect(panel.getByText('Full prompt').locator('../..')).toContainText('knight')
 
   await page.getByRole('button', { name: 'Clear the prompt' }).click()
   await expect(panel.locator('ul button')).toHaveCount(0)
@@ -39,6 +41,7 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   await open(page)
   // Each test opens the page anew, and the page starts with an empty request.
   await page.locator('aside').getByLabel('Prompt', { exact: true }).fill('a knight on a hill')
+  await unfold(page, 'Negative prompt')
   await page.locator('aside').getByLabel('Negative prompt', { exact: true }).fill('blurry')
   await page.locator('aside input[type=number]').fill('4')
   await page.getByRole('button', { name: /^Generate 4$/ }).click()
@@ -113,6 +116,7 @@ test('a reload keeps the sheets and the tray, and starts the request empty', asy
   await goTo(page, 'Generate')
   await expect(page.locator('aside ul button')).toHaveCount(0)
   await expect(page.locator('aside').getByLabel('Prompt', { exact: true })).toHaveValue('')
+  await unfold(page, 'Negative prompt')
   await expect(page.locator('aside').getByLabel('Negative prompt', { exact: true })).toHaveValue('blurry')
   await expect(station(page, 'Generate')).toBeVisible()
 })

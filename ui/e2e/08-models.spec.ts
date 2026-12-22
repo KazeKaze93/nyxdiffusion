@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { choose, goTo, notice, open, settled } from './helpers'
+import { choose, goTo, notice, open, settled, unfold } from './helpers'
 
 // Handoff 15b: the models shelf, LoRA chips, the model part of the form and the LoRA axis. The
 // fake host is given a folder of header-only models by serve.mjs: checkpoints fake-a and fake-b
@@ -112,6 +112,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await page.getByRole('button', { name: 'Use it' }).click()
   await expect(tile(page, 'detail_slider')).toContainText('in use')
   await expect(panel(page)).toContainText('LoRAs1')
+  await unfold(page, 'Full prompt')
   await expect(preview(page)).toHaveText('<lora:detail_slider:0.6>, detailed')
 
   // The popover: 0.6 → 0.8 by keys, a second trigger word ticked.

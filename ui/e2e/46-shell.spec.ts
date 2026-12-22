@@ -269,29 +269,29 @@ test('Compose: a card without a picture offers to make it; one pack shown offers
   const tile = page.locator('[data-cell]').filter({ hasText: 'no picture yet' }).first()
   await expect(tile).toBeVisible()
   const title = (await tile.locator('button[aria-pressed]').first().getAttribute('aria-label'))!
-  const make = tile.getByRole('button', { name: 'Make its picture' })
+  const make = tile.getByRole('button', { name: 'Make its preview' })
   // Hidden until the pointer is on the tile; a click does not choose the card.
   await expect(make).toHaveCSS('opacity', '0')
   await tile.hover()
   await expect(make).toHaveCSS('opacity', '1')
   await make.click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('heading', { name: `Make pictures for ${title}` })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: `Make previews for ${title}` })).toBeVisible()
   await expect(tile.locator('button[aria-pressed]').first()).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   // A card with a picture has no such button.
   const pictured = page.locator('[data-cell]').filter({ has: page.locator('img') }).first()
-  if (await pictured.count()) await expect(pictured.getByRole('button', { name: 'Make its picture' })).toHaveCount(0)
+  if (await pictured.count()) await expect(pictured.getByRole('button', { name: 'Make its preview' })).toHaveCount(0)
 
   // All packs: no pack-wide button; one pack: the button, opening the dialog for that pack.
-  const packWide = page.getByRole('button', { name: 'Make pictures for this pack…' })
+  const packWide = page.getByRole('button', { name: 'Make previews for the pack…' })
   await expect(packWide).toHaveCount(0)
   await page.getByRole('button', { name: /^adventure\b/ }).first().click()
   await expect(packWide).toBeVisible()
   await packWide.click()
-  await expect(dialog.getByRole('heading', { name: /^Make pictures for .*adventure/ })).toBeVisible()
-  await dialog.getByRole('button', { name: /^Make \d+ pictures?$/ }).click()
+  await expect(dialog.getByRole('heading', { name: /^Make previews for .*adventure/ })).toBeVisible()
+  await dialog.getByRole('button', { name: /^Make \d+ previews?$/ }).click()
   // While the run goes, a card to come says so at its foot, under its name, not over it.
   const waiting = page.locator('[data-cell] [data-waiting]').first()
   await expect(waiting).toBeVisible()

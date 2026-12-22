@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Dialog, Popover } from 'radix-ui'
-import { EyeOff, Loader2 } from 'lucide-react'
+import { EyeOff, ImagePlus, Loader2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -175,7 +175,7 @@ export function CardMenu({
                   shows && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
                 )}
                 <button type="button" role="menuitem" className={ITEM} onClick={() => void make()}>
-                  <span className="flex-1">{card.made ? t('Make a new one') : t('Make its picture')}</span>
+                  <span className="flex-1">{card.made ? t('Make a new one') : t('Make its preview')}</span>
                   {time && <span className="text-xs text-muted-foreground">{time}</span>}
                 </button>
                 {!!count && (
@@ -382,7 +382,7 @@ const requestModel = (): CardPictureModel => {
 const NUMBER =
   'h-8 w-[64px] rounded-md border border-input bg-background px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
-/** `Make pictures for <category | pack | your favourites | “words”>`: which cards, the base
+/** `Make previews for <category | pack | your favourites | “words”>`: which cards, the base
  * words, the model kept for card pictures, the cost, then the run. */
 export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () => void }) {
   const options = useStore((state) => state.options)
@@ -464,7 +464,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[500px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Make pictures for')}{' '}{ask ? titleOf(ask) : ''}</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Make previews for')}{' '}{ask ? titleOf(ask) : ''}</Dialog.Title>
           {!cards || !settings || !model ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" aria-hidden /> {' '}{t('Reading the styles…')}</p>
@@ -567,7 +567,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 <Button variant="ghost" size="sm" onClick={onClose}>
                   {t('Cancel')}</Button>
                 <Button size="sm" className={DISABLED} disabled={!n || !base.trim() || gone || !checkpoint || (long && !sure)} onClick={make}>
-                  {t('Make {0} {1|picture|pictures}', counted(n), n)}
+                  {t('Make {0} {1|preview|previews}', counted(n), n)}
                 </Button>
               </div>
             </>
@@ -578,16 +578,17 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
   )
 }
 
-/** `Make pictures · <n> without` on a category heading; with `label`, that (the search row's chip). */
+/** `Make the missing previews (n)` on a category heading; with `label`, that (the search row's chip). */
 export function MakeChip({ without, making, onClick, label }: { without: number; making: boolean; onClick: () => void; label?: string }) {
   return (
     <button
       type="button"
       disabled={making}
       onClick={onClick}
-      className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+      className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-xs tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
     >
-      {making ? t('Making…') : label ?? (without > 0 ? t('Make pictures · {0} without', counted(without)) : t('Make pictures'))}
+      <ImagePlus className="size-3.5" aria-hidden />
+      {making ? t('Making…') : label ?? (without > 0 ? t('Make the missing previews ({0})', counted(without)) : t('Make previews…'))}
     </button>
   )
 }
