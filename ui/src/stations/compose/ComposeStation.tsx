@@ -6,7 +6,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { ClearButton, FIELD, HiddenInUse, Labeled, RequestForm, ResultsBar, Sheets } from '@/components/Sheet'
-import { counted, DISABLED, jobLine } from '@/components/Shell'
+import { active, counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
@@ -706,6 +706,8 @@ const groupsOf = (cards: Card[]): Found['groups'] => {
 /** The Compose station: the request put together from cards, with the text as the other way in. */
 export function ComposeStation() {
   const request = useStore((state) => state.request)
+  // Something is made or waits already: another batch joins the queue.
+  const busy = useStore((state) => active(state.jobs).length > 0)
   const loaded = useStore((state) => state.options?.model ?? '')
   const { setRequest, toggleCard, makeSheet } = useStore.getState()
   const [packs, setPacks] = useState<Pack[] | null>(null)
@@ -1626,7 +1628,7 @@ export function ComposeStation() {
               onClick={() => void makeSheet()}
               title={t('Ctrl+Enter in the prompt')}
             >
-              {t('Generate {0}', request.count)}
+              {busy ? t('Add {0} to the queue', request.count) : t('Generate {0}', request.count)}
             </Button>
           </div>
           {blocked && <p className="text-xs leading-snug text-muted-foreground">{blocked}</p>}

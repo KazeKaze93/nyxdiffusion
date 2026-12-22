@@ -318,7 +318,8 @@ name`. */
   keepOwnSettings: (model: string, defaults: ModelNote['defaults'] | null, notice: string) => Promise<boolean>
 }
 
-export type TileSize = 'S' | 'M' | 'L'
+/** Auto: the newest batch as large as its pictures allow, the older ones small. */
+export type TileSize = 'Auto' | 'S' | 'M' | 'L'
 
 /** The tools of the Fix station. */
 export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face' | `addon:${string}`
@@ -382,9 +383,9 @@ const TILE_KEY = 'nyxdiffusion.tiles'
 const storedTiles = (): TileSize => {
   try {
     const value = window.localStorage.getItem(TILE_KEY)
-    return value === 'S' || value === 'L' ? value : 'M'
+    return value === 'S' || value === 'M' || value === 'L' ? value : 'Auto'
   } catch {
-    return 'M'
+    return 'Auto'
   }
 }
 
@@ -596,6 +597,8 @@ const readEarly = () => {
   }
 }
 
+/** The last mark sent of a picture, while it is not answered. */
+const marking = new Map<string, Promise<unknown>>()
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
@@ -1770,8 +1773,13 @@ ${one.name}`, one])) } }))
         return next
       }
       set({ sheets: get().sheets.map((sheet) => ({ ...sheet, pictures: sheet.pictures.map(apply) })) })
+      // One mark of a picture after the other, in the order they were made; the answer to one that
+      // was followed by another says what is no longer so (a double click marks and takes it back).
+      const asked = (marking.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => api.mark(id, changes))
+      marking.set(id, asked)
       try {
-        const { picture, cleared, sheets, tray } = await api.mark(id, changes)
+        const { picture, cleared, sheets, tray } = await asked
+        if (marking.get(id) !== asked) return
         // A picture of the oldest sheet that was deleted a moment ago: nothing to pick, and
         // nothing went wrong either. The sheet goes with the answer's sheets.
         if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
@@ -1789,6 +1797,8 @@ ${one.name}`, one])) } }))
       } catch (error) {
         fail(error)
         void loadLibrary().catch(() => undefined)
+      } finally {
+        if (marking.get(id) === asked) marking.delete(id)
       }
     },
 
