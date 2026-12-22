@@ -59,7 +59,7 @@ test('sizes of text: 12 px the least at every station, titles 18 and 16, body 14
   expect(await size('header h1')).toBe('18px')
   expect(await size('aside h2')).toBe('16px')
   expect(await size('#compose-prompt')).toBe('14px')
-  for (const name of ['Generate', 'Compare', 'Library', 'Recipes', 'Statistics', 'Civitai', 'Add-ons', 'Settings']) {
+  for (const name of ['Generate', 'X/Y/Z plot', 'Library', 'Recipes', 'Statistics', 'Civitai', 'Add-ons', 'Settings']) {
     if (!(await station(page, name).count())) continue
     await goTo(page, name)
     const small = (await page.evaluate(`[...document.querySelectorAll('body *')].filter((element) => {
@@ -76,7 +76,7 @@ test('sizes of text: 12 px the least at every station, titles 18 and 16, body 14
 test('tooltips: the page’s own in place of the system’s, with the key apart', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  const compare = station(page, 'Compare')
+  const compare = station(page, 'X/Y/Z plot')
   const words = (await compare.getAttribute('title'))!
   await compare.hover()
   await expect(tip(page)).toHaveText(words)

@@ -688,6 +688,23 @@ export interface Options {
   descriptions?: Descriptions
 }
 
+/** What one axis changed for a picture (axes.py `cells`, matrix["set"]). */
+export interface AxisChange {
+  text?: string
+  replace?: [string, string]
+  card?: CardRef
+  without?: CardRef
+  seed?: number
+  cfg?: number
+  steps?: number
+  sampler?: string
+  scheduler?: string
+  model?: string
+  lora?: [string, number]
+  blocks?: [string, string]
+  sampling?: { option: string; on: boolean; settings?: Record<string, number> } | null
+}
+
 /** Where a picture of a sheet with axes stands, and what the axes are called. */
 export interface Matrix {
   x: number
@@ -700,9 +717,16 @@ export interface Matrix {
   /** A card axis's cards, value by value (null: the value that adds nothing). Older sheets have none. */
   xcards?: (CardRef | null)[]
   ycards?: (CardRef | null)[]
+  /** The third axis: only on a plot that has one. */
+  z?: number
+  zname?: string
+  zs?: string[]
+  zcards?: (CardRef | null)[]
+  /** What each axis changed for this picture, in their order. Older sheets have none. */
+  set?: AxisChange[]
 }
 
-/** An axis as the form holds it. kind: 'none', 'text', 'cfg', 'steps', 'sampler', or
+/** An axis as the form holds it. kind: 'none', 'text', 'replace', 'cfg', 'steps', 'sampler'…, or
  * 'cards:CATEGORY' for the chosen cards of a category, one at a time. values: one on each line. */
 export interface AxisForm {
   kind: string
@@ -729,7 +753,7 @@ export interface Recipe {
   pictures?: string[]
   request: Partial<Omit<SheetRequest, 'cards'>> & { cards: Card[] }
   finish?: Partial<FinishHow>
-  axes?: { x?: AxisForm; y?: AxisForm }
+  axes?: { x?: AxisForm; y?: AxisForm; z?: AxisForm }
 }
 
 /** How often something was made and how often it was then picked or rejected. */

@@ -1329,6 +1329,66 @@ class AxesTest(Temp):
         self.assertEqual(seen, [(0, 0, "1girl, rain", 4.0, 7), (1, 0, "1girl", 4.0, 7), (2, 0, "1girl, snow", 4.0, 7),
                                 (0, 1, "1girl, rain", 7.5, 7), (1, 1, "1girl", 7.5, 7), (2, 1, "1girl, snow", 7.5, 7)])
 
+    def test_three_axes_give_a_plot_for_each_value_of_the_third(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        pictures = self.matrix(works, x={"kind": "steps", "values": "10\n20"}, y={"kind": "text", "values": "coat"},
+                               z={"kind": "text", "values": "-\nrain\nsnow"})
+        self.assertEqual(len(pictures), 6)
+        first = pictures[0]["params"]["matrix"]
+        self.assertEqual((first["zname"], first["zs"]), ("Text", [u"\u2014", "rain", "snow"]))
+        self.assertEqual([(p["params"]["matrix"]["z"], p["params"]["matrix"]["x"], p["params"]["prompt"]) for p in pictures],
+                         [(0, 0, "1girl, coat"), (0, 1, "1girl, coat"), (1, 0, "1girl, coat, rain"), (1, 1, "1girl, coat, rain"),
+                          (2, 0, "1girl, coat, snow"), (2, 1, "1girl, coat, snow")])
+        # What a place changes, for the page to put into the form.
+        self.assertEqual(pictures[3]["params"]["matrix"]["set"], [{"steps": 20}, {"text": "coat"}, {"text": "rain"}])
+        # A plot of two axes says nothing of a third; an empty axis between two is passed over.
+        pictures = self.matrix(works, x={"kind": "steps", "values": "10"}, y=None, z={"kind": "cfg", "values": "3\n4"})
+        self.assertNotIn("zs", pictures[0]["params"]["matrix"])
+        self.assertEqual(pictures[0]["params"]["matrix"]["ys"], ["3", "4"])
+
+    def test_prompt_s_r_scheduler_checkpoint_and_seed(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        # In the words of the styles and in the negative as well, as A1111 does.
+        picks = [{"source": "two.csv", "name": "SCENE_Park"}]
+        pictures = self.matrix(works, request={"prompt": "a cat at night", "negative": "night sky", "cards": picks},
+                               x={"kind": "replace", "values": "night\nnoon\nNight\nnoon"})
+        self.assertEqual([(p["params"]["prompt"], p["params"]["negative"], p["params"]["own"]["prompt"]) for p in pictures],
+                         [("a cat at night, night park", "night sky", "a cat at night"), ("a cat at noon, noon park", "noon sky", "a cat at noon"),
+                          ("a cat at Night, Night park", "Night sky", "a cat at Night")])
+        self.assertEqual(pictures[0]["params"]["matrix"]["xname"], "Prompt S/R")
+        names = works.host.schedulers()[:2]
+        pictures = self.matrix(works, x={"kind": "scheduler", "values": names + ["nope"]}, y={"kind": "model", "values": "fake-b\nfake-a\nfake-b"})
+        self.assertEqual([(p["params"]["scheduler"], p["params"]["model"]) for p in pictures],
+                         [(names[0], "fake-b"), (names[1], "fake-b"), (names[0], "fake-a"), (names[1], "fake-a")])
+        pictures = self.matrix(works, x={"kind": "seed", "values": "5\n-1\n5\n99999999999"})
+        seeds = [p["params"]["seed"] for p in pictures]
+        self.assertEqual((len(seeds), seeds[0], seeds[2]), (3, 5, 2 ** 32 - 1))
+        self.assertEqual(pictures[1]["params"]["matrix"]["xs"][1], str(seeds[1]))
+        self.assertGreaterEqual(seeds[1], 0)
+
+    def test_the_pictures_a_plot_lacks_are_made_into_it(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        whole = {"x": {"kind": "steps", "values": "10\n20"}, "z": {"kind": "cfg", "values": "3\n4"}, "y": {"kind": "text", "values": "a\nb"}}
+        request = {"prompt": "1girl", "seed": 7, "width": 256, "height": 320}
+        status, answer = works.answer_matrix(dict(whole, request=request, sheet="a" * 32, places=[[1, 0, 1], [0, 1, 0]]))
+        self.assertEqual((status, answer["sheet"], answer["seed"]), (200, "a" * 32, 7))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        status, answer = works.answer_matrix(dict(whole, request=request, sheet="a" * 32, places=[[0, 0, 0]]))
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        sheets = works.answer_library()[1]["sheets"]
+        self.assertEqual([sheet["id"] for sheet in sheets], ["a" * 32])
+        self.assertEqual(sorted((p["params"]["steps"], p["params"]["prompt"], p["params"]["cfg"]) for p in sheets[0]["pictures"]),
+                         [(10, "1girl, a", 3.0), (10, "1girl, b", 3.0), (20, "1girl, a", 4.0)])
+        for places in ([], [[9, 9, 9]], [["x"]], ["x"]):
+            self.assertEqual(works.answer_matrix(dict(whole, request=request, sheet="a" * 32, places=places))[0], 400, places)
+        # A name that is no sheet's: a plot of its own, whole.
+        status, answer = works.answer_matrix(dict(whole, request=request, sheet="../x", places=[[0, 0, 0]]))
+        self.assertEqual(status, 200)
+        self.assertNotEqual(answer["sheet"], "../x")
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(len(works.answer_library()[1]["sheets"][0]["pictures"]), 8)
+
     def test_the_cards_of_a_category_take_turns(self):
         works = Works(FakeHost(), self.folder, self.packs())
         picks = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "CLOTHES_Coat"},
@@ -1477,8 +1537,17 @@ class AxesTest(Temp):
         self.assertEqual(ask(x={"kind": "sampler", "values": ["No such"]}), 400)
         self.assertEqual(ask(x={"kind": "cards", "category": "SCENE"}), 400)  # no cards of it in the request
         self.assertEqual(ask(x={"kind": "steps", "values": [10, 20]}, y={"kind": "steps", "values": [30]}), 400)
-        many = [str(n) for n in range(10, 22)]
-        self.assertEqual(ask(x={"kind": "steps", "values": many}, y={"kind": "cfg", "values": ["2", "3", "4", "5"]}), 400)
+        # The first and the third axis are held against each other too.
+        self.assertEqual(ask(x={"kind": "steps", "values": [10, 20]}, y={"kind": "cfg", "values": [3]}, z={"kind": "steps", "values": [30]}), 400)
+        many = [str(n) for n in range(10, 61)]
+        self.assertEqual(ask(x={"kind": "steps", "values": many}, y={"kind": "cfg", "values": [str(n) for n in range(2, 23)]}), 400)
+        self.assertEqual(ask(x={"kind": "scheduler", "values": "No such"}), 400)
+        self.assertEqual(ask(x={"kind": "model", "values": "No such"}), 400)
+        self.assertEqual(ask(x={"kind": "seed", "values": "x"}), 400)
+        # Prompt S/R: one value replaces nothing, and what it looks for has to be there.
+        self.assertEqual(ask(x={"kind": "replace", "values": "cat"}), 400)
+        self.assertEqual(ask(x={"kind": "replace", "values": "bird\ndog"}), 400)
+        self.assertEqual(ask(x={"kind": "replace", "values": "cat\ndog"}, y={"kind": "replace", "values": "cat\nfox"}), 400)
         # One axis is enough, and it may be given as the second.
         self.assertEqual(ask(y={"kind": "sampler", "values": ["Euler", "Euler a", "Euler"]}), 200)
         # The checks of a plain sheet hold for every picture of it: a LoRA over the steps it
@@ -1527,6 +1596,10 @@ class RecipesTest(Temp):
         self.assertEqual(use["axes"]["x"], {"kind": "cfg", "values": "3\n7"})
         # A LoRA axis comes back with its LoRA.
         self.assertEqual(use["axes"]["y"], {"kind": "lora", "values": "0\n0.8", "lora": "example_style"})
+        # A sampling axis with its option and setting, on the third axis.
+        third = {"kind": "sampling", "values": "off\n2", "which": "one", "option": "pag", "setting": "scale"}
+        again = self.saved(works, axes={"x": {"kind": "cfg", "values": "3", "option": "pag"}, "z": dict(third, other="x")})
+        self.assertEqual(again["axes"], {"x": {"kind": "cfg", "values": "3"}, "z": third})
         # Using a recipe makes nothing and remembers nothing.
         self.assertEqual(works.answer_library()[1]["sheets"], [])
         self.assertEqual(works.settings()["prompt"], "")

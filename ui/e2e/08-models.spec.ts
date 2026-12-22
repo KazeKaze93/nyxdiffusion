@@ -233,22 +233,23 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await note(request, 'checkpoints', 'fake-b.safetensors', { defaults: null })
 })
 
-test('the LoRA axis: which LoRA, weights one per line, and the request it sends', async ({ page }) => {
+test('the LoRA axis: which LoRA, its weights, and the request it sends', async ({ page }) => {
   await compose(page)
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
-  await goTo(page, 'Compare')
-  await choose(page, page.getByLabel('Across', { exact: true }), 'LoRA weight')
-  await expect(page.getByRole('button', { name: 'Generate pictures', exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Generate pictures', exact: true })).toHaveAttribute('title', 'Choose which LoRA’s weight changes.')
+  await goTo(page, 'X/Y/Z plot')
+  await choose(page, page.getByRole('combobox', { name: 'X axis' }), 'LoRA weight')
+  await expect(page.locator('aside').getByRole('button', { name: 'Generate', exact: true })).toBeDisabled()
+  await expect(page.getByText('Choose which LoRA’s weight changes.')).toBeVisible()
   await page.getByLabel('Which LoRA').first().fill('detail_slider')
   await expect(page.getByText('Not in the prompt: it is added at the end, at each weight.')).toBeVisible()
-  await page.getByLabel('Across: weights, one per line').fill('0\n0.5\n1')
+  await page.getByLabel('X axis: add a value').fill('0, 0.5, 1')
+  await page.getByLabel('X axis: add a value').press('Enter')
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
-  await page.getByRole('button', { name: 'Generate 3' }).click()
+  await page.getByRole('button', { name: 'Generate 3 pictures' }).click()
   const body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'lora', lora: 'detail_slider', values: '0\n0.5\n1' })
   await settled(page.request)
-  // The sheet's heading names the LoRA, its bands the weights.
+  // The sheet's heading names the LoRA, its columns the weights.
   const sheet = page.locator('main')
   await expect(sheet.getByText('LoRA detail_slider', { exact: true }).first()).toBeVisible()
   for (const band of ['0', '0.5', '1']) await expect(sheet.getByText(band, { exact: true }).first()).toBeVisible()

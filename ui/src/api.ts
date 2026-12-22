@@ -146,8 +146,10 @@ export const api = {
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   /** early: shown at half of its steps, where the host can (options.early). */
   sheet: (request: SheetRequest, early = false, turbo = false) => post<{ job: Job; sheet: string }>('/sheet', { request, early, turbo }),
-  /** A sheet varied along one or two axes, every picture with the same seed. */
-  matrix: (request: SheetRequest, x: unknown, y: unknown) => post<{ job: Job; sheet: string }>('/matrix', { request, x, y }),
+  /** A sheet varied along one to three axes, every picture with the same seed; with `sheet` and
+   * `places` ([x, y, z] each), only those pictures, into that sheet. */
+  matrix: (asked: { request: SheetRequest; x: unknown; y: unknown; z: unknown; sheet?: string; places?: number[][] }) =>
+    post<{ job: Job; sheet: string; seed: number }>('/matrix', asked),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
     post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),
@@ -496,7 +498,7 @@ export const api = {
     post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/pose/save', { figures, width, height, name }),
   recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
   /** Keep the way of working the page has now as a recipe. */
-  saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm } | null }) =>
+  saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm; z: AxisForm } | null }) =>
     post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body),
   /** A recipe of how a picture was made. */
   recipeFrom: (id: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id }),

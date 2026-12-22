@@ -75,7 +75,7 @@ export function Badge({ index, size = 20 }: { index: number; size?: number }) {
     <span
       aria-hidden
       className="flex shrink-0 items-center justify-center rounded-full font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
-      style={{ width: size, height: size, background: regionColor(index), fontSize: size >= 20 ? 12 : 9 }}
+      style={{ width: size, height: size, background: regionColor(index), fontSize: 12 }}
     >
       {index + 1}
     </span>
@@ -230,7 +230,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
             {!open && <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
               {regions.prompts.map((words, index) => (
                 <span key={index} className="flex min-w-0 shrink items-center gap-1">
-                  <Badge index={index} size={14} />
+                  <Badge index={index} size={16} />
                   <span className="truncate">{words.trim() || t('no prompt')}</span>
                 </span>
               ))}
