@@ -9,6 +9,9 @@ test.describe.configure({ mode: 'serial' })
 const panel = (page: Page) => page.locator('aside')
 const words = (page: Page, part: number) => page.getByRole('textbox', { name: new RegExp(`^Prompt of region ${part},`) })
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('the rail has Compose › Pick › Fix, then Compare, Letter, Video, Audio and 3D beside the path', async ({ page }) => {
   await open(page)
   const nav = page.getByRole('navigation', { name: 'Stations' })

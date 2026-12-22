@@ -30,6 +30,9 @@ async function changed(page: Page, changes: Record<string, Record<string, unknow
 const LONG = `<h2>Elizabeth</h2><p>A character LoRA, see <a href="https://civitai.com/models/1234567890/with-a-very-long-address-that-has-no-place-to-break">https://civitai.com/models/1234567890/with-a-very-long-address-that-has-no-place-to-break</a> or <a href="javascript:window.broken=1">this</a>.</p>
 <p>Weight&nbsp;: 0.8 - 1</p><ul><li>Trigger : <strong>eliburial</strong></li><li>second &amp; last</li></ul><script>window.broken = 1</script><img src="https://example.invalid/a.png" onerror="window.broken=1"><p>${'word '.repeat(120)}</p>`
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('no details until a model is chosen; then they open beside it and close again', async ({ page }) => {
   await open(page)
   await loras(page)

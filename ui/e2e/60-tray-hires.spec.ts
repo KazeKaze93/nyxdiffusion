@@ -23,6 +23,9 @@ async function batch(page: Page, width: number, height: number, count = 2, picke
   return pictures
 }
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('the button says how large the picked pictures come out, not the next request', async ({ page }) => {
   await batch(page, 512, 768)
   await open(page)

@@ -24,6 +24,9 @@ test.afterEach(async ({ page }) => {
   await usualLayout(page)
 })
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('the usual layout is as it always was, a station hidden and moved, kept after a reload', async ({ page }) => {
   await usualLayout(page)
   await open(page)

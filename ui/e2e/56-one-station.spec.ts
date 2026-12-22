@@ -8,6 +8,9 @@ const cards = (page: Page) => page.getByRole('searchbox', { name: 'Find a style'
 const words = (page: Page) => page.locator('aside').getByLabel('Prompt', { exact: true })
 const count = (page: Page) => page.locator('aside input[type=number]').last()
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('one station: Pick is gone from the rail, the middle turns from styles to results and back', async ({ page, request }) => {
   await makeSheet(request, 'a jug', 2)
   await open(page)

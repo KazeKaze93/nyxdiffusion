@@ -7,7 +7,15 @@ import { goTo, open, results, station, tab } from './helpers'
 // the interface, the sign).
 
 const panel = (page: Page) => page.locator('aside').last()
+/** One prompt for the frame: another test's regions may be remembered. */
+async function whole(page: Page) {
+  const off = panel(page).getByRole('button', { name: 'Remove regions' })
+  if (await off.count()) await off.click()
+}
 const tip = (page: Page) => page.locator('body > [role="tooltip"]')
+
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 test('no pictures yet: two ways to begin, then what will be made and its button', async ({ page }) => {
   await page.route('**/nyxdiffusion/library', async (route) => {
@@ -41,6 +49,7 @@ test('no pictures yet: two ways to begin, then what will be made and its button'
   await expect(empty).toContainText('Knight')
 
   // A reason not to generate is said, and the button waits.
+  await whole(page)
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
   await results(page)
   const make = empty.getByRole('button', { name: /^Generate \d+$/ })
@@ -141,6 +150,7 @@ test('tooltips: a title that goes or changes under the pointer does not come bac
   await page.locator('main').getByRole('button', { name: 'Random style per image' }).first().hover()
   await expect(tip(page)).toBeVisible()
   // The split button has a title only while it can be pressed.
+  await whole(page)
   const split = panel(page).getByRole('button', { name: 'Split the frame' })
   await split.hover()
   await expect(tip(page)).toContainText('One prompt for the whole frame')

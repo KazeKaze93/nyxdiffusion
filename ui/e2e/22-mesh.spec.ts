@@ -6,6 +6,9 @@ import { current, makeSheet, open, results, settled, sheets } from './helpers'
 // models made of it, and one turned in the viewer. The fake host's models are boxes.
 test.describe.configure({ mode: 'serial' })
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('without Direct3D-V3 there is no finer shape to ask for', async ({ page, request }) => {
   // A stage kept from before, and a picture in work to make a model of.
   await page.addInitScript(() => localStorage.setItem('nyxdiffusion.mesh.form', JSON.stringify({ refine: 1024 })))
