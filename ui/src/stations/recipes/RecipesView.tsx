@@ -134,7 +134,7 @@ ${card.name}`}>
           type="button"
           onClick={() => void useRecipe(recipe.id)}
           title={t('Fills in the prompt and settings. Nothing is generated until you ask.')}
-          className="h-[30px] rounded-md bg-foreground px-3 text-[13px] font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="h-[30px] rounded-md bg-foreground px-3 text-sm font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           {t('Use')}</button>
         <a

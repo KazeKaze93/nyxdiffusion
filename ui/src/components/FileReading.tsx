@@ -77,18 +77,18 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   const markOf = useCardMarks(read.cards)
   const [more, setMore] = useState(false)
   const [raw, setRaw] = useState(false)
-  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Could not read its prompt: {0}.', read.comfy?.why || 'its graph could not be read') : ''
+  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Could not read its prompt: {0}.', read.comfy?.why || t('its graph could not be read')) : ''
 
   if (read.format === 'none') {
-    return <p className="text-[13px] leading-snug">{t('This file does not say how it was made. Its text was taken off, or it was never written.')}</p>
+    return <p className="text-sm leading-snug">{t('This file does not say how it was made. Its text was taken off, or it was never written.')}</p>
   }
-  if (unread && !lines.some((line) => line.value !== null)) return <p className="text-[13px] leading-snug">{unread}</p>
+  if (unread && !lines.some((line) => line.value !== null)) return <p className="text-sm leading-snug">{unread}</p>
 
   const notes = (line: ReadLine) => {
-    if (line.key === 'model') return read.host.model.here ? ok(t('here, found by its file')) : warn('not here: the one that is loaded stays')
+    if (line.key === 'model') return read.host.model.here ? ok(t('here, found by its file')) : warn(t('not here: the one that is loaded stays'))
     if (line.key === 'sampler') {
       const s = read.settings
-      return (s.sampler && !read.host.sampler) || (s.scheduler && !read.host.scheduler) ? warn('not on this host: the request’s stays') : null
+      return (s.sampler && !read.host.sampler) || (s.scheduler && !read.host.scheduler) ? warn(t('not on this host: the request’s stays')) : null
     }
     if (line.key === 'words' && read.format !== 'comfyui') {
       const gone = read.loras.filter((lora) => !lora.here)
@@ -141,7 +141,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   return (
     <div className="flex flex-col">
       {lines.map((line) => (
-        <div key={line.key} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-x-3 border-b border-border py-2 text-[13px] leading-snug">
+        <div key={line.key} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-x-3 border-b border-border py-2 text-sm leading-snug">
           <span className="pt-px text-xs text-muted-foreground">{line.label}</span>
           <div className="flex min-w-0 flex-col gap-1">
             {value(line)}
@@ -170,7 +170,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
         <div className="flex flex-col gap-2 pt-3">
           <button type="button" className="flex items-baseline gap-2 self-start text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setMore(!more)}>
             {more ? <ChevronLeft className="size-3.5 -rotate-90 self-center" aria-hidden /> : <ChevronRight className="size-3.5 self-center" aria-hidden />}
-            <span className="text-[13px] font-medium">{t('Also in the file ·')}{' '}{read.other.length}</span>
+            <span className="text-sm font-medium">{t('Also in the file ·')}{' '}{read.other.length}</span>
             <span className="text-xs text-muted-foreground">{t('no such setting here: read but not applied')}</span>
           </button>
           {more && (
@@ -249,7 +249,7 @@ export function FileReading() {
           className="fixed left-1/2 top-1/2 z-50 flex h-[760px] max-h-[calc(100vh-48px)] w-[1040px] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-card shadow-lg outline-none"
         >
           <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
-            <Dialog.Title className="shrink-0 text-[15px] font-bold">{t('What this file says')}</Dialog.Title>
+            <Dialog.Title className="shrink-0 text-md font-bold">{t('What this file says')}</Dialog.Title>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{file.name}</span>
             <span className="flex-1" />
             {total > 1 && (
@@ -286,12 +286,12 @@ export function FileReading() {
             {/* Room at the bottom so the last line scrolls clear of a notice lying over it. */}
             <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 pb-16">
               {read === undefined ? (
-                <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" aria-hidden />
                   {t('Reading')}{' '}{file.name}…
                 </p>
               ) : typeof read === 'string' ? (
-                <p className="text-[13px] text-destructive">{read}</p>
+                <p className="text-sm text-destructive">{read}</p>
               ) : (
                 <>
                   <div className="flex flex-col items-start gap-1.5">

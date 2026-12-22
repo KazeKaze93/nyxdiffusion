@@ -76,7 +76,7 @@ export function TagsSection() {
               {listed.sources.length ? listed.sources.join(', ') : t('No list yet.')}
               {listed.count > 0 && <span className="text-muted-foreground"> · {t('{0} tags', counted(listed.count))}</span>}
             </p>
-            <p className="break-all text-[11px] text-muted-foreground">{listed.folder}</p>
+            <p className="break-all text-2xs text-muted-foreground">{listed.folder}</p>
           </>
         )}
       </section>
@@ -118,7 +118,7 @@ export function TagsSection() {
           </span>
         </div>
         {problem && <p className="text-xs text-destructive">{problem}</p>}
-        {updated && <p className="text-[11px] text-muted-foreground">{t('danbooru.csv written to {0}', updated)}</p>}
+        {updated && <p className="text-2xs text-muted-foreground">{t('danbooru.csv written to {0}', updated)}</p>}
       </section>
     </div>
   )

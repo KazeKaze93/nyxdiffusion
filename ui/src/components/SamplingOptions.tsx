@@ -45,7 +45,7 @@ function Setting({ option, setting, value }: { option: SamplingOption; setting: 
     useStore.getState().setRequest({ sampling: withSetting(option, request?.sampling, setting.key, next) })
   }
   return (
-    <label className="flex min-w-0 flex-col gap-0.5 text-[11px] text-muted-foreground">
+    <label className="flex min-w-0 flex-col gap-0.5 text-2xs text-muted-foreground">
       <span className="truncate">{setting.label}</span>
       {setting.kind === 'bool' ? (
         <span className="flex h-[26px] items-center">
@@ -101,7 +101,7 @@ function OptionRow({
         <label
           htmlFor={on ? undefined : id}
           onClick={on ? onShow : undefined}
-          className={cn('min-w-0 truncate text-[13px]', on && !shown && option.settings.length > 0 && 'cursor-pointer hover:underline')}
+          className={cn('min-w-0 truncate text-sm', on && !shown && option.settings.length > 0 && 'cursor-pointer hover:underline')}
         >
           {option.label}
         </label>
@@ -111,7 +111,7 @@ function OptionRow({
           </span>
         )}
       </div>
-      <p className={cn('pl-[38px] text-[11px] leading-[1.35]', clash && on ? 'text-destructive' : 'text-muted-foreground')}>
+      <p className={cn('pl-[38px] text-2xs leading-[1.35]', clash && on ? 'text-destructive' : 'text-muted-foreground')}>
         {clash || description?.summary || ''}
       </p>
       {on && shown && option.settings.length > 0 && (
@@ -165,7 +165,7 @@ export function SamplingOptions() {
         {labels && <span className="min-w-0 truncate text-muted-foreground">· {labels}</span>}
         <ChevronDown className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
-      {locked && <p className="text-[11px] leading-[1.35] text-muted-foreground">{GOING_ON}</p>}
+      {locked && <p className="text-2xs leading-[1.35] text-muted-foreground">{GOING_ON}</p>}
       {open && (
         <div role="group" aria-label={t('Sampling options')} className="flex flex-col px-0.5">
           {listed
@@ -173,7 +173,7 @@ export function SamplingOptions() {
             .map((option) => (
               <OptionRow key={option.name} option={option} shown={showing === option.name} onShow={() => setShown(option.name)} locked={locked} />
             ))}
-          {listed.some((option) => option.addon) && <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">{t('From add-ons')}</p>}
+          {listed.some((option) => option.addon) && <p className="mt-1.5 px-1 text-2xs text-muted-foreground">{t('From add-ons')}</p>}
           {listed
             .filter((option) => option.addon)
             .map((option) => (

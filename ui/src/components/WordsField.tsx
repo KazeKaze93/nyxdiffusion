@@ -193,7 +193,7 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
               className={cn('flex cursor-pointer items-baseline justify-between gap-3 px-2 py-1', index === at && 'bg-accent text-accent-foreground')}
             >
               <span className="truncate">{suggestion.text}</span>
-              <span className="shrink-0 text-[11px] text-muted-foreground">
+              <span className="shrink-0 text-2xs text-muted-foreground">
                 {suggestion.kind === 'trigger' ? t('trigger · {0}', suggestion.note) : suggestion.note}
               </span>
             </li>

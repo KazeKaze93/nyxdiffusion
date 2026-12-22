@@ -39,7 +39,7 @@ export function usePresetCount() {
 }
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
-const CHIP = 'inline-flex h-[22px] max-w-[180px] items-center truncate rounded border px-1.5 text-[11px]'
+const CHIP = 'inline-flex h-[22px] max-w-[180px] items-center truncate rounded border px-1.5 text-2xs'
 
 /** The middle of Compose under Presets. */
 export function PresetList() {
@@ -223,7 +223,7 @@ function PresetRow({ preset, taken }: { preset: CardPreset; taken: string[] }) {
           </form>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[15px] font-semibold">{preset.name}</span>
+            <span className="truncate text-md font-semibold">{preset.name}</span>
             {preset.note && <span className="text-xs text-muted-foreground">{preset.note}</span>}
           </div>
         )}
@@ -240,7 +240,7 @@ function PresetRow({ preset, taken }: { preset: CardPreset; taken: string[] }) {
                 <button
                   type="button"
                   role="menuitem"
-                  className="flex w-full rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent"
+                  className="flex w-full rounded px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
                   onClick={() => {
                     setMenu(false)
                     setRenaming(preset.name)
@@ -248,7 +248,7 @@ function PresetRow({ preset, taken }: { preset: CardPreset; taken: string[] }) {
                 >
                   {t('Rename…')}
                 </button>
-                <button type="button" role="menuitem" className="flex w-full rounded px-2 py-1.5 text-left text-[13px] text-destructive outline-none hover:bg-accent focus-visible:bg-accent" onClick={() => void remove()}>
+                <button type="button" role="menuitem" className="flex w-full rounded px-2 py-1.5 text-left text-sm text-destructive outline-none hover:bg-accent focus-visible:bg-accent" onClick={() => void remove()}>
                   {t('Delete')}
                 </button>
               </div>

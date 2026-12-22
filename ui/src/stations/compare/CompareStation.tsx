@@ -355,10 +355,10 @@ function MatrixBlock({
   return (
     <section className="flex flex-col">
       <header className="flex h-7 shrink-0 items-center gap-3" title={first ? String(first.params.prompt ?? '') : undefined}>
-        <span className="shrink-0 text-[13px] font-semibold tabular-nums">
+        <span className="shrink-0 text-sm font-semibold tabular-nums">
           {first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t('now')}
         </span>
-        <h2 className="shrink-0 text-[13px]">{axes}</h2>
+        <h2 className="shrink-0 text-sm">{axes}</h2>
         <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
           {[
             first ? t('seed {0}', String(first.params.seed ?? '')) : '',
@@ -384,7 +384,7 @@ function MatrixBlock({
             <span
               role="columnheader"
               key={x}
-              className={cn('flex h-6 min-w-0 items-center bg-background text-[13px] font-semibold', size === 'large' && 'sticky top-0 z-10')}
+              className={cn('flex h-6 min-w-0 items-center bg-background text-sm font-semibold', size === 'large' && 'sticky top-0 z-10')}
               title={name}
             >
               {matrix?.xcards && <span className="mr-1.5 flex shrink-0">{markFor(matrix.xcards[x], 'bottom')}</span>}
@@ -398,7 +398,7 @@ function MatrixBlock({
               <div
                 role="rowheader"
                 title={name}
-                className={cn('flex justify-end rounded-[6px] bg-card p-3 text-right text-[13px] font-semibold', size === 'whole' ? 'items-center' : 'items-start')}
+                className={cn('flex justify-end rounded-[6px] bg-card p-3 text-right text-sm font-semibold', size === 'whole' ? 'items-center' : 'items-start')}
               >
                 {/* Large: the words stay in view for as long as any part of their row is. */}
                 <span className={cn('flex min-w-0 items-center gap-1.5 break-words', size === 'large' && 'sticky top-8')}>
@@ -645,7 +645,7 @@ export function CompareStation() {
         </Button>
         {/* Under the button, so that the button stays under the pointer that pressed it. */}
         {job && (
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
             <span className="min-w-0 truncate">
               {jobLine(job, jobs)}
               {waiting > 0 && <span className="text-muted-foreground"> · {waiting} {' '}{t('waiting')}</span>}

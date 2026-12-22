@@ -89,7 +89,7 @@ const settingsOf = (choices: ExportChoices, words: boolean) => ({
 })
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const QUIET = 'text-[11px] text-muted-foreground underline-offset-2 hover:underline'
+const QUIET = 'text-2xs text-muted-foreground underline-offset-2 hover:underline'
 
 export function ExportDialog({ ids, label, hint, row, onDone }: { ids: string[]; label: string; hint: string; row: string; onDone?: () => void }) {
   const [open, setOpen] = useState(false)
@@ -229,7 +229,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[92vh] w-[1000px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">{many ? t('Export {0} pictures', ids.length) : t('Export the picture')}</Dialog.Title>
+            <Dialog.Title className="flex-1 text-md font-bold">{many ? t('Export {0} pictures', ids.length) : t('Export the picture')}</Dialog.Title>
             <Dialog.Close disabled={running} aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
@@ -242,7 +242,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 <span className="text-xs text-muted-foreground">{t('Making the preview…')}</span>
               )}
               {preview?.size && (
-                <span className="text-[11px] text-muted-foreground" data-export-size>
+                <span className="text-2xs text-muted-foreground" data-export-size>
                   {many ? t('The first of them: {0} px', preview.size.replace('x', ' × ')) : t('{0} px', preview.size.replace('x', ' × '))}</span>
               )}
             </div>
@@ -271,7 +271,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               </section>
               <section className="flex flex-col gap-2">
                 <h3 className="text-xs font-semibold">{t('Generation settings')}</h3>
-                <p className="text-[11px] leading-snug text-muted-foreground">{t('The prompt, seed and model can go with the file, as A1111 writes them, for others to read back.')}</p>
+                <p className="text-2xs leading-snug text-muted-foreground">{t('The prompt, seed and model can go with the file, as A1111 writes them, for others to read back.')}</p>
                 <div role="radiogroup" aria-label={t('Generation settings')} className="flex gap-1.5">
                   {[true, false].map((keep) => (
                     <button

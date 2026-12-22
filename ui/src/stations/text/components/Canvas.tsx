@@ -752,7 +752,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
                   height={session.height}
                   area={textArea(items.map((item) => item.shape.outline))}
                 />
-                <span className="absolute top-0.5 left-0.5 rounded bg-overlay/60 px-1 text-[10px] font-bold text-on-overlay">
+                <span className="absolute top-0.5 left-0.5 rounded bg-overlay/60 px-1 text-2xs font-bold text-on-overlay">
                   {index + 1}
                 </span>
               </button>
@@ -762,7 +762,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
       )}
 
       <div className="pointer-events-none absolute right-3 bottom-3 flex items-center gap-1 rounded-md bg-popover/90 p-1 shadow backdrop-blur">
-        <Tooltip content="Zoom out" side="top">
+        <Tooltip content={t('Zoom out')} side="top">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -780,7 +780,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
           <span aria-hidden className="text-faint"> · </span>
           {Math.round(current.scale * 100)}%
         </span>
-        <Tooltip content="Zoom in" side="top">
+        <Tooltip content={t('Zoom in')} side="top">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -790,7 +790,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             <ZoomIn />
           </Button>
         </Tooltip>
-        <Tooltip content="Fit to the window" side="top">
+        <Tooltip content={t('Fit to the window')} side="top">
           <Button variant="ghost" size="icon-sm" className="pointer-events-auto" onClick={() => setZoom(null)}>
             <Maximize />
           </Button>

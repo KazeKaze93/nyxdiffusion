@@ -84,7 +84,7 @@ export function Hinted({ hint, className, children }: { hint: Hint | null; class
   )
 }
 
-/** The strip: three lines of 12 px, the same height whether it says anything or not. `whole`: one
+/** The strip: three lines, the same height whether it says anything or not. `whole`: one
  * line while it has nothing to say, and as high as its words need. */
 export function HintStrip({ className, whole }: { className?: string; whole?: boolean }) {
   const scope = useContext(HintContext)
@@ -105,7 +105,7 @@ export function HintStrip({ className, whole }: { className?: string; whole?: bo
   const entry = hint?.entry
   return (
     <div ref={box} role="note" aria-label={t('What the setting does')} className={cn('shrink-0 border-t pt-2', className)}>
-      <p className={cn(whole ? 'scroll-thin max-h-[30vh] overflow-y-auto' : 'line-clamp-3 h-[51px]', 'text-xs leading-[1.4] text-muted-foreground')}>
+      <p className={cn(whole ? 'scroll-thin max-h-[30vh] overflow-y-auto' : 'line-clamp-3 h-[55px]', 'text-xs leading-[1.4] text-muted-foreground')}>
         {hint ? (
           <>
             <span className="font-semibold text-foreground">
@@ -119,7 +119,7 @@ export function HintStrip({ className, whole }: { className?: string; whole?: bo
                 {entry.measured && (
                   <>
                     <br />
-                    <span className="text-[11px] tabular-nums">{entry.measured}</span>
+                    <span className="text-2xs tabular-nums">{entry.measured}</span>
                   </>
                 )}
               </>
@@ -139,9 +139,9 @@ export function ListDetail({ entry }: { entry?: Description | null }) {
   if (!entry) return null
   return (
     <>
-      <span className={cn('text-[11px] leading-snug text-muted-foreground', entry.source === 'unknown' && 'italic')}>{entry.summary}</span>
+      <span className={cn('text-2xs leading-snug text-muted-foreground', entry.source === 'unknown' && 'italic')}>{entry.summary}</span>
       {entry.measured && (
-        <span className="text-[11px] leading-snug tabular-nums text-muted-foreground">{t('measured:')}{' '}{entry.measured}</span>
+        <span className="text-2xs leading-snug tabular-nums text-muted-foreground">{t('measured:')}{' '}{entry.measured}</span>
       )}
     </>
   )

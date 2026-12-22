@@ -127,7 +127,7 @@ function Join({ clips, index, onChange }: { clips: EditClip[]; index: number; on
         <SliderField label={t('Length')} value={fade} min={0.1} max={Math.max(0.1, most)} step={0.1} format={(value) => t('{0} s', value.toFixed(1))}
           onChange={(value) => onChange(tenths(value))} />
       )}
-      {most < 0.1 && <p className="text-[11px] text-muted-foreground">{t('Too short to crossfade.')}</p>}
+      {most < 0.1 && <p className="text-2xs text-muted-foreground">{t('Too short to crossfade.')}</p>}
     </li>
   )
 }
@@ -256,7 +256,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   return (
     <main aria-label={t('Video editor')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[15px] font-bold">{t('Edit video')}</h2>
+        <h2 className="flex-1 text-md font-bold">{t('Edit video')}</h2>
         <Button size="sm" variant="outline" onClick={onClose}>{t('Back to videos')}</Button>
       </div>
 
@@ -272,7 +272,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
                 className="relative h-16 shrink-0 overflow-hidden rounded-[5px] border outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
                 style={{ aspectRatio: `${source.width || 16} / ${source.height || 9}` }}>
                 <img src={api.imageUrl(source.id, 'thumb')} alt="" className="size-full object-cover" />
-                <span className="absolute bottom-0 right-0 bg-[hsl(var(--canvas)/0.7)] px-1 text-[10px] tabular-nums text-foreground">{t('{0} s', source.seconds.toFixed(1))}</span>
+                <span className="absolute bottom-0 right-0 bg-[hsl(var(--canvas)/0.7)] px-1 text-2xs tabular-nums text-foreground">{t('{0} s', source.seconds.toFixed(1))}</span>
               </button>
             ))}
           </div>
@@ -309,7 +309,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
           <SwitchField label={t("Keep original video sound")} checked={edit.sound} onChange={(sound) => setEdit((was) => ({ ...was, sound }))} />
           <Select label={t('Music')} value={edit.music?.id ?? NO_MUSIC} options={[NO_MUSIC, ...sounds.map((one) => one.id)]} renderOption={soundName}
             onValueChange={(id) => setEdit((was) => ({ ...was, music: id === NO_MUSIC ? null : { volume: 1, fade: 2, ...was.music, id } }))} />
-          {sounds.length === 0 && <p className="text-[11px] text-muted-foreground">{t('Music comes from the sounds of the Audio station.')}</p>}
+          {sounds.length === 0 && <p className="text-2xs text-muted-foreground">{t('Music comes from the sounds of the Audio station.')}</p>}
           {edit.music && (
             <>
               <SliderField label={t('Music volume')} value={edit.music.volume} min={0} max={2} step={0.05} format={(value) => `${Math.round(value * 100)}%`}

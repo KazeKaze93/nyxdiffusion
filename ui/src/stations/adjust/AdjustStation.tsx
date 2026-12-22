@@ -86,7 +86,7 @@ function SectionBox({ section }: { section: Section }) {
         onToggle={() => useAdjust.getState().toggleSection(section.id)}
         aside={
           <>
-          {changed && <i className="size-1.5 rounded-full bg-foreground" title="changed" />}
+          {changed && <i className="size-1.5 rounded-full bg-foreground" title={t('changed')} />}
           <button
             type="button"
             disabled={!changed}
@@ -103,7 +103,7 @@ function SectionBox({ section }: { section: Section }) {
           {changed && (
             <button
               type="button"
-              className={cn(LINK, 'text-[11px]')}
+              className={cn(LINK, 'text-2xs')}
               onClick={() => {
                 const state = useAdjust.getState()
                 state.apply(withoutSteps(state.stack, section.ops))
@@ -801,7 +801,7 @@ function Adjusting({ picture }: { picture: Picture }) {
                 />
               )}
               {working && (
-                <span className={cn('absolute right-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-[11px] text-muted-foreground', showSplit ? 'top-9' : 'top-2')}>{t('Working…')}</span>
+                <span className={cn('absolute right-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-2xs text-muted-foreground', showSplit ? 'top-9' : 'top-2')}>{t('Working…')}</span>
               )}
             </div>
           ) : (
@@ -840,14 +840,14 @@ function Adjusting({ picture }: { picture: Picture }) {
               </span>
               <kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-input px-1 font-sans text-xs text-muted-foreground">S</kbd>
             </span>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               {t('or hold \\ · the preview is worked out on a smaller copy; Keep makes it at full size.')}</span>
           </div>
         </div>
       </div>
       <aside className="scroll-thin flex w-[360px] shrink-0 flex-col gap-2 overflow-y-auto border-l bg-card px-3.5 py-3">
         <LookRow />
-        {lettered && <p className="rounded-md bg-secondary px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">{LETTERED}</p>}
+        {lettered && <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">{LETTERED}</p>}
         {SECTIONS.map((section) => (
           <SectionBox key={section.id} section={section} />
         ))}

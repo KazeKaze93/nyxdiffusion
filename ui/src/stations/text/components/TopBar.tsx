@@ -70,25 +70,25 @@ export function TopBar() {
             },
           ]}
         />
-        <Tooltip content="Look for text over the whole image again">
+        <Tooltip content={t('Look for text over the whole image again')}>
           <Button variant="ghost" size="sm" onClick={() => void findAgain()}>
             <ScanSearch /> <Wide>{t('Find text')}</Wide>
           </Button>
         </Tooltip>
-        <Tooltip content={showFound ? 'Hide what the search found' : 'Show what the search found'}>
+        <Tooltip content={showFound ? t('Hide what the search found') : t('Show what the search found')}>
           <Button variant="ghost" size="icon-sm" onClick={() => setShowFound(!showFound)} aria-label={t('Show what was found')}>
             {showFound ? <Eye /> : <EyeOff />}
           </Button>
         </Tooltip>
         {mode === 'brush' ? (
-          <Tooltip content="The size of the brush, on the screen">
+          <Tooltip content={t('The size of the brush, on the screen')}>
             <div className="flex w-36 items-center gap-2 text-xs text-muted-foreground">
               <span>{t('Size')}</span>
               <Slider value={[brush]} min={2} max={60} step={1} onValueChange={(values) => setBrush(values[0])} />
             </div>
           </Tooltip>
         ) : (
-          <Tooltip content="How far from a click the letters are looked for">
+          <Tooltip content={t('How far from a click the letters are looked for')}>
             <div className="flex w-32 items-center gap-2 text-xs text-muted-foreground">
               <span>{t('Reach')}</span>
               <Slider value={[reach]} min={0.1} max={1} step={0.05} onValueChange={(values) => setReach(values[0])} />
@@ -102,7 +102,7 @@ export function TopBar() {
           <span className="mr-2 text-xs text-muted-foreground">
             {t('Kept in the node: run the workflow to apply it.')}</span>
         ) : (
-          <Tooltip content="The result becomes the image, to go on with the next text">
+          <Tooltip content={t('The result becomes the image, to go on with the next text')}>
             <Button variant="secondary" size="sm" disabled={!hasResult} onClick={() => void apply()}>
               {t('Use as the image')}</Button>
           </Tooltip>
