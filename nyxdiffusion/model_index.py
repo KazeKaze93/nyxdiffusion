@@ -57,6 +57,24 @@ def read_safetensors_shapes(path):
     return meta, shapes
 
 
+def read_safetensors_kinds(path):
+    # type: (str) -> list
+    """[(tensor name, how its numbers are kept, shape)] of a .safetensors file's header; [] for
+    another file or a bad header."""
+    if not path.lower().endswith((".safetensors", ".sft")):
+        return []
+    try:
+        with open(path, "rb") as source:
+            length = struct.unpack("<Q", source.read(8))[0]
+            if length <= 0 or length > MOST_HEADER:
+                return []
+            header = json.loads(source.read(length).decode("utf-8"))
+        return [(str(key), str(value["dtype"]), tuple(int(side) for side in value["shape"]))
+                for key, value in header.items() if key != "__metadata__"]
+    except Exception:
+        return []
+
+
 def read_safetensors(path):
     # type: (str) -> tuple
     """(metadata, tensor names) of a .safetensors file's header; ({}, []) for another file or a

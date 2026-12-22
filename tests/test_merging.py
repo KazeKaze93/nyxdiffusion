@@ -124,6 +124,10 @@ class MergingHost(FakeHost):
     def merge_blocks(self, name):
         return ["BASE", "IN00", "M00", "OUT00"]
 
+    def merge_source(self, name):
+        path = os.path.join(self.folder, "models", name)
+        return path if os.path.isfile(path) else ""
+
     def merge_path(self, kind, name, near):
         return os.path.join(self.folder, kind, merging.SUBFOLDER, name + ".safetensors")
 
@@ -172,6 +176,37 @@ class MergeRoutesTest(unittest.TestCase):
         self.assertEqual(finished(works, said["job"]["id"]).request["merge"]["b"], "two.safetensors")
         self.assertEqual(works.answer_merge_blocks({"model": "one.safetensors"}), (200, {"blocks": ["BASE", "IN00", "M00", "OUT00"]}))
         self.assertEqual(works.answer_merge_blocks({"model": "gone.safetensors"})[0], 404)
+
+    def test_what_is_known_before_it_is_written(self):
+        os.makedirs(os.path.join(self.folder, "models"))
+        header = {"__metadata__": {"x": "y"},
+                  "model.diffusion_model.input_blocks.1.a.weight": {"dtype": "F16", "shape": [320, 640], "data_offsets": [0, 0]},
+                  "model.diffusion_model.out.b.weight": {"dtype": "F16", "shape": [4, 320, 3, 3], "data_offsets": [0, 0]},
+                  "model.diffusion_model.out.b.bias": {"dtype": "F32", "shape": [4], "data_offsets": [0, 0]},
+                  "first_stage_model.x.weight": {"dtype": "F32", "shape": [9000, 9000], "data_offsets": [0, 0]}}
+        data = json.dumps(header).encode("utf-8")
+        with open(os.path.join(self.folder, "models", "one.safetensors"), "wb") as out:
+            out.write(struct.pack("<Q", len(data)) + data)
+        with open(os.path.join(self.folder, "models", "two.safetensors"), "wb") as out:
+            out.write(b"no header")
+        works = self.works(MergingHost(self.folder))
+        status, said = works.answer_merge_about({"models": ["one.safetensors", "two.safetensors", "gone.safetensors", 5], "name": "mine"})
+        self.assertEqual(status, 200)
+        one = said["files"]["one.safetensors"]
+        self.assertEqual((one["size"], one["precision"]), (len(data) + 8, "f16"))
+        # Both halves of each layer, never of more ranks than the layer has; not the VAE's.
+        self.assertEqual(one["loraSizes"]["32"], (32 * (320 + 640) + 4 * (4 + 2880)) * 2)
+        self.assertEqual(said["files"]["two.safetensors"], {"size": 9, "precision": "", "loraSizes": {}})
+        self.assertEqual(sorted(said["files"]), ["one.safetensors", "two.safetensors"])
+        self.assertEqual(said["folder"], os.path.join(self.folder, "checkpoints", merging.SUBFOLDER))
+        self.assertGreater(said["free"], 0)
+        self.assertFalse(said["taken"])
+        os.makedirs(said["folder"])
+        open(os.path.join(said["folder"], "mine.safetensors"), "wb").close()
+        self.assertTrue(works.answer_merge_about({"models": ["one.safetensors"], "name": "mine"})[1]["taken"])
+        self.assertFalse(works.answer_merge_about({"models": ["one.safetensors"], "name": "a/b"})[1]["taken"])
+        self.assertIn("loras", works.answer_merge_about({"kind": "loras", "models": "one"})[1]["folder"])
+        self.assertEqual(self.works(FakeHost()).answer_merge_about({})[1], {"files": {}, "folder": "", "free": None, "taken": False})
 
     def test_a_merge_is_saved_with_its_note_and_never_over_another_file(self):
         host = MergingHost(self.folder)

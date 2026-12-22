@@ -17,6 +17,7 @@ this file only checks a recipe, tells a weight's block, and writes the note kept
 Plain Python, nothing of a host.
 """
 import json
+import os
 import re
 from typing import Any, Dict, List, Optional
 
@@ -67,6 +68,37 @@ def blocks_of(path):
     if not any(block != "BASE" for block in found):
         return []
     return sorted(found, key=_order)
+
+
+def about_file(path, ranks=()):
+    # type: (str, Any) -> Dict[str, Any]
+    """What is said of a checkpoint before a merge: its size, the precision most of its UNet is
+    kept in ("" when its header cannot be read), and about how large a LoRA taken out of it at
+    each rank of `ranks` would be ({rank: bytes}: both halves of each layer at half precision)."""
+    kinds = {}  # type: Dict[str, int]
+    sizes = dict((rank, 0) for rank in ranks)
+    for key, kind, shape in model_index.read_safetensors_kinds(path):
+        unet = key.startswith("model.diffusion_model.")
+        if unet:
+            kinds[kind] = kinds.get(kind, 0) + _count(shape)
+        if (unet or key.startswith(("conditioner.", "cond_stage_model."))) and len(shape) >= 2 and key.endswith(".weight"):
+            inside = _count(shape[1:])
+            for rank in sizes:
+                sizes[rank] += min(rank, shape[0], inside) * (shape[0] + inside) * 2
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        size = 0
+    return {"size": size, "precision": max(sorted(kinds), key=lambda kind: kinds[kind]).lower() if kinds else "",
+            "loraSizes": dict((str(rank), value) for rank, value in sizes.items() if value)}
+
+
+def _count(shape):
+    # type: (Any) -> int
+    total = 1
+    for side in shape:
+        total *= int(side)
+    return total
 
 
 def ratio_of(key, recipe):

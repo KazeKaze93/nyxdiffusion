@@ -310,6 +310,9 @@ name`. */
   makeSheet: () => Promise<void>
   /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown in the results. */
   trySheet: (merge: MergeRecipe) => Promise<void>
+  /** One picture of each on one seed, without leaving the page: a merge, or a checkpoint as it
+   * is. The batches made, in the order asked for; empty when nothing could be asked. */
+  tryBeside: (asked: (MergeRecipe | string)[]) => Promise<string[]>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
@@ -1740,6 +1743,30 @@ ${one.name}`, one])) } }))
       } catch (error) {
         fail(error)
       }
+    },
+
+    tryBeside: async (asked) => {
+      const request = get().request
+      if (!request) return []
+      const blocked = requestBlock(get())
+      if (blocked) {
+        set({ error: blocked, notice: '' })
+        return []
+      }
+      const seed = request.seed >= 0 ? request.seed : Math.floor(Math.random() * 2 ** 31)
+      const made: string[] = []
+      try {
+        for (const one of asked) {
+          const own = typeof one === 'string' ? { model: one, merge: undefined } : { model: one.a, merge: one }
+          const sent: SheetRequest = { ...sendable(get(), request), ...own, seed, count: 1, batch: 1, mix: undefined, switch: undefined }
+          const { job } = await api.sheet(sent, false, false)
+          made.push(job.sheet)
+          started(job)
+        }
+      } catch (error) {
+        fail(error)
+      }
+      return made
     },
 
     moreLike: async (id) => {
