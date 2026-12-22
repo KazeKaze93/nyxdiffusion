@@ -119,6 +119,15 @@ export type TagRefresh = {
   file: string
 }
 
+/** A preset of cards (GET /cards/presets): its cards as the packs know them now; `missing`, one no pack holds. */
+export type CardPreset = {
+  name: string
+  note: string
+  cards: (CardRef & { title: string; category: string; missing: boolean })[]
+  created: string
+  used: string
+}
+
 const get = <T,>(path: string) => fetch(BASE + path).then((response) => unwrap<T>(response))
 
 const post = <T,>(path: string, body: unknown) =>
@@ -221,6 +230,12 @@ export const api = {
   /** These views (Change's variants) laid side by side as a character sheet, a picture of its own, picked; the tray as it is then. */
   characterSheet: (ids: string[]) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids }),
   /** Mark a card a favourite, or take the mark off. */
+  presets: () => get<{ presets: CardPreset[] }>('/cards/presets'),
+  savePreset: (body: { name: string; note: string; cards: CardRef[]; replace: boolean }) => post<{ name: string; count: number }>('/cards/presets/save', body),
+  renamePreset: (name: string, to: string) => post<{ name: string }>('/cards/presets/rename', { name, to }),
+  deletePreset: (name: string) => post<{ name: string; note: string; cards: CardRef[] }>('/cards/presets/delete', { name }),
+  usePreset: (name: string) => post<{ name: string }>('/cards/presets/used', { name }),
+  importPresets: (presets: unknown) => post<{ added: number; leftOut: number }>('/cards/presets/import', { presets }),
   favouriteCard: (source: string, name: string, favourite: boolean) =>
     post<{ source: string; name: string; favourite: boolean }>('/cards/favourite', { source, name, favourite }),
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
