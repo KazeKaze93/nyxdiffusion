@@ -1,37 +1,27 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, Undo2, X } from 'lucide-react'
+import { Check, CopyPlus, Eraser, Images, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { shortModel } from '@/components/CardMark'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
-import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
-import { TagDrop } from '@/components/TagDrop'
+import { active, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
 import { useClosing } from '@/lib/closing'
 import { arrive, seenEarly } from '@/lib/motion'
 import { ModelPart } from '@/components/ModelPart'
-import { secondModelWords } from '@/lib/loras'
-import { ChipList } from '@/stations/compose/LoraChips'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
-import { onLabels, predictionWords } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
-import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { WordsField } from '@/components/WordsField'
-import { batchBlock, clearable, hiddenInUse, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import { batchBlock, clearable, hiddenInUse, sendable, useStore, type TileSize } from '@/store'
 import { REQUEST_GRID, arranged, columnsOf } from '@/lib/layout'
 import type { Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 import { t } from '@/lib/i18n'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
-
 /** A field with its name above it. In a panel with a hint strip, `describe` (or else `hint`) is
  * what the strip says of it; elsewhere `hint` is the name's `title`. */
 /** Whether sheets are shown at half of their steps: only where the host can, and said so for a sampler it cannot do it with. */
@@ -444,46 +434,6 @@ function VaeField() {
 }
 
 /** Type a part of a LoRA's name, pick it, and it goes into the request as a chip. */
-function LoraField() {
-  const loras = useStore((state) => state.options?.loras ?? [])
-  const [name, setName] = useState('')
-  const listId = useId()
-  if (!loras.length) return null
-  const known = loras.includes(name)
-  const add = () => {
-    if (!known) return
-    useStore.getState().addChip(name)
-    setName('')
-  }
-  return (
-    <Labeled label={t('LoRA ({0})', loras.length)} describe={{ name: 'LoRA', entry: useStore.getState().options?.descriptions?.fields.lora }}>
-      {(id) => (
-        <div className="flex gap-2">
-          <input
-            id={id}
-            className={FIELD}
-            list={listId}
-            value={name}
-            placeholder={t('Type to find one')}
-            spellCheck={false}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') add()
-            }}
-          />
-          <datalist id={listId}>
-            {loras.map((entry) => (
-              <option key={entry} value={entry} />
-            ))}
-          </datalist>
-          <Button variant="outline" onClick={add} disabled={!known}>
-            {t('Add')}</Button>
-        </div>
-      )}
-    </Labeled>
-  )
-}
-
 const KEYS: [string, string][] = [
   [t('Click or Space'), t('picks a picture, or puts it back')],
   ['X', t('rejects it or undoes the rejection')],
@@ -495,85 +445,22 @@ const KEYS: [string, string][] = [
 
 const TILE_WIDTH: Record<TileSize, number> = { S: 150, M: 180, L: 240 }
 
-/** The fields of a request, as a panel under the request strip. */
-export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string }) {
+/** The settings of a request, as a panel over the button that says them in one line. */
+export function RequestForm({ place }: { place: string }) {
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)
   const likeness = useStore((state) => state.likeness)
   const all = useStore((state) => state.formAll)
-  const { setRequest, makeSheet, setLikeness, goTo, setFormAll } = useStore.getState()
+  const { setLikeness, setFormAll } = useStore.getState()
   // The hidden fields are hidden again when the form closes.
   useEffect(() => () => useStore.getState().setFormAll(false), [])
   if (!options || !request) return null
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault()
-      void makeSheet()
-    }
-  }
   // The fields in the setup's order; those in the grid of numbers and lists that stand next to
   // each other are drawn together (lib/layout.ts).
   const parts = arranged('request', options.setup)
   const hidden = parts.filter((part) => part.hidden).length
   const columns = columnsOf('request', options.setup)
   const field: Record<string, ReactNode> = {
-    words: (
-      <>
-        <Labeled label={t('Words')} aside={<ClearButton />}>
-          {(id) => (
-            <TagDrop>
-              <WordsField
-                id={id}
-                rows={6}
-                autoFocus
-                className={AREA}
-                value={request.prompt}
-                spellCheck={false}
-                placeholder={t('What the pictures should show')}
-                onChange={(text) => setRequest({ prompt: text })}
-                // A LoRA tag typed or pasted here becomes a chip when the field is left.
-                onBlur={() => useStore.getState().takeTags()}
-                onKeyDown={onKey}
-              />
-            </TagDrop>
-          )}
-        </Labeled>
-        {request.cards.length + request.refs.length > 0 && (
-          <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
-            <span className="min-w-0 flex-1">{t('Plus')}{' '}{fromCompose(request)} {' '}{t('from Compose')}</span>
-            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
-              {t('Show')}</button>
-            <button
-              type="button"
-              className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => setRequest({ cards: [], refs: [] })}
-            >
-              {t('Remove')}</button>
-          </p>
-        )}
-      </>
-    ),
-    loras: (
-      <>
-        <LoraField />
-        <ChipList />
-      </>
-    ),
-    negative: (
-      <Labeled label={t('Negative')}>
-        {(id) => (
-          <WordsField
-            id={id}
-            rows={3}
-            className={AREA}
-            value={request.negative}
-            spellCheck={false}
-            onChange={(text) => setRequest({ negative: text })}
-            onKeyDown={onKey}
-          />
-        )}
-      </Labeled>
-    ),
     model: (
       <>
         <ModelPart />
@@ -673,21 +560,8 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
   )
 }
 
-/** What of Compose a request has beside its words: "7 cards and 1 reference picture". */
-function fromCompose(request: SheetRequest) {
-  const loras = request.loras?.length ?? 0
-  return [
-    request.cards.length ? t('{0} {0|card|cards}', request.cards.length) : '',
-    request.refs.length ? t('{0} reference {0|picture|pictures}', request.refs.length) : '',
-    loras ? `${loras} ${loras === 1 ? 'LoRA' : 'LoRAs'}` : '',
-  ]
-    .filter(Boolean)
-    .join(' and ')
-}
-
 /** The names of the hidden fields the line of settings can say are in use. */
 const HIDDEN_NAMES = (): Record<string, string> => ({
-  negative: t('Negative'),
   batch: t('Pictures at once'),
   early: t('Show sheet at halfway'),
   turbo: t('Turbo (TensorRT)'),
@@ -701,145 +575,35 @@ const SMALL_BUTTON =
 /** The request in one line above the sheets: its words (a button that opens the whole form),
  * its settings as a sentence, the size of the tiles, and the button that asks for a sheet.
  * While a job runs, how far it has got stands in place of that button. */
-export function RequestStrip() {
-  const options = useStore((state) => state.options)
-  const request = useStore((state) => state.request)
+/** The bar over the results: the job at work with its Cancel, the size of the tiles, the keys. */
+export function ResultsBar() {
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
-  const blocked = useStore(requestBlock)
-  const inUse = useStore(hiddenInUse)
-  const { setRequest, makeSheet, cancel, goTo, setTileSize, setSamplingOpen, setFormAll } = useStore.getState()
-  const [form, setForm] = useState(false)
+  const { cancel, setTileSize } = useStore.getState()
   const [keys, setKeys] = useState(false)
-  const formInside = useRef<HTMLDivElement>(null)
   const keysInside = useRef<HTMLDivElement>(null)
-  useClosing(form, () => setForm(false), formInside)
   useClosing(keys, () => setKeys(false), keysInside)
-  if (!options || !request) return null
   const running = active(jobs)
   const job = running[0]
-  const limits = options.limits.count
-  const model = request.model || options.model
-  const settings = [
-    model ? shortModel(model) : '',
-    `${request.width} × ${request.height}`,
-    t('{0} {0|step|steps}', request.steps),
-    `CFG ${request.cfg}`,
-    request.clipSkip ? t('clip skip {0}', request.clipSkip) : '',
-    request.shift ? t('shift {0}', request.shift) : '',
-    request.prediction ? predictionWords(request.prediction) : '',
-    request.vae ? `VAE ${shortModel(request.vae)}` : '',
-    request.transparent && options.transparent ? 'transparent' : '',
-    request.seamless === 'across' ? t('360° panorama') : request.seamless ? t('seamless') : '',
-    request.sampler,
-    request.scheduler,
-    request.seed < 0 ? t('new seed') : t('seed {0}', request.seed),
-    request.regions ? regionsWords(request.regions) : '',
-    secondModelWords(request),
-  ]
-    .filter(Boolean)
-    .join(' · ')
-  const labels = onLabels(options, request)
   return (
-    // The request as one card floating over the sheets (the Composer of the redesign).
-    <div className="relative mx-4 mt-3 flex h-11 shrink-0 items-center gap-3 rounded-panel border bg-popover px-3 shadow-elevation-2">
-      <div ref={formInside} className="flex min-w-0 shrink items-center">
-        <button
-          type="button"
-          aria-expanded={form}
-          aria-label={t('The request: {0}. Press to change it.', request.prompt || 'no words yet')}
-          title={t('The words and the settings of the next sheet')}
-          onClick={() => setForm(!form)}
-          className={cn(SMALL_BUTTON, 'min-w-[140px] max-w-[440px] shrink justify-start gap-1.5 px-2 text-[13px]', form && 'bg-accent')}
-        >
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className={cn('min-w-0 truncate', !request.prompt.trim() && 'text-muted-foreground')}>
-            {request.prompt.trim() || t('Write what the pictures should show')}
+    <>
+      {job && (
+        <span className="flex min-w-0 items-center gap-2 text-xs tabular-nums">
+          <span className="min-w-0 truncate text-foreground" title={jobLine(job, jobs)}>
+            {jobLine(job, jobs)}
+            {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} {t('waiting')}</span>}
           </span>
-        </button>
-        {form && <RequestForm />}
-      </div>
-      {request.cards.length + request.refs.length + (request.loras?.length ?? 0) > 0 && (
-        <button
-          type="button"
-          title={t('Chosen on Compose. Press to see them.')}
-          onClick={() => goTo('compose')}
-          className="h-6 shrink-0 rounded-full border border-chosen/50 px-2 text-xs text-chosen outline-none hover:bg-chosen/10 focus-visible:ring-2 focus-visible:ring-ring/60"
-        >
-          + {fromCompose(request)}
-        </button>
-      )}
-      <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground" title={settings}>
-        {settings}
-        {labels && (
-          <button
-            type="button"
-            className="outline-none hover:text-foreground hover:underline focus-visible:underline"
-            onClick={() => {
-              setSamplingOpen(true)
-              setForm(true)
-            }}
-          >
-            {' '}
-            · {labels}
-          </button>
-        )}
-      </span>
-      {inUse && (
-        // A field hidden in Settings that changes the pictures: said here, and opened with the form.
-        <button
-          type="button"
-          title={t('Hidden in Settings: {0}. Open to view these fields.', inUse.split(',').map((id) => HIDDEN_NAMES()[id] ?? id).join(', '))}
-          onClick={() => {
-            setFormAll(true)
-            setForm(true)
-          }}
-          className="h-6 shrink-0 rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-        >
-          {t('{0} hidden {0|setting|settings} in use', inUse.split(',').length)}
-        </button>
+          <Button variant="outline" size="sm" className="shrink-0" onClick={() => void cancel(job.id)}>
+            {t('Cancel')}</Button>
+        </span>
       )}
       <TileSizes label={t('Size of the tiles')} value={tileSize} sizes={['S', 'M', 'L'] as TileSize[]} onChange={setTileSize} title={(size) => t('Tiles at least {0} pixels wide', TILE_WIDTH[size])} />
-      <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
-      {job && (
-        <>
-          <span className="shrink-0 text-xs tabular-nums text-foreground">
-            {jobLine(job, jobs)}
-            {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} {' '}{t('waiting')}</span>}
-          </span>
-          <Button variant="outline" size="sm" onClick={() => void cancel(job.id)}>
-            {t('Cancel')}</Button>
-        </>
-      )}
-      {/* A sheet can be asked for while a job runs: it waits its turn. */}
-      <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {t('Pictures')}<input
-              type="number"
-              className="h-7 w-10 rounded-md border border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
-              min={limits?.[0]}
-              max={limits?.[1]}
-              value={request.count}
-              onChange={(event) => {
-                const parsed = Number(event.target.value)
-                if (event.target.value !== '' && !Number.isNaN(parsed)) setRequest({ count: parsed })
-              }}
-            />
-          </label>
-          <Button
-            size="sm"
-            className={DISABLED}
-            onClick={() => void makeSheet()}
-            disabled={(!request.prompt.trim() && !request.cards.length) || !!blocked}
-            title={blocked || t('Ctrl+Enter in the words')}
-          >
-            {t('Make a sheet of')}{' '}{request.count}
-          </Button>
-      <div ref={keysInside} className="flex shrink-0">
+      <div ref={keysInside} className="relative flex shrink-0">
         <button type="button" aria-label={t('Keys')} aria-expanded={keys} title={t('Keyboard shortcuts')} onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
           ?
         </button>
         {keys && (
-          <dl role="dialog" aria-label={t('Keys')} className="absolute right-4 top-full z-30 mt-1 grid w-[340px] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border bg-card p-3 text-xs shadow-lg">
+          <dl role="dialog" aria-label={t('Keys')} className="absolute right-0 top-full z-30 mt-1 grid w-[340px] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border bg-card p-3 text-xs shadow-lg">
             {KEYS.map(([key, does]) => [
               <dt key={key} className="text-foreground">
                 {key}
@@ -851,8 +615,27 @@ export function RequestStrip() {
           </dl>
         )}
       </div>
-      <ProgressLine className="bottom-0" />
-    </div>
+    </>
+  )
+}
+
+/** Fields hidden in Settings that change the pictures all the same: said, and opened with the form. */
+export function HiddenInUse({ onOpen }: { onOpen: () => void }) {
+  const inUse = useStore(hiddenInUse)
+  if (!inUse) return null
+  const ids = inUse.split(',')
+  return (
+    <button
+      type="button"
+      title={t('Hidden in Settings: {0}. Open to view these fields.', ids.map((id) => HIDDEN_NAMES()[id] ?? id).join(', '))}
+      onClick={() => {
+        useStore.getState().setFormAll(true)
+        onOpen()
+      }}
+      className="h-6 shrink-0 self-start rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      {t('{0} hidden {0|setting|settings} in use', ids.length)}
+    </button>
   )
 }
 
@@ -1050,6 +833,9 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
 
 /** The sheets, newest first. A sheet that was asked for stands at the top at once, with a
  * dashed tile for every picture to come, so nothing moves when its pictures arrive. */
+/** Where the list of results was left, and its newest sheet then. */
+const leftAt = { newest: '', top: 0 }
+
 export function Sheets() {
   const sheets = useStore((state) => state.sheets)
   const keep = useStore((state) => state.keep)
@@ -1082,6 +868,11 @@ export function Sheets() {
   const endOf = (box: HTMLElement) =>
     spacer.current ? spacer.current.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : box.scrollHeight
   const order = [...asked.map((job) => job.sheet), ...sheets.map((sheet) => sheet.id)]
+
+  // A sheet asked for on this page is what the person waits for: the list goes to it at once, even
+  // from far below. Scrolled away from while it is made, it is said to be above once it is ready.
+  const toSheet = useStore((state) => state.toSheet)
+  const awaited = useRef('')
 
   // The sheets put above the window that way, not seen yet: once one is ready (its job is over)
   // and still above, a quiet "New sheet above ↑" says where it went. A sheet counts as seen as
@@ -1127,8 +918,28 @@ export function Sheets() {
       }
     }
     placed.current = now
+    if (toSheet && order.includes(toSheet)) {
+      const top = topOf(box, toSheet)
+      unseen.current = unseen.current.filter((key) => key !== toSheet)
+      if (top !== null) box.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' })
+      awaited.current = toSheet
+      useStore.setState({ toSheet: '' })
+    }
+    if (awaited.current && known.has(awaited.current) && !running.has(awaited.current)) {
+      unseen.current = [awaited.current, ...unseen.current]
+      awaited.current = ''
+    }
     look(box)
   })
+
+  // The styles looked at and back again: the list stands where it was, while its newest sheet is
+  // still the same one.
+  const newest = order[0] ?? ''
+  useLayoutEffect(() => {
+    const box = list.current
+    if (box && !awaited.current && leftAt.newest === newest) box.scrollTop = leftAt.top
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** To the newest of the sheets above, in one jump; the note goes once its top is in the window. */
   const toNewest = () => {
@@ -1162,6 +973,8 @@ export function Sheets() {
       onPointerLeave={() => (inside.current = false)}
       onScroll={(event) => {
         const box = event.currentTarget
+        leftAt.newest = newest
+        leftAt.top = box.scrollTop
         // Once the window no longer reaches past the sheets, the spacer can go without moving them.
         if (extra.current > 0 && box.scrollTop + box.clientHeight <= endOf(box)) setExtra(0)
         look(box)

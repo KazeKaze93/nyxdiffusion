@@ -14,6 +14,8 @@ import type { CardRef } from '@/types'
  * request in one click; no model or settings (that is a recipe). Kept by the server
  * (card-presets.json); a card is (pack, name). Style Grid's presets.json can be read in. */
 
+const NONE: CardRef[] = []
+
 /** Chips shown before "+N more". */
 export const PRESET_CHIPS = 8
 /** Told when the presets change, so the left list counts them again. */
@@ -41,7 +43,7 @@ const CHIP = 'inline-flex h-[22px] max-w-[180px] items-center truncate rounded b
 
 /** The middle of Compose under Presets. */
 export function PresetList() {
-  const chosen = useStore((state) => state.request?.cards ?? [])
+  const chosen = useStore((state) => state.request?.cards) ?? NONE
   const [presets, setPresets] = useState<CardPreset[] | null>(null)
   const [saving, setSaving] = useState(false)
   const file = useRef<HTMLInputElement>(null)

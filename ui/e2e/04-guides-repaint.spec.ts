@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { choose, goTo, makeSheet, notice, open, settled, sheets } from './helpers'
+import { choose, goTo, makeSheet, notice, open, results, settled, sheets } from './helpers'
 
 // Handoff 12: guides (ControlNet units) on Compose, `Keep the pose` in finishing, and Repaint's
 // two brushes and switches. The fake host offers two kinds of guide: depth (a reader with one
@@ -166,7 +166,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
 // After Repaint's test: the finishing sentence stands in the tray, which has a picture in work now.
 test('Keep the pose is in finishing where the host has pose, and says so in the sentence', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const sentence = page.getByRole('button', { name: /^How pictures are finished:/ })
   await sentence.click()
   const dialog = page.getByRole('dialog', { name: 'Finishing' })

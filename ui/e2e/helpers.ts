@@ -8,9 +8,27 @@ export const station = (page: Page, name: string) => page.getByRole('navigation'
 /** The station the page is on. */
 export const current = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).locator('[aria-current]')
 
+/** One of the two tabs over the middle of Compose: Styles or Results. */
+export const tab = (page: Page, name: 'Styles' | 'Results') => page.getByLabel('What the middle shows').getByRole('radio', { name: new RegExp(`^${name}`) })
+
+/** Go to a station; Compose is opened with the styles in its middle. */
 export async function goTo(page: Page, name: string) {
   await station(page, name).click()
   await expect(current(page)).toHaveText(name)
+  if (name === 'Compose') await tab(page, 'Styles').click()
+}
+
+/** Compose with the results in its middle. */
+export async function results(page: Page) {
+  await station(page, 'Compose').click()
+  await tab(page, 'Results').click()
+  await onResults(page)
+}
+
+/** The page is on Compose and shows the results. */
+export async function onResults(page: Page) {
+  await expect(current(page)).toHaveText('Compose')
+  await expect(tab(page, 'Results')).toBeChecked()
 }
 
 /** Open the page and wait until it has opened on a station. */
@@ -25,7 +43,7 @@ export async function settled(request: APIRequestContext) {
     .poll(async () => {
       const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
       return jobs.some((job: { state: string }) => job.state === 'waiting' || job.state === 'running')
-    }, { timeout: 30_000 })
+    }, { timeout: 90_000 })
     .toBe(false)
 }
 

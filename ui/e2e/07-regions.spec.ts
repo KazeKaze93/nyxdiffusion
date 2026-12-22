@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { choose, goTo, makeSheet, notice, open, settled, station } from './helpers'
+import { choose, goTo, makeSheet, notice, open, results, settled, station } from './helpers'
 
 // Handoff 15a: Letter beside the path, regions on Compose, and the check's mark. The fake host
 // has no tagger, so the check is put into the library's answer by the test itself.
@@ -12,7 +12,7 @@ const words = (page: Page, part: number) => page.getByRole('textbox', { name: ne
 test('the rail has Compose › Pick › Fix, then Compare, Letter, Video, Audio and 3D beside the path', async ({ page }) => {
   await open(page)
   const nav = page.getByRole('navigation', { name: 'Stations' })
-  await expect(nav.locator(':is([data-group="path"], [data-group="beside"]) button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter', 'Video', 'Audio', '3D'])
+  await expect(nav.locator(':is([data-group="path"], [data-group="beside"]) button')).toHaveText(['Compose', 'Fix', 'Compare', 'Letter', 'Video', 'Audio', '3D'])
 })
 
 test('regions: split, shares, parts, the request sent, and taken off with Undo', async ({ page, request }) => {
@@ -87,7 +87,9 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
     until: 0.4,
   })
   await settled(request)
-  await expect(page.getByText(/regions 2, side by side/)).toBeVisible()
+  // Made, the results show it; the request stays as it was beside them.
+  await expect(page.locator('[data-tile]').first()).toBeVisible()
+  await expect(panel(page)).toContainText('Regions 2 of 4')
 
   // A reload brings them back from the last sheet, the editor closed.
   await page.reload()
@@ -161,7 +163,7 @@ test('the check: a chip on each checked tile, shorter on small tiles, and the se
     { error: 'tagger broke' },
   ])
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   await page.getByRole('button', { name: 'L', exact: true }).click()
   const tiles = page.locator('.tile-box')
   await expect(tiles.nth(0)).toContainText('2 of 2')
@@ -201,7 +203,7 @@ test('a lettered picture stays in the group it had reached, with the Lettered ma
     await route.fulfill({ response: answer, json: body })
   })
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   const footer = page.locator('footer')
   await expect(footer.getByRole('group')).toHaveText(['finished', 'fixed'].map((name) => new RegExp(`^${name}`)))
   await expect(footer.getByRole('group', { name: 'lettered' })).toHaveCount(0)

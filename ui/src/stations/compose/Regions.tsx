@@ -168,7 +168,7 @@ const takenOut = (gone: number[]) => (gone.length === 1 ? t('Part {0} taken out.
 /** The `Regions` block of the request panel, after the guides. */
 export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
   const regions = useStore((state) => state.request?.regions)
-  const refs = useStore((state) => state.request?.refs ?? [])
+  const refs = useStore((state) => state.request?.refs) ?? []
   const goingOn = useStore((state) => !!state.request?.switch)
   const { setRegions, takeRegionsOff } = useStore.getState()
   // A painted map that came from elsewhere (a recipe, the server) is read once for the check

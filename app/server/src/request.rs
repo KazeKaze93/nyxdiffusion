@@ -88,7 +88,7 @@ fn bounds(key: &str, low: f64, high: f64) -> Value {
 fn defaults() -> Map<String, Value> {
     let made = json!({
         "prompt": "", "negative": "", "width": 896, "height": 1152, "steps": 25, "cfg": 5.0, "sampler": "Euler a",
-        "scheduler": "Automatic", "seed": -1, "count": 8, "model": "", "clipSkip": 0, "vae": "",
+        "scheduler": "Automatic", "seed": -1, "count": 1, "model": "", "clipSkip": 0, "vae": "",
     });
     made.as_object().cloned().unwrap_or_default()
 }

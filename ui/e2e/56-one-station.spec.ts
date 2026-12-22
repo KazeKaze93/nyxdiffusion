@@ -1,0 +1,107 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { current, goTo, makeSheet, onResults, open, results, settled, station, tab } from './helpers'
+
+// Remark 16: Compose and Pick are one station. The styles or the results in the middle, the
+// request and its button at the right.
+const cards = (page: Page) => page.getByRole('searchbox', { name: 'Find a card' })
+const words = (page: Page) => page.locator('aside').getByLabel('Your own words')
+const count = (page: Page) => page.locator('aside input[type=number]').last()
+
+test('one station: Pick is gone from the rail, the middle turns from styles to results and back', async ({ page, request }) => {
+  await makeSheet(request, 'a jug', 2)
+  await open(page)
+  await expect(station(page, 'Pick')).toHaveCount(0)
+  await goTo(page, 'Compose')
+  await expect(cards(page)).toBeVisible()
+  await words(page).fill('a jug on a table')
+  await tab(page, 'Results').click()
+  await expect(cards(page)).toHaveCount(0)
+  await expect(page.locator('[data-tile]').first()).toBeVisible()
+  // The request stays beside the results.
+  await expect(words(page)).toHaveValue('a jug on a table')
+  // Kept over a reload.
+  await page.reload()
+  await onResults(page)
+  // A pack pressed in the list at the left shows its styles.
+  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await expect(tab(page, 'Styles')).toBeChecked()
+  await expect(cards(page)).toBeVisible()
+  // The styles are kept over a reload too, though there are pictures to show.
+  await page.reload()
+  await expect(tab(page, 'Styles')).toBeChecked()
+})
+
+test('More like this in the large view over another station does not leave it; the results wait', async ({ page, request }) => {
+  await makeSheet(request, 'a tin cup', 1)
+  await open(page)
+  await goTo(page, 'Compose')
+  await goTo(page, 'Library')
+  await page.locator('[data-found]').first().dblclick()
+  const large = page.getByRole('dialog', { name: 'Picture, large' })
+  await expect(large).toBeVisible()
+  const sent = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
+  await page.keyboard.press('m')
+  await sent
+  await settled(request)
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+  await expect(current(page)).toHaveText('Library')
+  await station(page, 'Compose').click()
+  await onResults(page)
+  await settled(request)
+})
+
+test('made with Ctrl+Enter, it shows in the results at once', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  await count(page).fill('1')
+  await words(page).fill('a lone pear')
+  const sent = page.waitForRequest((asked) => asked.url().endsWith('/nyxdiffusion/sheet') && asked.method() === 'POST')
+  await words(page).press('Control+Enter')
+  expect((await sent).postDataJSON().request.count).toBe(1)
+  await onResults(page)
+  await expect(page.locator('main section > header').first()).toContainText('a lone pear')
+  await settled(request)
+})
+
+test('nothing to make: Ctrl+Enter sends nothing', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  let asked = 0
+  page.on('request', (one) => { if (one.url().endsWith('/nyxdiffusion/sheet')) asked++ })
+  await words(page).fill('')
+  await expect(page.locator('aside').getByRole('button', { name: /^Make a sheet of / })).toBeDisabled()
+  await words(page).press('Control+Enter')
+  await page.waitForTimeout(300)
+  expect(asked).toBe(0)
+  await expect(tab(page, 'Styles')).toBeChecked()
+})
+
+test('an editor lies over the middle; a tab closes it', async ({ page }) => {
+  await open(page)
+  await results(page)
+  // The request comes back from the last sheet: it may have regions already.
+  await page.locator('aside').getByRole('button', { name: /^(Split the frame|Open the regions)$/ }).first().click()
+  await expect(page.getByRole('button', { name: 'Close the regions' }).first()).toBeVisible()
+  await expect(tab(page, 'Results')).not.toBeChecked()
+  await tab(page, 'Results').click()
+  await expect(page.getByRole('button', { name: 'Open the regions' }).first()).toBeVisible()
+  await onResults(page)
+})
+
+test('a page or a setup from before opens on the results where it said Pick', async ({ page, request }) => {
+  await makeSheet(request, 'a jar', 1)
+  await page.addInitScript("localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'pick' }))")
+  await open(page)
+  await onResults(page)
+  await page.addInitScript("localStorage.setItem('nyxdiffusion.middle', 'styles'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'library' }))")
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const json = await answer.json()
+    await route.fulfill({ response: answer, json: { ...json, setup: { ...json.setup, start: 'pick' } } })
+  })
+  await page.reload()
+  await onResults(page)
+  await expect(current(page)).toHaveText('Compose')
+})

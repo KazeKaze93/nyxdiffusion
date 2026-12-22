@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, open, settled } from './helpers'
+import { current, onResults, open, settled } from './helpers'
 
 // The page's sounds (ui/src/lib/sounds.ts, soundEvents.ts; a theme's own in
 // app/server/src/themes.rs): off until switched on, a volume, each tried out in Settings; a job
@@ -38,7 +38,7 @@ async function makeOne(page: Page, prompt: string) {
   await page.locator('aside').getByLabel('Your own words').fill(prompt)
   await page.locator('aside input[type=number]').fill('1')
   await page.getByRole('button', { name: /^Make a sheet of 1$/ }).click()
-  await expect(current(page)).toHaveText('Pick')
+  await onResults(page)
 }
 
 test('off at first: nothing played, but each can be tried at the volume set', async ({ page, request }) => {
@@ -48,8 +48,9 @@ test('off at first: nothing played, but each can be tried at the volume set', as
   await open(page)
   await makeOne(page, 'a quiet lake')
   await settled(request)
-  await expect(page.getByRole('button', { name: /: press to pick$/ })).toHaveCount(1)
-  await page.getByRole('button', { name: /: press to pick$/ }).first().click()
+  const newest = page.locator('main section').first().getByRole('button', { name: /: press to pick$/ })
+  await expect(newest).toHaveCount(1)
+  await newest.click()
   await page.waitForTimeout(1500)
   expect(await played(page)).toEqual([])
 

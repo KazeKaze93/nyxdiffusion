@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, makeSheet, open, settled, sheets } from './helpers'
+import { current, goTo, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The Video station on the fake host: a sheet of films, a film finished, a frame taken to Fix,
 // and a film started on a picture in work. The fake host's films are a few frames without sound.
@@ -110,7 +110,7 @@ test('a picture in work starts a film, and Settings can hide the station', async
   const id = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).last().hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Animate', exact: true }).click()
   await expect(current(page)).toHaveText('Video')
