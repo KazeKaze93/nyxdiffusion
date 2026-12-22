@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
@@ -203,6 +203,9 @@ export function TopBar() {
   )
 }
 
+const NOTICE_MS = 8000
+const NOTICE_UNDO_MS = 20000
+
 /** An error or a notice, floating over the bottom of the work area: it moves nothing. It lies
  * over the large view too, so that a notice of something done there can be undone there. */
 export function Message() {
@@ -216,6 +219,15 @@ export function Message() {
   const undo = useStore((state) => state.noticeUndo)
   const [closed, setClosed] = useState('') // the failed job whose message was closed
   const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
+  // A notice leaves by itself, later when it has an Undo; never while it is pointed at or has
+  // the focus. An error stays until it is closed.
+  const [held, setHeld] = useState(false)
+  const undoable = !!undo && undo.notice === notice
+  useEffect(() => {
+    if (wrong || !notice || held) return
+    const timer = window.setTimeout(dismiss, undoable ? NOTICE_UNDO_MS : NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [wrong, notice, held, undoable, dismiss])
   if (!wrong && !notice) return null
   const close = () => {
     if (failed) setClosed(failed.id)
@@ -227,6 +239,10 @@ export function Message() {
   return (
     <div
       role={wrong ? 'alert' : 'status'}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
       className={cn(
         'absolute bottom-2 left-1/2 z-40 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg',
         // A notice fades in; an error is there at once, to be read.

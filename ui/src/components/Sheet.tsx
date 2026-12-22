@@ -16,6 +16,7 @@ import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type H
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { cardTitle } from '@/lib/tokens'
+import { pointAt, pointAway } from '@/lib/pointedKeys'
 import { cn } from '@/lib/utils'
 import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
@@ -758,20 +759,28 @@ const GLASS =
   'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
- * more like it; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
+ * more like it, for the tile under the mouse or else the one with the focus; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
  * axes changed for it into the form. */
 export function Tile({ picture, sheet, large, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; onApply?: () => void }) {
   const { mark, moreLike, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
   const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
-  const onKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return
-    const key = event.key.toLowerCase()
+  const act = (key: string) => {
     if (key === 'x') void mark(picture.id, { rejected: !picture.rejected })
     else if (key === 'v') open()
     else if (key === 'm') void moreLike(picture.id)
     else if (key === 'a' && onApply) onApply()
-    else if (key === 'arrowright' || key === 'arrowleft') {
+    else return false
+    return true
+  }
+  // The newest `act`, for the keys pressed while the mouse is over the tile.
+  const acts = useRef(act)
+  acts.current = act
+  const onKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    if (act(key)) return event.preventDefault()
+    if (key === 'arrowright' || key === 'arrowleft') {
       // The tiles of every sheet, in the order they are on the page.
       const tiles = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tile]'))
       const next = tiles[tiles.indexOf(event.currentTarget) + (key === 'arrowright' ? 1 : -1)]
@@ -783,7 +792,11 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
   // The cards its {sg:...} tokens drew, on one line.
   const drawn = picture.params.drawn?.length ? t('Drawn: {0}', picture.params.drawn.map((card) => cardTitle(card.name)).join(', ')) : ''
   return (
-    <div className="tile-box group relative">
+    <div
+      className="tile-box group relative"
+      onPointerMove={(event) => event.pointerType === 'mouse' && pointAt(event.currentTarget, acts, event.clientX, event.clientY)}
+      onPointerLeave={(event) => pointAway(event.currentTarget)}
+    >
       <button
         type="button"
         data-tile
