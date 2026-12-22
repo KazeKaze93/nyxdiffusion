@@ -73,16 +73,20 @@ mod tests {
         {
             let held = Held::take(path.clone());
             assert!(held.0.is_some());
-            assert!(started.elapsed() < Duration::from_secs(1));
+            assert!(started.elapsed() < PATIENCE, "taken over at once, not waited for");
             // Held now: another taker waits until it is let go.
+            let (started, begun) = std::sync::mpsc::channel();
             let other = std::thread::spawn({
                 let path = path.clone();
                 move || {
                     let waited = Instant::now();
+                    started.send(()).unwrap();
                     let _again = Held::take(path);
                     waited.elapsed()
                 }
             });
+            // On a busy computer the thread may start late: count from when it does.
+            begun.recv().unwrap();
             std::thread::sleep(Duration::from_millis(150));
             drop(held);
             assert!(other.join().unwrap() >= Duration::from_millis(100));
