@@ -7,10 +7,12 @@ import { useStore as useWorks } from '@/store'
 
 import { onEditorMessage, tellHost } from './bridge'
 import { Canvas } from './components/Canvas'
+import { QuickBar } from './components/QuickBar'
 import { SidePanel } from './components/SidePanel'
 import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
-import { useStore } from './store'
+import { areaOf } from './objects'
+import { chosenKey, drawn, useStore } from './store'
 import type { Region, Slot, Tool } from './types'
 import { t } from '@/lib/i18n'
 
@@ -43,6 +45,7 @@ interface Kept {
   sfx: string
   pins: Slot['pins']
   regions: Region[]
+  flags?: Slot['flags']
 }
 const KEPT = 'nyxdiffusion.letter.'
 const KEPT_MOST = 40 // pictures; the oldest go first
@@ -74,6 +77,16 @@ function writeKept(picture: string, kept: Kept) {
   }
 }
 
+/** Keep what is written and placed for the picture the editor holds. Only the picture's own
+ * words: those written on a comic page are the page's. */
+function keepHeld() {
+  const { text, caption, sfx, slots, source } = useStore.getState()
+  const own = slots.own
+  if (held?.ready && own && source === 'own') {
+    writeKept(held.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions, flags: own.flags })
+  }
+}
+
 /** What is Letter's own of its top row. The name, the seed, undo and redo, Keep and Close are
  * in the top bar of the page. A switch takes the editor from the picture of the tray to a comic
  * page made of the tray's pictures, and back. */
@@ -94,6 +107,7 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
   /** Keep on a page (handoff 16): the page is saved first, so that it opens again as a page; if
    * that fails nothing is kept. A number held by another saved page gives way to the next free one. */
   const keepPage = async () => {
+    await drawn()
     const letter = useStore.getState()
     const note = await letter.freeNumber()
     if (!(await letter.exportPage())) return
@@ -115,7 +129,8 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
     keep: () => {
       if (!slot) return
       if (onPage) void keepPage()
-      else tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })
+      // What is being typed is kept too: the picture the server holds has to be the one shown.
+      else void drawn().then(() => tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session }))
     },
     canKeep: keepable && !busy,
     keepHint: onPage
@@ -138,7 +153,10 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
         title={t('Make a comic page of several pictures of the tray: panels, crops and text across the page')}
       >
         {t('Comic page')}</Button>
-      <span className="flex-1" />
+      <span className="h-5 w-px shrink-0 bg-cl-border" aria-hidden="true" />
+      <div role="toolbar" aria-label={t('Tool settings')} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+        <QuickBar />
+      </div>
       <IconButton label={t('Frames and areas (F)')} active={showFrames} onClick={() => setShowFrames(!showFrames)}>
         <Icon>
           <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
@@ -225,6 +243,10 @@ export function LetterStation() {
     if (!ready || !fixing || !clean) return
     const editor = useStore.getState()
     if (held && held.picture === fixing && held.clean === clean && editor.slots.own) return
+    if (held && held.picture !== fixing) {
+      editor.commit()
+      keepHeld()
+    }
     const kept = readKept(fixing)
     // A page asked for from the tray (below) keeps the words Letter's page has: they are what
     // Undo brings back with that page, and the new page then starts without them.
@@ -256,7 +278,7 @@ export function LetterStation() {
         const placed = kept && (kept.regions.length > 0 || Object.keys(kept.pins).length > 0)
         if (kept && placed && slot && slot.width === kept.width && slot.height === kept.height) {
           useStore.setState((state) => ({
-            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: kept.pins, regions: kept.regions } } : state.slots,
+            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: kept.pins, regions: kept.regions, flags: kept.flags ?? {} } } : state.slots,
           }))
           await useStore.getState().render({ record: false })
         }
@@ -296,13 +318,7 @@ export function LetterStation() {
     let waiting = false
     const keep = () => {
       waiting = false
-      const now = held
-      const { text, caption, sfx, slots } = useStore.getState()
-      const own = slots.own
-      // Only the picture's own words: those written on a comic page are the page's.
-      if (now && now.ready && own && useStore.getState().source === 'own') {
-        writeKept(now.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions })
-      }
+      keepHeld()
     }
     const stop = useStore.subscribe((state) => {
       if (!held || !held.ready || !state.slots.own || state.source !== 'own') return
@@ -311,6 +327,7 @@ export function LetterStation() {
       timer = setTimeout(keep, 500)
     })
     return () => {
+      useStore.getState().commit() // what was being typed is not lost by leaving
       clearTimeout(timer)
       stop()
       if (waiting) keep() // leaving the station a moment after a change: it is kept all the same
@@ -322,6 +339,43 @@ export function LetterStation() {
     const key = (event: KeyboardEvent) => {
       // Undo and redo, by the key's place so that any keyboard layout works; a text field keeps its own.
       const mod = event.ctrlKey || event.metaKey
+      // An open list or dialog has the keys to itself.
+      const inside = event.target instanceof Element ? event.target : null
+      const busyElsewhere = !!inside?.closest('[role="listbox"], [role="dialog"], [role="menu"]')
+      // What the picked object does with the keys. Enter and the arrows belong to a button or a
+      // slider that has the focus; they are the object's only while nothing of the panel has it.
+      if (!event.defaultPrevented && !isTextEntry(event.target) && !busyElsewhere && !event.altKey) {
+        const state = useStore.getState()
+        const chosen = chosenKey(state)
+        const slot = state.slots[state.source]
+        const locked = !!chosen && !!slot?.flags[chosen]?.locked
+        const free = event.target === document.body || !!inside?.closest('[data-letter-canvas]')
+        if (chosen && slot) {
+          if (!mod && (event.key === 'Delete' || event.key === 'Backspace')) {
+            event.preventDefault()
+            if (!locked) state.remove(chosen)
+            return
+          }
+          if (mod && event.code === 'KeyD') {
+            event.preventDefault()
+            if (!event.repeat) state.duplicate(chosen)
+            return
+          }
+          if (free && !mod && event.key === 'Enter') {
+            event.preventDefault()
+            state.edit(chosen)
+            return
+          }
+          const step = event.shiftKey ? 10 : 1
+          const by: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
+          const area = areaOf(chosen)
+          if (free && !mod && area && !locked && event.key in by) {
+            event.preventDefault()
+            state.moveRegion(area, ...by[event.key])
+            return
+          }
+        }
+      }
       if (mod && !isTextEntry(event.target)) {
         if (event.code === 'KeyZ' && !event.shiftKey) {
           event.preventDefault()
@@ -368,6 +422,17 @@ export function LetterStation() {
       if (isTextEntry(event.target)) {
         event.preventDefault()
         event.target.blur()
+        return
+      }
+      if (busyElsewhere) return
+      // Step by step: the tool goes back to the arrow, then nothing is picked, then the station is left.
+      const state = useStore.getState()
+      if (state.tool !== 'off') {
+        state.setTool('off')
+        return
+      }
+      if (chosenKey(state)) {
+        state.choose(null)
         return
       }
       tellHost({ type: 'SDCL_CLOSE' })

@@ -1,4 +1,5 @@
-import type { OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, RenderResult, Settings, SpecEntry } from './types'
+import { translateAnswer } from '@/lib/i18n'
+import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, RenderResult, Settings, SpecEntry } from './types'
 
 const BASE = '/nyxdiffusion/letter'
 
@@ -11,7 +12,7 @@ async function unwrap<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
-    throw new Error(message || `${response.status} ${response.statusText}`)
+    throw new Error(translateAnswer(message) || `${response.status} ${response.statusText}`)
   }
   return body as T
 }
@@ -52,7 +53,8 @@ export const api = {
     settings: Settings,
     pins: Record<string, Pin>,
     regions: Region[],
-  ) => post<RenderResult>('/render', { session, text, caption, sfx, settings, pins, regions }),
+    hidden: string[],
+  ) => post<RenderResult>('/render', { session, text, caption, sfx, settings, pins, regions, hidden }),
 
   saveSettings: (settings: Settings, auto: Options['auto']) => post<{ ok: boolean }>('/settings', { settings, auto }),
 
@@ -78,7 +80,7 @@ export const api = {
   thumbUrl: (image: PageImage) => `${BASE}/thumb/${image.session}`,
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
-  exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[] }) =>
+  exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags> }) =>
     post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string }>('/page/export', {
       session,
       project,

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '../api'
-import { boxOf, bubbleShapes, placeHandles, tailEnd, textless, turned, type Box, type CornerSide, type KnobSide } from '../geometry'
-import { useStore } from '../store'
+import { bodyOf, boxOf, bubbleShapes, draggedBox, extraShapes, fitted, placeKnob, tailEnd, tailStart, tailTo, textless, turned, type Box, type KnobSide, type Side } from '../geometry'
+import { areaKey, areaOf, numberIn } from '../objects'
+import { useStore, worded } from '../store'
 import type { Pin, Region, SceneItem, Shape, Slot } from '../types'
 import { Button } from './controls'
-import { MarksBar } from './MarksBar'
 import { PagePanels } from './PagePanels'
+import { Typing } from './TextBox'
 import { t } from '@/lib/i18n'
 
 /** The least a bubble put on the image is across, in image pixels. */
@@ -119,11 +120,32 @@ const KNOBS: Record<'item' | 'area', { reach: number; knob: Record<KnobSide, str
   },
 }
 
-const CORNERS: Record<CornerSide, string> = {
-  br: '-bottom-1.5 -right-1.5 cursor-nwse-resize',
-  bl: '-bottom-1.5 -left-1.5 cursor-nesw-resize',
-  tr: '-top-1.5 -right-1.5 cursor-nesw-resize',
-  tl: '-top-1.5 -left-1.5 cursor-nwse-resize',
+/** The sides and corners a frame is resized by: where each stands on it, in shares, and which way it points. */
+const SIDES: Record<Side, [number, number, number]> = {
+  n: [0.5, 0, 0], ne: [1, 0, 45], e: [1, 0.5, 90], se: [1, 1, 135], s: [0.5, 1, 180], sw: [0, 1, 225], w: [0, 0.5, 270], nw: [0, 0, 315],
+}
+const ALL_SIDES = Object.keys(SIDES) as Side[]
+const CORNERS: Side[] = ['nw', 'ne', 'se', 'sw']
+const CURSORS = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize']
+
+/** The handles that resize a frame, `angle` being how it is turned: the pointer shows the way they really go. */
+function Grips({ sides, angle, fill, begin, drag, end }: { sides: Side[]; angle: number; fill: string; begin: (side: Side) => (event: ReactPointerEvent) => void; drag: (event: ReactPointerEvent) => void; end: (event: ReactPointerEvent) => void }) {
+  return sides.map((side) => {
+    const [x, y, way] = SIDES[side]
+    return (
+      <div
+        key={side}
+        data-side={side}
+        title={t('Drag to resize')}
+        onPointerDown={begin(side)}
+        onPointerMove={drag}
+        onPointerUp={end}
+        onPointerCancel={end}
+        className={`pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 touch-none rounded-sm border border-cl-bg ${fill}`}
+        style={{ left: `${x * 100}%`, top: `${y * 100}%`, cursor: CURSORS[(((Math.round((way + angle) / 45) % 4) + 4) % 4)] }}
+      />
+    )
+  })
 }
 
 /** A small round number: on a found bubble, and before a step of what to do first. */
@@ -177,13 +199,13 @@ function placeOf(item: SceneItem): Place | null {
 }
 
 const NAMES: Record<SceneItem['kind'], string> = {
-  bubble: 'bubble',
-  caption: 'caption',
-  balloon: t('drawn bubble'),
-  sfx: 'effect',
-  region: 'area',
-  path: 'area',
-  mark: 'mark',
+  bubble: t('Bubble'),
+  caption: t('Caption'),
+  balloon: t('Caption'),
+  sfx: t('Effect'),
+  region: t('Text'),
+  path: t('Text'),
+  mark: t('Mark'),
 }
 
 // What the hand drew is in the color of the hand; an area to keep clear warns.
@@ -221,7 +243,7 @@ function ShapePath({ shape, color }: { shape: Shape; color: string }) {
 
 /** How an area's tint follows a drag before anything is redrawn: moved, and resized or turned about its middle. */
 function nudged(region: Region, nudge: { dx: number; dy: number; factor?: number; turn?: number }) {
-  const box = boxOf(region.shapes)
+  const box = bodyOf(region)?.box
   const cx = box ? (box[0] + box[2]) / 2 : 0
   const cy = box ? (box[1] + box[3]) / 2 : 0
   return `translate(${nudge.dx} ${nudge.dy}) rotate(${nudge.turn ?? 0} ${cx} ${cy}) translate(${cx} ${cy}) scale(${nudge.factor ?? 1}) translate(${-cx} ${-cy})`
@@ -233,18 +255,20 @@ function Areas({ slot, drawing }: { slot: Slot; drawing: Shape | null }) {
   const nudge = useStore((state) => state.nudge)
   const hover = useStore((state) => state.hover)
   const tool = useStore((state) => state.tool)
-  // An area that has its text gets out of the way: its tint shows only while it is being
-  // worked on. One still waiting for a text stays, or it could not be found again.
-  const shown = (region: Region) =>
-    region.id === picked ||
-    region.id === hover ||
-    (nudge !== null && nudge.id === region.id) ||
-    tool === 'eraser' ||
-    (textless(region) ? tool !== 'off' : !region.text.trim())
+  const live = useStore((state) => state.live)
+  // An area that is drawn gets out of the way: its tint shows only while it is dragged, drawn
+  // into or pointed at, not while its colours are being picked. One that is waiting for a text,
+  // or is only kept clear, stays, or it could not be found again.
+  const shown = (region: Region) => {
+    if (slot.flags[areaKey(region.id)]?.hidden) return false
+    if (region.id === live?.id || region.id === nudge?.id || tool === 'eraser') return true
+    if (region.id === picked) return tool !== 'off' || region.kind === 'keepout' || (worded(region) && !region.text.trim())
+    return region.id === hover || (textless(region) ? tool !== 'off' : !region.text.trim())
+  }
   const rubbing = drawing && drawing.type === 'erase' ? drawing : null
   return (
     <svg viewBox={`0 0 ${slot.width} ${slot.height}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
-      {slot.regions.filter(shown).map((region) => (
+      {slot.regions.filter(shown).map((region) => (region.id === live?.id ? live : region)).map((region) => (
         // What the area covers is its shapes in the order they were drawn: paint, then rub out.
         <g key={region.id} transform={nudge && nudge.id === region.id ? nudged(region, nudge) : undefined}>
           <mask id={`area-${region.id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={slot.width} height={slot.height}>
@@ -387,6 +411,29 @@ function DrawLayer({ slot, scale, onDraw }: { slot: Slot; scale: number; onDraw:
   )
 }
 
+/** A bubble found in the art: a click picks it, a double-click types in it. */
+function FoundGrip({ index, slot, scale }: { index: number; slot: Slot; scale: number }) {
+  const key = `bubble:${index}`
+  const chosen = useStore((state) => state.selected === key)
+  const { choose, edit } = useStore.getState()
+  if (slot.flags[key]?.locked) return null
+  const [x0, y0, x1, y1] = slot.bubbles[index]
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={t('Bubble {0}', index + 1)}
+      title={t('Click to pick, double-click to type')}
+      onPointerDown={(event) => event.button === 0 && event.stopPropagation()}
+      onClick={() => choose(key)}
+      onFocus={() => choose(key)}
+      onDoubleClick={() => edit(key)}
+      className={`absolute cursor-pointer rounded-sm outline-none ${chosen ? 'bg-cl-accent/10 ring-2 ring-cl-accent' : 'hover:bg-cl-accent/10'}`}
+      style={{ left: x0 * scale, top: y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }}
+    />
+  )
+}
+
 /** Frames of the bubbles found in the art: numbered in reading order, dashed if left empty. */
 function FoundBubbles({ slot, scale }: { slot: Slot; scale: number }) {
   const filled = new Set(slot.items.filter((item) => item.kind === 'bubble').map((item) => item.bubble))
@@ -442,6 +489,7 @@ function Ghost({
   dy = 0,
   factor = 1,
   turn = 0,
+  about,
 }: {
   slot: Slot
   scale: number
@@ -450,6 +498,8 @@ function Ghost({
   dy?: number
   factor?: number
   turn?: number
+  /** What it is resized and turned about, on the image; the middle of the box if not given. */
+  about?: [number, number]
 }) {
   const left = Math.max(0, box[0]) * scale
   const top = Math.max(0, box[1]) * scale
@@ -470,9 +520,31 @@ function Ghost({
       <div className="pointer-events-none absolute" style={piece('original')} />
       <div
         className="pointer-events-none absolute"
-        style={{ ...piece('result'), transform: `translate(${dx * scale}px, ${dy * scale}px) rotate(${-turn}deg) scale(${factor})` }}
+        style={{ ...piece('result'), transform: `translate(${dx * scale}px, ${dy * scale}px) rotate(${-turn}deg) scale(${factor})`, transformOrigin: about && `${about[0] * scale - left}px ${about[1] * scale - top}px` }}
       />
     </>
+  )
+}
+
+/** The art without lettering over a part of the picture. */
+function Bare({ slot, scale, box }: { slot: Slot; scale: number; box: Box }) {
+  // Outlines and glows reach a little past the shapes.
+  const pad = 8
+  const left = Math.max(0, box[0] * scale - pad)
+  const top = Math.max(0, box[1] * scale - pad)
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{
+        left,
+        top,
+        width: Math.min(slot.width * scale, box[2] * scale + pad) - left,
+        height: Math.min(slot.height * scale, box[3] * scale + pad) - top,
+        backgroundImage: `url(${api.imageUrl(slot.session, 'original', slot.revision ?? 0)})`,
+        backgroundSize: `${slot.width * scale}px ${slot.height * scale}px`,
+        backgroundPosition: `${-left}px ${-top}px`,
+      }}
+    />
   )
 }
 
@@ -497,11 +569,11 @@ interface Pending {
 
 const STILL: Omit<Pending, 'id'> = { dx: 0, dy: 0, factor: 1, turn: 0 }
 
-/** A frame that can be dragged, with a corner to resize it and a knob to turn it. */
+/** A frame that can be dragged, with corners to resize it and a knob to turn it. */
 function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Slot; scale: number; view: View; frames: Frame[] }) {
   const id = item.id as string
   const selected = useStore((state) => state.selected === id)
-  const { select, setPin, clearPins } = useStore.getState()
+  const { select, setPin, clearPins, edit } = useStore.getState()
   const [pending, setPending] = useState<Pending | null>(null)
   const gesture = useRef<{ kind: Gesture; x: number; y: number; moved: boolean } | null>(null)
   const frame = useRef<HTMLDivElement>(null)
@@ -512,7 +584,10 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
   const settled = useStore((state) => state.settled)
   useEffect(() => setPending(null), [slot.version, settled])
 
-  if (!place) return null
+  if (!place || slot.flags[id]?.hidden) return null
+  // A locked one lets every click through to what is behind it: it is picked from the list.
+  const locked = !!slot.flags[id]?.locked
+  if (locked && !selected) return null
   const pinned = id in slot.pins
   const canTurn = item.kind !== 'balloon'
   const shown = pending ?? { id, ...STILL }
@@ -597,7 +672,7 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
   // The handles go where they can be reached. Worked out from where the item stands, not
   // from the drag under way: a handle that changed sides under the pointer would be lost.
   const home: [number, number] = [place.cx * scale, place.cy * scale]
-  const spots = placeHandles({
+  const knob = placeKnob({
     center: home,
     size: [place.width * scale, place.height * scale],
     angle: -place.rotation,
@@ -610,34 +685,33 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
   // never on the side the knob took.
   const under = turned([[home[0], home[1] + (place.height * scale) / 2 + 18]], home[0], home[1], -place.rotation, 1)[0]
   let buttonAt: 'top' | 'bottom' = under[1] + 12 > view.bottom ? 'top' : 'bottom'
-  if (spots.knob === buttonAt) buttonAt = buttonAt === 'top' ? 'bottom' : 'top'
+  if (knob === buttonAt) buttonAt = buttonAt === 'top' ? 'bottom' : 'top'
   return (
     <>
     {pending && <Ghost slot={slot} scale={scale} box={reach(place)} dx={pending.dx} dy={pending.dy} factor={pending.factor} turn={pending.turn} />}
     <div
       ref={frame}
-      className="absolute"
+      className={`group absolute ${locked ? 'pointer-events-none' : ''}`}
       style={{ left: cx, top: cy, width, height, transform: `translate(-50%, -50%) rotate(${angle}deg)` }}
     >
       <div
         role="button"
         tabIndex={0}
         aria-label={t('{0}: {1}. Drag to move.', NAMES[item.kind], item.text)}
+        title={t('Double-click to type, drag to move')}
+        onDoubleClick={() => edit(id)}
         onPointerDown={begin('move')}
         onPointerMove={drag}
         onPointerUp={end}
         onPointerCancel={end}
         onKeyDown={(event) => {
-          // Arrow keys nudge the item; Delete hands it back to the automatic placement.
+          // Arrow keys nudge the item.
           const step = event.shiftKey ? 10 : 1
           const by: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
           if (event.key in by) {
             event.preventDefault()
             const pin = pinNow()
             setPin(id, { ...pin, cx: (pin.cx ?? place.cx) + by[event.key][0], cy: (pin.cy ?? place.cy) + by[event.key][1] })
-          } else if ((event.key === 'Delete' || event.key === 'Backspace') && pinned) {
-            event.preventDefault()
-            clearPins(id)
           }
         }}
         onFocus={() => select(id)}
@@ -645,24 +719,17 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
           selected ? tone.wash : ''
         } outline-none`}
       />
-      <span className={`pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-cl-bg px-1 text-2xs leading-4 ${tone.text}`}>
+      <span className={`pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-cl-bg px-1 text-2xs leading-4 ${tone.text} ${selected ? '' : 'hidden group-hover:block'}`}>
         {NAMES[item.kind]}
         {pinned ? t(' · placed by hand') : ''}
       </span>
-      {selected && (
+      {selected && !locked && (
         <>
-          <div
-            title={t('Drag to resize')}
-            onPointerDown={begin('size')}
-            onPointerMove={drag}
-            onPointerUp={end}
-            onPointerCancel={end}
-            className={`absolute ${CORNERS[spots.corner]} h-3 w-3 touch-none rounded-sm border border-cl-bg ${tone.fill}`}
-          />
-          {spots.knob && (
+          <Grips sides={CORNERS} angle={angle} fill={tone.fill} begin={() => begin('size')} drag={drag} end={end} />
+          {knob && (
             <>
               {/* The knob stands clear of the frame, on a stem, so it is seen at once. */}
-              <div className={`pointer-events-none absolute ${KNOBS.item.stem[spots.knob]} ${tone.fill}`} />
+              <div className={`pointer-events-none absolute ${KNOBS.item.stem[knob]} ${tone.fill}`} />
               <div
                 title={t('Drag to turn')}
                 aria-label={t('Drag to turn')}
@@ -670,7 +737,7 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
                 onPointerMove={drag}
                 onPointerUp={end}
                 onPointerCancel={end}
-                className={`absolute ${KNOBS.item.knob[spots.knob]} z-10 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-full border border-cl-bg ${tone.fill} text-cl-on-accent`}
+                className={`absolute ${KNOBS.item.knob[knob]} z-10 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-full border border-cl-bg ${tone.fill} text-cl-on-accent`}
               >
                 <TurnIcon />
               </div>
@@ -692,89 +759,43 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
   )
 }
 
-/** With the arrow: a click on an area picks it and brings up its text; a drag moves the area. */
-function AreaGrip({ region, slot, scale, view, frames }: { region: Region; slot: Slot; scale: number; view: View; frames: Frame[] }) {
+/** With the arrow: a click on an area picks it, a double-click types in it, a drag moves it. */
+function AreaGrip({ region, slot, scale }: { region: Region; slot: Slot; scale: number }) {
   const start = useRef<{ x: number; y: number; moved: boolean } | null>(null)
-  const picked = useStore((state) => state.region === region.id)
   // What the drag showed, kept until the server has drawn the area where it now is.
-  const [ghost, setGhost] = useState<{ box: Box; dx: number; dy: number; factor: number; turn: number } | null>(null)
-  const reshaping = useRef<{ kind: 'size' | 'turn'; x: number; y: number } | null>(null)
-  const grip = useRef<HTMLDivElement>(null)
+  const [ghost, setGhost] = useState<{ box: Box; dx: number; dy: number } | null>(null)
   const settled = useStore((state) => state.settled)
+  const nudge = useStore((state) => (state.nudge?.id === region.id ? state.nudge : null))
   useEffect(() => setGhost(null), [slot.version, settled])
-  const box = boxOf(region.shapes)
-  if (!box) return null
-  const shown = ghost ? ghost.box : box
-
-  // The corner resizes the area about its middle and the knob turns it; the text goes along.
-  const middle = () => {
-    const rect = grip.current?.getBoundingClientRect()
-    return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: 0, y: 0 }
-  }
-  const beginReshape = (kind: 'size' | 'turn') => (event: ReactPointerEvent) => {
-    if (event.button !== 0) return
-    event.stopPropagation()
-    event.preventDefault()
-    capture(event)
-    reshaping.current = { kind, x: event.clientX, y: event.clientY }
-  }
-  const reshape = (event: ReactPointerEvent) => {
-    const from = reshaping.current
-    if (!from) return
-    const center = middle()
-    let factor = 1
-    let turn = 0
-    if (from.kind === 'size') {
-      const before = Math.hypot(from.x - center.x, from.y - center.y)
-      factor = Math.min(6, Math.max(0.2, Math.hypot(event.clientX - center.x, event.clientY - center.y) / Math.max(before, 1)))
-    } else {
-      const before = Math.atan2(from.y - center.y, from.x - center.x)
-      turn = ((Math.atan2(event.clientY - center.y, event.clientX - center.x) - before) * 180) / Math.PI
-    }
-    setGhost({ box, dx: 0, dy: 0, factor, turn })
-    useStore.getState().setNudge({ id: region.id, dx: 0, dy: 0, factor, turn })
-  }
-  const endReshape = (event: ReactPointerEvent) => {
-    const from = reshaping.current
-    reshaping.current = null
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-    if (!from || !ghost) return
-    useStore.getState().transformRegion(region.id, ghost.factor, Math.round(ghost.turn * 2) / 2)
-  }
-  // The handles stay while they are dragged: taking one away under the pointer would end the drag unfinished.
-  const handles = picked
-  const tone = TONES[region.kind === 'keepout' ? 'keepout' : 'hand']
-  // Where the area stands, not where a drag under way shows it: see Handle.
-  const spots = placeHandles({
-    center: [((box[0] + box[2]) / 2) * scale, ((box[1] + box[3]) / 2) * scale],
-    size: [(box[2] - box[0]) * scale, (box[3] - box[1]) * scale],
-    angle: 0,
-    knobReach: KNOBS.area.reach,
-    viewport: view,
-    obstacles: frames.filter((frame) => frame.id !== `area:${region.id}`).map((frame) => frame.box),
-    margin: 6,
-  })
-  const knob = spots.knob ?? 'top'
+  const body = bodyOf(region)
+  const whole = boxOf(region.shapes)
+  const flags = slot.flags[areaKey(region.id)]
+  // A locked one lets every click through to what is behind it: it is picked from the list.
+  if (!body || !whole || flags?.hidden || flags?.locked) return null
+  const { box, angle } = body
   return (
     <>
-      {ghost && <Ghost slot={slot} scale={scale} box={ghost.box} dx={ghost.dx} dy={ghost.dy} factor={ghost.factor} turn={-ghost.turn} />}
+      {ghost && <Ghost slot={slot} scale={scale} box={ghost.box} dx={ghost.dx} dy={ghost.dy} />}
       <div
-        ref={grip}
-        title={t('Click to edit this area, drag to move it')}
-        className={`absolute cursor-move touch-none ${picked ? `rounded-sm border ${tone.border} ${tone.wash}` : ''}`}
+        data-area={region.id}
+        title={worded(region) ? t('Double-click to type, drag to move') : t('Click to pick, drag to move')}
+        className="absolute cursor-move touch-none"
         onPointerEnter={() => useStore.getState().setHover(region.id)}
         onPointerLeave={() => useStore.getState().setHover(null)}
         style={{
-          left: (shown[0] + (ghost ? ghost.dx : 0)) * scale,
-          top: (shown[1] + (ghost ? ghost.dy : 0)) * scale,
-          width: (shown[2] - shown[0]) * scale,
-          height: (shown[3] - shown[1]) * scale,
+          left: ((box[0] + box[2]) / 2 + (nudge?.dx ?? 0)) * scale,
+          top: ((box[1] + box[3]) / 2 + (nudge?.dy ?? 0)) * scale,
+          width: (box[2] - box[0]) * scale,
+          height: (box[3] - box[1]) * scale,
+          transform: `translate(-50%, -50%) rotate(${angle}deg)`,
         }}
+        onDoubleClick={() => worded(region) && useStore.getState().edit(areaKey(region.id))}
         onPointerDown={(event) => {
           if (event.button !== 0) return
           event.stopPropagation()
           capture(event)
           start.current = { x: event.clientX, y: event.clientY, moved: false }
+          useStore.getState().pickRegion(region.id)
         }}
         onPointerMove={(event) => {
           const from = start.current
@@ -783,45 +804,135 @@ function AreaGrip({ region, slot, scale, view, frames }: { region: Region; slot:
           const dy = (event.clientY - from.y) / scale
           if (!from.moved && Math.hypot(dx, dy) * scale < 3) return
           from.moved = true
-          setGhost({ box, dx, dy, factor: 1, turn: 0 })
+          setGhost({ box: whole, dx, dy })
           useStore.getState().setNudge({ id: region.id, dx, dy })
         }}
         onPointerUp={(event) => {
           const from = start.current
           start.current = null
           if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-          if (!from) return
-          if (!from.moved || !ghost) {
-            useStore.getState().pickRegion(region.id)
-            return
-          }
-          useStore.getState().moveRegion(region.id, ghost.dx, ghost.dy)
+          if (from?.moved && ghost) useStore.getState().moveRegion(region.id, ghost.dx, ghost.dy)
         }}
         onPointerCancel={() => {
           start.current = null
           setGhost(null)
           useStore.getState().setNudge(null)
         }}
+      />
+    </>
+  )
+}
+
+/** The frame of the picked area, over everything else: eight handles to resize it, a knob to turn it. */
+function AreaFrame({ region, slot, scale, view, frames }: { region: Region; slot: Slot; scale: number; view: View; frames: Frame[] }) {
+  const gesture = useRef<{ side: Side | 'turn'; x: number; y: number } | null>(null)
+  const live = useStore((state) => (state.live?.id === region.id ? state.live : null))
+  const nudge = useStore((state) => (state.nudge?.id === region.id ? state.nudge : null))
+  const settled = useStore((state) => state.settled)
+  // What covers the old drawing until the new one is there: what was drawn, turned with the
+  // knob; the bare art while it is resized, since its text will be laid out anew.
+  const [ghost, setGhost] = useState<{ box: Box; about: [number, number]; turn: number } | null>(null)
+  const [bare, setBare] = useState<Box | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    setGhost(null)
+    setBare(null)
+  }, [slot.version, settled])
+  const body = bodyOf(region)
+  const shown = live ? bodyOf(live) : body
+  const whole = boxOf(region.shapes)
+  if (!body || !shown || !whole) return null
+  const { setLive, setNudge, fitRegion, transformRegion } = useStore.getState()
+  const about: [number, number] = [(body.box[0] + body.box[2]) / 2, (body.box[1] + body.box[3]) / 2]
+  const locked = !!slot.flags[areaKey(region.id)]?.locked
+  const tone = TONES[region.kind === 'keepout' ? 'keepout' : 'hand']
+  const wide = (shown.box[2] - shown.box[0]) * scale
+  const tall = (shown.box[3] - shown.box[1]) * scale
+
+  const begin = (side: Side | 'turn') => (event: ReactPointerEvent) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    event.preventDefault()
+    capture(event)
+    gesture.current = { side, x: event.clientX, y: event.clientY }
+  }
+  /** What the drag has come to: a box, or an angle. */
+  const reached = (event: ReactPointerEvent) => {
+    const from = gesture.current
+    if (!from) return null
+    if (from.side !== 'turn') return { box: draggedBox(body.box, body.angle, from.side, (event.clientX - from.x) / scale, (event.clientY - from.y) / scale, event.shiftKey), turn: 0 }
+    const rect = root.current?.parentElement?.getBoundingClientRect()
+    const x = (rect?.left ?? 0) + about[0] * scale
+    const y = (rect?.top ?? 0) + about[1] * scale
+    const turn = ((Math.atan2(event.clientY - y, event.clientX - x) - Math.atan2(from.y - y, from.x - x)) * 180) / Math.PI
+    // With Shift it stops at every 15 degrees.
+    return { box: null, turn: event.shiftKey ? Math.round((body.angle + turn) / 15) * 15 - body.angle : Math.round(turn * 2) / 2 }
+  }
+  const drag = (event: ReactPointerEvent) => {
+    const now = reached(event)
+    if (!now) return
+    if (now.box) {
+      setBare(whole)
+      setLive({ ...region, ...fitted(region, now.box) })
+    } else {
+      setGhost({ box: whole, about, turn: now.turn })
+      setNudge({ id: region.id, dx: 0, dy: 0, turn: now.turn })
+    }
+  }
+  const end = (event: ReactPointerEvent) => {
+    const now = reached(event)
+    gesture.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    setLive(null)
+    setNudge(null)
+    if (!now || event.type === 'pointercancel') {
+      setGhost(null)
+      setBare(null)
+    } else if (now.box) {
+      if (live) fitRegion(region.id, now.box)
+    } else if (now.turn) transformRegion(region.id, 1, now.turn)
+  }
+  // Where the area stands, not where a drag under way shows it: see Handle.
+  const knob =
+    placeKnob({
+      center: [about[0] * scale, about[1] * scale],
+      size: [(body.box[2] - body.box[0]) * scale, (body.box[3] - body.box[1]) * scale],
+      angle: body.angle,
+      knobReach: KNOBS.area.reach,
+      viewport: view,
+      obstacles: frames.filter((frame) => frame.id !== areaKey(region.id)).map((frame) => frame.box),
+      margin: 6,
+    }) ?? 'top'
+  // On a small frame the handles of the sides would cover it: its corners are enough.
+  const sides = ALL_SIDES.filter((side) => side.length === 2 || (side === 'n' || side === 's' ? wide : tall) >= 44)
+  return (
+    <>
+      {ghost && <Ghost slot={slot} scale={scale} box={ghost.box} about={ghost.about} turn={-ghost.turn} />}
+      {bare && <Bare slot={slot} scale={scale} box={bare} />}
+      <div
+        ref={root}
+        data-frame={region.id}
+        className={`pointer-events-none absolute rounded-sm border ${tone.border}`}
+        style={{
+          left: ((shown.box[0] + shown.box[2]) / 2 + (nudge?.dx ?? 0)) * scale,
+          top: ((shown.box[1] + shown.box[3]) / 2 + (nudge?.dy ?? 0)) * scale,
+          width: wide,
+          height: tall,
+          transform: `translate(-50%, -50%) rotate(${shown.angle + (nudge?.turn ?? 0)}deg)`,
+        }}
       >
-        {handles && (
+        {!locked && (
           <>
-            <div
-              title={t('Drag to resize')}
-              onPointerDown={beginReshape('size')}
-              onPointerMove={reshape}
-              onPointerUp={endReshape}
-              onPointerCancel={endReshape}
-              className={`absolute ${CORNERS[spots.corner]} h-3 w-3 touch-none rounded-sm border border-cl-bg ${tone.fill}`}
-            />
-            <div className={`pointer-events-none absolute ${KNOBS.area.stem[knob]} ${tone.fill}`} />
+            <Grips sides={sides} angle={shown.angle} fill={tone.fill} begin={begin} drag={drag} end={end} />
+            <div className={`absolute ${KNOBS.area.stem[knob]} ${tone.fill}`} />
             <div
               title={t('Drag to turn')}
               aria-label={t('Drag to turn')}
-              onPointerDown={beginReshape('turn')}
-              onPointerMove={reshape}
-              onPointerUp={endReshape}
-              onPointerCancel={endReshape}
-              className={`absolute ${KNOBS.area.knob[knob]} z-10 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-full border border-cl-bg ${tone.fill} text-cl-on-accent`}
+              onPointerDown={begin('turn')}
+              onPointerMove={drag}
+              onPointerUp={end}
+              onPointerCancel={end}
+              className={`pointer-events-auto absolute ${KNOBS.area.knob[knob]} z-10 flex h-5 w-5 cursor-grab touch-none items-center justify-center rounded-full border border-cl-bg ${tone.fill} text-cl-on-accent`}
             >
               <TurnIcon />
             </div>
@@ -832,107 +943,28 @@ function AreaGrip({ region, slot, scale, view, frames }: { region: Region; slot:
   )
 }
 
-/** The text of the picked area, typed right where the area is. */
-function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale: number }) {
-  const { changeRegion, removeRegion, pickRegion, render } = useStore.getState()
-  const field = useRef<HTMLTextAreaElement>(null)
-  const box = boxOf(region.shapes)
-  if (!box) return null
-  const wide = 232
-  // With text: the bar of marks, two rows of text and the line under them.
-  const tall = textless(region) ? 40 : 124
-  const left = Math.max(0, Math.min(box[0] * scale, slot.width * scale - wide))
-  // Under the area, clear of its corner handle; above it when there is no room under, and
-  // then above the turn knob too, which stands on a stem over the area.
-  const under = box[3] * scale + 14
-  const top = under + tall <= slot.height * scale ? under : Math.max(0, box[1] * scale - tall - 60)
-  const done = () => {
-    const state = useStore.getState()
-    const panel = state.source === 'page' && region.auto && region.text.trim() ? state.panelOf(region) : null
-    // An area the engine places is placed as soon as its text is in: its panel is placed again.
-    if (panel) void state.autoPlace([panel])
-    else void render()
-    pickRegion(null)
-  }
-  // The text is typed without drawing; the draw comes with the field's blur. A browser may not send
-  // a blur to a field that is taken away, so the field draws once more as it goes.
-  useEffect(() => () => void useStore.getState().render(), [])
-  return (
-    <div
-      className="absolute z-10 flex flex-col gap-1 rounded border border-cl-accent bg-cl-surface p-1.5 shadow-lg"
-      style={{ left, top, width: wide }}
-      onPointerDown={(event) => event.stopPropagation()}
-    >
-      {!textless(region) && (
-        <div>
-          <MarksBar
-            label={t('Area')}
-            target={() => field.current}
-            value={region.text}
-            onChange={(next) => changeRegion(region.id, { text: next }, false)}
-          />
-          <textarea
-            ref={field}
-            autoFocus
-            value={region.text}
-            rows={2}
-            spellCheck={false}
-            placeholder={
-              region.kind === 'sfx'
-                ? t('One effect: BOOM, THUD x3')
-                : region.kind === 'mark'
-                  ? t('Pick a mark above')
-                  : region.kind === 'card'
-                    ? t('Header, then one LABEL: value per line')
-                    : region.kind === 'voice'
-                      ? t('What the speaker outside the panel says')
-                      : t('Text for this area')
-            }
-            onChange={(event) => changeRegion(region.id, { text: event.target.value }, false)}
-            onBlur={() => void render()}
-            onKeyDown={(event) => {
-              event.stopPropagation()
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) done()
-              if (event.key === 'Escape') done()
-            }}
-            className="block w-full resize-none rounded-b border border-cl-border bg-cl-raised px-2 py-1 text-sm text-cl-text placeholder:text-faint"
-          />
-        </div>
-      )}
-      <div className="flex items-center justify-between gap-2 text-2xs text-cl-muted">
-        <span>
-          {region.kind === 'keepout' ? t('Kept clear') : region.kind === 'censor' ? t('Covered') : region.auto ? t('Done places it automatically') : t('Ctrl+Enter when done')}
-        </span>
-        <span className="flex items-center gap-2">
-          <button type="button" className="hover:text-cl-danger" onClick={() => removeRegion(region.id)}>
-            {t('Delete')}</button>
-          <button type="button" className="rounded bg-cl-accent/20 px-2 py-0.5 text-cl-accent-text hover:bg-cl-accent/30" onClick={done}>
-            {t('Done')}</button>
-        </span>
-      </div>
-    </div>
-  )
-}
-
-/** The end of a bubble's tail: dragged, the tail points there (at a mouth); a double click gives it its side back. */
+/** The end of a bubble's tail: dragged, the tail points there (at a mouth); dropped on the
+ * bubble, the tail is gone. A bubble without one has the dot at its edge, to pull a tail out. */
 function TailGrip({ region, scale }: { region: Region; scale: number }) {
   const [at, setAt] = useState<[number, number] | null>(null)
   const dragging = useRef(false)
-  const settled = useStore((state) => state.settled)
-  useEffect(() => setAt(null), [settled])
-  if (!region.template) return null
-  const end = at ?? tailEnd(region.template)
+  const { template } = region
+  if (!template) return null
+  const own = tailEnd(template)
+  const end = at ?? own ?? tailStart(template)
   if (!end) return null
+  const { setLive, setTip } = useStore.getState()
   const where = (event: ReactPointerEvent): [number, number] => {
     const rect = (event.currentTarget.parentElement as HTMLElement).getBoundingClientRect()
     return [Math.round(((event.clientX - rect.left) / scale) * 10) / 10, Math.round(((event.clientY - rect.top) / scale) * 10) / 10]
   }
+  const label = own ? t('Tail end: drag it to the speaker\'s mouth, or into the bubble for no tail') : t('Drag from here to pull out a tail')
   return (
     <div
       role="button"
-      aria-label={t('Tail end: drag to the speaker\'s mouth; double-click to point it to its side again')}
-      title={t('Drag to the speaker\'s mouth. Double-click to restore the direction set in the panel.')}
-      className="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-cl-bg bg-cl-hand shadow"
+      aria-label={label}
+      title={label}
+      className={`absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 shadow ${own || at ? 'border-cl-bg bg-cl-hand' : 'border-cl-hand bg-cl-bg'}`}
       style={{ left: end[0] * scale, top: end[1] * scale }}
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -941,17 +973,24 @@ function TailGrip({ region, scale }: { region: Region; scale: number }) {
         dragging.current = true
       }}
       onPointerMove={(event) => {
-        if (dragging.current) setAt(where(event))
+        if (!dragging.current) return
+        const tip = where(event)
+        const next = tailTo(template, tip)
+        setAt(tip)
+        setLive({ ...region, template: next, shapes: [...bubbleShapes(next), ...extraShapes(region)] })
       }}
       onPointerUp={(event) => {
         if (!dragging.current) return
         dragging.current = false
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-        if (at) useStore.getState().setTip(region.id, at)
+        setLive(null)
+        setAt(null)
+        if (at) setTip(region.id, at)
       }}
-      onDoubleClick={(event) => {
-        event.stopPropagation()
-        useStore.getState().setTip(region.id, null)
+      onPointerCancel={() => {
+        dragging.current = false
+        setLive(null)
+        setAt(null)
       }}
     />
   )
@@ -962,6 +1001,7 @@ function Picture({ slot }: { slot: Slot }) {
   const showFrames = useStore((state) => state.showFrames)
   const tool = useStore((state) => state.tool)
   const pickedId = useStore((state) => state.region)
+  const editing = useStore((state) => state.editing)
   // A comic page with the panels tool: its panels are worked on, not its lettering.
   const panels = useStore((state) => state.source === 'page' && state.tool === 'panels')
   const [drawing, setDrawing] = useState<Shape | null>(null)
@@ -983,6 +1023,15 @@ function Picture({ slot }: { slot: Slot }) {
     const place = placeOf(item)
     if (place) frames.push({ id: item.id as string, box: onScreen(reach(place)) })
   }
+  /** Where the text being typed stands; an area knows that itself. */
+  const typedAt = (key: string) => {
+    if (areaOf(key)) return null
+    const found = slot.bubbles[numberIn(key, 'bubble')]
+    if (found) return { box: found, angle: 0 }
+    const item = slot.items.find((entry) => entry.id === key)
+    const place = item && placeOf(item)
+    return place ? { box: [place.cx - place.width / 2, place.cy - place.height / 2, place.cx + place.width / 2, place.cy + place.height / 2] as Box, angle: -place.rotation } : null
+  }
   const areaFrames: Frame[] = [...frames]
   for (const region of slot.regions) {
     const box = boxOf(region.shapes)
@@ -992,10 +1041,7 @@ function Picture({ slot }: { slot: Slot }) {
     <div
       ref={ref}
       className="flex min-h-0 flex-1 items-center justify-center"
-      onPointerDown={() => {
-        useStore.getState().select(null)
-        if (tool === 'off') useStore.getState().pickRegion(null)
-      }}
+      onPointerDown={() => (tool === 'off' ? useStore.getState().choose(null) : useStore.getState().select(null))}
     >
       {size.width > 0 && (
         <div className="relative" style={{ width: size.width, height: size.height }}>
@@ -1009,20 +1055,17 @@ function Picture({ slot }: { slot: Slot }) {
           {showFrames && !showOriginal && !panels && (
             <>
               <FoundBubbles slot={slot} scale={scale} />
-              <Areas slot={slot} drawing={drawing} />
-              {tool === 'off' &&
-                slot.regions.map((region) => (
-                  <AreaGrip key={region.id} region={region} slot={slot} scale={scale} view={view} frames={areaFrames} />
-                ))}
+              {tool === 'off' && slot.bubbles.map((_, index) => <FoundGrip key={index} index={index} slot={slot} scale={scale} />)}
+              {tool === 'off' && slot.regions.map((region) => <AreaGrip key={region.id} region={region} slot={slot} scale={scale} />)}
               {tool === 'off' &&
                 handled.map((item) => <Handle key={item.id} item={item} slot={slot} scale={scale} view={view} frames={frames} />)}
+              {picked && tool === 'off' && !slot.flags[areaKey(picked.id)]?.hidden && <AreaFrame key={`frame-${picked.id}`} region={picked} slot={slot} scale={scale} view={view} frames={areaFrames} />}
+              <Areas slot={slot} drawing={drawing} />
             </>
           )}
           {tool !== 'off' && !panels && !showOriginal && <DrawLayer slot={slot} scale={scale} onDraw={setDrawing} />}
-          {picked && showFrames && !showOriginal && !drawing && (
-            <AreaField key={picked.id} region={picked} slot={slot} scale={scale} />
-          )}
-          {picked?.template && tool === 'off' && !panels && showFrames && !showOriginal && <TailGrip key={`tail-${picked.id}`} region={picked} scale={scale} />}
+          {editing && !panels && !showOriginal && <Typing key={editing} id={editing} slot={slot} scale={scale} place={typedAt(editing)} />}
+          {picked?.template && tool === 'off' && !slot.flags[areaKey(picked.id)]?.hidden && !slot.flags[areaKey(picked.id)]?.locked && showFrames && !showOriginal && <TailGrip key={`tail-${picked.id}`} region={picked} scale={scale} />}
         </div>
       )}
     </div>
@@ -1059,7 +1102,7 @@ function DropZone() {
     >
       <span>{t('Drop an image here, or click to choose one')}</span>
       <span className="text-xs">{t('PNG, JPEG or WebP. It stays on this machine.')}</span>
-      <span className="text-xs">{t('Then type one line per bubble in Bubbles.')}</span>
+      <span className="text-xs">{t('Then double-click a bubble and type.')}</span>
       <input
         ref={input}
         type="file"
@@ -1112,7 +1155,7 @@ export function Canvas() {
     body = (
       <FirstSteps
         title={t('The node has no image yet')}
-        steps={[t('Run the workflow once.'), t('Open this editor again from the node.'), t('Type one line per bubble in Bubbles; the node keeps everything.')]}
+        steps={[t('Run the workflow once.'), t('Open this editor again from the node.'), t('Double-click a bubble and type; the node keeps everything.')]}
       />
     )
   else if (hostImage)
@@ -1121,7 +1164,7 @@ export function Canvas() {
         title={t('Nothing to letter yet')}
         steps={[
           t('Generate an image in txt2img or img2img.'),
-          t('Type one line per bubble in Bubbles on the right.'),
+          t('Double-click a bubble and type.'),
           t('Press To gallery to put the lettered image back, or Save.'),
         ]}
       />
@@ -1130,6 +1173,7 @@ export function Canvas() {
 
   return (
     <div
+      data-letter-canvas=""
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-cl-bg p-3"
       onDragOver={(event) => {
         if (source === 'own') event.preventDefault()

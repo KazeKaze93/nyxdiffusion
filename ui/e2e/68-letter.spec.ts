@@ -1,0 +1,351 @@
+import { crc32, deflateSync } from 'node:zlib'
+
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+import { choose, current, makeSheet, open, results, sheets } from './helpers'
+
+// The Letter station: what is picked has its settings on the right, and everything that can be
+// done on the picture is done there. The picture is made here, with two bubbles in it; the
+// lettering is the real one, the server's.
+const WIDE = 600
+const TALL = 400
+/** Two white bubbles with a black line round them: their middles and half sizes. */
+const DRAWN = [
+  [150, 110, 95, 60],
+  [440, 120, 95, 60],
+]
+
+/** The picture: a plain blue-grey with the two bubbles. */
+function art() {
+  const rows: Buffer[] = []
+  for (let y = 0; y < TALL; y += 1) {
+    const row = Buffer.alloc(1 + WIDE * 3)
+    for (let x = 0; x < WIDE; x += 1) {
+      let color = [70, 90, 120]
+      for (const [cx, cy, rx, ry] of DRAWN) {
+        const far = Math.hypot((x - cx) / rx, (y - cy) / ry)
+        if (far <= 1) color = far > 0.95 ? [0, 0, 0] : [255, 255, 255]
+      }
+      row.set(color, 1 + x * 3)
+    }
+    rows.push(row)
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const out = Buffer.alloc(8 + data.length + 4)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), 8 + data.length)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(WIDE, 0)
+  head.writeUInt32BE(TALL, 4)
+  head.set([8, 2, 0, 0, 0], 8)
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
+}
+
+interface Asked {
+  text: string
+  caption: string
+  sfx: string
+  hidden: string[]
+  settings: Record<string, unknown>
+  regions: { id: string; text: string; fill: string; kind: string; rotation?: number; line_width?: number; line?: string; font?: string; template?: { box: number[]; tail: string; shape: string; tip?: number[]; angle?: number } }[]
+}
+/** What the page asked the server to draw last. */
+let asked: Asked
+
+const canvas = (page: Page) => page.locator('[data-letter-canvas]')
+const picture = (page: Page) => canvas(page).locator('img')
+const objects = (page: Page) => page.getByRole('list', { name: 'Objects' })
+const rows = (page: Page) => objects(page).getByRole('listitem')
+const panel = (page: Page) => page.locator('aside').last()
+const typing = (page: Page) => page.getByLabel('Text on the picture')
+const frame = (page: Page) => page.locator('[data-frame]')
+
+/** Letter, with the test's picture in it. */
+async function letter(page: Page) {
+  await page.route(/\/nyxdiffusion\/image\/.*full/, (route) => route.fulfill({ contentType: 'image/png', body: art() }))
+  page.on('request', (request) => {
+    if (request.url().endsWith('/render')) asked = request.postDataJSON() as Asked
+  })
+  await open(page)
+  await results(page)
+  await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(current(page)).toHaveText('Letter')
+  await expect(rows(page)).toHaveCount(2)
+}
+
+/** A place on the picture, in its own pixels, on the screen. */
+async function at(page: Page, x: number, y: number) {
+  const box = (await picture(page).boundingBox())!
+  return { x: box.x + (x * box.width) / WIDE, y: box.y + (y * box.height) / TALL }
+}
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, key?: 'Shift') {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  if (key) await page.keyboard.down(key)
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2)
+  await page.mouse.move(to.x, to.y)
+  await page.mouse.up()
+  if (key) await page.keyboard.up(key)
+}
+const middle = async (locator: Locator) => {
+  const box = (await locator.boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+/** A bubble of one's own, from corner to corner, with a text. */
+async function bubble(page: Page, [x0, y0, x1, y1]: number[], text: string) {
+  await page.keyboard.press('b')
+  await drag(page, await at(page, x0, y0), await at(page, x1, y1))
+  await typing(page).fill(text)
+  await typing(page).press('Enter')
+  await expect.poll(() => asked.regions.at(-1)?.text).toBe(text)
+}
+
+test.beforeAll(async ({ request }) => {
+  await makeSheet(request, 'a harbour at dusk', 1)
+  const [sheet] = await sheets(request)
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: sheet.pictures[0].id, picked: true } })).ok()).toBe(true)
+})
+
+test.beforeEach(async ({ page }) => {
+  asked = undefined as unknown as Asked
+  await letter(page)
+})
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
+test('a bubble of the art is typed in where it stands: Enter is done, Shift+Enter a new line', async ({ page }) => {
+  const second = await at(page, 440, 120)
+  await page.mouse.dblclick(second.x, second.y)
+  await expect(typing(page)).toBeFocused()
+  await page.keyboard.type('Where are')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('you?')
+  // The panel shows the same text while it is typed.
+  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toHaveValue('Where are\nyou?')
+  await page.keyboard.press('Enter')
+  await expect(typing(page)).toHaveCount(0)
+  // The first bubble stays empty: its line is.
+  await expect.poll(() => asked.text).toBe('\nWhere are|you?')
+  await expect(rows(page).nth(1)).toContainText('Where are you?')
+  await expect(rows(page).nth(0)).toContainText('No text')
+
+  // Its own largest font, and back to everybody's.
+  await panel(page).getByRole('checkbox', { name: 'A font size of its own' }).click()
+  await expect.poll(() => asked.text).toMatch(/^\n\[[\d.]+\] ?Where are\|you\?$/)
+  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toHaveValue('Where are\nyou?')
+  await panel(page).getByRole('checkbox', { name: 'A font size of its own' }).click()
+  await expect.poll(() => asked.text).toBe('\nWhere are|you?')
+
+  // Escape takes the text too; then it lets the bubble go, and only then the station.
+  await page.mouse.click(second.x, second.y)
+  await page.keyboard.press('Enter')
+  await typing(page).fill('Here')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => asked.text).toBe('\nHere')
+  await page.keyboard.press('Escape')
+  await expect(panel(page).getByRole('tab', { name: 'Look of the text' })).toBeVisible()
+  await expect(current(page)).toHaveText('Letter')
+  await page.keyboard.press('Escape')
+  await expect(current(page)).not.toHaveText('Letter')
+})
+
+test('the bubble tool: quick settings above, typing at once, handles, a tail and a turn', async ({ page }) => {
+  const bar = page.getByRole('toolbar', { name: 'Tool settings' })
+  await page.keyboard.press('b')
+  await choose(page, bar.getByRole('combobox', { name: 'Bubble shape' }), 'Cloud')
+  await bar.getByRole('checkbox', { name: 'Tail' }).click() // off
+  await bar.getByLabel('Width, %').fill('200')
+  await bar.getByLabel('Width, %').press('Enter')
+  await drag(page, await at(page, 200, 220), await at(page, 400, 320))
+  await expect(typing(page)).toBeFocused()
+  await page.keyboard.type('Wait')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => asked.regions[0]?.text).toBe('Wait')
+  const made = asked.regions[0]
+  expect(made.template).toMatchObject({ shape: 'cloud', tail: 'none' })
+  expect(made.line_width).toBe(2)
+  const round = (box: number[] | undefined) => box?.map((side) => Math.round(side / 5) * 5)
+  expect(round(made.template?.box)).toEqual([200, 220, 400, 320])
+  // Its frame is the bubble's, with a handle on every side and corner.
+  await expect(frame(page).locator('[data-side]')).toHaveCount(8)
+
+  // The right side goes, the left one stays; with Shift the proportions stay as well.
+  const east = await middle(frame(page).locator('[data-side="e"]'))
+  await drag(page, east, { x: east.x + ((await at(page, 60, 0)).x - (await at(page, 0, 0)).x), y: east.y })
+  await expect.poll(() => round(asked.regions[0].template?.box)).toEqual([200, 220, 460, 320])
+  const corner = await middle(frame(page).locator('[data-side="se"]'))
+  const back = await at(page, 330, 300)
+  await drag(page, corner, back, 'Shift')
+  await expect
+    .poll(() => {
+      const [x0, y0, x1, y1] = asked.regions[0].template!.box
+      return [Math.round(x0), Math.round(y0), Math.round(((x1 - x0) / (y1 - y0)) * 10) / 10, x1 < 440]
+    })
+    .toEqual([200, 220, 2.6, true])
+
+  // A tail pulled out of it, to a place; dropped on the bubble it is gone.
+  await drag(page, await middle(page.getByRole('button', { name: 'Drag from here to pull out a tail' })), await at(page, 230, 380))
+  await expect.poll(() => asked.regions[0].template?.tip?.map((side) => Math.round(side / 5) * 5)).toEqual([230, 380])
+  expect(asked.regions[0].template?.tail).not.toBe('none')
+  const [x0, y0, x1, y1] = asked.regions[0].template!.box
+  await drag(page, await middle(page.getByRole('button', { name: /^Tail end/ })), await at(page, (x0 + x1) / 2, (y0 + y1) / 2))
+  await expect.poll(() => asked.regions[0].template?.tail).toBe('none')
+  expect(asked.regions[0].template?.tip).toBeUndefined()
+
+  // Turned by its knob a quarter, with Shift in steps of 15 degrees: the text turns with it.
+  const about = await middle(frame(page))
+  const knob = await middle(frame(page).getByLabel('Drag to turn'))
+  const reach = Math.hypot(knob.x - about.x, knob.y - about.y)
+  const start = Math.atan2(knob.y - about.y, knob.x - about.x)
+  await drag(page, knob, { x: about.x + reach * Math.cos(start + 0.8), y: about.y + reach * Math.sin(start + 0.8) }, 'Shift')
+  await expect.poll(() => asked.regions[0].template?.angle).toBe(45)
+  expect(asked.regions[0].rotation).toBe(-45)
+})
+
+test('the picked bubble has its own look on the right, in words and units', async ({ page }) => {
+  await bubble(page, [200, 220, 400, 320], 'Hush')
+  const side = panel(page)
+  await side.getByRole('button', { name: 'Burst', exact: true }).click()
+  await expect.poll(() => asked.regions[0].template?.shape).toBe('burst')
+  await choose(page, side.getByRole('combobox', { name: 'What the text sits on' }), /^Dark bubble/)
+  await expect.poll(() => asked.regions[0].fill).toBe('dark')
+  await side.getByRole('checkbox', { name: 'Tail' }).click()
+  await expect.poll(() => asked.regions[0].template?.tail).toBe('none')
+  const font = side.getByRole('combobox', { name: 'Font', exact: true })
+  await expect(font).toHaveText('As all text')
+  await font.click()
+  const other = page.getByRole('option').nth(1)
+  const name = (await other.innerText()).trim()
+  await other.click()
+  await expect.poll(() => asked.regions[0].font).toBe(name)
+  // Nothing of the server's own spelling is shown.
+  await expect(side).not.toContainText('down-left')
+  // The values say what they count in.
+  await expect(side).toContainText('100%')
+  await page.keyboard.press('Escape')
+  await side.getByRole('button', { name: 'More…' }).first().click()
+  await expect(side).toContainText(/% of height/)
+})
+
+test('the list of objects: name, lock, hide, order, duplicate and delete', async ({ page }) => {
+  await bubble(page, [180, 200, 330, 290], 'One')
+  await bubble(page, [360, 220, 520, 320], 'Two')
+  // The one in front first, then the bubbles of the art.
+  await expect(rows(page)).toHaveCount(4)
+  await expect(rows(page).nth(0)).toContainText('Two')
+  await expect(rows(page).nth(1)).toContainText('One')
+
+  // Order: forward, and back by dragging the row.
+  await rows(page).nth(1).getByRole('button', { name: /One/ }).first().click()
+  await panel(page).getByRole('button', { name: 'Bring forward' }).click()
+  await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['Two', 'One'])
+  await expect(panel(page).getByRole('button', { name: 'Bring forward' })).toBeDisabled()
+  await rows(page).nth(0).dragTo(rows(page).nth(1))
+  await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['One', 'Two'])
+
+  // A name of its own; emptied, it is called by its text again.
+  await rows(page).nth(0).getByRole('button', { name: /Two/ }).first().dblclick()
+  await page.getByRole('textbox', { name: 'Name' }).fill('The answer')
+  await page.keyboard.press('Enter')
+  await expect(rows(page).nth(0)).toContainText('The answer')
+  await rows(page).nth(0).getByRole('button', { name: /The answer/ }).first().dblclick()
+  await page.getByRole('textbox', { name: 'Name' }).fill('')
+  await page.keyboard.press('Enter')
+  await expect(rows(page).nth(0)).toContainText('Two')
+
+  // Hidden: it is not drawn, and stays in the list. Undo shows it again.
+  await rows(page).nth(0).getByRole('button', { name: 'Hide Two' }).click()
+  await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['One'])
+  expect(asked.hidden).toHaveLength(1)
+  await expect(rows(page)).toHaveCount(4)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['One', 'Two'])
+
+  // Locked: no handles, no moving, no deleting.
+  await rows(page).nth(0).getByRole('button', { name: /Two/ }).first().click()
+  await expect(frame(page).locator('[data-side]')).toHaveCount(8)
+  await rows(page).nth(0).hover()
+  await rows(page).nth(0).getByRole('button', { name: 'Lock Two' }).click()
+  await expect(frame(page).locator('[data-side]')).toHaveCount(0)
+  await page.keyboard.press('Delete')
+  await expect(rows(page)).toHaveCount(4)
+  await rows(page).nth(0).getByRole('button', { name: 'Unlock Two' }).click()
+
+  // A copy beside it, picked; Delete takes it away.
+  await page.keyboard.press('Control+d')
+  await expect(rows(page)).toHaveCount(5)
+  await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['One', 'Two', 'Two'])
+  expect(asked.regions[2].template!.box[0]).toBeGreaterThan(asked.regions[1].template!.box[0])
+  await page.keyboard.press('Delete')
+  await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['One', 'Two'])
+  await expect(rows(page)).toHaveCount(4)
+})
+
+test('a caption and effects are added, moved among the art and taken away one by one', async ({ page }) => {
+  await panel(page).getByRole('button', { name: '+ Caption' }).click()
+  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toBeFocused()
+  await page.keyboard.type('Later that night')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => asked.caption).toBe('Later that night')
+  await expect(rows(page).filter({ hasText: 'Later that night' })).toHaveCount(1)
+
+  for (const word of ['BOOM', 'THUD']) {
+    await panel(page).getByRole('button', { name: '+ Effect' }).click()
+    await expect(panel(page).getByRole('textbox', { name: 'Text' })).toBeFocused()
+    await page.keyboard.type(word)
+    await page.keyboard.press('Enter')
+    await expect(rows(page).filter({ hasText: word })).toHaveCount(1)
+  }
+  expect(asked.sfx).toBe('BOOM\nTHUD')
+
+  // The second effect is locked; the first goes, and the lock stays with the one it was given to.
+  await rows(page).filter({ hasText: 'THUD' }).hover()
+  await page.getByRole('button', { name: 'Lock THUD' }).click()
+  await rows(page).filter({ hasText: 'BOOM' }).getByRole('button', { name: /BOOM/ }).first().click()
+  await page.keyboard.press('Delete')
+  await expect.poll(() => asked.sfx).toBe('THUD')
+  await expect(rows(page)).toHaveCount(4) // drawn again, the first effect gone
+  await expect(page.getByRole('button', { name: 'Unlock THUD' })).toBeVisible()
+
+  // An emptied caption is gone.
+  await rows(page).filter({ hasText: 'Later' }).getByRole('button', { name: /Later/ }).first().click()
+  await panel(page).getByRole('textbox', { name: 'Text' }).fill('')
+  await panel(page).getByRole('textbox', { name: 'Text' }).press('Enter')
+  await expect.poll(() => asked.caption).toBe('')
+  await expect(rows(page).filter({ hasText: 'Later' })).toHaveCount(0)
+})
+
+test('all texts at once, marks with favourites, and what is typed outlives the station', async ({ page }) => {
+  await panel(page).getByRole('tab', { name: 'All texts at once' }).click()
+  const all = panel(page).getByRole('textbox', { name: 'Bubbles' })
+  await all.fill('First\nSecond')
+  await all.press('Control+Enter')
+  await expect(rows(page).nth(0)).toContainText('First')
+  await expect(rows(page).nth(1)).toContainText('Second')
+  await expect(panel(page)).not.toContainText('starts a new line inside a bubble.')
+  await panel(page).getByRole('button', { name: 'Signs for breaks and sizes' }).click()
+  await expect(panel(page)).toContainText('starts a new line inside a bubble.')
+
+  // A mark put into the text of a bubble; kept among the favourites by a right click.
+  await rows(page).nth(0).getByRole('button', { name: /First/ }).first().click()
+  await panel(page).getByRole('button', { name: 'All marks' }).click()
+  const marks = page.getByRole('dialog', { name: 'All marks' })
+  await expect(marks.getByRole('group', { name: 'Favourites' })).toHaveCount(0)
+  const mark = marks.getByRole('group').last().getByRole('button').first()
+  const name = (await mark.getAttribute('aria-label'))!
+  await mark.click({ button: 'right' })
+  await expect(marks.getByRole('group', { name: 'Favourites' }).getByRole('button', { name, exact: true })).toBeVisible()
+  await marks.getByRole('group', { name: 'Favourites' }).getByRole('button', { name, exact: true }).click()
+  await expect(marks).toHaveCount(0)
+  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toHaveValue(/^First \S+$/)
+
+  // Left in the middle of a word: it is there on coming back, and after the page is loaded anew.
+  await panel(page).getByRole('textbox', { name: 'Text' }).fill('Not finished')
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Library' }).click()
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(rows(page).nth(0)).toContainText('Not finished')
+})

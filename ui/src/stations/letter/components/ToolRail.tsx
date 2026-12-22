@@ -23,7 +23,7 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
     value: 'off',
     name: t('Arrow'),
     key: 'V',
-    does: t('drag areas, captions and effects; click an area to edit its text'),
+    does: t('pick and drag objects; double-click one to type in it'),
     icon: <path d="M4 2l8 6-3.4.8L10.8 13l-1.7.8-2.3-4.2L4 12z" />,
   },
   {

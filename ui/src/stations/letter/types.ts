@@ -56,6 +56,17 @@ export type CensorLook = 'bar' | 'white' | 'mosaic' | 'blur' | 'ghost'
 /** How a painted area looks: a cover, a tone, lines or a frame. Each kind has its own. */
 export type RegionLook = CensorLook | 'dots' | 'hatch' | 'cross' | 'fade' | 'focus' | 'speed' | 'tremor' | 'halo' | 'dashes' | 'border' | 'double' | 'dark' | 'xray'
 
+/** What the bubble tool puts down next. */
+export interface Stamp {
+  shape: BubbleShape
+  tail: BubbleTail
+  fill: Exclude<Region['fill'], 'none'>
+  line?: string
+  line_width?: number
+  /** Turned about its middle, in degrees, clockwise. */
+  angle: number
+}
+
 /** An area drawn on the image: text or an effect is fitted into it, everything keeps out of it, it is
  * covered (censor), or one mark stands in it. */
 export interface Region {
@@ -78,6 +89,17 @@ export interface Region {
   look?: RegionLook
   /** Mark, tone, lines and frame areas: '#rrggbb', or none for white (a mark) or black. */
   color?: string
+  /** A look of its own, over what all text has. */
+  font?: string
+  mood?: string
+  /** The colour of its letters, of its fill and of its outline: '#rrggbb'. */
+  ink?: string
+  body?: string
+  line?: string
+  /** How thick its outline is; 1 when not set, 0 for none. */
+  line_width?: number
+  /** How far the edge of a cover or a tone fades, from 0 (hard) to 1. */
+  soft?: number
   /** On a comic page: placed by the placement engine, which may move it again. Moved or sized by hand, it is not. */
   auto?: boolean
 }
@@ -99,6 +121,13 @@ export interface BubbleTemplate {
   tip?: [number, number]
 }
 
+/** What was set in the object list for one object, by its key (objects.ts). */
+export interface Flags {
+  name?: string
+  hidden?: boolean
+  locked?: boolean
+}
+
 /** What was set by hand for one item; the server decides whatever is left out. */
 export interface Pin {
   cx?: number
@@ -116,11 +145,23 @@ export interface RenderResult {
   empty: boolean
   items: SceneItem[]
   bubbles: [number, number, number, number][]
+  info?: RenderInfo
+}
+
+/** What the server counted while it drew, for the line that says it. */
+export interface RenderInfo {
+  bubbles_found?: number
+  bubbles_filled?: number
+  free_text?: boolean
+  sfx?: number
+  regions?: number
+  warnings?: string[]
+  characters?: boolean
 }
 
 export type Source = 'generation' | 'own' | 'page'
 /** The parts of the side panel that fold. */
-export type SectionId = 'page' | 'bubbles' | 'caption' | 'sfx' | 'areas' | 'all' | 'auto'
+export type SectionId = 'page' | 'objects' | 'bubbles' | 'caption' | 'sfx' | 'all'
 
 /** How a comic page is cut: a panel, or a split of its room into rows (one above the other) or
  * columns (side by side), with a weight for each part. The parts always fill the split. */
@@ -168,7 +209,7 @@ export interface PageDoc {
 /** A page opened from a file: saved by the editor, or a page of a spec. */
 export interface OpenedPage {
   page: Partial<PageDoc> & { panels: Record<string, PanelFill> }
-  lettering: { pins: Record<string, Pin>; regions: Region[] }
+  lettering: { pins: Record<string, Pin>; regions: Region[]; flags?: Record<string, Flags> }
   tray: PageImage[]
   warnings: string[]
 }
@@ -231,6 +272,8 @@ export interface Slot {
   pins: Record<string, Pin>
   /** Areas drawn by hand. */
   regions: Region[]
+  /** Names, locks and what is hidden, by the object's key. */
+  flags: Record<string, Flags>
   /** Which image of which generation this is, when the host knows; an image opened again keeps its slot. */
   origin?: string
   /** A comic page: counts the times the page itself (not its lettering) was built, so its picture is fetched again. */
