@@ -6,7 +6,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 import urllib.error
 import urllib.request
@@ -138,7 +137,7 @@ class LoopTest(unittest.TestCase):
 
     def test_a_film_as_a_gif(self):
         address = "http://127.0.0.1:%d/nyxdiffusion/library/%s/gif" % (self.port, self.films["film"])
-        scratch = lambda: {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("nyxd-gif-")}  # noqa: E731
+        scratch = lambda: {name for name in os.listdir(self.scratch) if name.startswith("nyxd-gif-")}  # noqa: E731
         left = scratch()
         with urllib.request.urlopen(address, timeout=300) as answer:
             self.assertEqual(answer.headers.get("Content-Type"), "image/gif")
