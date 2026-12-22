@@ -166,7 +166,7 @@ test('Compose: a card without a picture is a neutral tile with its words; chosen
   const dragon = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name: 'Dragon', exact: true }) })
   const button = dragon.getByRole('button', { name: 'Dragon', exact: true })
   await expect(dragon).toContainText('dragon, scales, wings')
-  await expect(dragon).toContainText('no picture yet')
+  await expect(page.locator('main')).not.toContainText('no picture yet')
   // No category fill: the ground is the raised surface, whatever the category.
   const raised = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--raised').trim()")
   await expect(button).toHaveCSS('background-color', await page.evaluate(`(() => { const probe = document.createElement('div'); probe.style.background = 'hsl(${raised})'; document.body.append(probe); const colour = getComputedStyle(probe).backgroundColor; probe.remove(); return colour })()`))
@@ -267,7 +267,7 @@ test('the large view: one bar floating under the picture, its state the first bu
 test('Compose: a card without a picture offers to make it; one pack shown offers to make all of its pictures', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  const tile = page.locator('[data-cell]').filter({ hasText: 'no picture yet' }).first()
+  const tile = page.locator('[data-cell]').filter({ hasNot: page.locator('img') }).first()
   await expect(tile).toBeVisible()
   const title = (await tile.locator('button[aria-pressed]').first().getAttribute('aria-label'))!
   const make = tile.getByRole('button', { name: 'Make its preview' })

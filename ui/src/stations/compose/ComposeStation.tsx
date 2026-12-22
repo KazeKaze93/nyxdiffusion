@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Braces, ChevronDown, ImageOff, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
+import { Braces, ChevronDown, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
+import { styleWords } from '@/lib/styleWords'
 import { isSentences } from '@/lib/words'
 import { WordsField } from '@/components/WordsField'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
@@ -284,6 +285,8 @@ function PackList({
 type CardTiles = 'S' | 'M' | 'L'
 const CARD_TILES_KEY = 'nyxdiffusion.cardTiles'
 const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 170 }
+/** A style without a picture is a low tile, wide enough for a line of words. */
+const WORD_TILE_WIDTH = { M: 200, L: 250 }
 const storedCardTiles = (): CardTiles => {
   try {
     const value = window.localStorage.getItem(CARD_TILES_KEY)
@@ -424,8 +427,8 @@ const CardTile = memo(function CardTile({
   )
 })
 
-/** A card as a tile at 3 : 4 (M and L): its picture with the name along the foot, or, with no
- * picture, its name on a ground of its category's colour. Chosen, it is framed and numbered. */
+/** A card as a tile (M and L): its picture at 3 : 4 with the name along the foot, or, with no
+ * picture, a low tile with its name and two lines of what it is. Chosen, it is framed and numbered. */
 const PictureTile = memo(function PictureTile({
   card,
   place,
@@ -456,7 +459,7 @@ const PictureTile = memo(function PictureTile({
   return (
     <div
       data-cell
-      className="group relative aspect-[3/4] min-w-0"
+      className={cn('group relative min-w-0', shown ? 'aspect-[3/4]' : 'h-[84px]')}
       onContextMenu={(event) => {
         event.preventDefault()
         menu(event)
@@ -502,20 +505,16 @@ const PictureTile = memo(function PictureTile({
         ) : (
           <>
             {/* A card without a picture: a neutral tile. Its category is said by the heading over the group. */}
-            <span className="flex h-full flex-col gap-1 px-3 pb-2.5 pt-3">
+            <span className="flex h-full flex-col gap-1 px-3 py-2.5">
               <span className="flex min-w-0 items-start gap-1.5">
                 {holds && (
                   <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-sm font-semibold text-muted-foreground">
                     −
                   </span>
                 )}
-                <span className={cn('line-clamp-2 min-w-0 break-words text-sm font-semibold leading-snug', place > 0 && 'pr-5')}>{card.title}</span>
+                <span className={cn('min-w-0 truncate text-sm font-semibold leading-snug', (place > 0 || parts) && 'pr-6')}>{card.title}</span>
               </span>
-              <span className="line-clamp-3 min-w-0 break-words text-xs leading-snug text-muted-foreground">{card.prompt || card.negative}</span>
-              <span className="mt-auto flex items-center gap-1 text-2xs text-faint">
-                <ImageOff className="size-3" aria-hidden />
-                {t('no picture yet')}
-              </span>
+              <span className={cn('line-clamp-2 min-w-0 break-words text-xs leading-snug text-muted-foreground', parts && 'pr-6')}>{styleWords(card)}</span>
             </span>
           </>
         )}
@@ -555,24 +554,23 @@ const PictureTile = memo(function PictureTile({
           <span data-waiting className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-2xs text-muted-foreground">{waiting}</span>
         )}
       </button>
-      {/* A card without a picture offers to make it, over the foot of the tile; beside the tile's
-          button, so a click does not choose the card. */}
-      {!shown && !making && !waiting && events.make && (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation()
-            events.make?.(card)
-          }}
-          className="pointer-events-none absolute inset-x-2 bottom-2 flex h-7 items-center justify-center gap-1.5 rounded-md border border-input bg-raised text-xs text-muted-foreground opacity-0 shadow-elevation-1 outline-none transition-opacity duration-quick hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100"
-        >
-          <ImagePlus className="size-3.5" aria-hidden />
-          {t('Make its preview')}
-        </button>
-      )}
       {/* Beside the tile's button, not in it: a click on them does not choose the card. Left of
           the number of a chosen card. */}
       <span className={cn('absolute top-1.5 flex gap-1', place > 0 || parts ? 'right-8' : 'right-1.5')}>
+        {!shown && !making && !waiting && events.make && (
+          <button
+            type="button"
+            aria-label={t('Make its preview')}
+            title={t('Make its preview')}
+            onClick={(event) => {
+              event.stopPropagation()
+              events.make?.(card)
+            }}
+            className="pointer-events-none flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+          >
+            <ImagePlus className="size-3.5" aria-hidden />
+          </button>
+        )}
         <button
           type="button"
           aria-label={t('The preview of {0}', card.title)}
@@ -1091,11 +1089,23 @@ export function ComposeStation() {
   tokenLines.sort((one, other) => Number(other.skipped) - Number(one.skipped))
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
+  // In a group the styles with a picture come first; those without lie under them as low tiles.
   const cells: React.ReactNode[] = []
   let before = ''
+  let low: React.ReactNode[] = []
+  const layLow = () => {
+    if (!low.length || tiles === 'S') return
+    cells.push(
+      <div key={`words:${before}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_TILE_WIDTH[tiles]}px, 1fr))` }}>
+        {low}
+      </div>,
+    )
+    low = []
+  }
   for (const card of found.cards) {
     const group = `${card.source}\n${card.category}`
     if (group !== before) {
+      layLow()
       before = group
       cells.push(
         <h3 key={`group:${group}`} className="col-span-full mt-3 flex h-7 items-center gap-2 text-xs text-muted-foreground first:mt-0">
@@ -1124,14 +1134,10 @@ export function ComposeStation() {
       events,
     }
     const runs = runPlace(run, card)
-    cells.push(
-      tiles === 'S' ? (
-        <CardTile key={keyOf(card)} {...shared} />
-      ) : (
-        <PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />
-      ),
-    )
+    if (tiles === 'S') cells.push(<CardTile key={keyOf(card)} {...shared} />)
+    else (card.picture ? cells : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />)
   }
+  layLow()
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">

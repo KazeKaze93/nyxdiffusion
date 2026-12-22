@@ -6,6 +6,7 @@ import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
 import { embeddingWord, entryOfCheckpoint, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
 import { modelOf, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
@@ -41,12 +42,8 @@ const KIND_ICONS = { checkpoints: Box, loras: Layers, embeddings: Hash }
 /** Base and line of a model, as one line: `SDXL · NoobAI`, or `base unknown`. */
 const baseLine = (entry: ModelEntry) => [entry.base || t('base unknown'), entry.line].filter(Boolean).join(' · ')
 
-/** What a tile says under its name. */
-function tileLine(entry: ModelEntry, other: string) {
-  if (other) return other
-  const use = entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : t('No generations yet')) : ''
-  return [entry.base || t('base unknown'), entry.line, use].filter(Boolean).join(' · ')
-}
+/** How often a model was used, a line of its own under a tile's base. */
+const useLine = (entry: ModelEntry) => (entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : t('No generations yet')) : '')
 
 /** A model's picture; without one, what kind of model it is, its base and its size. */
 function Picture({ entry, className, whole, onBroken }: { entry: ModelEntry; className: string; whole?: boolean; onBroken?: () => void }) {
@@ -161,7 +158,8 @@ function Tile({
   // A row has less room: its base and size first, how often it was used only where it was.
   const line = compact
     ? [other || baseLine(entry), megabytes(entry.size), entry.use?.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : ''].filter(Boolean).join(' · ')
-    : tileLine(entry, other)
+    : other || baseLine(entry)
+  const use = compact || other ? '' : useLine(entry)
   return (
     <div
       role="button"
@@ -187,7 +185,7 @@ function Tile({
       {compact ? (
         <Icon className={cn('size-5 shrink-0 text-muted-foreground', other && 'opacity-45')} aria-hidden />
       ) : (
-        <div className="relative aspect-[25/32] w-full">
+        <div className="relative aspect-[25/32] w-full overflow-hidden rounded-[6px]">
           <Picture entry={entry} className={cn('size-full', other && 'opacity-45')} />
           {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[6px] shadow-[inset_0_0_0_2px_hsl(var(--foreground))]" />}
           <StarButton entry={entry} onStar={onStar} className="absolute right-1.5 top-1.5 bg-[hsl(var(--canvas)/0.75)]" />
@@ -195,8 +193,8 @@ function Tile({
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn('text-sm font-semibold leading-snug', compact ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate')} title={entry.name}>
-          {entry.name}
+        <span className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]" title={entry.name}>
+          {modelTitle(entry.name)}
         </span>
         <span className="flex min-w-0 items-center gap-1.5">
           {compact && sign && <span className="flex shrink-0">{sign}</span>}
@@ -204,6 +202,7 @@ function Tile({
             {line}
           </span>
         </span>
+        {use && <span className="truncate text-xs text-muted-foreground">{use}</span>}
       </div>
       {compact && <StarButton entry={entry} onStar={onStar} className="shrink-0" />}
     </div>
