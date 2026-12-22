@@ -4,6 +4,7 @@ import { Check, Download, KeyRound, RefreshCw } from 'lucide-react'
 
 import { api } from '@/api'
 import { KIND_OF, KIND_WORDS, shortSize } from '@/lib/civitai'
+import { EmptyState } from '@/components/ui/empty'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiDownload, CivitaiInstalled, CivitaiKey, ModelEntry, ModelKind } from '@/types'
@@ -276,6 +277,11 @@ export function UpdatesView({
         </span>
       )}
       {problem && <span className="text-xs text-destructive">{problem}</span>}
+      {!updates && !asking && !problem && (
+        <EmptyState icon={RefreshCw} title={t('Not checked yet')}>
+          {t('Newer versions of your models will be listed here.')}
+        </EmptyState>
+      )}
       {updates && (
         <>
           <div className="flex flex-wrap items-center gap-3 text-xs">

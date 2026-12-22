@@ -61,7 +61,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
   const rows = shown ? settingsRows(shown.settings) : []
   const stats = [
     model.type,
-    model.creator && `by ${model.creator}`,
+    model.creator && t('by {0}', model.creator),
     model.stats.downloadCount !== undefined && `↓ ${shortCount(model.stats.downloadCount)}`,
     model.stats.thumbsUpCount !== undefined && t('liked {0}', shortCount(model.stats.thumbsUpCount)),
   ].filter(Boolean)
@@ -106,7 +106,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
             renderOption={(value) => {
               const one = model.versions.find((entry) => String(entry.id) === value)
               if (!one) return value
-              const marks = [one === model.versions[0] && 'newest', installed(one) && 'installed'].filter(Boolean)
+              const marks = [one === model.versions[0] && t('newest'), installed(one) && t('installed')].filter(Boolean)
               return [one.name, one.baseModel, ...marks].filter(Boolean).join(' · ')
             }}
           />
@@ -141,7 +141,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 type="button"
                 disabled={!rows.length}
                 onClick={() => shown && useStore.getState().useExample(shown.settings)}
-                className={cn(BORDERED, 'w-auto')}
+                className={cn(BORDERED, 'w-auto shrink-0 whitespace-nowrap')}
               >
                 {t('Use these settings')}</button>
               <span className="text-2xs text-muted-foreground">{t('opens Generate with the prompt and settings filled in')}</span>

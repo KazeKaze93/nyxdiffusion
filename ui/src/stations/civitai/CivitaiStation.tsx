@@ -74,8 +74,12 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   // Bases from the line, until the user or a kept choice says otherwise (the index comes a moment later).
   const [ownBases, setOwnBases] = useState(kept)
   const shownFilters = ownBases ? filters : { ...filters, bases: fromLine.bases }
+  // The latest, for two changes that come before the page is drawn again (the author and the tag).
+  const latest = useRef(shownFilters)
+  latest.current = shownFilters
   const setFilters = (changes: Partial<Filters>) => {
-    const next = { ...shownFilters, ...changes }
+    const next = { ...latest.current, ...changes }
+    latest.current = next
     if (changes.bases) setOwnBases(true)
     setFiltersNow(next)
     keepFilters(next)
@@ -334,7 +338,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
 
       {/* The right column: the model page, once there is one to show. */}
       {pick && (
-        <aside aria-label={t('The model on Civitai')} className="scroll-thin relative flex w-[clamp(320px,34vw,440px)] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
+        <aside aria-label={t('The model on Civitai')} className="scroll-thin relative flex w-[clamp(312px,34vw,440px)] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3 max-[1199px]:w-[312px]">
           <ClosePage onClose={() => onPick(null)} />
           <ModelPage
             key={`${pick.id}-${pick.version ?? ''}`}
