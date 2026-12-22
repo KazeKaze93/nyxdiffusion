@@ -124,6 +124,29 @@ test('the strip: pages added, opened, copied, moved, deleted and brought back, n
   await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
   await expect(filled(page)).toHaveCount(0)
   expect(await saved(page, 'Strip')).toEqual([1, 2, 3])
+
+  // A page with a picture deleted while open is not saved again by the page that opens after it.
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(1)
+  await act(page, 1, 'Delete')
+  await expect(tiles(page)).toHaveCount(2)
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
+  expect(await saved(page, 'Strip')).toEqual([1, 2])
+  await strip(page).getByRole('button', { name: 'Bring the page back' }).click()
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(filled(page)).toHaveCount(1)
+
+  // After a reload nothing is known of the other pages: one just opened has no changes all the same.
+  await page.waitForTimeout(600) // the page is kept in the browser a moment after a change
+  await page.reload()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await tile(page, 3).click()
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(0)
+  await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
+  await expect(tile(page, 3)).toHaveAccessibleName('Page 3')
 })
 
 test('the panels: an empty one asks for a picture; from the tray, the library, a file; the layouts by their panels', async ({ page }) => {
@@ -153,6 +176,7 @@ test('the panels: an empty one asks for a picture; from the tray, the library, a
 
   // The layouts of one number of panels; the one in use is marked, and pictures stay.
   await expect(layout(page, 'Two rows')).toHaveAttribute('aria-checked', 'true')
+  await expect(layout(page, 'Two columns')).toHaveAttribute('aria-checked', 'false')
   await page.getByRole('tab', { name: '5+' }).click()
   await expect(layout(page, 'Two rows')).toHaveCount(0)
   await layout(page, 'Three rows of two').click()
@@ -251,6 +275,7 @@ test('comics by name: a page not saved goes into the one chosen, a saved one sta
   await page.reload()
   await page.getByRole('button', { name: 'Comic page', exact: true }).click()
   await expect(filled(page)).toHaveCount(1)
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
   await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
