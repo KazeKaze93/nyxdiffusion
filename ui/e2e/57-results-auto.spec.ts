@@ -120,14 +120,14 @@ test('marks made fast one after the other: a late answer to an earlier one does 
   await tile.click()
   await expect(tile).toHaveAttribute('aria-pressed', 'false')
   // From here on it stays so: an answer to one of the earlier marks says "picked", no longer so.
-  await tile.evaluate((element) => {
-    const seen: (string | null)[] = []
-    Object.assign(window, { seen })
-    new MutationObserver(() => seen.push(element.getAttribute('aria-pressed'))).observe(element, { attributeFilter: ['aria-pressed'] })
-  })
+  await page.evaluate(`{
+    const tile = document.querySelector('main [data-tile]')
+    window.seen = []
+    new MutationObserver(() => window.seen.push(tile.getAttribute('aria-pressed'))).observe(tile, { attributeFilter: ['aria-pressed'] })
+  }`)
   await expect.poll(() => sent).toEqual([true, false, true, false])
   await page.waitForTimeout(700)
-  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([])
+  expect(await page.evaluate('window.seen')).toEqual([])
   await page.reload()
   await results(page)
   await expect(tile).toHaveAttribute('aria-pressed', 'false')
