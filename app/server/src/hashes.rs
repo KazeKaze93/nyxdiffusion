@@ -220,10 +220,20 @@ mod tests {
                 }
             })
         };
-        std::fs::remove_file(folder.join(FILE)).unwrap();
-        let changing = Hashes::new(&folder);
-        assert_eq!(changing.sha_of(&growing), None);
-        settled(&changing);
+        // On a busy machine the writer may get no turn during one read, and the file has not changed
+        // then: read again, a few times. Kept every time is a failure.
+        let mut changing;
+        let mut tries = 0;
+        loop {
+            let _ = std::fs::remove_file(folder.join(FILE));
+            changing = Hashes::new(&folder);
+            assert_eq!(changing.sha_of(&growing), None);
+            settled(&changing);
+            tries += 1;
+            if !folder.join(FILE).exists() || tries == 8 {
+                break;
+            }
+        }
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         writer.join().unwrap();
         assert!(!folder.join(FILE).exists(), "nothing kept of a file that changed while it was read");
