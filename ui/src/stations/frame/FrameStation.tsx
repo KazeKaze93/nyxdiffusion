@@ -1,11 +1,12 @@
-import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, ScanSearch } from 'lucide-react'
+import { FlipHorizontal2, FlipVertical2, Link2, Link2Off, RotateCcw, RotateCw, ScanSearch, ArrowLeftRight } from 'lucide-react'
+import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
 import { crisp } from '@/lib/fit'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
-import { SliderField } from '@/components/ui/controls'
+import { NumberField, SliderField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -13,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
-import { baseSize, centred, changesNothing, dragged, framedSize, NEUTRAL, refitted, WHOLE, type Crop, type Frame, type Handle } from './geometry'
+import { baseSize, centred, changesNothing, cropBox, dragged, framedSize, LEAST, NEUTRAL, refitted, typed, WHOLE, type Crop, type Frame, type Handle } from './geometry'
 
 /* Frame, a tool of Fix (ROADMAP 6c, iteration 26): flip, turn, straighten and crop, no model.
  * The page draws the frame itself; Keep makes it at full size on the server (frame.rs) as a
@@ -26,19 +27,16 @@ const QUIET =
   'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const COMIC_PAGE = t('A comic page is framed panel by panel: frame its pictures, then open the page again.')
 
-/** The ratios offered: null is free; 'original' is the picture's own. */
-const RATIOS: { id: string; label: string; ratio: [number, number] | 'original' | null }[] = [
-  { id: 'free', label: t('Free'), ratio: null },
-  { id: 'original', label: t('Original'), ratio: 'original' },
-  { id: '1:1', label: '1:1', ratio: [1, 1] },
-  { id: '4:5', label: '4:5', ratio: [4, 5] },
-  { id: '3:4', label: '3:4', ratio: [3, 4] },
-  { id: '2:3', label: '2:3', ratio: [2, 3] },
-  { id: '9:16', label: '9:16', ratio: [9, 16] },
-  { id: '16:9', label: '16:9', ratio: [16, 9] },
-  { id: '3:2', label: '3:2', ratio: [3, 2] },
-  { id: '4:3', label: '4:3', ratio: [4, 3] },
+/** The ratios offered: null is free; 'original' is the picture's own. A shape and the same shape
+ * on its side are two entries, `turned` naming the other. */
+type Ratio = { id: string; label: string; ratio: [number, number] | 'original' | null; turned?: string }
+const across = (a: number, b: number): Ratio => ({ id: `${a}:${b}`, label: `${a}:${b}`, ratio: [a, b], turned: `${b}:${a}` })
+const SHAPES: { label: string; ratios: Ratio[] }[] = [
+  { label: t('Common'), ratios: [{ id: 'free', label: t('Free'), ratio: null }, { id: 'original', label: t('Original'), ratio: 'original' }, { id: '1:1', label: '1:1', ratio: [1, 1] }] },
+  { label: t('Portrait'), ratios: [across(4, 5), across(3, 4), across(2, 3), across(9, 16)] },
+  { label: t('Landscape'), ratios: [across(5, 4), across(4, 3), across(3, 2), across(16, 9)] },
 ]
+const RATIOS = SHAPES.flatMap((shape) => shape.ratios)
 const BY: Record<string, string> = {
   body: t('Framed on the figure the body detector found.'),
   figure: t('Framed on the figure the background removal model found.'),
@@ -72,7 +70,7 @@ function Framing({ picture }: { picture: Picture }) {
   const [past, setPast] = useState<Frame[]>([])
   const [future, setFuture] = useState<Frame[]>([])
   const [ratioId, setRatioId] = useState('free')
-  const [upright, setUpright] = useState(false) // the ratio turned: 4:5 as 5:4
+  const [locked, setLocked] = useState<number | null>(null) // Free with its sides locked: their ratio
   const [fitting, setFitting] = useState(false)
   const [found, setFound] = useState('')
 
@@ -89,13 +87,14 @@ function Framing({ picture }: { picture: Picture }) {
   const base = size ? baseSize(size, frame) : null
   const chosen = RATIOS.find((entry) => entry.id === ratioId) ?? RATIOS[0]
   const ratioOf = (forFrame: Frame): number | null => {
-    if (chosen.ratio === null || !size) return null
+    if (!size) return null
+    if (chosen.ratio === null) return locked
     if (chosen.ratio === 'original') {
       const turned = baseSize(size, { ...forFrame, angle: 0 })
       return turned.width / turned.height
     }
     const [a, b] = chosen.ratio
-    return upright ? b / a : a / b
+    return a / b
   }
   const ratio = ratioOf(frame)
 
@@ -130,13 +129,22 @@ function Framing({ picture }: { picture: Picture }) {
     setFound('')
   }
 
-  const chooseRatio = (id: string, turned = upright) => {
+  const chooseRatio = (id: string) => {
     setRatioId(id)
-    setUpright(turned)
+    setLocked(null)
     const entry = RATIOS.find((one) => one.id === id)
     if (!entry || entry.ratio === null || !size || !base) return
-    const value = entry.ratio === 'original' ? baseSize(size, { ...frame, angle: 0 }).width / baseSize(size, { ...frame, angle: 0 }).height : turned ? entry.ratio[1] / entry.ratio[0] : entry.ratio[0] / entry.ratio[1]
-    change({ ...frame, crop: centred(base, value) })
+    const level = baseSize(size, { ...frame, angle: 0 })
+    change({ ...frame, crop: centred(base, entry.ratio === 'original' ? level.width / level.height : entry.ratio[0] / entry.ratio[1]) })
+  }
+  const pixels = base ? cropBox(base, frame.crop) : null
+  const typeIn = (part: Parameters<typeof typed>[2]) => base && change({ ...frame, crop: typed(frame.crop, base, part, ratio) })
+  /** The sides kept to each other: the shape chosen, or in Free the crop as it is now. */
+  const lock = () => {
+    if (ratio !== null) {
+      setRatioId('free')
+      setLocked(null)
+    } else if (pixels) setLocked(pixels.width / pixels.height)
   }
 
   const fit = async () => {
@@ -311,28 +319,27 @@ function Framing({ picture }: { picture: Picture }) {
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
         {lettered && (
           <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">
             {t('The lettering is framed with the picture: Letter cannot move it afterwards.')}</p>
         )}
         <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Turn and flip')}</h3>
-          <div className="flex flex-wrap gap-1.5">
+          <h3 className="text-xs font-semibold">{t('Rotate and flip')}</h3>
+          <div className="grid grid-cols-2 gap-1.5 [&>button]:gap-1 [&>button]:px-1 [&>button]:tracking-tight">
             <button type="button" className={QUIET} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 3) % 4) as Frame['turns'] })}>
               <RotateCcw className="size-3.5" aria-hidden />
-              {t('Turn left')}</button>
+              {t('Rotate left')}</button>
             <button type="button" className={QUIET} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 1) % 4) as Frame['turns'] })}>
               <RotateCw className="size-3.5" aria-hidden />
-              {t('Turn right')}</button>
-            <button type="button" aria-pressed={frame.flip_x} className={cn(QUIET, frame.flip_x && 'bg-accent font-semibold')} onClick={() => change({ ...frame, flip_x: !frame.flip_x })}>
+              {t('Rotate right')}</button>
+            <button type="button" aria-pressed={frame.flip_x} className={cn(QUIET, frame.flip_x && 'bg-accent font-semibold')} title={t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')} onClick={() => change({ ...frame, flip_x: !frame.flip_x })}>
               <FlipHorizontal2 className="size-3.5" aria-hidden />
-              {t('Mirror')}</button>
+              {t('Flip horizontally')}</button>
             <button type="button" aria-pressed={frame.flip_y} className={cn(QUIET, frame.flip_y && 'bg-accent font-semibold')} onClick={() => change({ ...frame, flip_y: !frame.flip_y })}>
               <FlipVertical2 className="size-3.5" aria-hidden />
-              {t('Upside down')}</button>
+              {t('Flip vertically')}</button>
           </div>
-          <p className="text-2xs leading-snug text-muted-foreground">{t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')}</p>
         </section>
         <section className="flex flex-col gap-2" onPointerDown={() => {
             sliding.current = { held: true, stepped: false }
@@ -366,25 +373,48 @@ function Framing({ picture }: { picture: Picture }) {
         </section>
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Crop')}</h3>
-          <div role="radiogroup" aria-label={t('Shape of the crop')} className="flex flex-wrap gap-1">
-            {RATIOS.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="radio"
-                aria-checked={ratioId === entry.id}
-                onClick={() => chooseRatio(entry.id)}
-                className={cn(
-                  'h-7 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                  ratioId === entry.id ? 'border-primary bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {entry.label}</button>
+          <div role="radiogroup" aria-label={t('Shape of the crop')} className="flex flex-col gap-1.5">
+            {SHAPES.map((shape) => (
+              <div key={shape.label} className="grid grid-cols-[52px_1fr] items-center gap-1.5">
+                <span data-row-name className="text-xs text-muted-foreground">{shape.label}</span>
+                <span className="flex gap-1">
+                  {shape.ratios.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={ratioId === entry.id}
+                      onClick={() => chooseRatio(entry.id)}
+                      className={cn(
+                        'h-7 min-w-0 flex-auto rounded-md border px-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                        ratioId === entry.id ? 'border-primary bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {entry.label}</button>
+                  ))}
+                </span>
+              </div>
             ))}
           </div>
-          {Array.isArray(chosen.ratio) && chosen.ratio[0] !== chosen.ratio[1] && (
-            <button type="button" className="self-start text-2xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => chooseRatio(ratioId, !upright)}>
-              {t('Turn the shape: {0}', upright ? `${chosen.ratio[1]}:${chosen.ratio[0]}` : `${chosen.ratio[0]}:${chosen.ratio[1]}`)}</button>
+          <button type="button" className={cn(QUIET, 'self-start')} disabled={!chosen.turned} title={t('The same shape on its side')} onClick={() => chosen.turned && chooseRatio(chosen.turned)}>
+            <ArrowLeftRight className="size-3.5" aria-hidden />
+            {t('Swap width and height')}</button>
+          {pixels && base && (
+            <div role="group" aria-label={t('The crop in pixels')} data-frame-size={result ? `${result.width} × ${result.height}` : undefined} className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <NumberField label={t('W')} hint={t('Width of the crop, px')} value={pixels.width} min={Math.min(LEAST, base.width)} max={base.width} onChange={(width) => typeIn({ width })} />
+                <button type="button" aria-label={t('Keep the ratio')} aria-pressed={ratio !== null} title={t('Keep the ratio')} onClick={lock}
+                  className={cn('flex size-8 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', ratio !== null ? 'bg-accent' : 'text-muted-foreground')}>
+                  {ratio !== null ? <Link2 className="size-3.5" aria-hidden /> : <Link2Off className="size-3.5" aria-hidden />}
+                </button>
+                <NumberField label={t('H')} hint={t('Height of the crop, px')} value={pixels.height} min={Math.min(LEAST, base.height)} max={base.height} onChange={(height) => typeIn({ height })} />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <NumberField label="X" hint={t('From the left edge, px')} value={pixels.left} min={0} max={base.width - pixels.width} onChange={(left) => typeIn({ left })} />
+                <span aria-hidden className="w-8 shrink-0" />
+                <NumberField label="Y" hint={t('From the top edge, px')} value={pixels.top} min={0} max={base.height - pixels.height} onChange={(top) => typeIn({ top })} />
+              </div>
+            </div>
           )}
           <div className="flex items-center gap-2">
             <button type="button" className={QUIET} disabled={fitting || !base} onClick={() => void fit()}>
@@ -396,12 +426,8 @@ function Framing({ picture }: { picture: Picture }) {
             )}
           </div>
           {found && <p role="status" className="text-2xs leading-snug text-muted-foreground">{BY[found] ?? ''}</p>}
-          {result && (
-            <p className="text-2xs text-muted-foreground" data-frame-size>
-              {t('{0} × {1} px', result.width, result.height)}</p>
-          )}
         </section>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

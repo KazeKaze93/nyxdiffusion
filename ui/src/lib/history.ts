@@ -65,11 +65,20 @@ export function useHistory<T>(value: T, set: (value: T) => void, { of = '', rest
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => settleRef.current(), rest)
     }
+    // The keyboard may be as quick: a value typed right after the picture opened is a step too.
+    const typed = () => {
+      if (!later.current) return
+      window.clearTimeout(later.current)
+      later.current = 0
+      forgetRef.current()
+    }
+    window.addEventListener('keydown', typed, true)
     window.addEventListener('pointerdown', press, true)
     window.addEventListener('pointerup', lift, true)
     window.addEventListener('pointercancel', lift, true)
     return () => {
       window.clearTimeout(timer.current)
+      window.removeEventListener('keydown', typed, true)
       window.removeEventListener('pointerdown', press, true)
       window.removeEventListener('pointerup', lift, true)
       window.removeEventListener('pointercancel', lift, true)

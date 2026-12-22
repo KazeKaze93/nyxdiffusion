@@ -590,7 +590,7 @@ class StackTest(unittest.TestCase):
             ({"steps": [{"op": "bloom", "threshold": 20}]}, "From is 50 to 100."),
             ({"steps": [{"op": "hsl", "ranges": {"teal": {}}}]}, 'Colour ranges has no range "teal".'),
             ({"steps": [{"op": "hsl", "ranges": {"blue": {"hue": 300}}}]}, "Hue of Blue is −100 to 100."),
-            ({"v": 2}, "This look was made by a newer NyxDiffusion."),
+            ({"v": 2}, "This preset was made by a newer NyxDiffusion."),
             ({"steps": [{"op": "clarity"}] * 33}, "There are at most 32 steps."),
             ({"parts": [{"name": "P", "mask": {"kind": "brush"}}] * 9}, "Up to 8 parts."),
             ({"parts": [{"name": "", "mask": {"kind": "brush"}}]}, "A part's name is 1 to 40 characters."),

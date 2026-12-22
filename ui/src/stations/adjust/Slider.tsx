@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import type { Description } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* The one slider of Adjust (handoff 18 §4.4): label 88 px, track, value 40 px. The colours of the
+/* The one slider of Adjust (handoff 18 §4.4): label about a third, track, value 40 px. The colours of the
  * temperature, tint and hue tracks and of the colour-range dots are colours of what is shown:
  * the only raw colours of the page, all of them here. */
 
@@ -145,7 +145,7 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
   }
 
   return (
-    <div className={cn('grid grid-cols-[88px_1fr_40px] items-center gap-2 rounded text-xs', flash && 'bg-secondary ring-2 ring-chosen', disabled && 'opacity-60')}>
+    <div className={cn('grid grid-cols-[minmax(88px,34%)_1fr_40px] items-center gap-2 rounded text-xs', flash && 'bg-secondary ring-2 ring-chosen', disabled && 'opacity-60')}>
       <span
         className="flex min-w-0 cursor-default select-none items-center gap-1.5 truncate"
         title={title ? t('{0} Double-click to reset.', title) : t('Double-click to reset.')}

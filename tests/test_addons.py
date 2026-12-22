@@ -1,5 +1,5 @@
 """Add-ons (nyxdiffusion/addons.py): only data is taken, a .zip is checked before it is in, and
-the packs, LUTs, fonts, looks and recipes of the add-ons that are on are listed and used, and
+the packs, LUTs, fonts, presets and recipes of the add-ons that are on are listed and used, and
 those of the add-ons that are off are not."""
 import base64
 import io

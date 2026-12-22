@@ -31,7 +31,7 @@ pub struct Looks {
 pub fn name(given: Option<&Value>) -> Result<String, Refused> {
     match given {
         Some(Value::String(text)) if (1..=MAX_NAME).contains(&py::strip(text).chars().count()) => Ok(py::strip(text).to_string()),
-        _ => Err(Refused(format!("A look's name is 1 to {MAX_NAME} characters."))),
+        _ => Err(Refused(format!("A preset's name is 1 to {MAX_NAME} characters."))),
     }
 }
 
@@ -45,7 +45,7 @@ fn named(look: &Look) -> &str {
 
 /// A look as given, checked: its name, its stack, when it was made (now, when it does not say).
 pub(crate) fn clean(given: &Value) -> Result<Look, Refused> {
-    let Value::Object(look) = given else { return Err(Refused("The look could not be read.".into())) };
+    let Value::Object(look) = given else { return Err(Refused("The preset could not be read.".into())) };
     let name = name(look.get("name"))?;
     let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack"))?);
     let created = match look.get("created") {
@@ -97,7 +97,7 @@ impl Looks {
 
     fn write(&self, looks: Vec<Look>) -> Result<(), Refused> {
         let text = py::dumps_line(&json!({"version": 1, "looks": looks}));
-        py::write_whole(&self.path(), &text).map_err(|_| Refused("The looks could not be saved.".into()))
+        py::write_whole(&self.path(), &text).map_err(|_| Refused("The presets could not be saved.".into()))
     }
 
     fn added(&self) -> Vec<Look> {
@@ -131,7 +131,7 @@ impl Looks {
         let Some(Value::String(wanted)) = given else { return Ok(()) };
         match self.added().into_iter().find(|look| same_name(named(look), wanted)) {
             Some(look) => Err(Refused(format!(
-                "This look comes with the add-on “{}”: save it under a name of your own to change it.",
+                "This preset comes with the add-on “{}”: save it under a name of your own to change it.",
                 look.get("addon").and_then(Value::as_str).unwrap_or("")
             ))),
             None => Ok(()),
@@ -145,7 +145,7 @@ impl Looks {
     }
 
     fn too_many() -> Refused {
-        Refused(format!("There are {MAX_LOOKS} looks: delete one first."))
+        Refused(format!("There are {MAX_LOOKS} presets: delete one first."))
     }
 
     /// Keeps a look; one of the same name (case aside) is replaced.
@@ -200,10 +200,10 @@ impl Looks {
         let mut looks = self.read();
         let Some(at) = Self::place(&looks, given_name) else {
             self.refuse_added(given_name)?;
-            return Err(Refused("There is no such look.".into()));
+            return Err(Refused("There is no such preset.".into()));
         };
         if looks.iter().enumerate().any(|(other, look)| other != at && same_name(named(look), &to)) {
-            return Err(Refused(format!("There is a look called “{to}” already.")));
+            return Err(Refused(format!("There is a preset called “{to}” already.")));
         }
         looks[at].insert("name".into(), json!(to));
         self.write(looks)
@@ -215,7 +215,7 @@ impl Looks {
         let mut looks = self.read();
         let Some(at) = Self::place(&looks, given_name) else {
             self.refuse_added(given_name)?;
-            return Err(Refused("There is no such look.".into()));
+            return Err(Refused("There is no such preset.".into()));
         };
         let look = looks.remove(at);
         self.write(looks)?;

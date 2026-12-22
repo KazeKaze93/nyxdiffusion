@@ -209,6 +209,8 @@ test('remark 24: tags are offered in the prompt fields of the Fix tools, as in C
   const offered = page.getByRole('listbox', { name: 'Tags to put in' })
   for (const name of ['Inpaint', 'img2img', 'Outpaint', 'Text']) {
     await page.getByRole('button', { name, exact: true }).first().click()
+    // Text's model pass is folded until there is a text to blend in.
+    if (name === 'Text') await page.locator('aside').getByRole('button', { name: 'Model pass' }).click()
     const field = page.locator('aside textarea[aria-autocomplete="list"]').first()
     await field.fill('1girl, ')
     await field.pressSequentially('red')

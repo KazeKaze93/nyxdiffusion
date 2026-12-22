@@ -136,6 +136,10 @@ interface State {
   setMode: (mode: Mode) => void
   setReach: (reach: number) => void
   setShowFound: (show: boolean) => void
+  /** Found areas that are no text, by their place among the found: put aside, not outlined, not picked. */
+  dismissed: number[]
+  /** Puts a found area aside; null brings all of them back. */
+  dismiss: (index: number | null) => void
   setLook: (patch: Partial<Look>) => void
   setModel: (patch: Partial<Model>) => void
   setPrompt: (prompt: string) => void
@@ -179,6 +183,7 @@ export const useStore = create<State>((set, get) => {
   const opened = (session: SessionInfo, keepPrompt = false) => {
     set((state) => ({
       session,
+      dismissed: [],
       items: [],
       active: null,
       matches: null,
@@ -190,7 +195,7 @@ export const useStore = create<State>((set, get) => {
       negative: keepPrompt ? state.negative : session.negative,
       status: {
         text: session.found.length
-          ? t('Found {0}. {1}', session.found.length, HINT)
+          ? t('Possible text areas: {0}. {1}', session.found.length, HINT)
           : t('No text found by itself. Click right on a letter of the text to replace.'),
         tone: 'info',
       },
@@ -236,6 +241,8 @@ export const useStore = create<State>((set, get) => {
     mode: 'new',
     reach: 0.3,
     showFound: true,
+    dismissed: [],
+    dismiss: (index) => set((state) => ({ dismissed: index === null ? [] : [...state.dismissed.filter((one) => one !== index), index] })),
     look: FALLBACK_LOOK,
     model: FALLBACK_MODEL,
     prompt: '',
@@ -402,9 +409,10 @@ export const useStore = create<State>((set, get) => {
         const { found } = await api.find(session.session)
         set((state) => ({
           session: state.session ? { ...state.session, found } : state.session,
+          dismissed: [],
           items: [],
           active: null,
-          status: { text: found.length ? t('Found {0}. {1}', found.length, HINT) : t('No text found by itself.'), tone: 'info' },
+          status: { text: found.length ? t('Possible text areas: {0}. {1}', found.length, HINT) : t('No text found by itself.'), tone: 'info' },
         }))
         tellNode()
       } catch (error) {
@@ -690,7 +698,7 @@ export const useStore = create<State>((set, get) => {
       const fonts = get().options?.fonts ?? []
       // A font the preset names but this host lacks leaves the current one in place.
       const look = { ...FALLBACK_LOOK, ...saved, font: fonts.includes(saved.font) ? saved.font : get().look.font }
-      set({ look, preset: name, status: { text: t('The look of “{0}”.', name), tone: 'info' } })
+      set({ look, preset: name, status: { text: t('Preset “{0}”.', name), tone: 'info' } })
       tellNode()
     },
 
@@ -699,7 +707,7 @@ export const useStore = create<State>((set, get) => {
       if (!clean) return
       try {
         const { presets } = await api.presets('save', clean, get().look)
-        set({ presets, preset: clean, status: { text: t('The look is saved as “{0}”.', clean), tone: 'success' } })
+        set({ presets, preset: clean, status: { text: t('The preset is saved as “{0}”.', clean), tone: 'success' } })
       } catch (error) {
         fail(error)
       }

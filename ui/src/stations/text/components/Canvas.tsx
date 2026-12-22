@@ -84,6 +84,8 @@ function WarpGrid({
   )
 }
 
+const VIEW = 'flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+
 function points(outline: Point[]) {
   return outline.map(([x, y]) => `${x},${y}`).join(' ')
 }
@@ -291,6 +293,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
   const mode = useStore((state) => state.mode)
   const brush = useStore((state) => state.brush)
   const showFound = useStore((state) => state.showFound)
+  const dismissed = useStore((state) => state.dismissed)
   const view = useStore((state) => state.view)
   const setView = useStore((state) => state.setView)
   const resultVersion = useStore((state) => state.resultVersion)
@@ -517,16 +520,28 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
       size={session}
       compare={compare}
       views={
+        <>
+        <button
+          type="button"
+          aria-pressed={showFound}
+          disabled={comparing || !marked}
+          title={t('Outline the areas the search takes for text')}
+          onClick={() => useStore.getState().setShowFound(!showFound)}
+          className={cn(VIEW, showFound && marked ? 'bg-accent' : 'text-muted-foreground')}
+        >
+          {t('Found areas')}
+        </button>
         <button
           type="button"
           aria-pressed={marked}
           disabled={comparing}
           title={t('Show the outlines of the lines over the picture')}
           onClick={() => setMarked(!marked)}
-          className={cn('flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground', marked ? 'bg-accent' : 'text-muted-foreground')}
+          className={cn(VIEW, marked ? 'bg-accent' : 'text-muted-foreground')}
         >
           {t('Outlines')}
         </button>
+        </>
       }
     >
       <div
@@ -551,7 +566,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             {showFound &&
               !showResult &&
               session.found.map((shape, index) =>
-                covered(
+                dismissed.includes(index) || covered(
                   shape,
                   items.map((item) => item.shape),
                 ) ? null : (
@@ -565,6 +580,25 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
                     onPointerEnter={() => setHover(index)}
                   />
                 ),
+              )}
+            {/* The area pointed at can be put aside: hair or an eye taken for text. */}
+            {showFound && !showResult && !brushing && !drawingPath && hover !== null && session.found[hover] && !dismissed.includes(hover) &&
+              !covered(session.found[hover], items.map((item) => item.shape)) && (
+                <g
+                  role="button"
+                  aria-label={t('Not text: exclude this area')}
+                  className="cursor-pointer"
+                  transform={`translate(${Math.max(...session.found[hover].outline.map(([x]) => x))} ${Math.min(...session.found[hover].outline.map(([, y]) => y))}) scale(${1 / current.scale})`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => {
+                    useStore.getState().dismiss(hover)
+                    setHover(null)
+                  }}
+                >
+                  <title>{t('Not text: exclude this area')}</title>
+                  <circle r={10} fill="hsl(var(--background))" stroke="hsl(var(--found))" strokeWidth={1.5} />
+                  <path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" stroke="hsl(var(--foreground))" strokeWidth={1.8} strokeLinecap="round" />
+                </g>
               )}
             {items.map((item, index) => {
               const isActive = item.key === active

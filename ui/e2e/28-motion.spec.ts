@@ -37,12 +37,12 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await expect(panel(page).getByRole('radio', { name: 'Push in' })).toHaveAttribute('aria-checked', 'true')
   await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
   await expect(panel(page).getByText('Stays still')).toBeVisible()
-  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  const keep = page.locator('header').getByRole('button', { name: 'Save as MP4', exact: true })
   await expect(keep).toBeEnabled()
   // 1080 on the long side, but never larger than the picture: its own 512 × 768.
-  await expect(page.locator('header')).toContainText('512 × 768')
+  await expect(panel(page).locator('[data-video-facts]')).toContainText('512 × 768 ·')
   await panel(page).getByRole('radio', { name: '720' }).click()
-  await expect(page.locator('header')).toContainText('480 × 720')
+  await expect(panel(page).locator('[data-video-facts]')).toContainText('480 × 720 ·')
 
   // Zoom needs no depth: no "stays still"; a new preview comes.
   const first = await preview(page).getAttribute('src')
@@ -138,7 +138,7 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
   await expect(panel(page).getByRole('radio', { name: 'Painted' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByText('Draw on the moving areas, following their motion.', { exact: true })).toBeVisible()
   await expect(panel(page).getByText('Stays still', { exact: true })).toHaveCount(0)
-  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  const keep = page.locator('header').getByRole('button', { name: 'Save as MP4', exact: true })
   await expect(keep).toBeDisabled()
   await page.waitForTimeout(600)
   expect(sent).toHaveLength(0)
@@ -245,7 +245,7 @@ test('Motion: light and water over a painted area, with any move, kept with the 
   await panel(page).getByRole('radio', { name: 'Painted' }).click()
   await expect(panel(page).getByRole('radio', { name: 'Light here' })).toBeVisible()
   await expect(page.getByText('Draw on the moving areas, following their motion.', { exact: true })).toBeVisible()
-  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  const keep = page.locator('header').getByRole('button', { name: 'Save as MP4', exact: true })
   await expect(keep).toBeDisabled()
 
   // No light: the area strokes are not shown or sent; back to caustics, they are again.
@@ -292,7 +292,7 @@ test('Motion: a part that moves, painted over, cut out and kept with the film', 
   // Spin with nothing painted: a hint, no preview asked, nothing to keep; one brush, no choice.
   await part.getByRole('radio', { name: 'Spin' }).click()
   await expect(page.getByText('Paint over the part that moves.', { exact: true })).toBeVisible()
-  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  const keep = page.locator('header').getByRole('button', { name: 'Save as MP4', exact: true })
   await expect(keep).toBeDisabled()
   const before = sent.length
   await page.waitForTimeout(600)
@@ -352,7 +352,7 @@ test('Motion: eyes that blink, painted, repainted closed by the model, one varia
   // Blink with nothing painted: a hint, nothing to keep, nothing to make yet.
   await eyes.getByText('Blink', { exact: true }).click()
   await expect(page.getByText('Paint over the eyes.', { exact: true })).toBeVisible()
-  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  const keep = page.locator('header').getByRole('button', { name: 'Save as MP4', exact: true })
   await expect(keep).toBeDisabled()
   const make = eyes.getByRole('button', { name: 'Make the closed eyes', exact: true })
   await expect(make).toBeDisabled()

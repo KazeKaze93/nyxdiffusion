@@ -15,35 +15,52 @@ import {
 import type { Showing, ToolId } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
 
-export const TOOLS: { id: ToolId; label: string; key: string; icon: React.ReactNode }[] = [
-  { id: 'mask', label: t('Mask: paint over the bad area'), key: 'KeyM', icon: <Brush /> },
-  { id: 'bones', label: t('Bones: one stroke per finger, base to tip'), key: 'KeyB', icon: <Spline /> },
-  { id: 'fan', label: t('Fan of five: a whole hand or foot from one line'), key: 'KeyF', icon: <Hand /> },
-  { id: 'split', label: t('Split: part two fused fingers'), key: 'KeyS', icon: <Scissors /> },
-  { id: 'donor', label: t('Donor: copy a good fragment over a bad one'), key: 'KeyD', icon: <Copy /> },
-  { id: 'eye', label: t('Eye: redraw an eye from its corners and iris'), key: 'KeyE', icon: <ScanEye /> },
-  { id: 'teeth', label: t('Teeth: redraw the teeth of an open mouth'), key: 'KeyT', icon: <Smile /> },
-  { id: 'model', label: t('3D: a posed hand or foot laid over the picture'), key: 'KeyR', icon: <Box /> },
-  { id: 'move', label: t('Move: drag handles, select or pan'), key: 'KeyV', icon: <Move /> },
+type Tool = { id: ToolId; name: string; about: string; key: string; icon: React.ReactNode }
+/** The tools by what they are for: marking what is bad, drawing it anew, moving what is drawn. */
+export const TOOL_GROUPS: { name: string; tools: Tool[] }[] = [
+  { name: t('Mark'), tools: [
+    { id: 'mask', name: t('Mask'), about: t('Paint over the bad area'), key: 'KeyM', icon: <Brush /> },
+    { id: 'split', name: t('Split'), about: t('Part two fused fingers'), key: 'KeyS', icon: <Scissors /> },
+  ] },
+  { name: t('Hands and limbs'), tools: [
+    { id: 'bones', name: t('Bones'), about: t('One stroke per finger, base to tip'), key: 'KeyB', icon: <Spline /> },
+    { id: 'fan', name: t('Fan of five'), about: t('A whole hand or foot from one line'), key: 'KeyF', icon: <Hand /> },
+    { id: 'model', name: t('3D model'), about: t('A posed hand or foot laid over the picture'), key: 'KeyR', icon: <Box /> },
+  ] },
+  { name: t('Face'), tools: [
+    { id: 'eye', name: t('Eye'), about: t('Redraw an eye from its corners and iris'), key: 'KeyE', icon: <ScanEye /> },
+    { id: 'teeth', name: t('Teeth'), about: t('Redraw the teeth of an open mouth'), key: 'KeyT', icon: <Smile /> },
+  ] },
+  { name: t('Copy and move'), tools: [
+    { id: 'donor', name: t('Donor'), about: t('Copy a good fragment over a bad one'), key: 'KeyD', icon: <Copy /> },
+    { id: 'move', name: t('Move'), about: t('Drag handles, select or pan'), key: 'KeyV', icon: <Move /> },
+  ] },
 ]
+export const TOOLS: Tool[] = TOOL_GROUPS.flatMap((group) => group.tools)
 
 export function ToolRail() {
   const tool = useStore((s) => s.tool)
   return (
-    <nav className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-background py-2">
-      {TOOLS.map((item) => (
-        <Tooltip key={item.id} content={`${item.label} (${item.key.slice(3)})`} side="right">
-          <button
-            type="button"
-            onClick={() => setTool(item.id)}
-            className={cn(
-              'flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-[18px]',
-              tool === item.id && 'bg-secondary text-foreground ring-1 ring-primary/60',
-            )}
-          >
-            {item.icon}
-          </button>
-        </Tooltip>
+    <nav aria-label={t('Tools of Anatomy')} className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-background py-2">
+      {TOOL_GROUPS.map((group, place) => (
+        <div key={group.name} role="group" aria-label={group.name} className={cn('flex flex-col items-center gap-1', place > 0 && 'border-t border-divider pt-1')}>
+          {group.tools.map((item) => (
+            <Tooltip key={item.id} side="right" content={<span className="block max-w-56"><b className="font-semibold">{item.name}</b> <kbd className="ml-1 rounded border px-1 text-2xs">{item.key.slice(3)}</kbd><br />{item.about}</span>}>
+              <button
+                type="button"
+                aria-label={item.name}
+                aria-pressed={tool === item.id}
+                onClick={() => setTool(item.id)}
+                className={cn(
+                  'flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 [&_svg]:size-[18px]',
+                  tool === item.id && 'bg-selected text-selected-foreground shadow-elevation-1',
+                )}
+              >
+                {item.icon}
+              </button>
+            </Tooltip>
+          ))}
+        </div>
       ))}
     </nav>
   )
@@ -118,10 +135,10 @@ export function VariantStrip() {
             )}
             {variant.tips !== null && (
               <span
-                className={cn('absolute bottom-1 left-1 rounded px-1.5 text-2xs font-medium', right ? 'bg-chosen text-black' : 'bg-warning text-black')}
-                title={t('Tips counted in the fixed area: a hint, not a judge')}
+                className={cn('absolute bottom-1 left-1 flex items-center gap-1 rounded bg-background/85 px-1.5 text-2xs font-medium tabular-nums', right ? 'text-chosen' : 'text-muted-foreground')}
+                title={expected !== null && expected !== undefined ? t('Fingertips found: {0} of {1}. A hint, not a judge.', variant.tips, expected) : t('Fingertips found: {0}. A hint, not a judge.', variant.tips)}
               >
-                {t('{0} {0|tip|tips}', variant.tips)}
+                <Hand className="size-3" aria-hidden /> {expected ? `${variant.tips}/${expected}` : variant.tips}
               </span>
             )}
           </button>
@@ -130,7 +147,7 @@ export function VariantStrip() {
       {!run.done &&
         Array.from({ length: waiting }).map((_, i) => (
           <div key={i} className="flex aspect-square h-full shrink-0 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
-            {i === 0 ? 'working…' : ''}
+            {i === 0 ? t('Working…') : ''}
           </div>
         ))}
       {run.done && seed !== null && (

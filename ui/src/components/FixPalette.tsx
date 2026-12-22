@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { Brush, Clapperboard, Crop, Download, Droplet, Expand, Grid3x3, Hand, Layers, MessageSquareText, Palette, Puzzle, Repeat2, ScanFace, Scissors, Shapes, SlidersHorizontal, Sparkles, Spline, Sun, Type, WandSparkles } from 'lucide-react'
+import { Brush, Clapperboard, Crop, Download, Droplet, Expand, Grid3x3, Hand, Layers, MessageSquareText, Palette, PanelLeftClose, PanelLeftOpen, Puzzle, Repeat2, ScanFace, Scissors, Shapes, SlidersHorizontal, Sparkles, Spline, Sun, Type, WandSparkles } from 'lucide-react'
 
 import { useFaceMissing } from '@/components/KitInstall'
 import { Tooltip, TooltipProvider } from '@/components/ui/controls'
@@ -43,6 +43,7 @@ export const TOOL_GROUPS: [ToolGroup, string][] = [
 
 /** Below this width of the window the palette shows the signs alone, the names in tips. */
 export const FOLD_WIDTH = 1240
+const FOLD_KEY = 'nyxdiffusion.fixPalette.folded'
 
 function useNarrow(width: number) {
   const query = `(max-width: ${width - 1}px)`
@@ -63,7 +64,15 @@ export function FixPalette() {
   const fixTool = useStore((state) => state.fixTool)
   const setup = useStore((state) => state.options?.setup)
   const { setFixTool } = useStore.getState()
-  const narrow = useNarrow(FOLD_WIDTH)
+  const small = useNarrow(FOLD_WIDTH)
+  // Folded by hand: kept across reloads. A small window folds it anyway.
+  const [folded, setFolded] = useState(() => localStorage.getItem(FOLD_KEY) === '1')
+  const narrow = small || folded
+  const fold = () => {
+    if (folded) localStorage.removeItem(FOLD_KEY)
+    else localStorage.setItem(FOLD_KEY, '1')
+    setFolded(!folded)
+  }
   const addons = useStore((state) => state.options?.fixAddons) ?? NO_ADDONS
   // The tools that cannot work before their model is installed: a sign says so before they are opened.
   const waits: Partial<Record<FixTool, boolean>> = {
@@ -81,11 +90,8 @@ export function FixPalette() {
   return (
     // The tips of the narrow palette need a provider of their own: the page has none around it.
     <TooltipProvider delayDuration={300}>
-    <div
-      role="group"
-      aria-label={t('Tool of the Fix station')}
-      className={cn('scroll-thin flex shrink-0 flex-col overflow-y-auto border-r bg-card py-2', narrow ? 'w-[52px] items-center px-1.5' : 'w-[148px] px-2')}
-    >
+    <div className={cn('flex shrink-0 flex-col border-r bg-card', narrow ? 'w-[52px] items-center' : 'w-[148px]')}>
+    <div role="group" aria-label={t('Tool of the Fix station')} className={cn('scroll-thin flex min-h-0 w-full flex-1 flex-col overflow-y-auto py-2', narrow ? 'items-center px-1.5' : 'px-2')}>
       {filled.map(([caption, entries], index) => (
         <div key={caption} className={cn('flex flex-col gap-0.5', index > 0 && 'mt-2')}>
           {narrow ? (
@@ -124,6 +130,13 @@ export function FixPalette() {
           })}
         </div>
       ))}
+    </div>
+      {!small && (
+        <button type="button" aria-expanded={!folded} aria-label={folded ? t('Show the names of the tools') : t('Fold the list of tools')} title={folded ? t('Show the names of the tools') : t('Fold the list of tools')} onClick={fold}
+          className={cn('m-2 flex h-7 shrink-0 items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60', narrow ? 'w-9 justify-center' : 'w-7 justify-center self-end')}>
+          {folded ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
+        </button>
+      )}
     </div>
     </TooltipProvider>
   )

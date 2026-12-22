@@ -46,13 +46,13 @@ test('Line art: lines alone, then with tones, every setting sent, and kept', asy
     await expect(slider(name)).toHaveAttribute('aria-valuenow', start)
   }
   await expect(amount).toHaveAttribute('aria-valuenow', '0')
-  await expect(panel(page).getByRole('button', { name: 'Reset' })).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: 'Reset', exact: true })).toHaveCount(0)
 
   // Lines alone at full.
   await amount.focus()
   await page.keyboard.press('End')
   await expect(amount).toHaveAttribute('aria-valuenow', '100')
-  await expect(panel(page).getByRole('button', { name: 'Reset' })).toHaveCount(1)
+  await expect(panel(page).getByRole('button', { name: 'Reset', exact: true })).toHaveCount(1)
   // Ends of each range.
   for (const [name, end] of [['Line width', '5'], ['Tones', '3'], ['Tone cell size', '40'], ['Detail', '100'], ['Clean-up', '100']]) {
     await slider(name).focus()
