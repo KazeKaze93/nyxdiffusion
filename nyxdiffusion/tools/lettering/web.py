@@ -350,10 +350,11 @@ def get_session(session_id):
         return session
 
 
-def render_session(session, text, caption, sfx, numbers, settings, pins=None, regions=None):
+def render_session(session, text, caption, sfx, numbers, settings, pins=None, regions=None, hidden=None):
     """Letter the session's image; returns what the page needs to show the result.
 
     pins, regions: what was placed and drawn by hand on the page, see arrange().
+    hidden: the ids of items to leave out of the picture; they are listed all the same.
     """
     s = merge_values(settings)
     # Renders of one image take turns, in the order they came. Side by side, a slow older one
@@ -362,6 +363,7 @@ def render_session(session, text, caption, sfx, numbers, settings, pins=None, re
         # A comic page: everything stays inside its panel, in the panels' reading order.
         panels = [entry["rect"] for entry in session["page"]["panels"]] if session.get("page") else None
         scene = make_scene(session["image"], text or "", caption or "", bool(numbers), s, sfx or "", pins, regions, panels)
+        scene["hidden"] = [name for name in hidden if isinstance(name, str)] if isinstance(hidden, list) else []
         result = draw(session["image"], scene)
         with _lock:
             session["result"] = None if scene.get("empty") else result
@@ -831,7 +833,8 @@ def save_edit(root, project, number, doc, lettering):
     keep.update({"panels": panels, "project": doc.get("project"), "number": number})
     lettering = lettering if isinstance(lettering, dict) else {}
     data = {"version": 1, "page": keep,
-            "lettering": {"pins": lettering.get("pins") or {}, "regions": lettering.get("regions") or []}}
+            "lettering": {"pins": lettering.get("pins") or {}, "regions": lettering.get("regions") or [],
+                          "flags": lettering.get("flags") or {}}}
     path = os.path.join(folder, "page_%02d.json" % number)
     with io.open(path, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(data, ensure_ascii=False, indent=1))
@@ -1026,7 +1029,7 @@ def answer_render(body):
         return 404, {"error": GONE}
     try:
         return 200, render_session(session, body.get("text"), body.get("caption"), body.get("sfx"), body.get("numbers"),
-                                   body.get("settings") or {}, body.get("pins"), body.get("regions"))
+                                   body.get("settings") or {}, body.get("pins"), body.get("regions"), body.get("hidden"))
     except Exception as error:  # report it on the page instead of a bare 500
         return 500, {"error": "%s: %s" % (type(error).__name__, error)}
 

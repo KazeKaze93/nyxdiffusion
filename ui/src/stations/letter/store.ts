@@ -1,11 +1,13 @@
 import { create } from 'zustand'
 import { api, type NewSession } from './api'
 import { tellHost, type NodeState } from './bridge'
-import { boxOf, bubbleShapes, turned, type Box } from './geometry'
+import { bodyOf, boxOf, bubbleShapes, extraShapes, fitted, tailTo, textless, turned, type Box } from './geometry'
+import { lineFates, putLine, readLine, writeLine } from './lines'
+import { areaKey, areaOf, numberIn } from './objects'
 import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, splitPanel, TEMPLATES } from './pageLayout'
 import { firstLook, LOOKS } from './regionKinds'
-import type { BubbleTemplate, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, RecentImage, Pin, Region, RegionKind, RegionLook, SectionId, Settings, Shape, Slot, Source, Tool } from './types'
-import { t } from '@/lib/i18n'
+import type { BubbleTemplate, Flags, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, RecentImage, Pin, Region, RegionKind, RegionLook, RenderInfo, SectionId, Settings, Shape, Slot, Source, Stamp, Tool } from './types'
+import { fromServer, t } from '@/lib/i18n'
 
 const FONT_KEYS = ['font', 'caption_font', 'sfx_font']
 
@@ -34,9 +36,15 @@ interface State {
   brush: number
   region: string | null
   /** The template the bubble tool puts down next, and how its bubble is painted. */
-  stamp: { shape: BubbleTemplate['shape']; tail: BubbleTemplate['tail']; fill: Exclude<Region['fill'], 'none'> }
-  /** What a new area drawn with the brush is for, and, for a censor, how it covers the art. */
-  paint: { kind: RegionKind; look: RegionLook }
+  stamp: Stamp
+  /** What a new area drawn with the brush is for, how it covers the art, and how soft its edge is. */
+  paint: { kind: RegionKind; look: RegionLook; soft: number }
+  /** The object whose text is typed on the picture itself, by its key (objects.ts). */
+  editing: string | null
+  /** The text being typed, on the picture or in the panel, not taken yet. */
+  draft: { key: string; text: string } | null
+  /** An area as a drag shows it, before it is let go. */
+  live: Region | null
   /** Counts every render that has come to an end, changed or not: what a gesture showed meanwhile can go. */
   settled: number
   /** An area being dragged, and how far, in image pixels: its tint follows before anything is redrawn. */
@@ -45,6 +53,8 @@ interface State {
   hover: string | null
   /** The marks used last, newest first: the four a text field's toolbar offers at once. */
   recentMarks: string[]
+  /** Marks kept at the head of the list. */
+  favouriteMarks: string[]
   busy: boolean
   status: string
   warning: boolean
@@ -75,6 +85,30 @@ interface State {
   setShowFrames: (value: boolean) => void
   moveEffects: () => void
   select: (id: string | null) => void
+  /** Pick an object by its key, whatever it is; null for none. */
+  choose: (key: string | null) => void
+  /** Type an object's text on the picture. */
+  edit: (key: string) => void
+  /** The text being typed, as it now stands. */
+  type: (key: string, text: string) => void
+  /** Take what was typed and draw it. */
+  take: () => void
+  /** The same, and stop typing on the picture. */
+  commit: () => void
+  /** Give an object another text: an area's own, or its line of the Bubbles, Caption or Sound effects text. */
+  setText: (key: string, text: string) => void
+  /** The largest font of one bubble found in the art, % of the picture's height; null for everybody's. */
+  setLineSize: (bubble: number, size: number | null) => void
+  /** Name, lock or hide an object. */
+  setFlag: (key: string, change: Flags) => void
+  duplicate: (key: string) => void
+  /** Take an object off the picture. A bubble found in the art is left empty. */
+  remove: (key: string) => void
+  /** Put an area where another one stands in the order they are drawn in. */
+  orderRegion: (id: string, to: number) => void
+  setLive: (region: Region | null) => void
+  /** Bring an area into another box. */
+  fitRegion: (id: string, box: Box) => void
   /** Set an item's place, size or tilt by hand and draw again. */
   setPin: (id: string, pin: Pin) => void
   /** Hand one item, or all of them, back to the automatic placement. */
@@ -86,7 +120,9 @@ interface State {
   setHover: (id: string | null) => void
   /** Note that a mark was put into a text: it goes to the front of the recent ones. */
   useMark: (symbol: string) => void
-  setStamp: (change: Partial<State['stamp']>) => void
+  /** Keep a mark among the favourites, or no longer. */
+  likeMark: (symbol: string) => void
+  setStamp: (change: Partial<Stamp>) => void
   setPaint: (change: Partial<State['paint']>) => void
   /** Put a bubble from the template into a box on the image and open the field for its text. */
   addBubble: (box: BubbleTemplate['box']) => void
@@ -148,7 +184,7 @@ interface State {
   addBox: (kind: 'voice' | 'card', box: Box) => void
   /** A bubble, voice box or form in a panel of the page, for the placement engine to place once it has its text. */
   addAuto: (kind: 'bubble' | 'voice' | 'card', panel: string) => void
-  /** Point a template bubble's tail at a place (a mouth); null for its side again. */
+  /** Lead a template bubble's tail to a place (a mouth); null, or a place in the bubble, for no tail. */
   setTip: (id: string, tip: [number, number] | null) => void
   /** Run the placement engine on panels of the page (every panel without ids): it moves the areas marked auto. */
   autoPlace: (panels?: string[]) => Promise<void>
@@ -190,7 +226,7 @@ const PAGE_KEY = 'nyxdiffusion.letter:page'
 const MAX_TRAY = 32
 
 /** What was lettered on the page when it was left: put back on the page the first time it is built again. */
-let savedLettering: { pins: Slot['pins']; regions: Region[] } | null = null
+let savedLettering: { pins: Slot['pins']; regions: Region[]; flags?: Slot['flags'] } | null = null
 
 /** The page as it was left, when the editor's window was opened again (a reload of the browser or of the host's UI). */
 function savedPage(): PageDoc {
@@ -204,6 +240,28 @@ function savedPage(): PageDoc {
     return { ...NEW_PAGE, ...saved, tray: Array.isArray(saved.tray) ? saved.tray : [] }
   } catch {
     return NEW_PAGE
+  }
+}
+
+const MARKS_KEY = 'nyxdiffusion.letter:marks'
+
+/** The marks used last and the favourites, as this browser keeps them. */
+function savedMarks(): { recentMarks: string[]; favouriteMarks: string[] } {
+  const list = (value: unknown, usual: string[]) => (Array.isArray(value) && value.every((mark) => typeof mark === 'string') ? (value as string[]) : usual)
+  let saved: { recent?: unknown; favourites?: unknown } = {}
+  try {
+    saved = (JSON.parse(window.localStorage.getItem(MARKS_KEY) ?? 'null') as typeof saved | null) ?? {}
+  } catch {
+    // nothing kept, or nothing that can be read
+  }
+  return { recentMarks: list(saved.recent, ['♥', '★', '✦', '♪']), favouriteMarks: list(saved.favourites, []) }
+}
+
+function keepMarks(state: { recentMarks: string[]; favouriteMarks: string[] }) {
+  try {
+    window.localStorage.setItem(MARKS_KEY, JSON.stringify({ recent: state.recentMarks, favourites: state.favouriteMarks }))
+  } catch {
+    // no storage: they last as long as the window
   }
 }
 
@@ -238,6 +296,8 @@ interface HistoryEntry {
   session: string
   pins: Slot['pins']
   regions: Region[]
+  /** The keys of what was hidden; names and locks are not taken back. */
+  hidden: string[]
   /** The comic page's paper, layout and panels; its tray, project and number are not taken back. */
   page?: PageDoc
   /** Where the page was saved (NyxDiffusion): a page opened or started over another one gives back
@@ -290,17 +350,77 @@ function slotOf(created: NewSession): Slot {
     warning: false,
     pins: {},
     regions: [],
+    flags: {},
   }
 }
 
+const hiddenIn = (flags: Slot['flags']) => Object.keys(flags).filter((key) => flags[key].hidden).sort()
+
+/** The same flags with exactly these objects hidden. */
+function withHidden(flags: Slot['flags'], hidden: string[]): Slot['flags'] {
+  const next: Slot['flags'] = {}
+  for (const key of new Set([...Object.keys(flags), ...hidden])) next[key] = { ...flags[key], hidden: hidden.includes(key) }
+  return next
+}
+
+/** What the server did with a picture, in the page's words. */
+function said(info: RenderInfo | undefined, status: string): string {
+  if (!info) return fromServer(status)
+  const parts = [t('Bubbles found: {0}, filled: {1}', info.bubbles_found ?? 0, info.bubbles_filled ?? 0)]
+  if (info.sfx) parts.push(t('Effects: {0}', info.sfx))
+  if (info.regions) parts.push(t('Drawn by hand: {0}', info.regions))
+  parts.push(...(info.warnings ?? []).map(fromServer))
+  if (info.characters === false) parts.push(t('No person detection model was found, so text may land on a character.'))
+  return parts.join(' · ')
+}
+
+/** The sound effects as typed: one per line, blank lines aside. */
+const effectLines = (text: string) => text.replace(/\r/g, '').split('\n').map((line) => line.trim()).filter(Boolean)
+
+/** What is set by hand for the sound effects after one that went: each is one number less now. */
+function withoutEffect<T>(held: Record<string, T>, gone: number): Record<string, T> {
+  const next: Record<string, T> = {}
+  for (const [key, value] of Object.entries(held)) {
+    const number = numberIn(key, 'sfx')
+    if (number !== gone) next[number > gone ? `sfx:${number - 1}` : key] = value
+  }
+  return next
+}
+
+/** Where each line of the Bubbles text went on the picture shown. */
+const fatesOf = (state: State, slot: Slot) => lineFates(state.text, slot.applied || null, slot.items, slot.bubbles.length, Boolean(state.settings.spill))
+
+/** The line of the Bubbles text that is in a bubble, read. */
+export function bubbleLine(state: State, bubble: number): { size: number | null; text: string } {
+  const slot = state.slots[state.source]
+  if (!slot) return { size: null, text: '' }
+  const at = fatesOf(state, slot).findIndex((fate) => 'number' in fate && fate.number === bubble + 1)
+  return at < 0 ? { size: null, text: '' } : readLine(state.text.split('\n')[at] ?? '')
+}
+
+/** An object's text as it is typed. */
+export function textOf(state: State, key: string): string {
+  const area = areaOf(key)
+  if (area) return state.slots[state.source]?.regions.find((region) => region.id === area)?.text ?? ''
+  if (key === 'caption') return state.caption
+  if (key.startsWith('sfx:')) return effectLines(state.sfx)[numberIn(key, 'sfx')] ?? ''
+  return bubbleLine(state, numberIn(key, 'bubble')).text
+}
+
+/** The key of the object picked. */
+export const chosenKey = (state: State) => (state.region ? areaKey(state.region) : state.selected)
+
+/** Whether an area has words of its own to type. */
+export const worded = (region: Region) => !textless(region) && region.kind !== 'mark'
+
 let regionCount = 0
+/** An id no other area has. */
+function newId() {
+  regionCount += 1
+  return `a${Date.now().toString(36)}${regionCount}`
+}
 /** In ComfyUI: the layout the node came with, kept for when there is no image to put it on yet. */
 let nodeLayout: NodeState['layout'] = { pins: {}, regions: [] }
-
-/** What was painted on a bubble made from a template beyond its own outline: strokes, and rubbing out. */
-function extraShapes(region: Region): Shape[] {
-  return region.template ? region.shapes.slice(bubbleShapes(region.template).length) : []
-}
 
 /** Is this one sweep of the brush along a line, not a scribble that fills a patch? A sweep is
  * not much longer than the box around it is across; a scribble goes back and forth inside it. */
@@ -320,6 +440,12 @@ function touches(region: Region, shape: Shape) {
   const a = boxOf(region.shapes)
   const b = boxOf([shape])
   return !!a && !!b && a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+/** Wait until what is typed is taken and drawn: the picture the server holds is the one shown. */
+export async function drawn() {
+  useStore.getState().commit()
+  while (useStore.getState().busy) await new Promise((done) => setTimeout(done, 30))
 }
 
 export const useStore = create<State>((set, get) => {
@@ -349,7 +475,7 @@ export const useStore = create<State>((set, get) => {
   const liveEntry = (): HistoryEntry => {
     const { text, caption, sfx, settings, source, slots } = get()
     const slot = slots[source]
-    return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], page: get().page, savedAs: get().savedAs }
+    return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], hidden: hiddenIn(slot?.flags ?? {}), page: get().page, savedAs: get().savedAs }
   }
 
   /** What of a page undo brings back: not its tray, project, number or debug switch. */
@@ -372,7 +498,7 @@ export const useStore = create<State>((set, get) => {
       // Places and areas go back only onto the image they were made on.
       const slots =
         slot && slot.session === entry.session
-          ? { ...state.slots, [entry.source]: { ...slot, pins: entry.pins, regions: entry.regions } }
+          ? { ...state.slots, [entry.source]: { ...slot, pins: entry.pins, regions: entry.regions, flags: withHidden(slot.flags, entry.hidden) } }
           : state.slots
       const current = slots[entry.source]
       return {
@@ -385,6 +511,9 @@ export const useStore = create<State>((set, get) => {
         slots,
         region: current?.regions.some((region) => region.id === state.region) ? state.region : null,
         selected: current?.items.some((item) => item.id === state.selected) ? state.selected : null,
+        editing: null,
+        draft: null,
+        live: null,
       }
     })
     replaying = true
@@ -433,7 +562,7 @@ export const useStore = create<State>((set, get) => {
         let base = slot && slot.session === result.session ? slot : slotOf(result)
         if (base !== slot && savedLettering) {
           // The page built for the first time since the window opened: what was lettered on it comes back.
-          base = { ...base, pins: savedLettering.pins ?? {}, regions: savedLettering.regions }
+          base = { ...base, pins: savedLettering.pins ?? {}, regions: savedLettering.regions, flags: savedLettering.flags ?? {} }
           savedLettering = null
         }
         const panels: Record<string, PanelFill> = {}
@@ -506,13 +635,13 @@ export const useStore = create<State>((set, get) => {
       selected: null,
       source: 'page',
       tool: 'panels',
-      slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: opened.lettering.pins ?? {}, regions } } : state.slots,
+      slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: opened.lettering.pins ?? {}, regions, flags: opened.lettering.flags ?? {} } } : state.slots,
     }))
-    if (!get().slots.page) savedLettering = { pins: opened.lettering.pins ?? {}, regions }
+    if (!get().slots.page) savedLettering = { pins: opened.lettering.pins ?? {}, regions, flags: opened.lettering.flags ?? {} }
     await compose()
     if (place) await get().autoPlace()
     const notes = opened.warnings.length ? ` · ${opened.warnings.join(' · ')}` : ''
-    set((state) => ({ busy: false, status: `Opened ${doc.project} / page ${doc.number}${notes}${state.status ? ` · ${state.status}` : ''}`, warning: state.warning || opened.warnings.length > 0 }))
+    set((state) => ({ busy: false, status: `${t('Opened {0} / page {1}', doc.project, doc.number)}${notes}${state.status ? ` · ${state.status}` : ''}`, warning: state.warning || opened.warnings.length > 0 }))
   }
 
   /** Where an image goes when no panel is named: the picked panel, else the first empty one in reading order. */
@@ -535,7 +664,7 @@ export const useStore = create<State>((set, get) => {
     sfx: '',
     settings: {},
     auto: false,
-    open: { page: true, bubbles: true, caption: false, sfx: false, areas: false, all: false, auto: false },
+    open: { page: true, objects: true, bubbles: true, caption: false, sfx: false, all: false },
     showOriginal: false,
     showFrames: true,
     selected: null,
@@ -544,9 +673,12 @@ export const useStore = create<State>((set, get) => {
     region: null,
     nudge: null,
     hover: null,
-    recentMarks: ['♥', '★', '✦', '♪'],
-    stamp: { shape: 'oval', tail: 'down-left', fill: 'light' },
-    paint: { kind: 'text', look: 'bar' },
+    ...savedMarks(),
+    stamp: { shape: 'oval', tail: 'down-left', fill: 'light', angle: 0 },
+    paint: { kind: 'text', look: 'bar', soft: 0 },
+    editing: null,
+    draft: null,
+    live: null,
     settled: 0,
     busy: false,
     status: '',
@@ -582,6 +714,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     setSource: (source) => {
+      get().commit()
       const slot = get().slots[source]
       set((state) => ({
         source,
@@ -592,7 +725,7 @@ export const useStore = create<State>((set, get) => {
         tool: source === 'page' ? 'panels' : state.tool === 'panels' ? 'off' : state.tool,
         selected: null,
         region: null,
-        open: source === 'page' ? { ...state.open, page: true } : state.open,
+        editing: null,
       }))
       if (source === 'page' && !slot) {
         void compose()
@@ -691,7 +824,7 @@ export const useStore = create<State>((set, get) => {
       set({ busy: true, error: null })
       try {
         const created = await api.upload(file, name)
-        set((state) => ({ busy: false, slots: { ...state.slots, own: slotOf(created) } }))
+        set((state) => ({ busy: false, region: null, selected: null, editing: null, draft: null, live: null, slots: { ...state.slots, own: slotOf(created) } }))
         await get().render({ record: false })
       } catch (error) {
         fail(error)
@@ -723,7 +856,180 @@ export const useStore = create<State>((set, get) => {
       get().setSetting('sfx_seed', current + 1)
     },
 
-    select: (id) => set({ selected: id }),
+    select: (id) => {
+      if (id !== get().selected) get().commit()
+      set((state) => ({ selected: id, region: id === null ? state.region : null }))
+    },
+
+    choose: (key) => {
+      const area = areaOf(key)
+      if (area) get().pickRegion(area)
+      else {
+        if (key !== get().selected) get().commit()
+        set({ selected: key, region: null })
+      }
+    },
+
+    edit: (key) => {
+      get().choose(key)
+      set({ editing: key })
+    },
+
+    type: (key, text) => set({ draft: { key, text } }),
+
+    commit: () => {
+      if (get().editing) set({ editing: null })
+      get().take()
+    },
+
+    take: () => {
+      const { draft } = get()
+      if (!draft) return
+      set({ draft: null })
+      get().setText(draft.key, draft.text)
+    },
+
+    setText: (key, text) => {
+      const state = get()
+      const slot = state.slots[state.source]
+      if (!slot || text === textOf(state, key)) return
+      const area = areaOf(key)
+      if (area) {
+        get().changeRegion(area, { text }, false)
+        const region = get().slots[state.source]?.regions.find((candidate) => candidate.id === area)
+        // An area the engine places is placed as soon as its text is in: its panel is placed again.
+        const panel = state.source === 'page' && region?.auto && text.trim() ? state.panelOf(region) : null
+        if (panel) void state.autoPlace([panel])
+        else void state.render()
+        return
+      }
+      if (key === 'caption') state.setField('caption', text)
+      else if (key.startsWith('sfx:')) {
+        const lines = effectLines(state.sfx)
+        const number = Math.min(numberIn(key, 'sfx'), lines.length)
+        const line = text.trim().replace(/\s*\n\s*/g, ' ')
+        if (!line) {
+          state.remove(key)
+          return
+        }
+        lines[number] = line
+        state.setField('sfx', lines.join('\n'))
+      } else {
+        const bubble = numberIn(key, 'bubble')
+        state.setField('text', putLine(state.text, fatesOf(state, slot), bubble, writeLine(bubbleLine(state, bubble).size, text)))
+      }
+      void state.render()
+    },
+
+    setLineSize: (bubble, size) => {
+      const state = get()
+      const slot = state.slots[state.source]
+      if (!slot) return
+      state.setField('text', putLine(state.text, fatesOf(state, slot), bubble, writeLine(size, bubbleLine(state, bubble).text)))
+      void state.render()
+    },
+
+    setFlag: (key, change) => {
+      set((state) => {
+        const slot = state.slots[state.source]
+        if (!slot) return {}
+        return { slots: { ...state.slots, [state.source]: { ...slot, flags: { ...slot.flags, [key]: { ...slot.flags[key], ...change } } } } }
+      })
+      if ('hidden' in change) void get().render()
+    },
+
+    duplicate: (key) => {
+      get().commit()
+      const state = get()
+      const slot = state.slots[state.source]
+      if (!slot) return
+      if (key.startsWith('sfx:')) {
+        const lines = effectLines(state.sfx)
+        const line = lines[numberIn(key, 'sfx')]
+        if (!line) return
+        state.setField('sfx', [...lines, line].join('\n'))
+        set({ selected: `sfx:${lines.length}`, region: null })
+        void state.render()
+        return
+      }
+      const step = Math.round(0.03 * Math.min(slot.width, slot.height))
+      const away = ([x, y]: [number, number]): [number, number] => [x + step, y + step]
+      const moved = ([x0, y0, x1, y1]: Box): Box => [x0 + step, y0 + step, x1 + step, y1 + step]
+      const id = newId()
+      let copy: Region
+      const area = areaOf(key)
+      const source = slot.regions.find((region) => region.id === area)
+      if (source) {
+        const { template } = source
+        copy = {
+          ...source,
+          id,
+          auto: false,
+          shapes: source.shapes.map((shape) => ({ ...shape, points: shape.points.map(away) })),
+          ...(template ? { template: { ...template, box: moved(template.box), ...(template.tip ? { tip: away(template.tip) } : {}) } } : {}),
+        }
+      } else {
+        // There is one caption, and a bubble of the art is the art's: the copy is an object put by hand.
+        const item = slot.items.find((entry) => entry.id === 'caption')
+        const box = key === 'caption' ? item?.box : slot.bubbles[numberIn(key, 'bubble')]
+        if (!box) return
+        const text = textOf(state, key)
+        const drawn = key !== 'caption' || item?.kind === 'balloon'
+        const template: BubbleTemplate = { shape: 'oval', tail: 'none', box: moved(box) }
+        copy = drawn
+          ? { id, kind: 'text', shapes: bubbleShapes(template), text, fill: 'light', template }
+          : { id, kind: 'text', shapes: [boxShape(moved(box))], text, fill: 'none' }
+      }
+      // Right in front of what it is a copy of.
+      const at = source ? slot.regions.indexOf(source) + 1 : slot.regions.length
+      const regions = [...slot.regions.slice(0, at), copy, ...slot.regions.slice(at)]
+      set({ region: id, selected: null, slots: { ...state.slots, [state.source]: { ...slot, regions } } })
+      void get().render()
+    },
+
+    remove: (key) => {
+      set({ draft: null, editing: null })
+      const state = get()
+      const slot = state.slots[state.source]
+      if (!slot) return
+      const area = areaOf(key)
+      if (area) {
+        state.removeRegion(area)
+        return
+      }
+      const number = numberIn(key, 'sfx')
+      if (number >= 0) {
+        const lines = effectLines(state.sfx)
+        lines.splice(number, 1)
+        set({ slots: { ...state.slots, [state.source]: { ...slot, pins: withoutEffect(slot.pins, number), flags: withoutEffect(slot.flags, number) } } })
+        state.setField('sfx', lines.join('\n'))
+      } else if (key === 'caption') {
+        const { caption: _pin, ...pins } = slot.pins
+        const { caption: _flag, ...flags } = slot.flags
+        set({ slots: { ...state.slots, [state.source]: { ...slot, pins, flags } } })
+        state.setField('caption', '')
+      } else state.setField('text', putLine(state.text, fatesOf(state, slot), numberIn(key, 'bubble'), ''))
+      set({ selected: null })
+      void get().render()
+    },
+
+    orderRegion: (id, to) => {
+      const state = get()
+      const slot = state.slots[state.source]
+      const from = slot ? slot.regions.findIndex((region) => region.id === id) : -1
+      if (!slot || from < 0 || to < 0 || to >= slot.regions.length || to === from) return
+      const regions = [...slot.regions]
+      regions.splice(to, 0, ...regions.splice(from, 1))
+      set({ slots: { ...state.slots, [state.source]: { ...slot, regions } } })
+      void state.render()
+    },
+
+    setLive: (region) => set({ live: region }),
+
+    fitRegion: (id, box) => {
+      const region = get().slots[get().source]?.regions.find((candidate) => candidate.id === id)
+      if (region && bodyOf(region)) get().changeRegion(id, { ...fitted(region, box), auto: false })
+    },
 
     setPin: (id, pin) => {
       set((state) => {
@@ -745,38 +1051,51 @@ export const useStore = create<State>((set, get) => {
       void get().render()
     },
 
-    // A drawing tool taken up, or an area picked: the part of the panel that goes with them unfolds.
     // A drag of an area under way has no end to wait for once the tool changes: its picture goes with it.
-    setTool: (tool) =>
-      set((state) => ({
-        tool,
-        selected: null,
-        nudge: null,
-        open: tool === 'off' ? state.open : tool === 'panels' ? { ...state.open, page: true } : { ...state.open, areas: true },
-      })),
+    // A drawing tool starts something new: nothing stays picked. The eraser and the brush go on with the area picked.
+    setTool: (tool) => {
+      get().commit()
+      set((state) => ({ tool, selected: null, nudge: null, live: null, region: tool === 'off' || tool === 'brush' || tool === 'eraser' ? state.region : null }))
+    },
     setBrush: (brush) => set({ brush }),
-    pickRegion: (id) => set((state) => ({ region: id, open: id === null ? state.open : { ...state.open, areas: true } })),
+    pickRegion: (id) => {
+      if (id !== get().region) get().commit()
+      set((state) => ({ region: id, selected: id === null ? state.selected : null }))
+    },
     setNudge: (nudge) => set({ nudge }),
     setHover: (id) => set({ hover: id }),
-    useMark: (symbol) => set((state) => ({ recentMarks: [symbol, ...state.recentMarks.filter((mark) => mark !== symbol)].slice(0, 4) })),
+    useMark: (symbol) => {
+      set((state) => ({ recentMarks: [symbol, ...state.recentMarks.filter((mark) => mark !== symbol)].slice(0, 6) }))
+      keepMarks(get())
+    },
+    likeMark: (symbol) => {
+      set((state) => ({
+        favouriteMarks: state.favouriteMarks.includes(symbol) ? state.favouriteMarks.filter((mark) => mark !== symbol) : [...state.favouriteMarks, symbol],
+      }))
+      keepMarks(get())
+    },
     setStamp: (change) => set((state) => ({ stamp: { ...state.stamp, ...change } })),
     setPaint: (change) =>
       set((state) => {
         const kind = change.kind ?? state.paint.kind
         // Another kind starts on its own first look; a look given with it (or alone) wins.
         const look = change.look ?? (change.kind ? firstLook(change.kind) : undefined) ?? state.paint.look
-        return { paint: { kind, look } }
+        return { paint: { kind, look, soft: change.soft ?? state.paint.soft } }
       }),
 
     addBubble: (box) => {
       const state = get()
       const slot = state.slots[state.source]
       if (!slot) return
-      regionCount += 1
-      const id = `a${Date.now().toString(36)}${regionCount}`
-      const template: BubbleTemplate = { shape: state.stamp.shape, tail: state.stamp.tail, box }
-      const region: Region = { id, kind: 'text', shapes: bubbleShapes(template), text: '', fill: state.stamp.fill, template }
-      set({ region: id, slots: { ...state.slots, [state.source]: { ...slot, regions: [...slot.regions, region] } } })
+      const id = newId()
+      const { shape, tail, fill, line, line_width, angle } = state.stamp
+      const template: BubbleTemplate = { shape, tail, box, ...(angle ? { angle } : {}) }
+      const region: Region = {
+        id, kind: 'text', shapes: bubbleShapes(template), text: '', fill, template,
+        ...(angle ? { rotation: -angle } : {}), ...(line ? { line } : {}), ...(line_width === undefined ? {} : { line_width }),
+      }
+      // The arrow is back in hand: the new bubble is typed in, moved and pulled at once.
+      set({ region: id, selected: null, editing: areaKey(id), tool: 'off', slots: { ...state.slots, [state.source]: { ...slot, regions: [...slot.regions, region] } } })
       void get().render()
     },
 
@@ -785,7 +1104,7 @@ export const useStore = create<State>((set, get) => {
       const region = slot?.regions.find((candidate) => candidate.id === id)
       if (!region || !region.template) return
       const template = { ...region.template, ...change }
-      // A side picked for the tail: it no longer points at a place.
+      // A side given to the tail: it no longer points at a place.
       if (change.tail) delete template.tip
       // What was painted or rubbed out on the bubble stays: only its own outline is drawn again.
       get().changeRegion(id, { template, shapes: [...bubbleShapes(template), ...extraShapes(region)] })
@@ -873,18 +1192,17 @@ export const useStore = create<State>((set, get) => {
         )
       } else {
         // Paint away from the picked area starts a new one: one area per bubble, each with its own text.
-        regionCount += 1
-        id = `a${Date.now().toString(36)}${regionCount}`
+        id = newId()
         // What is painted with the brush is a line to write along; an outline is a shape to fill.
         // Only text and effects are written along a line: a mark or a covered area is a shape.
-        const { kind, look } = state.paint
+        const { kind, look, soft } = state.paint
         const written = kind === 'text' || kind === 'sfx'
         regions = [
           ...slot.regions,
-          { id, kind, shapes: [shape], text: '', fill: 'none', follow: written && isLine(shape), ...(LOOKS[kind] ? { look } : {}) },
+          { id, kind, shapes: [shape], text: '', fill: 'none', follow: written && isLine(shape), ...(LOOKS[kind] ? { look } : {}), ...(soft && (kind === 'censor' || kind === 'tone') ? { soft } : {}) },
         ]
       }
-      set({ region: id, slots: { ...state.slots, [state.source]: { ...slot, regions } } })
+      set({ region: id, selected: null, slots: { ...state.slots, [state.source]: { ...slot, regions } } })
       void get().render()
     },
 
@@ -949,7 +1267,8 @@ export const useStore = create<State>((set, get) => {
       // Kept outside the call: only now is it this render that is not recorded.
       if (!record) suppressRecord = true
       const { text, caption, sfx, settings, source } = state
-      const signature = JSON.stringify([text, caption, sfx, settings, slot.pins, slot.regions])
+      const hidden = hiddenIn(slot.flags)
+      const signature = JSON.stringify([text, caption, sfx, settings, slot.pins, slot.regions, hidden])
       if (signature === slot.applied) {
         replaying = false
         suppressRecord = false
@@ -958,13 +1277,14 @@ export const useStore = create<State>((set, get) => {
       }
       if (!replaying && !suppressRecord && slot.applied !== '') {
         // What the image showed until now is the step to go back to.
-        const [oldText, oldCaption, oldSfx, oldSettings, oldPins, oldRegions] = JSON.parse(slot.applied) as [
+        const [oldText, oldCaption, oldSfx, oldSettings, oldPins, oldRegions, oldHidden] = JSON.parse(slot.applied) as [
           string,
           string,
           string,
           Settings,
           Slot['pins'],
           Region[],
+          string[],
         ]
         const entry: HistoryEntry = {
           text: oldText,
@@ -975,6 +1295,7 @@ export const useStore = create<State>((set, get) => {
           session: slot.session,
           pins: oldPins,
           regions: oldRegions,
+          hidden: oldHidden,
         }
         const top = past[past.length - 1]
         // After a render that failed the same step would be kept twice.
@@ -990,13 +1311,16 @@ export const useStore = create<State>((set, get) => {
       try {
         // A page may bring a font of its own for its bubbles; it is used for that page only and never saved as a setting.
         const font = source === 'page' ? state.page.font : undefined
-        const result = await api.render(slot.session, text, caption, sfx, font ? { ...settings, font } : settings, slot.pins, slot.regions)
+        // An area that is hidden is not sent: nothing keeps off it either.
+        const shown = slot.regions.filter((region) => !slot.flags[areaKey(region.id)]?.hidden)
+        const result = await api.render(slot.session, text, caption, sfx, font ? { ...settings, font } : settings, slot.pins, shown, hidden)
+        const status = said(result.info, result.status)
         set((now) => {
           const held = now.slots[source]
           if (!held || held.session !== slot.session) return { busy: false }
           return {
             busy: false,
-            status: result.status,
+            status,
             warning: result.warning,
             slots: {
               ...now.slots,
@@ -1007,7 +1331,7 @@ export const useStore = create<State>((set, get) => {
                 items: result.items,
                 bubbles: result.bubbles,
                 applied: signature,
-                status: result.status,
+                status,
                 warning: result.warning,
               },
             },
@@ -1123,7 +1447,7 @@ export const useStore = create<State>((set, get) => {
         if (first) set({ panel: first })
         const placed = Math.min(added.length, targets.length)
         changePageDoc({ tray: withTray(page.tray, added), panels }, placed > 0)
-        if (added.length > placed) set({ status: `${added.length - placed} of the images went to Images only: no empty panel left for them.`, warning: false })
+        if (added.length > placed) set({ status: t('{0} {0|image|images} went to Images only: no empty panel was left', added.length - placed), warning: false })
       } catch (error) {
         fail(error)
       }
@@ -1218,17 +1542,16 @@ export const useStore = create<State>((set, get) => {
       if (fill) panels[id] = { ...fill, cx: undefined, cy: undefined, zoom: undefined }
       set({ panel: id })
       changePageDoc({ layout: done.layout, panels })
-      if (done.removed.length > 1) set({ status: `Joined: ${done.removed.length} panels next to it were taken in. Ctrl+Z brings them back.`, warning: false })
+      if (done.removed.length > 1) set({ status: t('Joined with {0} {0|panel|panels} next to it. Ctrl+Z brings them back.', done.removed.length), warning: false })
     },
 
     addBox: (kind, box) => {
       const state = get()
       const slot = state.slots[state.source]
       if (!slot) return
-      regionCount += 1
-      const id = `a${Date.now().toString(36)}${regionCount}`
+      const id = newId()
       const region: Region = { id, kind, shapes: [boxShape(box)], text: '', fill: 'none' }
-      set({ region: id, slots: { ...state.slots, [state.source]: { ...slot, regions: [...slot.regions, region] } } })
+      set({ region: id, selected: null, editing: areaKey(id), tool: 'off', slots: { ...state.slots, [state.source]: { ...slot, regions: [...slot.regions, region] } } })
       void get().render()
     },
 
@@ -1237,8 +1560,7 @@ export const useStore = create<State>((set, get) => {
       const slot = state.slots.page
       const rect = layoutRects(state.page).rects[panel]
       if (!slot || !rect) return
-      regionCount += 1
-      const id = `a${Date.now().toString(36)}${regionCount}`
+      const id = newId()
       // A box in the middle of the panel until the engine places it: it tells which panel the area is in.
       const [x0, y0, x1, y1] = rect
       const w = (x1 - x0) * (kind === 'card' ? 0.42 : 0.36)
@@ -1251,7 +1573,7 @@ export const useStore = create<State>((set, get) => {
       } else {
         region = { id, kind, shapes: [boxShape(box)], text: kind === 'card' ? CARD_EXAMPLE : '', fill: 'none', auto: true }
       }
-      set({ region: id, tool: 'off', slots: { ...state.slots, page: { ...slot, regions: [...slot.regions, region] } } })
+      set({ region: id, selected: null, editing: areaKey(id), tool: 'off', slots: { ...state.slots, page: { ...slot, regions: [...slot.regions, region] } } })
       void get().render()
     },
 
@@ -1259,8 +1581,7 @@ export const useStore = create<State>((set, get) => {
       const slot = get().slots[get().source]
       const region = slot?.regions.find((candidate) => candidate.id === id)
       if (!region || !region.template) return
-      const template: BubbleTemplate = { ...region.template, tip: tip ?? undefined }
-      if (!tip) delete template.tip
+      const template = tailTo(region.template, tip)
       get().changeRegion(id, { template, shapes: [...bubbleShapes(template), ...extraShapes(region)] })
     },
 
@@ -1283,7 +1604,8 @@ export const useStore = create<State>((set, get) => {
         // The engine sizes the texts with the font they are drawn in: the page's own (a spec's), else the editor's.
         const { page, settings } = get()
         const look = { font: page.font ?? (typeof settings.font === 'string' ? settings.font : undefined), uppercase: Boolean(settings.uppercase) }
-        const result = await api.placePage(slot.session, slot.regions, panels, look)
+        const shown = slot.regions.filter((region) => !slot.flags[areaKey(region.id)]?.hidden)
+        const result = await api.placePage(slot.session, shown, panels, look)
         const moved = Object.keys(result.placed).length
         set((state) => {
           const held = state.slots.page
@@ -1353,7 +1675,7 @@ export const useStore = create<State>((set, get) => {
       set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
       // A new page starts with no text: undo brings back the page and what was written on it.
       savedLettering = null
-      set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [] } } : state.slots }))
+      set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [], flags: {} } } : state.slots }))
       changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added) })
       // Nor with the words of the picture Letter held: the step above keeps them for Undo.
       set({ text: '', caption: '', sfx: '' })
@@ -1400,8 +1722,8 @@ export const useStore = create<State>((set, get) => {
       const { project, number, debug } = get().page
       try {
         // The page itself, and what the editor needs to open it again.
-        const saved = await api.exportPage(slot.session, project, number, debug, get().page, { pins: slot.pins, regions: slot.regions })
-        const extra = (saved.files.length > 1 ? `, debug files in _debug` : '') + (saved.edit ? ', and the page to open again' : '')
+        const saved = await api.exportPage(slot.session, project, number, debug, get().page, { pins: slot.pins, regions: slot.regions, flags: slot.flags })
+        const extra = (saved.files.length > 1 ? t(', debug files in _debug') : '') + (saved.edit ? t(', and the page to open again') : '')
         const notes = saved.warnings.length ? ` · ${saved.warnings.join(' · ')}` : ''
         set({ status: `${saved.replaced ? t('Replaced') : t('Saved')} ${saved.path}${extra}${notes}`, warning: saved.warnings.length > 0, error: null, savedAs: { project, number } })
         return true
@@ -1419,12 +1741,12 @@ let pageTimer: ReturnType<typeof setTimeout> | undefined
 useStore.subscribe((state, before) => {
   const lettered = state.slots.page
   const was = before.slots.page
-  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins) return
+  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins && lettered?.flags === was?.flags) return
   clearTimeout(pageTimer)
   pageTimer = setTimeout(() => {
     try {
       const now = useStore.getState()
-      const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions } : savedLettering
+      const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags } : savedLettering
       window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering }))
     } catch {
       // storage full or switched off: the page lives as long as the window

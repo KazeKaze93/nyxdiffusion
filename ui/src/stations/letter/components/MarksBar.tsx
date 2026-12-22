@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useStore } from '../store'
+import { markName, word } from '../words'
 import { Icon } from './controls'
 import { t } from '@/lib/i18n'
 
@@ -12,9 +13,61 @@ export function MarkGlyph({ symbol }: { symbol: string }) {
   return <span aria-hidden="true" className={`cl-mark cl-mark-${index}`} />
 }
 
-/** A mark's name as words: "heart_line" is "heart line". Without a name, the character itself. */
-function readable(symbol: string, name?: string) {
-  return name ? name.replace(/_/g, ' ') : symbol
+/** What a mark is called. */
+function useMarkNames() {
+  const marks = useStore((state) => state.options?.marks)
+  return (symbol: string) => markName(symbol, marks?.find((mark) => mark.symbol === symbol)?.name)
+}
+
+/** Every mark, by group: the favourites and the ones used last first. A right click keeps one
+ * among the favourites. */
+export function MarkGrid({ picked, onPick }: { picked?: string; onPick: (symbol: string) => void }) {
+  const marks = useStore((state) => state.options?.marks)
+  const symbols = useStore((state) => state.options?.symbols)
+  const recent = useStore((state) => state.recentMarks)
+  const favourites = useStore((state) => state.favouriteMarks)
+  const nameOf = useMarkNames()
+  // In the order the server gives them; one group of all when it gives none.
+  const groups: [string, string[]][] = []
+  if (favourites.length) groups.push([t('Favourites'), favourites])
+  if (recent.length) groups.push([t('Recent'), recent])
+  if (marks?.length) {
+    for (const mark of marks) {
+      const last = groups[groups.length - 1]
+      if (last && last[0] === word(mark.group)) last[1].push(mark.symbol)
+      else groups.push([word(mark.group), [mark.symbol]])
+    }
+  } else if (symbols?.length) groups.push([t('Marks'), symbols])
+  return (
+    <div className="flex flex-col gap-2">
+      {groups.map(([group, list]) => (
+        <div key={group} role="group" aria-label={group} className="flex flex-col gap-1">
+          <div className="text-2xs text-cl-muted">{group}</div>
+          <div className="flex flex-wrap gap-0.5 text-lg text-cl-text">
+            {list.map((symbol) => (
+              <button
+                key={symbol}
+                type="button"
+                title={favourites.includes(symbol) ? t('{0}. Right-click to take it out of favourites.', nameOf(symbol)) : t('{0}. Right-click to keep it in favourites.', nameOf(symbol))}
+                aria-label={nameOf(symbol)}
+                aria-pressed={picked === undefined ? undefined : picked === symbol}
+                onMouseDown={keepFocus}
+                onClick={() => onPick(symbol)}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  useStore.getState().likeMark(symbol)
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded ${picked === symbol ? 'bg-cl-accent/20 text-cl-accent-text' : 'hover:bg-cl-raised'}`}
+              >
+                <MarkGlyph symbol={symbol} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="text-2xs leading-snug text-cl-muted">{t('Marks are drawn by the app, so they look the same in every font.')}</p>
+    </div>
+  )
 }
 
 // A press on a button of the bar must not take the keyboard away from the text field: the
@@ -49,9 +102,8 @@ export function MarksBar({
   /** What the field is called, for a screen reader: "Bubbles". */
   label: string
 }) {
-  const marks = useStore((state) => state.options?.marks)
-  const symbols = useStore((state) => state.options?.symbols)
   const recent = useStore((state) => state.recentMarks)
+  const nameOf = useMarkNames()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
 
@@ -90,8 +142,10 @@ export function MarksBar({
 
   const place = () => {
     const field = target()
-    const start = field?.selectionStart ?? value.length
-    const end = field?.selectionEnd ?? start
+    // A field nobody has been in has its caret at the very start: a mark goes to the end there.
+    if (!field || (field !== document.activeElement && field.selectionEnd === 0)) return { start: value.length, end: value.length }
+    const start = field.selectionStart ?? value.length
+    const end = field.selectionEnd ?? start
     return { start: Math.min(start, value.length), end: Math.min(end, value.length) }
   }
 
@@ -127,7 +181,6 @@ export function MarksBar({
     write(`${value.slice(0, start)}*${picked}*${value.slice(end)}`, start + 1, end + 1)
   }
 
-  const nameOf = (symbol: string) => readable(symbol, marks?.find((mark) => mark.symbol === symbol)?.name)
   const markButton = (symbol: string, size: string) => (
     <button
       key={symbol}
@@ -145,30 +198,20 @@ export function MarksBar({
     </button>
   )
 
-  // The marks by group, in the order the server gives them; one group of all when it gives none.
-  const groups: [string, string[]][] = []
-  if (marks?.length) {
-    for (const mark of marks) {
-      const last = groups[groups.length - 1]
-      if (last && last[0] === mark.group) last[1].push(mark.symbol)
-      else groups.push([mark.group, [mark.symbol]])
-    }
-  } else if (symbols?.length) groups.push([t('Marks'), symbols])
-
   let picker: ReactNode = null
   if (open) {
     picker = (
       <div
         role="dialog"
         aria-label={t('All marks')}
-        className="absolute left-0 top-full z-20 mt-1 flex w-[264px] max-w-[calc(100vw-16px)] flex-col gap-2 rounded border border-cl-border bg-cl-surface p-2 shadow-lg"
+        className="absolute left-0 top-full z-20 mt-1 max-h-[60vh] w-full overflow-y-auto rounded border border-cl-border bg-cl-surface p-2 shadow-lg"
       >
-        {groups.map(([group, list]) => (
-          <div key={group} className="flex flex-col gap-1">
-            <div className="text-2xs text-cl-muted">{group}</div>
-            <div className="flex flex-wrap gap-0.5 text-md text-cl-text">{list.map((symbol) => markButton(symbol, 'h-[26px] w-[26px]'))}</div>
-          </div>
-        ))}
+        <MarkGrid
+          onPick={(symbol) => {
+            setOpen(false)
+            insert(symbol)
+          }}
+        />
       </div>
     )
   }
@@ -178,7 +221,7 @@ export function MarksBar({
       ref={root}
       role="toolbar"
       aria-label={t('{0}: marks and emphasis', label)}
-      className="relative flex h-7 items-center gap-0.5 rounded-t border border-b-0 border-cl-border bg-cl-surface px-1"
+      className="relative flex h-8 items-center gap-0.5 rounded-t border border-b-0 border-cl-border bg-cl-surface px-1"
     >
       <button
         type="button"
@@ -191,10 +234,11 @@ export function MarksBar({
         A+
       </button>
       <span className="mx-0.5 h-4 w-px shrink-0 bg-cl-border" aria-hidden="true" />
-      <span className="flex items-center gap-0.5 text-sm text-cl-text">{recent.map((symbol) => markButton(symbol, 'h-6 w-6'))}</span>
+      <span className="flex items-center gap-0.5 text-sm text-cl-text">{recent.slice(0, 4).map((symbol) => markButton(symbol, 'h-7 w-7'))}</span>
       <button
         type="button"
         title={t('All marks')}
+        aria-label={t('All marks')}
         aria-haspopup="dialog"
         aria-expanded={open}
         onMouseDown={keepFocus}
