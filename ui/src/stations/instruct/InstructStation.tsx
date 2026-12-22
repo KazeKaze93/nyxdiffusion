@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
-import { FittedPicture } from '@/components/FittedPicture'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { LABEL, THUMB, VariantStrip } from '@/components/VariantStrip'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
@@ -13,12 +14,10 @@ import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
-import { useHoldKey } from '@/lib/holdKey'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { usePictureSize } from '@/lib/pictureSize'
 
-const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
-const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -48,7 +47,6 @@ export function InstructStation() {
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
-  const [original, setOriginal] = useState(false)
   // Other pictures of the tray read beside the picture: picture 2 and 3 of the words.
   const [others, setOthers] = useState<string[]>([])
   const most = limits?.references ?? 0
@@ -148,60 +146,20 @@ export function InstructStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, words, chosen, count, chosenOthers.join()])
 
-  // `\` held shows the picture, as the button under it does.
-  useHoldKey(setOriginal, !!shown)
+  const compare = useCompare(!!shown)
+  // An edit model draws at a size of its own: the canvas takes that of what is shown.
+  const size = usePictureSize(shown ?? source)
+  const view = useCanvasView(size, { columns: compare.columns, grab: true })
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
-  const onShow = shown && !original ? shown : source
-  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          <FittedPicture src={api.imageUrl(onShow, 'full')} />
-        </div>
-        {asked > 0 && (
-          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture as it is')}>
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>{t('Picture')}</span>
-            </button>
-            {variants.map((id, index) => (
-              <button
-                key={id}
-                type="button"
-                aria-label={t('Variant {0}', index + 1)}
-                aria-pressed={shown === id}
-                onClick={() => setShown(id)}
-                className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}
-              >
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                <span className={LABEL}>{index + 1}</span>
-              </button>
-            ))}
-            {Array.from({ length: coming }, (_, place) => (
-              <div
-                key={`coming-${place}`}
-                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
-              >
-                {variants.length + place + 1}
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={!shown}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setOriginal(true)}
-              onPointerUp={() => setOriginal(false)}
-              onPointerLeave={() => setOriginal(false)}
-              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
-            >
-              {t('Hold to see original')}</button>
-          </div>
-        )}
-      </div>
+      <CanvasFrame view={view} size={size} compare={compare} className="cursor-grab"
+        strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} />}>
+        <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')} />
+      </CanvasFrame>
       <aside aria-label={t('Change')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
         <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
           <WordsField className={TEXTAREA}

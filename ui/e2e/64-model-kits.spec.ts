@@ -107,7 +107,7 @@ const fix = async (page: Page, tool: string) => {
 test('Colour without its model: the picture stays, one button installs it, the tool opens by itself', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)
-  await fix(page, 'Colour')
+  await fix(page, 'Colorize')
   await expect(page.getByRole('img', { name: 'The picture as it was' })).toBeVisible()
   const kit = aside(page).locator('[data-kit="colour"]')
   await expect(kit).toContainText('Colour a black-and-white photo')
@@ -129,7 +129,7 @@ test('Colour without its model: the picture stays, one button installs it, the t
 test('stopped, refused, failed and tried again', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)
-  await fix(page, 'Face')
+  await fix(page, 'LivePortrait')
   const kit = aside(page).locator('[data-kit="face"]')
   const install = kit.getByRole('button', { name: /^Download and install/ })
   await install.click()
@@ -162,7 +162,7 @@ test('stopped, refused, failed and tried again', async ({ page }) => {
 test('by hand: the folders, the files with their pages, found by a new look', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)
-  await fix(page, 'Face')
+  await fix(page, 'LivePortrait')
   const kit = aside(page).locator('[data-kit="face"]')
   await kit.getByRole('button', { name: 'Open folder' }).click()
   await expect.poll(() => kits.asked).toEqual(['folder face'])
@@ -185,14 +185,14 @@ test('put there by hand, the tool opens after a new look; what was here counts f
   const kits = new Kits()
   kits.set('face').files[0].here = true
   await kits.play(page)
-  await fix(page, 'Colour')
+  await fix(page, 'Colorize')
   await aside(page).getByRole('button', { name: 'Install by hand' }).click()
   kits.arrive('colour')
   await aside(page).getByRole('button', { name: 'Check again' }).click()
   await expect(page.getByRole('img', { name: 'The picture coloured' })).toBeVisible()
   expect(kits.asked).toEqual([])
 
-  await tools(page).getByRole('button', { name: 'Face' }).click()
+  await tools(page).getByRole('button', { name: 'LivePortrait' }).click()
   await aside(page).getByRole('button', { name: 'Download and install · 40 MB' }).click()
   await expect(aside(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60')
   expect(kits.jobs.map((job) => job.file)).toEqual(['face.pt'])
@@ -252,7 +252,7 @@ test('the list cannot be read: said, and asked for again', async ({ page }) => {
   await kits.play(page)
   let broken = true
   await page.route('**/nyxdiffusion/kits', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'The engine does not answer.' } }) : route.fallback()))
-  await fix(page, 'Colour')
+  await fix(page, 'Colorize')
   await expect(aside(page).getByRole('alert')).toContainText('The engine does not answer.')
   broken = false
   await aside(page).getByRole('button', { name: 'Try again' }).click()

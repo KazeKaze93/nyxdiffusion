@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { KitStation } from '@/components/KitInstall'
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { useHistory } from '@/lib/history'
 import { api } from '@/api'
 import { Select, SliderField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
@@ -10,7 +12,6 @@ import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
-import { useHoldKey } from '@/lib/holdKey'
 
 /* Colour, a tool of Fix (ROADMAP 369): a black and white photo coloured by DDColor. The engine
  * colours it once (nyxdiffusion/colour.py); the server keeps that and mixes it with the photo by
@@ -46,7 +47,6 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
   const [settings, setSettings] = useState<ColourSettings>({ model: models[0], strength: 1 })
   const [preview, setPreview] = useState('')
   const [working, setWorking] = useState(false)
-  const [comparing, setComparing] = useState(false)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const made = useRef('')
 
@@ -88,18 +88,6 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
 
   const change = (next: Partial<ColourSettings>) => setSettings((now) => ({ ...now, ...next }))
 
-  const area = useRef<HTMLDivElement | null>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const element = area.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  const scale = size ? fitScale(room.width, room.height, size.width, size.height) : 0
-  const shown = size ? { width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) } : { width: 0, height: 0 }
-
   const canKeep = !!preview
   const keep = async () => {
     if (!canKeep) return
@@ -110,35 +98,34 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
       useStore.setState({ error: said(error) })
     }
   }
-  useUnkept(t('Colour has unsaved changes'), canKeep ? JSON.stringify(settings) : '')
+  const history = useHistory(settings, setSettings, { of: source })
+  useUnkept(t('Colorize has unsaved changes'), canKeep ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
     keep: () => void keep(),
     canKeep,
     keepHint: t('Keep this: it takes the place of this picture in the tray'),
     close: () => useStore.getState().closeFix(),
   })
 
-  useHoldKey(setComparing, !!preview)
+  const compare = useCompare(!!preview)
+  const view = useCanvasView(size, { columns: compare.columns, grab: true })
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
-        {size && shown.width > 0 ? (
-          <div className="relative shrink-0 overflow-hidden" style={{ width: shown.width, height: shown.height }} data-colour-shown>
-            <img
-              src={comparing || !preview ? api.imageUrl(source, 'full') : preview}
-              alt={comparing || !preview ? t('The picture as it was') : t('The picture coloured')}
-              className="absolute inset-0 h-full w-full"
-              style={{ imageRendering: crisp(scale) }}
-            />
-            {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
-          </div>
+      <CanvasFrame view={view} size={size} compare={compare} className="cursor-grab">
+        {size ? (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={preview || null}
+            alt={{ before: t('The picture as it was'), after: t('The picture coloured') }} />
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
-        {size && <SizeChip width={size.width} height={size.height} scale={scale} className="absolute bottom-3 right-3" />}
-      </div>
+        {working && <span role="status" className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t('A model colours a black-and-white photo, guessing the colours of skin, sky, leaves and more. It keeps the original light and shade.')}</p>
@@ -158,16 +145,6 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
           format={(value) => `${value}%`}
           onChange={(value) => change({ strength: value / 100 })}
         />
-        <button
-          type="button"
-          className="inline-flex h-8 items-center self-start rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
-          disabled={!preview}
-          title={t('Or hold the \\ key')}
-          onPointerDown={() => setComparing(true)}
-          onPointerUp={() => setComparing(false)}
-          onPointerLeave={() => setComparing(false)}
-        >
-          {t('Hold to see original')}</button>
       </aside>
     </div>
   )
