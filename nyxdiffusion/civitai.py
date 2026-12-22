@@ -301,11 +301,12 @@ def summary(model):
     # type: (Dict[str, Any]) -> Dict[str, Any]
     versions = model.get("modelVersions") or []
     first = versions[0] if versions else {}
-    picture = next((image.get("url") for image in first.get("images") or [] if image.get("url")), "")
+    shown = next((image for image in first.get("images") or [] if image.get("url")), {})
     return {"id": model.get("id"), "name": str(model.get("name") or ""), "type": model.get("type"),
             "kind": KINDS.get(model.get("type") or ""), "nsfw": bool(model.get("nsfw")),
             "creator": str((model.get("creator") or {}).get("username") or ""), "tags": list(model.get("tags") or [])[:20],
-            "baseModel": first.get("baseModel"), "picture": picture, "stats": model.get("stats") or {},
+            "baseModel": first.get("baseModel"), "picture": shown.get("url") or "", "level": shown.get("nsfwLevel"),
+            "stats": model.get("stats") or {},
             "latest": first.get("id")}
 
 

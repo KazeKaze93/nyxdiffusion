@@ -32,7 +32,7 @@ test('the usual layout is as it always was, a station hidden and moved, kept aft
   await open(page)
   await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D'])
   const before = await sides(page).allTextContents()
-  expect(before.slice(0, 4)).toEqual(['Library', 'Recipes', 'Statistics', 'Civitai'])
+  expect(before.slice(0, 4)).toEqual(['Library', 'Recipes', 'Statistics', 'Catalog'])
   expect(before[before.length - 1]).toBe('Add-ons')
 
   await openSettings(page)

@@ -112,7 +112,7 @@ class HubTest(CivitaiRig):
                  {"id": "bad id/x"}, {"id": 5}, "text", {"id": "plain", "downloads": "many"}]
         link = '<http://hub/api/models?sort=likes&cursor=eyJ0Ijo%3D>; rel="next"'
         Stand.script[("GET", "/api/models")] = (200, {"Content-Type": "application/json", "Link": link}, items)
-        status, answer = self.ask("GET", "/hf/search?q=flux%20dev%26x%3D1&filter=lora&sort=likes")
+        status, answer = self.ask("GET", "/hf/search?q=flux%20dev%26x%3D1&purpose=text-to-image&type=lora&sort=likes")
         self.assertEqual(status, 200, answer)
         self.assertEqual(answer["next"], "eyJ0Ijo%3D")
         self.assertEqual(answer["models"][0], {"id": "maker/look", "downloads": 9, "likes": 2, "pipeline": "text-to-image",
@@ -126,17 +126,44 @@ class HubTest(CivitaiRig):
         self.assertIsNone(Stand.seen[0][2], "no token, no Authorization")
         Stand.seen[:] = []
         Stand.script[("GET", "/api/models")] = ok([])
-        self.assertEqual(self.ask("GET", "/hf/search?cursor=eyJ0Ijo%253D&filter=gguf"), (200, {"models": [], "next": None}))
+        self.assertEqual(self.ask("GET", "/hf/search?cursor=eyJ0Ijo%253D&purpose=text-to-image&format=gguf"), (200, {"models": [], "next": None}))
         self.assertIn("cursor=eyJ0Ijo%3D", Stand.seen[0][1])
-        self.assertIn("library=gguf", Stand.seen[0][1])
+        self.assertIn("filter=gguf", Stand.seen[0][1])
         self.assertIn("sort=downloads", Stand.seen[0][1], "the default order")
         Stand.seen[:] = []
-        self.ask("GET", "/hf/search?filter=text-to-image")
-        self.assertIn("pipeline_tag=text-to-image", Stand.seen[0][1])
+        self.ask("GET", "/hf/search?all=1")
+        self.assertEqual(len(Stand.seen), 1, "all of the Hub is one question")
+        self.assertNotIn("pipeline_tag", Stand.seen[0][1].replace("expand%5B%5D=pipeline_tag", ""))
+
+    def test_without_a_purpose_only_what_runs_here_is_asked_for_in_parts(self):
+        link = '<http://hub/api/models?cursor=abc>; rel="next"'
+        item = {"id": "maker/look", "downloads": 9, "pipeline_tag": "text-to-image"}
+        Stand.script[("GET", "/api/models")] = (200, {"Content-Type": "application/json", "Link": link},
+                                                [{"id": "small/one", "downloads": 3}, item, {"id": "big/one", "downloads": 70}])
+        status, answer = self.ask("GET", "/hf/search?q=look&type=lora")
+        self.assertEqual(status, 200, answer)
+        self.assertEqual([one["id"] for one in answer["models"]], ["big/one", "maker/look", "small/one"], "each once, in the order asked for")
+        paths = [path for _method, path, *_rest in Stand.seen]
+        self.assertEqual(len(paths), 7)
+        purposes = ["text-to-image", "image-to-image", "text-to-video", "image-to-video", "text-to-audio", "image-to-3d"]
+        for part in ["&pipeline_tag=%s&" % one for one in purposes] + ["&filter=diffusion-single-file&"]:
+            self.assertEqual(len([path for path in paths if part in path]), 1, part)
+        for path in paths:
+            self.assertIn("search=look", path)
+            self.assertIn("&filter=lora&", path)
+            self.assertIn("limit=10", path)
+        self.assertEqual(answer["next"], ",".join(["abc"] * 7))
+        # Parts that have ended are left alone; the last page has no next.
+        Stand.seen[:] = []
+        Stand.script[("GET", "/api/models")] = ok([])
+        self.assertEqual(self.ask("GET", "/hf/search?cursor=,,abc,,,,def"), (200, {"models": [], "next": None}))
+        self.assertEqual(sorted("cursor=abc" in path for _m, path, *_r in Stand.seen), [False, True])
+        self.assertTrue(any("text-to-video" in path and "cursor=abc" in path for _m, path, *_r in Stand.seen))
 
     def test_a_search_refused_on_its_face_asks_nothing(self):
-        for query, why in [("filter=nsfw", "That search filter is not available."), ("sort=random", "That sort order is not available."),
-                           ("cursor=a%26b%3Dc", "That page cannot be asked for."), ("cursor=" + "a" * 1001, "That page cannot be asked for.")]:
+        for query, why in [("purpose=nsfw", "That search filter is not available."), ("type=nsfw", "That search filter is not available."),
+                           ("format=nsfw", "That search filter is not available."), ("cursor=a,b", "That page cannot be asked for."), ("sort=random", "That sort order is not available."),
+                           ("purpose=text-to-image&cursor=a%26b%3Dc", "That page cannot be asked for."), ("purpose=text-to-image&cursor=" + "a" * 1001, "That page cannot be asked for.")]:
             self.assertEqual(self.ask("GET", "/hf/search?" + query), (400, {"error": why}), query)
         self.assertEqual(Stand.seen, [])
 

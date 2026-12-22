@@ -117,7 +117,7 @@ test('the tray: groups with their counts, one menu of what to make with these, g
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // Statistics, Settings, Civitai and Add-ons have nothing to do with the pictures in work.
-  for (const name of ['Statistics', 'Settings', 'Civitai', 'Add-ons']) {
+  for (const name of ['Statistics', 'Settings', 'Catalog', 'Add-ons']) {
     await goTo(page, name)
     await expect(tray).toHaveCount(0)
   }

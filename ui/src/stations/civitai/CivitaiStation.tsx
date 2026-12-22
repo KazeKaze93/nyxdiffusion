@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover } from 'radix-ui'
-import { Search, X } from 'lucide-react'
+import { Download, EyeOff, ImageOff, Search, Star, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { Select, Switch } from '@/components/ui/controls'
+import { Select, SwitchField } from '@/components/ui/controls'
 import {
   BASES,
-  FOLDER_KIND,
   KINDS,
   PERIODS,
   SORTS,
   KIND_WORDS,
   defaultFilters,
+  forAdults,
+  forAnother,
   keepFilters,
   resultsLine,
   searchQuery,
@@ -26,16 +27,16 @@ import {
 import { entryOfCheckpoint, madeFor, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { CivitaiInstalled, CivitaiItem, ModelEntry } from '@/types'
+import type { CivitaiItem, ModelEntry } from '@/types'
 
-import { HubStation, SourceSwitch, keepSource, storedSource, type Source } from './HubStation'
-import { DownloadsPart, KeyRow, UpdatesPart, UpdatesList } from './LeftParts'
+import type { Pick } from './CatalogStation'
+import { KeyRow } from './LeftParts'
 import { ModelPage } from './ModelPage'
 import { t } from '@/lib/i18n'
 import { useHoverClip } from './HoverClip'
 
-/* The Civitai station, variant CV1 (handoff 15d §3): filters, downloads, updates and the key on
- * the left; the results in the middle; the model page on the right. */
+/* The Civitai tab of the Catalog (handoff 15d §3): the filters and the key on the left, the
+ * results in the middle, the model page on the right once a model is chosen. */
 
 export const CHIP =
   'flex h-[26px] shrink-0 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -47,7 +48,7 @@ export const BORDERED =
 const LINE = 'h-px shrink-0 bg-border'
 
 /** The models of the index, all three kinds, for the tags on the results. */
-function useIndex(): ModelEntry[] {
+export function useIndex(): ModelEntry[] {
   const models = useStore((state) => state.models)
   useEffect(() => {
     const { readModels } = useStore.getState()
@@ -56,26 +57,18 @@ function useIndex(): ModelEntry[] {
   return useMemo(() => [...(models.checkpoints ?? []), ...(models.loras ?? []), ...(models.embeddings ?? [])], [models])
 }
 
-/** The models station: Civitai, or Hugging Face beside it (ROADMAP 3a). */
-export function CivitaiStation() {
-  const [source, setSourceNow] = useState<Source>(storedSource)
-  const setSource = (next: Source) => {
-    setSourceNow(next)
-    keepSource(next)
-  }
-  return source === 'huggingface' ? <HubStation source={source} onSource={setSource} /> : <CivitaiSearch onSource={setSource} />
-}
-
-function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
+export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pick: Pick | null; onPick: (pick: Pick | null) => void }) {
   const options = useStore((state) => state.options)
   const checkpoints = useStore((state) => state.models.checkpoints)
-  const index = useIndex()
   const loaded = options?.model ?? ''
-  const fromLine = useMemo(() => {
+  const own = useMemo(() => {
     const said = madeFor(options, loaded, checkpoints ?? [])
-    // The note's line first, else what the checkpoint's own files say.
-    return defaultFilters(said.line || entryOfCheckpoint(loaded, checkpoints ?? [])?.line || '', said.base)
+    return { base: said.base, line: said.line || entryOfCheckpoint(loaded, checkpoints ?? [])?.line || '' }
   }, [options, loaded, checkpoints])
+  const fromLine = useMemo(() => {
+    // The note's line first, else what the checkpoint's own files say.
+    return defaultFilters(own.line, own.base)
+  }, [own])
   const [filters, setFiltersNow] = useState<Filters>(() => storedFilters() ?? fromLine)
   const [kept] = useState(() => storedFilters() !== null)
   // Bases from the line, until the user or a kept choice says otherwise (the index comes a moment later).
@@ -94,10 +87,8 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
   const [searching, setSearching] = useState(false)
   const [problem, setProblem] = useState('')
   const [nonce, setNonce] = useState(0)
-  const [selected, setSelected] = useState<number | null>(null)
-  const [chosenVersion, setChosenVersion] = useState<number | null>(null)
-  const [updates, setUpdates] = useState<CivitaiInstalled[] | null>(null)
-  const [showUpdates, setShowUpdates] = useState(false)
+  const selected = pick?.id ?? null
+  const downloads = useStore((state) => state.downloads)
   const keyRow = useRef<HTMLButtonElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const aborter = useRef<AbortController | null>(null)
@@ -119,11 +110,7 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
       .then((found) => {
         setItems(found.items)
         setNext(found.next)
-        setShowUpdates(false)
-        if (found.link) {
-          setSelected(found.link.model)
-          setChosenVersion(found.link.version ?? null)
-        }
+        if (found.link) onPick({ id: found.link.model, version: found.link.version ?? null })
       })
       .catch((error: Error) => {
         if (control.signal.aborted) return
@@ -150,22 +137,18 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
     }
   }
 
-  useEffect(() => {
-    void useStore.getState().readDownloads()
-  }, [])
-
-  const open = (id: number, version: number | null = null) => {
-    setSelected(id)
-    setChosenVersion(version)
-  }
+  const open = useCallback((id: number) => onPick({ id, version: null }), [onPick])
+  // Shown: without what is here already, when that is asked for.
+  const tagged = useMemo(() => items.map((item) => ({ item, tag: tileTag(item, index) })), [items, index])
+  const shown = shownFilters.hideInstalled ? tagged.filter((one) => !one.tag) : tagged
 
   const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || !items.length) return
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || !shown.length) return
     event.preventDefault()
     const columns = Math.max(1, Math.floor(((grid.current?.clientWidth ?? 160) + 12) / 172))
-    const at = Math.max(0, items.findIndex((item) => item.id === selected))
+    const at = Math.max(0, shown.findIndex((one) => one.item.id === selected))
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key] ?? 0
-    const to = items[Math.min(items.length - 1, Math.max(0, at + step))]
+    const to = shown[Math.min(shown.length - 1, Math.max(0, at + step))].item
     open(to.id)
     grid.current?.querySelector<HTMLElement>(`[data-item="${to.id}"]`)?.scrollIntoView({ block: 'nearest' })
   }
@@ -175,9 +158,8 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      {/* The left column: what to look for, downloads, updates, the key. */}
+      {/* The left column: what to look for, and the key. */}
       <aside aria-label={t('Search Civitai')} className="scroll-thin flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3">
-        <SourceSwitch source="civitai" onChange={onSource} />
         <label className="relative block">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
@@ -215,8 +197,8 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
           </div>
         </div>
 
-        <div role="group" aria-label={t('Made for')} className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('Made for')}</span>
+        <div role="group" aria-label={t('Base model')} className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">{t('Base model')}</span>
           <div className="flex flex-wrap gap-1.5">
             {[...BASES, ...shownFilters.bases.filter((base) => !BASES.includes(base))].map((base) => {
               const on = shownFilters.bases.includes(base)
@@ -234,12 +216,17 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
             })}
             <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
           </div>
-          {lineDefault && shownFilters.bases.length > 0 && loaded && (
-            <span className="text-2xs text-muted-foreground">{t('Set from')}{' '}{shortName(loaded)}{t('’s line.')}</span>
+          {lineDefault && shownFilters.bases.length > 0 && loaded ? (
+            <span className="text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
+          ) : (
+            fromLine.bases.length > 0 && (
+              <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setFilters({ bases: fromLine.bases })}>
+                {t('Only what fits the loaded checkpoint')}</button>
+            )
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col gap-2">
           <label className="flex min-w-0 flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('Sort')}</span>
             <Select
@@ -264,28 +251,12 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
           </label>
         </div>
 
-        <label className="flex items-center justify-between gap-2 text-xs">
-          {t('Adult models')}{/* No orange on the station: the switch is on in the foreground colour. */}
-          <Switch
-            aria-label={t('Adult models')}
-            checked={shownFilters.adult}
-            onCheckedChange={(adult) => setFilters({ adult })}
-            className="data-[state=checked]:bg-foreground"
-          />
-        </label>
-
-        <div className={LINE} />
-        <DownloadsPart />
-        <div className={LINE} />
-        <UpdatesPart
-          kinds={shownFilters.kinds.map((kind) => FOLDER_KIND[kind])}
-          updates={updates}
-          onAnswer={(answer) => {
-            setUpdates(answer)
-            setShowUpdates(true)
-          }}
-          onShow={() => setShowUpdates(true)}
-        />
+        <div className="grid grid-cols-2 gap-2">
+          <WordsFilter label={t('Author')} value={shownFilters.author} onChange={(author) => setFilters({ author })} />
+          <WordsFilter label={t('Tag')} value={shownFilters.tag} onChange={(tag) => setFilters({ tag })} />
+        </div>
+        <SwitchField label={t('Hide installed')} checked={shownFilters.hideInstalled} onChange={(hideInstalled) => setFilters({ hideInstalled })} />
+        <SwitchField label={t('Adult models')} checked={shownFilters.adult} onChange={(adult) => setFilters({ adult })} />
 
         <div className="mt-auto flex flex-col gap-3 pt-1">
           <button type="button" className={BORDERED} onClick={() => useStore.getState().setDraftOpen(true)}>
@@ -295,13 +266,9 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
         </div>
       </aside>
 
-      {/* The middle column: the results, or the answer about newer versions. */}
+      {/* The middle column: the results. */}
       <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
-        {showUpdates && updates ? (
-          <UpdatesList updates={updates} index={index} kinds={shownFilters.kinds.map((kind) => FOLDER_KIND[kind])} back={() => setShowUpdates(false)} open={open} />
-        ) : (
-          <>
-            <p className="mb-2 text-xs text-muted-foreground">{resultsLine(shownFilters, items.length, items.length > 0 && next === null)}</p>
+            <p className="mb-2 text-xs text-muted-foreground">{resultsLine(shownFilters, shown.length, items.length > 0 && next === null)}{shown.length < items.length && ` · ${t('{0} installed hidden', items.length - shown.length)}`}</p>
             {problem ? (
               <div className="flex flex-col items-start gap-1.5 text-xs">
                 {/an API key/.test(problem) ? (
@@ -337,15 +304,25 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
                 ref={grid}
                 role="listbox"
                 aria-label={t('Models on Civitai')}
-                tabIndex={items.length ? 0 : -1}
+                tabIndex={shown.length ? 0 : -1}
                 onKeyDown={onGridKey}
                 className={cn(
                   'grid grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
                   searching && 'opacity-50',
                 )}
               >
-                {items.map((item) => (
-                  <Tile key={item.id} item={item} tag={tileTag(item, index)} selected={item.id === selected} onSelect={() => open(item.id)} />
+                {shown.map(({ item, tag }) => (
+                  <Tile
+                    key={item.id}
+                    item={item}
+                    tag={tag}
+                    busy={downloads.some((job) => job.model === item.id && !job.source && (job.state === 'waiting' || job.state === 'running'))}
+                    favourite={index.some((entry) => entry.civitai?.model === item.id && entry.mine.favourite)}
+                    other={forAnother(item, own)}
+                    hidden={!shownFilters.adult && forAdults(item.level)}
+                    selected={item.id === selected}
+                    onSelect={open}
+                  />
                 ))}
               </div>
             </div>
@@ -353,76 +330,164 @@ function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
               <button type="button" disabled={searching} onClick={() => void more()} className={cn(BORDERED, 'mt-4 w-auto px-3')}>
                 {t('Show 20 more')}</button>
             )}
-          </>
-        )}
       </section>
 
-      {/* The right column: the model page. */}
-      <aside aria-label={t('The model on Civitai')} className="scroll-thin flex w-[440px] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
-        {selected === null ? (
-          <p className="text-xs text-muted-foreground">{t('Choose a model to open its page.')}</p>
-        ) : (
+      {/* The right column: the model page, once there is one to show. */}
+      {pick && (
+        <aside aria-label={t('The model on Civitai')} className="scroll-thin relative flex w-[clamp(320px,34vw,440px)] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
+          <ClosePage onClose={() => onPick(null)} />
           <ModelPage
-            key={`${selected}-${chosenVersion ?? ''}`}
-            id={selected}
-            version={chosenVersion}
-            name={items.find((item) => item.id === selected)?.name ?? ''}
+            key={`${pick.id}-${pick.version ?? ''}`}
+            id={pick.id}
+            version={pick.version}
+            name={items.find((item) => item.id === pick.id)?.name ?? ''}
             adult={shownFilters.adult}
             index={index}
           />
-        )}
-      </aside>
+        </aside>
+      )}
     </div>
   )
 }
 
-/** A result: its picture, name, type and base, creator and downloads; a tag from the index. */
-function Tile({ item, tag, selected, onSelect }: { item: CivitaiItem; tag: string; selected: boolean; onSelect: () => void }) {
-  const [broken, setBroken] = useState(false)
-  const picture = item.picture && !broken
-  const motion = useHoverClip(item.picture, TILE_WIDTH)
+/** × of the page at the right: the results take its width back. */
+export function ClosePage({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={t('Close the model')}
+      title={t('Close')}
+      onClick={onClose}
+      className="-mb-1 flex size-7 shrink-0 items-center justify-center self-end rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      <X className="size-4" aria-hidden />
+    </button>
+  )
+}
+
+/** A filter of free words, taken 500 ms after the last key. */
+function WordsFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const [text, setText] = useState(value)
+  const take = useRef(onChange)
+  take.current = onChange
+  useEffect(() => {
+    if (text.trim() === value) return
+    const timer = window.setTimeout(() => take.current(text.trim()), 500)
+    return () => window.clearTimeout(timer)
+  }, [text, value])
+  return (
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <input
+        value={text}
+        placeholder={t('Any')}
+        onChange={(event) => setText(event.target.value)}
+        className="h-[30px] w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+      />
+    </label>
+  )
+}
+
+/** A result: its picture, name, type and base, creator and downloads; what is known of it here. */
+const Tile = memo(function Tile({
+  item, tag, busy, favourite, other, hidden, selected, onSelect,
+}: {
+  item: CivitaiItem
+  tag: string
+  busy: boolean
+  favourite: boolean
+  other: boolean
+  hidden: boolean
+  selected: boolean
+  onSelect: (id: number) => void
+}) {
+  const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
+  const [tries, setTries] = useState(0)
+  const picture = hidden ? '' : item.picture
+  const motion = useHoverClip(picture, TILE_WIDTH)
+  const empty = 'flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-2xs text-muted-foreground'
   return (
     <div
       role="option"
       aria-selected={selected}
       aria-label={item.name}
       data-item={item.id}
-      onClick={onSelect}
+      onClick={() => onSelect(item.id)}
       className="flex w-40 cursor-pointer flex-col gap-1"
     >
       <div className="relative h-[204px] w-40 overflow-hidden rounded-md bg-secondary" {...motion.handlers}>
-        {picture ? (
+        {hidden ? (
+          <span className={empty}>
+            <EyeOff className="size-5" aria-hidden />
+            {t('Adult preview hidden')}
+          </span>
+        ) : !picture ? (
+          <span className={empty}>
+            <ImageOff className="size-5" aria-hidden />
+            {t('No preview')}
+          </span>
+        ) : state === 'failed' ? (
+          <span className={empty}>
+            <ImageOff className="size-5" aria-hidden />
+            {t('The preview did not load')}
+            <button
+              type="button"
+              className={QUIET_LINK}
+              onClick={(event) => {
+                event.stopPropagation()
+                setState('loading')
+                setTries(tries + 1)
+              }}
+            >
+              {t('Try again')}</button>
+          </span>
+        ) : (
           <>
-            <img src={sized(item.picture, TILE_WIDTH)} alt="" width={160} height={204} loading="lazy" decoding="async" onError={() => setBroken(true)} className="h-full w-full object-cover" />
+            {state === 'loading' && <span aria-hidden data-loading className="absolute inset-0 animate-pulse bg-accent" />}
+            <img
+              key={tries}
+              src={sized(picture, TILE_WIDTH)}
+              alt=""
+              width={160}
+              height={204}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setState('shown')}
+              onError={() => setState('failed')}
+              className="relative h-full w-full object-cover"
+            />
             {motion.video}
           </>
-        ) : (
-          <span className="flex h-full w-full items-center justify-center text-3xl font-semibold text-muted-foreground">
-            {item.name.slice(0, 1).toUpperCase()}
-          </span>
         )}
         {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-foreground" />}
-        {tag && (
-          <span
-            className={cn(
-              'absolute bottom-1.5 left-1.5 rounded px-1.5 py-0.5 text-2xs font-semibold',
-              tag === 'installed'
-                ? 'bg-chosen text-canvas'
-                : 'bg-[hsl(var(--canvas)/0.85)] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.6)]',
-            )}
-          >
-            {tag === 'installed' ? t('installed') : t('newer version')}
+        {favourite && (
+          <span role="img" aria-label={t('Favourite')} title={t('Favourite')} className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded bg-[hsl(var(--canvas)/0.85)]">
+            <Star className="size-3 fill-current" aria-hidden />
           </span>
         )}
+        <span className="absolute inset-x-1.5 bottom-1.5 flex flex-col items-start gap-1">
+          {other && <span className={BADGE} title={t('Made for another base than the loaded checkpoint')}>{t('for {0}', item.baseModel ?? '')}</span>}
+          {busy ? (
+            <span className={cn(BADGE, 'flex items-center gap-1')}>
+              <Download className="size-3" aria-hidden />
+              {t('downloading')}
+            </span>
+          ) : (
+            tag && <span className={tag === 'installed' ? 'rounded bg-chosen px-1.5 py-0.5 text-2xs font-semibold text-canvas' : BADGE}>{tag === 'installed' ? t('installed') : t('newer version')}</span>
+          )}
+        </span>
       </div>
-      <span className="truncate text-xs font-semibold">{item.name}</span>
-      <span className="truncate text-2xs text-muted-foreground">{[item.type, item.baseModel].filter(Boolean).join(' · ')}</span>
+      <span className="line-clamp-2 break-words text-xs font-semibold leading-tight" title={item.name}>{item.name}</span>
+      <span className="truncate text-2xs text-muted-foreground">
+        {[item.type, item.baseModel].filter(Boolean).join(' · ')}
+      </span>
       <span className="truncate text-2xs text-muted-foreground">
         {item.creator} · ↓ {shortCount(item.stats.downloadCount)}
       </span>
     </div>
   )
-}
+})
+const BADGE = 'max-w-full truncate rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-2xs font-semibold text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.6)]'
 
 /** `Other…`: any other Civitai base by its name. */
 function OtherBase({ bases, add }: { bases: string[]; add: (base: string) => void }) {
