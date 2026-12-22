@@ -34,13 +34,13 @@ test('Colour: coloured, mixed by the strength, refused settings, kept', async ({
   await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await open(page)
   await expect(current(page)).toHaveText('Fix')
-  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Colour', exact: true }).click()
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Colorize', exact: true }).click()
   // Thirteen tools are wider than a 1280 window: the row scrolls, the page is not pushed aside,
   // and the tool in use is in sight.
   await page.setViewportSize({ width: 1280, height: 800 })
   expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth && window.scrollX === 0')).toBe(true)
   await expect(page.locator('header')).toBeInViewport()
-  const pressed = page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Colour', exact: true })
+  const pressed = page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Colorize', exact: true })
   await expect(pressed).toBeInViewport()
   await expect(page.locator('header').getByRole('button', { name: 'Close', exact: true })).toBeInViewport()
   await page.setViewportSize({ width: 1600, height: 1000 })

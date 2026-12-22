@@ -1,11 +1,11 @@
 import { Eye, EyeOff } from 'lucide-react'
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
 import { SectionHead } from '@/components/ui/controls'
-import { SplitView } from '@/components/SplitView'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { setCompare, useCompare, useCompareStore } from '@/lib/compare'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -26,8 +26,6 @@ import { t } from '@/lib/i18n'
  * picture and of parts of it, without a model. The preview is worked out by the core on a
  * smaller copy; Keep makes the picture at full size as a new version. */
 
-const QUIET =
-  'h-8 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const LETTERED = t('Adjust works on this picture without its lettering. After Keep, open Letter: its text is still there, and one Keep there puts it back.')
 const COMIC_PAGE = t('A comic page is adjusted panel by panel: adjust its pictures, then open the page again.')
 const SOURCE_PIXELS = 400 // the long side of the small copy a brightness mask is read on
@@ -253,25 +251,6 @@ const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 
 /** Whole or Split under the picture, and where Split's line stands: kept for the next time,
  * apart from the large view's own setting (handoff 25 §4.2). */
-const SPLIT_KEY = 'nyxdiffusion.adjustSplit'
-type Splitting = { on: boolean; at: number }
-function storedSplit(): Splitting {
-  try {
-    const kept = JSON.parse(localStorage.getItem(SPLIT_KEY) || '{}') as Partial<Splitting>
-    const at = typeof kept.at === 'number' && kept.at >= 0.02 && kept.at <= 0.98 ? kept.at : 0.5
-    return { on: kept.on === true, at }
-  } catch {
-    return { on: false, at: 0.5 }
-  }
-}
-function keepSplit(splitting: Splitting) {
-  try {
-    localStorage.setItem(SPLIT_KEY, JSON.stringify(splitting))
-  } catch {
-    // Kept for this opening only.
-  }
-}
-
 function Adjusting({ picture }: { picture: Picture }) {
   const clean = picture.clean || picture.id
   const graded = picture.adjusted
@@ -355,30 +334,16 @@ function Adjusting({ picture }: { picture: Picture }) {
       })
   }, [wantsDepth, ready, source])
 
-  // The room for the picture, and the picture's size on the page.
-  const area = useRef<HTMLDivElement | null>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const element = area.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 24, height: element.clientHeight - 24 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  const fit = size ? fitScale(room.width, room.height, size.width, size.height) : 0
-  const shownSize = size ? { width: Math.round(size.width * fit), height: Math.round(size.height * fit) } : { width: 0, height: 0 }
+  // The picture on the page, beside what it was before: `adjusted` says a preview is there.
+  const [adjusted, setAdjusted] = useState(false)
+  const compare = useCompare(adjusted)
+  const view = useCanvasView(size, { pad: 12, columns: compare.columns })
+  const { scale: fit, shown: shownSize } = view
   // The preview is never asked larger than the picture: a small one is made larger by the page.
   const long = shownSize.width ? Math.min(1600, Math.max(400, Math.ceil((Math.max(shownSize.width, shownSize.height) * Math.min(1, 1 / fit) * (window.devicePixelRatio || 1)) / 100) * 100)) : 0
 
   const { url, working } = usePreview(source, wired, long, ready)
-  const [holding, setHolding] = useState(false)
-  const [splitting, setSplitting] = useState<Splitting>(storedSplit)
-  const changeSplit = (change: (now: Splitting) => Splitting) =>
-    setSplitting((now) => {
-      const next = change(now)
-      keepSplit(next)
-      return next
-    })
+  useEffect(() => setAdjusted(!!url), [url])
 
   // ---- the mask over the picture
   const overlay = useRef<HTMLCanvasElement | null>(null)
@@ -405,8 +370,10 @@ function Adjusting({ picture }: { picture: Picture }) {
   useEffect(() => {
     const canvas = overlay.current
     if (!canvas) return
-    canvas.width = Math.max(1, shownSize.width)
-    canvas.height = Math.max(1, shownSize.height)
+    // Zoomed in, the mask is drawn no larger than this and stretched by the page.
+    const less = Math.min(1, 2048 / Math.max(1, shownSize.width, shownSize.height))
+    canvas.width = Math.max(1, Math.round(shownSize.width * less))
+    canvas.height = Math.max(1, Math.round(shownSize.height * less))
     const context = canvas.getContext('2d')!
     context.clearRect(0, 0, canvas.width, canvas.height)
     if (!overlayOn || !part) return
@@ -429,7 +396,7 @@ function Adjusting({ picture }: { picture: Picture }) {
     context.imageSmoothingEnabled = true
     context.drawImage(small, 0, 0, canvas.width, canvas.height)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overlayOn, maskKey, strokeTick, shownSize.width, shownSize.height, sourcePixels, depth])
+  }, [overlayOn, maskKey, strokeTick, shownSize.width, shownSize.height, sourcePixels, depth, compare.mode])
 
   // ---- the pointer on the picture
   const frame = useRef<HTMLDivElement | null>(null)
@@ -635,12 +602,9 @@ function Adjusting({ picture }: { picture: Picture }) {
         state.redo()
       } else if (control || event.altKey) {
         return
-      } else if (event.key === '\\') {
-        event.preventDefault()
-        if (!event.repeat) setHolding(true)
       } else if (key === 's') {
         event.preventDefault()
-        changeSplit((now) => ({ ...now, on: !now.on }))
+        setCompare({ mode: useCompareStore.getState().mode === 'slider' ? 'result' : 'slider' })
       } else if (event.key === 'Escape') {
         if (state.picking) state.setPicking(null)
       } else if (key === 'm' && state.chosen) {
@@ -652,17 +616,9 @@ function Adjusting({ picture }: { picture: Picture }) {
         else if (event.key === ']') state.setSize(state.size + Math.max(2, state.size * 0.1))
       }
     }
-    const onUp = (event: KeyboardEvent) => {
-      if (event.key === '\\') setHolding(false)
-    }
-    const onBlur = () => setHolding(false)
     window.addEventListener('keydown', onKey)
-    window.addEventListener('keyup', onUp)
-    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKey)
-      window.removeEventListener('keyup', onUp)
-      window.removeEventListener('blur', onBlur)
     }
   }, [])
 
@@ -702,13 +658,10 @@ function Adjusting({ picture }: { picture: Picture }) {
     redoHint: t('Redo (Ctrl+Shift+Z)'),
     keep: () => void keep(),
     canKeep,
-    keepHint: t('Keep this: it takes the place of this picture in the tray'),
+    keepHint: t('Keep this: it takes the place of this picture in the tray. The preview is a smaller copy; Keep makes the full size.'),
     close: () => useStore.getState().closeFix(),
   })
 
-  const shownUrl = holding || !url ? api.imageUrl(source, 'full') : url
-  // Holding shows the picture whole, Split or not.
-  const showSplit = splitting.on && !holding
   const gradientLines = gradient && gradient.mask.kind === 'gradient' && shownSize.width ? lines(gradient.mask, shownSize) : null
   // The reach as the core spreads it (adjust.glow_sigma), on the picture as shown.
   const glowReach =
@@ -716,34 +669,19 @@ function Adjusting({ picture }: { picture: Picture }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col bg-canvas">
-        <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center p-3">
-          {size && shownSize.width > 0 ? (
+      <CanvasFrame view={view} size={size} compare={compare}
+        strip={part && part.mask.kind === 'brush' && <div className="flex shrink-0 justify-center border-t bg-background px-3 py-2"><BrushBar part={part} onClear={clearBrush} /></div>}>
+        {size ? (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={url || null}>
             <div
               ref={frame}
-              className={cn('relative shrink-0 touch-none select-none', picking ? 'cursor-crosshair' : glowDragging ? 'cursor-grabbing' : brushing ? 'cursor-none' : gradient ? 'cursor-crosshair' : '')}
-              style={{ width: shownSize.width, height: shownSize.height }}
+              className={cn('absolute inset-0 touch-none select-none', picking ? 'cursor-crosshair' : glowDragging ? 'cursor-grabbing' : brushing ? 'cursor-none' : gradient ? 'cursor-crosshair' : '', compare.held && 'invisible')}
               onPointerDown={down}
               onPointerMove={move}
               onPointerUp={up}
               onPointerCancel={up}
               onPointerLeave={() => setPointer(null)}
             >
-              {showSplit && url ? (
-                // Only the line takes the pointer: every tool still works over the whole frame.
-                <div className="pointer-events-none absolute inset-0 flex">
-                  <SplitView
-                    before={api.imageUrl(source, 'full')}
-                    after={url}
-                    at={splitting.at}
-                    onAt={(at) => changeSplit((now) => ({ ...now, at }))}
-                    leftTag={graded?.from ? t('Before · last saved') : t('Before · the picture')}
-                    rightTag={t('After · your changes')}
-                  />
-                </div>
-              ) : (
-                <img src={shownUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ imageRendering: crisp(fit) }} />
-              )}
               <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.42]" />
               {gradientLines && (
                 <svg className="pointer-events-none absolute inset-0 overflow-hidden" width={shownSize.width} height={shownSize.height}>
@@ -800,51 +738,13 @@ function Adjusting({ picture }: { picture: Picture }) {
                   }}
                 />
               )}
-              {working && (
-                <span className={cn('absolute right-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-2xs text-muted-foreground', showSplit ? 'top-9' : 'top-2')}>{t('Working…')}</span>
-              )}
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
-          )}
-          {size && <SizeChip width={size.width} height={size.height} scale={fit} className="absolute bottom-1 right-3" />}
-        </div>
-        <div className="flex shrink-0 flex-col items-center gap-2 px-3 pb-3">
-          {part && part.mask.kind === 'brush' && <BrushBar part={part} onClear={clearBrush} />}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 text-xs">
-            <button
-              type="button"
-              className={QUIET}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setHolding(true)}
-              onPointerUp={() => setHolding(false)}
-              onPointerLeave={() => setHolding(false)}
-            >
-              {t('Hold to see original')}</button>
-            <span role="group" aria-label={t('How the picture is shown')} className="flex items-center gap-1">
-              <span className="flex rounded-md border border-input p-0.5">
-                {[false, true].map((on) => (
-                  <button
-                    key={String(on)}
-                    type="button"
-                    aria-pressed={splitting.on === on}
-                    onClick={() => splitting.on !== on && changeSplit((now) => ({ ...now, on }))}
-                    className={cn(
-                      'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                      splitting.on === on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {on ? t('Split') : t('Whole')}
-                  </button>
-                ))}
-              </span>
-              <kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-input px-1 font-sans text-xs text-muted-foreground">S</kbd>
-            </span>
-            <span className="text-2xs text-muted-foreground">
-              {t('or hold \\ · the preview is worked out on a smaller copy; Keep makes it at full size.')}</span>
-          </div>
-        </div>
-      </div>
+          </Compared>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
+        )}
+        {working && <span role="status" className="absolute right-2 top-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-2xs text-muted-foreground">{t('Working…')}</span>}
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[360px] shrink-0 flex-col gap-2 overflow-y-auto border-l bg-card px-3.5 py-3">
         <LookRow />
         {lettered && <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">{LETTERED}</p>}

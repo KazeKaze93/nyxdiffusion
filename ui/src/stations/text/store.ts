@@ -435,12 +435,12 @@ export const useStore = create<State>((set, get) => {
       try {
         const answer = await api.preview(session.session, bodyOf(items), look)
         if (ticket !== previewTicket) return // a newer preview is on its way
-        set((state) => ({
+        set({
           resultVersion: answer.empty ? null : answer.version,
           blended: false,
           variants: null,
-          view: state.view === 'compare' && !answer.empty ? 'compare' : 'result',
-        }))
+          view: 'result',
+        })
       } catch (error) {
         if (ticket === previewTicket) fail(error)
       }
@@ -454,7 +454,7 @@ export const useStore = create<State>((set, get) => {
         set((state) => ({
           resultVersion: answer.version,
           variants: state.variants ? { ...state.variants, chosen: index } : null,
-          view: state.view === 'image' ? 'result' : state.view,
+          view: 'result',
           status: { text: t('Variant {0} (seed {1}) is the result.', index + 1, variants.seeds[index]), tone: 'info' },
         }))
       } catch (error) {
@@ -479,9 +479,9 @@ export const useStore = create<State>((set, get) => {
           count > 1
             ? t('{0} variants. Pick the one whose letters came out right, under the image.', count)
             : t('Blended in. Save it, send it on or use it as the starting picture.')
-        set((state) => ({
+        set({
           resultVersion: answer.version,
-          view: state.view === 'compare' ? 'compare' : 'result',
+          view: 'result',
           blended: answer.blended,
           variants: count > 1 ? { count, chosen: 0, seeds: answer.seeds ?? [], version: answer.version } : null,
           status: answer.blended
@@ -489,7 +489,7 @@ export const useStore = create<State>((set, get) => {
               ? { text: answer.warning + left, tone: 'warning' }
               : { text: done + left, tone: 'success' }
             : { text: (answer.warning || t('The model pass failed.')) + left, tone: 'warning' },
-        }))
+        })
       } catch (error) {
         fail(error)
       } finally {

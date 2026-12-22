@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { FittedPicture } from '@/components/FittedPicture'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { THUMB, VariantStrip } from '@/components/VariantStrip'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Field, Select, SliderField } from '@/components/ui/controls'
+import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
-import { useHoldKey } from '@/lib/holdKey'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { usePictureSize } from '@/lib/pictureSize'
 
 /** One light, as the server's Light takes it: `from` the side in degrees (0 the right, 90
  * above), `height` how high it stands (90 straight in front), the rest 0..100. */
@@ -32,8 +36,6 @@ export const MORE = 2
 /** Where a light added stands: across from the first, cool. */
 export const added = (first: Other): Other => ({ from: (first.from + 180) % 360, height: first.height, colour: '#9fc4ff', strength: 40 })
 const DIAL = 132
-const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
@@ -88,7 +90,7 @@ export function LightStation() {
   const [brush, setBrush] = useState(0.06)
   // The stroke being drawn: its points, the picture's box and where it stands in the layer over it.
   const [drawing, setDrawing] = useState<{ points: [number, number][]; box: DOMRect; left: number; top: number } | null>(null)
-  const shownImage = useRef<HTMLImageElement>(null)
+  const shownImage = useRef<HTMLDivElement>(null)
   const [touched, setTouched] = useState(false)
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
@@ -98,7 +100,6 @@ export function LightStation() {
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
-  const [original, setOriginal] = useState(false)
   // The version the model pass starts from: it becomes the picture's latest, and is not "another picture".
   const carried = useRef<string | null>(null)
   const dial = useRef<HTMLDivElement>(null)
@@ -263,10 +264,21 @@ export function LightStation() {
     }
   }
 
+  // The light's own steps: the dial, the sliders and the strokes.
+  const history = useHistory(light, (next) => {
+    setLight(next)
+    setTouched(JSON.stringify(next) !== JSON.stringify(START))
+    setShown(null)
+    setEditing((place) => Math.min(place, next.more?.length ?? 0))
+  }, { of: source })
   useUnkept(t('Relight has unsaved changes'), touched ? asking : variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo && !running && !busy,
+    canRedo: history.canRedo && !running && !busy,
     keep: () => void keep(),
     canKeep: (!!shown || touched) && !running && !busy,
     keepHint: shown ? t('Keep the displayed variant. It replaces the current picture in the tray.') : t('Keep this lighting. It replaces the current picture in the tray.'),
@@ -282,83 +294,52 @@ export function LightStation() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // `\` held shows the picture, as the button under it does.
-  useHoldKey(setOriginal, !!shown)
+  // What is judged: a variant of the model, else the preview of the light.
+  const after = shown ? api.imageUrl(shown, 'full') : touched && preview ? preview : null
+  const compare = useCompare(!!after)
+  const size = usePictureSize(shown ?? source)
+  const view = useCanvasView(size, { columns: compare.columns, grab: !painting })
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
-  const onShow = original ? api.imageUrl(source, 'full') : shown ? api.imageUrl(shown, 'full') : touched && preview ? preview : api.imageUrl(source, 'full')
-  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
   const lights: Other[] = [light, ...others]
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          <div className="relative flex h-full w-full items-center justify-center">
-            <FittedPicture imgRef={shownImage} src={onShow} testId="light-shown" />
-            {painting && (
-              <div
-                role="presentation"
-                data-testid="light-paint"
-                onPointerDown={startStroke}
-                onPointerMove={moveStroke}
-                onPointerUp={endStroke}
-                onPointerCancel={endStroke}
-                className="absolute inset-0 cursor-crosshair touch-none"
+      <CanvasFrame view={view} size={size} compare={compare} className={painting ? undefined : 'cursor-grab'}
+        strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} />}>
+        <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={after} boxRef={shownImage} testId="light-shown" />
+        {painting && compare.mode !== 'side' && (
+          <div
+            role="presentation"
+            data-testid="light-paint"
+            onPointerDown={startStroke}
+            onPointerMove={moveStroke}
+            onPointerUp={endStroke}
+            onPointerCancel={endStroke}
+            className="absolute inset-0 cursor-crosshair touch-none"
+          >
+            {drawing && (
+              <svg
+                className="pointer-events-none absolute"
+                style={{ left: drawing.left, top: drawing.top, width: drawing.box.width, height: drawing.box.height }}
+                viewBox={`0 0 ${drawing.box.width} ${drawing.box.height}`}
               >
-                {drawing && (
-                  <svg
-                    className="pointer-events-none absolute"
-                    style={{ left: drawing.left, top: drawing.top, width: drawing.box.width, height: drawing.box.height }}
-                    viewBox={`0 0 ${drawing.box.width} ${drawing.box.height}`}
-                  >
-                    <polyline
-                      points={drawing.points.map(([x, y]) => `${x * drawing.box.width},${y * drawing.box.height}`).join(' ')}
-                      fill="none"
-                      stroke={current.colour}
-                      strokeOpacity={0.6}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2 * brush * Math.max(drawing.box.width, drawing.box.height)}
-                    />
-                  </svg>
-                )}
-              </div>
+                <polyline
+                  points={drawing.points.map(([x, y]) => `${x * drawing.box.width},${y * drawing.box.height}`).join(' ')}
+                  fill="none"
+                  stroke={current.colour}
+                  strokeOpacity={0.6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2 * brush * Math.max(drawing.box.width, drawing.box.height)}
+                />
+              </svg>
             )}
           </div>
-          {busy && <p className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-background/90 px-3 py-1.5 text-xs">{busy}</p>}
-        </div>
-        {asked > 0 && (
-          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture as it is')}>
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>{t('Picture')}</span>
-            </button>
-            {variants.map((id, index) => (
-              <button
-                key={id}
-                type="button"
-                aria-label={t('Variant {0}', index + 1)}
-                aria-pressed={shown === id}
-                onClick={() => setShown(id)}
-                className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}
-              >
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                <span className={LABEL}>{index + 1}</span>
-              </button>
-            ))}
-            {Array.from({ length: coming }, (_, place) => (
-              <div
-                key={`coming-${place}`}
-                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
-              >
-                {variants.length + place + 1}
-              </div>
-            ))}
-          </div>
         )}
-      </div>
+        {busy && <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-background/90 px-3 py-1.5 text-xs">{busy}</p>}
+      </CanvasFrame>
       <aside aria-label={t('Relight')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
         <div role="group" aria-label={t('Lights')} className="flex flex-wrap items-center gap-1.5">
           {lights.map((one, place) => (
@@ -530,18 +511,6 @@ export function LightStation() {
               {t('Redraw with the edit model · {0} {0|variant|variants}', count)}
             </Button>
           </div>
-          {asked > 0 && (
-            <button
-              type="button"
-              disabled={!shown}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setOriginal(true)}
-              onPointerUp={() => setOriginal(false)}
-              onPointerLeave={() => setOriginal(false)}
-              className={cn(QUIET, 'px-3')}
-            >
-              {t('Hold to see original')}</button>
-          )}
           {!touched && !asked && <p className="text-2xs text-muted-foreground">{t('Move the light to see it on the picture.')}</p>}
         </div>
       </aside>

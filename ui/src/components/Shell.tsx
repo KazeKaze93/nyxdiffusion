@@ -54,9 +54,9 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   sheet: t('Picture'),
   like: t('Picture'),
   finish: t('Hires fix'),
-  repaint: t('Repainting'),
-  extend: t('Extending'),
-  redraw: t('Redrawing'),
+  repaint: t('Inpainting'),
+  extend: t('Outpainting'),
+  redraw: t('img2img running'),
   instruct: t('Changing'),
   matrix: t('Picture'),
   adjust: t('Adjusting'),
@@ -158,16 +158,13 @@ export function TopBar() {
                     {[bar.seed && t('seed {0}', bar.seed), bar.size].filter(Boolean).join(' · ')}
                   </span>
                 )}
-                {bar.undo && (
-                  <button type="button" aria-label={t('Undo')} title={bar.undoHint ?? t('Undo (Ctrl+Z)')} disabled={!bar.canUndo} onClick={bar.undo} className={ICON}>
-                    <Undo2 className="size-4" aria-hidden />
-                  </button>
-                )}
-                {bar.redo && (
-                  <button type="button" aria-label={t('Redo')} title={bar.redoHint ?? t('Redo')} disabled={!bar.canRedo} onClick={bar.redo} className={ICON}>
-                    <Redo2 className="size-4" aria-hidden />
-                  </button>
-                )}
+                {/* Always in their places, greyed while there is nothing to take back. */}
+                <button type="button" aria-label={t('Undo')} title={bar.undoHint ?? t('Undo (Ctrl+Z)')} disabled={!bar.undo || !bar.canUndo} onClick={bar.undo} className={ICON}>
+                  <Undo2 className="size-4" aria-hidden />
+                </button>
+                <button type="button" aria-label={t('Redo')} title={bar.redoHint ?? t('Redo (Ctrl+Y)')} disabled={!bar.redo || !bar.canRedo} onClick={bar.redo} className={ICON}>
+                  <Redo2 className="size-4" aria-hidden />
+                </button>
                 <Button className={cn('h-[30px] shrink-0', DISABLED)} disabled={!bar.canKeep} onClick={bar.keep} title={bar.keepHint ?? t('Keep the result: it takes the place of this picture in the tray')}>
                   {t('Keep')}</Button>
                 <Button variant="outline" className="h-[30px] shrink-0" onClick={bar.close} title={t('Back to the results (Esc)')}>

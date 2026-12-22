@@ -31,7 +31,7 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   })
   await open(page)
   await expect(current(page)).toHaveText('Fix')
-  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Warp', exact: true }).click()
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Puppet warp', exact: true }).click()
 
   // Nothing cut out: a hint, nothing to keep, and no pins before the part.
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
@@ -131,7 +131,7 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
 
   // In the Video station: said to be made by Warp, with no Finish and no loop to make.
   await goTo(page, 'Video')
-  await expect(page.getByText('Made from a still by Warp, a tool of Fix')).toBeVisible()
+  await expect(page.getByText('Made from a still by Puppet warp, a tool of Fix')).toBeVisible()
   await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
 })

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { crisp, fitScale } from '@/lib/fit'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { crisp } from '@/lib/fit'
 import { Minus, Plus } from 'lucide-react'
 
 import { api } from '@/api'
@@ -14,7 +14,11 @@ import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore, type Sides } from '@/store'
 import { t } from '@/lib/i18n'
-import { useHoldKey } from '@/lib/holdKey'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { VariantStrip } from '@/components/VariantStrip'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { useHistory } from '@/lib/history'
 
 /* Extend (handoff 14): the picture on a larger canvas, its new margins drawn by the model.
  * The frame is the picture with its four margins; an edge is dragged, a side typed, or a
@@ -60,8 +64,6 @@ const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 const QUIET =
   'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
-const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
-const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 
 const down8 = (value: number) => Math.max(0, Math.floor(value / STEP) * STEP)
 const near8 = (value: number) => Math.max(0, Math.round(value / STEP) * STEP)
@@ -69,20 +71,6 @@ const near8 = (value: number) => Math.max(0, Math.round(value / STEP) * STEP)
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')
-}
-
-/** The size of an element, followed as it changes. */
-function useBox<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
-  const [box, setBox] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const observer = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, box] as const
 }
 
 /** A side's number field: − and + by 8; typing is rounded to 8 and clamped on Enter or on leaving. */
@@ -158,6 +146,8 @@ export function ExtendStation() {
   const kept = useState(storedKept)[0]
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [sides, setSides] = useState<Sides>(NONE)
+  // The sides the variants on the strip were made with: where the picture lies on them.
+  const [made, setMade] = useState<Sides>(NONE)
   const [prompt, setPrompt] = useState('')
   const [strength, setStrength] = useState(kept.strength ?? limits?.strength ?? 1)
   const [count, setCount] = useVariants('extend')
@@ -166,8 +156,6 @@ export function ExtendStation() {
   const [jobId, setJobId] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
-  const [original, setOriginal] = useState(false)
-  const [area, box] = useBox<HTMLDivElement>()
   const drag = useRef<{ side: Side; x: number; y: number; from: number; scale: number } | null>(null)
 
   const job = jobs.find((entry) => entry.id === jobId)
@@ -218,7 +206,16 @@ export function ExtendStation() {
     if (tallFull) return 0
     return Math.min(side, down8(LARGEST - H - (which === 'top' ? now.bottom : now.top)))
   }
-  const setSide = (which: Side, value: number) => setSides((now) => ({ ...now, [which]: Math.max(0, Math.min(maxOf(which, now), value)) }))
+  const setSide = (which: Side, value: number) => {
+    // A field left as it was says its value again: that is no change.
+    if (value === sides[which]) return
+    setSides((now) => ({ ...now, [which]: Math.max(0, Math.min(maxOf(which, now), value)) }))
+    setShown(null)
+  }
+  const setAll = (next: Sides) => {
+    setSides(next)
+    setShown(null)
+  }
   const grown = SIDES.filter((which) => sides[which] > 0).length
   const width = W + sides.left + sides.right
   const height = H + sides.top + sides.bottom
@@ -244,6 +241,7 @@ export function ExtendStation() {
     if (!size || !grown) return
     setShown(null)
     setAsked(count)
+    setMade(sides)
     const started = await useStore.getState().extend(sides, prompt.trim(), strength, count, inpaint && !!fitModel)
     setJobId(started)
     if (started === null) setAsked(0)
@@ -252,10 +250,19 @@ export function ExtendStation() {
     if (shown) await useStore.getState().promote(shown, 'extended')
   }
 
-  useUnkept(t('Extend has unsaved sides or variants'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
+  // A side changed is seen on the picture, not behind a variant.
+  const history = useHistory(sides, (next) => {
+    setSides(next)
+    setShown(null)
+  }, { of: source })
+  useUnkept(t('Outpaint has unsaved sides or variants'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
+    undo: history.undo,
+    redo: history.redo,
+    canUndo: history.canUndo && !running,
+    canRedo: history.canRedo && !running,
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: t('Keep the displayed variant. It replaces the current picture in the tray.'),
@@ -277,18 +284,17 @@ export function ExtendStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sides, prompt, strength, count, inpaint, size])
 
-  // `\` held shows the picture, as the button under it does.
-  useHoldKey(setOriginal, !!shown)
+  const compare = useCompare(!!shown)
+  const madeSize = { width: W + made.left + made.right, height: H + made.top + made.bottom }
+  // Room for the handles around the frame.
+  const view = useCanvasView(size ? (shown ? madeSize : { width, height }) : null, { pad: 40, columns: compare.columns, grab: !!shown })
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
 
-  // The frame, fitted into the canvas with room for the handles around it.
-  const room = 28
-  const scale = width && height ? Math.max(0.01, fitScale(box.width - room * 2, box.height - room * 2, width, height)) : 0
+  const { scale } = view
   const frameW = width * scale
   const frameH = height * scale
-  const showVariant = shown && !original
 
   const startDrag = (which: Side) => (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || running) return
@@ -361,80 +367,38 @@ export function ExtendStation() {
     )
   }
 
-  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
   const limit = focused ? maxOf(focused) : side
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center bg-canvas p-3">
-          <div ref={area} className="relative flex min-h-0 w-full flex-1 items-center justify-center">
-            {!size ? (
-              <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
-            ) : showVariant ? (
-              <img src={api.imageUrl(shown, 'full')} alt="" className="max-w-none" style={{ width: frameW, height: frameH, imageRendering: crisp(scale) }} />
-            ) : (
-              <div
-                className="relative"
-                style={{
-                  width: frameW,
-                  height: frameH,
-                  backgroundImage: 'repeating-conic-gradient(hsl(var(--secondary)) 0% 25%, hsl(var(--card)) 0% 50%)',
-                  backgroundSize: '32px 32px',
-                  outline: '1px dashed hsl(var(--foreground) / 0.5)',
-                }}
-              >
-                <img
-                  src={api.imageUrl(source, 'full')}
-                  alt=""
-                  draggable={false}
-                  className="absolute select-none"
-                  style={{ left: sides.left * scale, top: sides.top * scale, width: W * scale, height: H * scale, imageRendering: crisp(scale) }}
-                />
-                {SIDES.map(label)}
-                {!shown && SIDES.map(edge)}
-              </div>
-            )}
-          </div>
-          {size && (
-            <p className="shrink-0 pt-2 text-xs tabular-nums text-muted-foreground">
-              {grown ? t('{0} × {1} · was {2} × {3}', width, height, W, H) : `${W} × ${H}`}
-            </p>
-          )}
-        </div>
-        {asked > 0 && (
-          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture with its new margins')}>
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>{t('Picture')}</span>
-            </button>
-            {variants.map((id, index) => (
-              <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                <span className={LABEL}>{index + 1}</span>
-              </button>
-            ))}
-            {Array.from({ length: coming }, (_, place) => (
-              <div
-                key={`coming-${place}`}
-                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
-              >
-                {variants.length + place + 1}
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={!shown}
-              title={t('Or hold the \\ key')}
-              onPointerDown={() => setOriginal(true)}
-              onPointerUp={() => setOriginal(false)}
-              onPointerLeave={() => setOriginal(false)}
-              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
-            >
-              {t('Hold to see original')}</button>
+      <CanvasFrame view={view} size={shown ? madeSize : { width, height }} compare={compare} className={shown ? 'cursor-grab' : undefined}
+        strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} hint={t('The picture with its new margins')} />}>
+        {!size ? (
+          <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
+        ) : shown ? (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={api.imageUrl(shown, 'full')} beforeBox={{ left: made.left, top: made.top, width: W, height: H }} />
+        ) : (
+          <div
+            className="relative shrink-0"
+            style={{
+              ...view.style,
+              backgroundImage: 'repeating-conic-gradient(hsl(var(--secondary)) 0% 25%, hsl(var(--card)) 0% 50%)',
+              backgroundSize: '32px 32px',
+              outline: '1px dashed hsl(var(--foreground) / 0.5)',
+            }}
+          >
+            <img
+              src={api.imageUrl(source, 'full')}
+              alt=""
+              draggable={false}
+              className="absolute max-w-none select-none"
+              style={{ left: sides.left * scale, top: sides.top * scale, width: W * scale, height: H * scale, imageRendering: crisp(scale) }}
+            />
+            {SIDES.map(label)}
+            {SIDES.map(edge)}
           </div>
         )}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
         <div className="flex flex-col gap-1">
           <Labeled label={t('What the whole frame should show')}>
@@ -462,7 +426,7 @@ export function ExtendStation() {
                 type="button"
                 aria-pressed={shape.chosen}
                 disabled={!!shape.why}
-                onClick={() => setSides(shape.set)}
+                onClick={() => setAll(shape.set)}
                 className={cn(
                   'h-7 rounded-md border px-2.5 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
                   shape.why
@@ -515,7 +479,7 @@ export function ExtendStation() {
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>
         )}
-        <button type="button" disabled={!grown} onClick={() => setSides(NONE)} className={cn(QUIET, 'shrink-0')}>
+        <button type="button" disabled={!grown} onClick={() => setAll(NONE)} className={cn(QUIET, 'shrink-0')}>
           {t('Reset the sides')}</button>
         {grown >= 2 && (
           <p className="text-xs leading-snug text-muted-foreground">
@@ -542,7 +506,7 @@ export function ExtendStation() {
               disabled={!size || !grown}
               title="Ctrl+Enter"
             >
-              {grown ? t('Extend to {0} × {1}', width, height) : t('Extend')} · {t('{0} {0|variant|variants}', count)}
+              {grown ? t('Outpaint to {0} × {1}', width, height) : t('Outpaint')} · {t('{0} {0|variant|variants}', count)}
             </Button>
           </div>
           {!grown && <span className="text-2xs text-muted-foreground">{t('Extend a side first: drag an edge or pick a shape.')}</span>}

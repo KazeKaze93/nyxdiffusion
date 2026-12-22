@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { SizeChip } from '@/components/ui/size-chip'
-import { crisp, fitScale } from '@/lib/fit'
+import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
+import { useCompare } from '@/lib/compare'
+import { crisp } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { SliderField, ToggleGroup } from '@/components/ui/controls'
@@ -191,19 +193,13 @@ function Warping({ picture }: { picture: Picture }) {
   }
 
   // ---- the room and the picture shown in it
-  const stage = useRef<HTMLDivElement>(null)
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useEffect(() => {
-    const element = stage.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
   const width = Number(picture.width ?? 0)
   const height = Number(picture.height ?? 0)
-  const scale = fitScale(room.width, room.height, width, height)
-  const shown = scale ? { width: Math.round(width * scale), height: Math.round(height * scale) } : null
+  // The pose is compared with the picture as it was.
+  const compare = useCompare(step === 'pose' && !!preview && !movie)
+  const view = useCanvasView({ width, height }, { columns: compare.columns })
+  const { scale } = view
+  const shown = scale ? view.shown : null
 
   // ---- the preview of the pose: made again a moment after the pins move, the last asked shown
   const moved = warp.pins.length > 0 && !same(warp.pins, warp.to)
@@ -400,7 +396,7 @@ function Warping({ picture }: { picture: Picture }) {
       setBusy('')
     }
   }
-  useUnkept(t('Warp has unsaved changes'), moved ? asked : '')
+  useUnkept(t('Puppet warp has unsaved changes'), moved ? asked : '')
   const size = width && height ? filmSize(width, height, film.size) : null
   useToolBar({
     seed: String(picture.params.seed ?? ''),
@@ -420,7 +416,6 @@ function Warping({ picture }: { picture: Picture }) {
   const hasCut = warp.cut.some((shape) => shape.how !== 'erase')
   const long = shown ? Math.max(shown.width, shown.height) : 1
   const line = (points: Point[]) => (shown ? points.map(([x, y]) => `${x * shown.width},${y * shown.height}`).join(' ') : '')
-  const picked = step === 'pose' && preview ? preview : api.imageUrl(source, 'full')
   const hint =
     step === 'part'
       ? hasCut ? '' : t('Paint over the part that moves, or lasso round it. Everything else stays as it is.')
@@ -429,16 +424,16 @@ function Warping({ picture }: { picture: Picture }) {
         : moved ? '' : t('Drag the pins to where they go.')
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div ref={stage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
-        <SizeChip width={width} height={height} scale={scale} className="absolute bottom-3 right-3 z-10" />
-        {shown && (
-          <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
-            {movie ? (
-              <video key={movie} src={movie} aria-label={t('Pose video')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />
-            ) : (
-              <img src={picked} alt={step === 'pose' && preview ? t('The picture warped') : t('The picture')} className="h-full w-full object-contain" style={{ imageRendering: crisp(scale) }} draggable={false} />
-            )}
-            {!movie && (
+      <CanvasFrame view={view} size={{ width, height }} compare={compare} hint={(!movie && hint) || undefined}>
+        {shown && movie && (
+          <div className="relative shrink-0" style={view.style}>
+            <video key={movie} src={movie} aria-label={t('Pose video')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />
+          </div>
+        )}
+        {shown && !movie && (
+          <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={step === 'pose' && preview ? preview : null}
+            alt={{ before: t('The picture'), after: t('The picture warped') }}>
+            {!compare.held && (
               <svg
                 role="application"
                 aria-label={step === 'part' ? t('Paint the part that moves') : step === 'pins' ? t('Put pins on the part') : t('Drag the pins')}
@@ -473,15 +468,12 @@ function Warping({ picture }: { picture: Picture }) {
                 ))}
               </svg>
             )}
-          </div>
-        )}
-        {hint && !movie && (
-          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">{hint}</p>
+          </Compared>
         )}
         {busy && (
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">{busy}</p>
         )}
-      </div>
+      </CanvasFrame>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Step')}</h3>

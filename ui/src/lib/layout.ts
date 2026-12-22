@@ -26,18 +26,19 @@ export const STATION_GROUP: Record<StationId, Group> = {
 
 /** The groups of the tools of Fix: what a model mends, what a model changes, what is done by
  * hand. A tool moves only inside its group. */
-export type ToolGroup = 'mend' | 'change' | 'hand'
+export type ToolGroup = 'mend' | 'change' | 'hand' | 'move'
 export const TOOL_GROUP: Record<ToolId, ToolGroup> = {
-  anatomy: 'mend', text: 'mend', repaint: 'mend', extend: 'mend',
-  redraw: 'change', instruct: 'change', light: 'change', colour: 'change', face: 'change',
-  adjust: 'hand', frame: 'hand', motion: 'hand', warp: 'hand', pixel: 'hand',
+  anatomy: 'mend', text: 'mend', repaint: 'mend',
+  extend: 'change', redraw: 'change', instruct: 'change', light: 'change', colour: 'change',
+  adjust: 'hand', frame: 'hand', pixel: 'hand',
+  motion: 'move', warp: 'move', face: 'move',
 }
-const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand']
+const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand', 'move']
 
 /** Every part of each place, in the usual order. */
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
-  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'colour', 'face', 'adjust', 'frame', 'motion', 'warp', 'pixel'] satisfies ToolId[],
+  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
   request: ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo'],

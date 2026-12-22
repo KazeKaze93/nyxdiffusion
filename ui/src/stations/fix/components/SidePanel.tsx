@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, useStore } from '@/stations/fix/store'
+import { POSES, clearMarks, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -502,6 +502,18 @@ const SECTIONS: Record<string, () => React.ReactNode> = {
   run: () => <RunSection />,
 }
 
+/** What takes back more than a step: every mark, or the last variant gone on from. */
+function MarksRow() {
+  const marks = useStore((s) => s.marks)
+  const history = useStore((s) => s.session?.history ?? 0)
+  return (
+    <div className="flex flex-wrap gap-1.5 px-3 pb-3">
+      <Button size="sm" variant="outline" disabled={isEmpty(marks)} onClick={clearMarks}>{t('Clear all marks')}</Button>
+      {history > 0 && <Button size="sm" variant="outline" onClick={() => void undoImage()} title={t('Back to the picture before the last “Continue here”')}>{t('Undo image')}</Button>}
+    </div>
+  )
+}
+
 export function SidePanel() {
   const setup = usePage((state) => state.options?.setup)
   const [all, setAll] = useState(false)
@@ -514,7 +526,10 @@ export function SidePanel() {
           {parts
             .filter((part) => all || !part.hidden)
             .map((part) => (
-              <Fragment key={part.id}>{SECTIONS[part.id]()}</Fragment>
+              <Fragment key={part.id}>
+                {SECTIONS[part.id]()}
+                {part.id === 'tool' && <MarksRow />}
+              </Fragment>
             ))}
           {hidden > 0 && (
             <button

@@ -89,7 +89,7 @@ test('a tool of Fix from an add-on: trusted, in the palette, run on a spot, kept
   expect(sent.words).toBe('a calm sea')
   expect(sent.count).toBe(2)
   expect(sent.strokes.length).toBe(1)
-  await expect(page.getByRole('button', { name: '2', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: 'Variant 2', exact: true })).toBeVisible({ timeout: 30_000 })
 
   await page.locator('header').getByRole('button', { name: 'Keep', exact: true }).click()
   await expect(notice(page)).toContainText('Kept')

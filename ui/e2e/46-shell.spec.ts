@@ -58,7 +58,7 @@ test('a low window folds what is kept into one item; the place on the page stand
   await expect(rail(page).locator('[data-group="side"] button').first()).toHaveText('Library')
 })
 
-test('Fix: the tools in three groups at the left, signs alone in a narrow window, the tool named in the bar', async ({ page, request }) => {
+test('Fix: the tools in groups by task at the left, signs alone in a narrow window, the tool named in the bar', async ({ page, request }) => {
   const answer = await request.post('/nyxdiffusion/sheet', {
     data: { request: { ...(await (await request.get('/nyxdiffusion/options')).json()).settings, prompt: 'a teapot', count: 1, cards: [], refs: [] } },
   })
@@ -71,10 +71,10 @@ test('Fix: the tools in three groups at the left, signs alone in a narrow window
   expect((await request.post('/nyxdiffusion/setup', { data: { setup } })).ok()).toBe(true)
   await open(page)
   await goTo(page, 'Fix')
-  await expect(palette(page)).toContainText('Fix with a model')
-  await expect(palette(page)).toContainText('Change with a model')
-  await expect(palette(page)).toContainText('By hand, no model')
-  await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Face', 'Adjust', 'Frame', 'Motion', 'Warp', 'Pixel art'])
+  await expect(palette(page)).toContainText('Fixing')
+  await expect(palette(page)).toContainText('Transform')
+  await expect(palette(page)).toContainText('Animation')
+  await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Inpaint', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Pixel art', 'Motion', 'Puppet warp', 'LivePortrait'])
   await expect(palette(page).getByRole('button', { name: 'Anatomy', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await palette(page).getByRole('button', { name: 'Relight', exact: true }).click()
   await expect(page.locator('header')).toContainText('Fix')
@@ -82,7 +82,7 @@ test('Fix: the tools in three groups at the left, signs alone in a narrow window
 
   // Below 1240 px the names go into tips; every tool is still there by its name.
   await page.setViewportSize({ width: 1200, height: 900 })
-  await expect(palette(page)).not.toContainText('Fix with a model')
+  await expect(palette(page)).not.toContainText('Fixing')
   const relight = palette(page).getByRole('button', { name: 'Relight', exact: true })
   await expect(relight).toHaveAttribute('aria-pressed', 'true')
   expect((await palette(page).boundingBox())!.width).toBeLessThanOrEqual(52)
@@ -374,7 +374,7 @@ test('Settings › Look › Motion: like the system, less or none, kept in the b
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'system')
 })
 
-test('Fix: a small picture fits the canvas up to four times its size, sharp, its own size in a chip, in every tool', async ({ page, request }) => {
+test('Fix: a small picture fits the canvas up to four times its size, sharp, its own size in the bar, in every tool', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
   // The smallest picture the engine makes: 256 × 256.
   expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a tiny sprite', count: 1, width: 256, height: 256, seed: 424242, cards: [], refs: [] } } })).ok()).toBe(true)
@@ -389,28 +389,31 @@ test('Fix: a small picture fits the canvas up to four times its size, sharp, its
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()
   await expect(current(page)).toHaveText('Fix')
   await palette(page).getByRole('button', { name: 'Anatomy', exact: true }).click()
-  const percent = async () => Number(((await page.getByText(/^\d+%$/).first().textContent()) ?? '').replace('%', ''))
-  // Anatomy: the zoom chip says the picture's own size; fitted, it is made larger, never past 400%.
+  // The zoom of the canvas bar.
+  const level = page.getByRole('combobox', { name: 'Zoom level' })
+  const percent = async () => Number(((await level.textContent()) ?? '').replace('%', ''))
+  // Anatomy: the bar says the picture's own size; fitted, it is made larger, never past 400%.
   const zoom = page.getByRole('group', { name: 'Zoom' })
   await expect(zoom).toContainText('256 × 256')
   const fitted = await percent()
   expect(fitted).toBeGreaterThan(200)
   expect(fitted).toBeLessThanOrEqual(400)
   await expect(page.locator('img[style*="pixelated"]').first()).toBeVisible()
-  await zoom.getByRole('button', { name: 'Larger' }).click()
+  await zoom.getByRole('button', { name: 'Zoom in' }).click()
   await expect(zoom).not.toContainText(`${fitted}%`)
-  await zoom.getByRole('button', { name: /256 × 256/ }).click()
+  await zoom.getByRole('button', { name: 'Fit' }).click()
   await expect(zoom).toContainText(`${fitted}%`)
-  for (let step = 0; step < 4; step++) await zoom.getByRole('button', { name: 'Smaller' }).click()
+  for (let step = 0; step < 4; step++) await zoom.getByRole('button', { name: 'Zoom out' }).click()
   // Under twice its size it is drawn smooth again.
   await expect(page.locator('img[style*="pixelated"]')).toHaveCount(0)
+  await zoom.getByRole('button', { name: 'Fit' }).click()
 
   // Every other tool fits it the same way and says its size.
-  for (const tool of ['Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Adjust', 'Frame', 'Motion', 'Warp']) {
+  for (const tool of ['Text', 'Inpaint', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Motion', 'Puppet warp']) {
     await palette(page).getByRole('button', { name: tool, exact: true }).click()
     await expect(page.locator('header').first()).toContainText(tool)
     await expect(page.getByText('256 × 256', { exact: true }).first(), tool).toBeVisible()
-    if (tool !== 'Frame') await expect(page.locator('[style*="pixelated"]').first(), tool).toBeAttached()
+    if (tool !== 'Crop') await expect(page.locator('[style*="pixelated"]').first(), tool).toBeAttached()
   }
 })
 

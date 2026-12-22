@@ -165,24 +165,24 @@ test('remark 23: variants start at 1, step and type up to 64, and each tool keep
   const side = page.locator('aside').last()
   const field = side.getByRole('spinbutton', { name: 'Variants' })
 
-  await tool('Redraw').click()
-  const main = side.getByRole('button', { name: /^Redraw · \d+ variants?$/ })
+  await tool('img2img').click()
+  const main = side.getByRole('button', { name: /^img2img · \d+ variants?$/ })
   await expect(field).toHaveValue('1')
-  await expect(main).toHaveText('Redraw · 1 variant')
+  await expect(main).toHaveText('img2img · 1 variant')
   await expect(side.getByRole('button', { name: 'One variant less' })).toBeDisabled()
   await side.getByRole('button', { name: 'One variant more' }).click()
-  await expect(main).toHaveText('Redraw · 2 variants')
+  await expect(main).toHaveText('img2img · 2 variants')
   // Typed: a whole number in range counts at once; out of range it is not taken, and the field shows the count again on leaving.
   await field.fill('64')
-  await expect(main).toHaveText('Redraw · 64 variants')
+  await expect(main).toHaveText('img2img · 64 variants')
   await expect(side.getByRole('button', { name: 'One variant more' })).toBeDisabled()
   await field.fill('65')
-  await expect(main).toHaveText('Redraw · 64 variants')
+  await expect(main).toHaveText('img2img · 64 variants')
   await field.fill('0')
   await field.blur()
   await expect(field).toHaveValue('64')
   await field.fill('3')
-  await expect(main).toHaveText('Redraw · 3 variants')
+  await expect(main).toHaveText('img2img · 3 variants')
 
   // Another tool keeps its own: Change starts at 1.
   await tool('Change').click()
@@ -191,8 +191,8 @@ test('remark 23: variants start at 1, step and type up to 64, and each tool keep
 
   // Read again: Redraw's 3 is kept, and what is sent is that.
   await page.reload()
-  await tool('Redraw').click()
-  await expect(main).toHaveText('Redraw · 3 variants')
+  await tool('img2img').click()
+  await expect(main).toHaveText('img2img · 3 variants')
   const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/redraw'))
   await main.click()
   expect((await sent).postDataJSON().count).toBe(3)
@@ -207,7 +207,7 @@ test('remark 24: tags are offered in the prompt fields of the Fix tools, as in C
   await page.addInitScript(`localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   const offered = page.getByRole('listbox', { name: 'Tags to put in' })
-  for (const name of ['Repaint', 'Redraw', 'Extend', 'Text']) {
+  for (const name of ['Inpaint', 'img2img', 'Outpaint', 'Text']) {
     await page.getByRole('button', { name, exact: true }).first().click()
     const field = page.locator('aside textarea[aria-autocomplete="list"]').first()
     await field.fill('1girl, ')
