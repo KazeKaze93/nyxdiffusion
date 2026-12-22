@@ -280,7 +280,7 @@ class EngineFontsTest(unittest.TestCase):
 
     def test_the_folders_of_fetched_families(self):
         self.assertEqual(web.fetched_font_folders(self.data), [])
-        root = os.path.join(self.server_folder, "fonts")
+        root = os.path.join(self.data, "fonts")
         for name in ("Zeta", "Alpha"):
             os.makedirs(os.path.join(root, name))
         with open(os.path.join(root, "a file.ttf"), "wb") as handle:
@@ -290,13 +290,13 @@ class EngineFontsTest(unittest.TestCase):
     @unittest.skipUnless(FONT, "no font file on this computer")
     def test_in_the_engines_list(self):
         class Addons(object):
-            folder = os.path.join(self.server_folder, "addons")
+            folder = os.path.join(self.data, "addons")
 
             def font_folders(self):
                 return []
         web._FONT_ADDONS.update({"addons": Addons(), "stamp": None, "fonts": {}})
         self.assertEqual(web.addon_fonts(), {})
-        family = os.path.join(self.server_folder, "fonts", "Some Family")
+        family = os.path.join(self.data, "fonts", "Some Family")
         os.makedirs(family)
         shutil.copy(FONT, os.path.join(family, "Some-Regular.ttf"))
         listed = web.addon_fonts()

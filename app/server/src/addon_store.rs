@@ -746,7 +746,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     }
     for path in &found["setups"] {
         if crate::setups::read_file(path).is_none() {
-            return refused(format!("setups/{} is not a setup of the page.", base(path)));
+            return refused(format!("setups/{} is not a layout of the page.", base(path)));
         }
     }
     let theme_files: Vec<_> = found["themes"].iter().filter(|path| base(path).to_lowercase().ends_with(".json")).collect();

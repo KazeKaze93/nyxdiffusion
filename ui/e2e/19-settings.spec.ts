@@ -146,7 +146,7 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   await expect(card).toHaveCount(0)
   await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(path)
   await expect(page.locator('li[data-setup="Quiet desk"]')).toBeVisible()
-  await expect(page.getByRole('status')).toContainText('Imported the setup “Quiet desk”')
+  await expect(page.getByRole('status')).toContainText('Imported the layout “Quiet desk”')
 })
 
 test('the request form: the usual fields in order, one hidden keeps its value and is said in use', async ({ page }) => {

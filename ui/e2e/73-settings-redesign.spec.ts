@@ -201,7 +201,7 @@ test('fonts: names in their own letters, the words of one’s own, favourites an
   const tabs = page.getByRole('tablist', { name: 'Fonts shown' })
   await tabs.getByRole('tab', { name: 'Favourites' }).click()
   await expect(page.getByText('Mark a font with the star and it will be here.')).toBeVisible()
-  await tabs.getByRole('tab', { name: 'All' }).click()
+  await tabs.getByRole('tab', { name: 'All', exact: true }).click()
   await item('Bangers').getByRole('button', { name: 'Favourite: Bangers' }).click()
   await page.reload()
   await section(page, 'Fonts')
