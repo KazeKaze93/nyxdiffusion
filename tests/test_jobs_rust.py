@@ -522,13 +522,23 @@ class JobsTest(unittest.TestCase):
             side.close()
 
     def test_only_the_engine_may_use_the_worker_routes(self):
+        def refused(side, method, path, body, headers):
+            # A refusal does not wait for the body, and Windows may then drop the connection with
+            # the answer still unread (seen under load): asked again, up to three times in all.
+            for last in (False, False, True):
+                try:
+                    return side.ask(method, path, body, headers)[0]
+                except ConnectionError:
+                    if last:
+                        raise
+
         side = Served()
         try:
             routes = [("GET", "/worker/jobs", None), ("POST", "/worker/jobs", {"kind": "sheet", "request": {}, "total": 1}),
                       ("GET", "/worker/jobs/next", None), ("POST", "/worker/jobs/x/yield", {}), ("POST", "/worker/jobs/x/said", {"job": {}})]
             for method, path, body in routes:
                 for headers in ({}, {"x-nyxd-worker-key": "wrong"}, {"x-nyxd-worker-key": KEY + "x"}):
-                    self.assertEqual(side.ask(method, path, body, headers)[0], 403, (path, headers))
+                    self.assertEqual(refused(side, method, path, body, headers), 403, (path, headers))
             self.assertEqual(side.jobs(), [])
             # With the key: odd bodies are refused, unknown jobs are not found.
             key = {"x-nyxd-worker-key": KEY}
