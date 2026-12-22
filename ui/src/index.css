@@ -6,12 +6,13 @@
   /* The tokens of the redesign (2026-12): surfaces from the deepest up (canvas, rail, sunken,
      background, card, raised, popover), depth by elevation instead of tinted fills, dark text on
      the orange. A user theme may set any colour token here (app/server/src/themes.rs TOKENS). */
-  :root {
+  :root,
+  .light {
     /* ---- Surfaces, from the deepest to the highest ---- */
-    --background: 220 16% 96%;            /* the ground under panels, the grids of sheets */
+    --background: 220 18% 94%;            /* the ground under panels, the grids of sheets */
     --foreground: 224 22% 12%;
     --canvas: 220 12% 86%;                /* behind a picture: Fix, Letter, the large view */
-    --rail: 220 16% 93%;                  /* NEW: the station rail at the left */
+    --rail: 220 18% 90%;                  /* NEW: the station rail at the left */
     --sunken: 220 16% 94%;                /* NEW: wells: text areas, read-only boxes, tracks */
     --card: 0 0% 100%;                    /* panels, top bar, tray */
     --card-foreground: 224 22% 12%;
@@ -21,7 +22,7 @@
 
     /* ---- Text ---- */
     --muted: 220 14% 94%;
-    --muted-foreground: 220 10% 38%;      /* labels, hints: 6.5:1 on card */
+    --muted-foreground: 220 12% 33%;      /* labels, hints: 7.9:1 on card */
     --faint: 220 8% 58%;                  /* NEW: disabled text, placeholders, decoration: 3.2:1, never for reading */
 
     /* ---- Interactive fills ---- */
@@ -29,7 +30,7 @@
     --secondary-foreground: 224 22% 14%;
     --accent: 220 14% 89%;                /* hover fill */
     --accent-foreground: 224 22% 10%;
-    --selected: 220 14% 86%;              /* NEW: the chosen segment, the current station, the pressed tool */
+    --selected: 220 16% 83%;              /* NEW: the chosen segment, the current station, the pressed tool */
     --selected-foreground: 224 30% 8%;
 
     /* ---- The one main action ---- */
@@ -45,9 +46,9 @@
     --chosen-soft: 208 80% 94%;           /* NEW: small fills only (a chip, a list row), never a large area */
 
     /* ---- Lines ---- */
-    --border: 220 13% 87%;
+    --border: 220 13% 81%;
     --input: 220 10% 58%;                 /* field and outline-button borders: 3:1 on card (WCAG 1.4.11) */
-    --divider: 220 13% 91%;               /* NEW: hairlines inside a panel, quieter than border */
+    --divider: 220 13% 87%;               /* NEW: hairlines inside a panel, quieter than border */
 
     /* ---- States ---- */
     --destructive: 0 72% 46%;

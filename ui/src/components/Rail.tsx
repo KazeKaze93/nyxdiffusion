@@ -35,8 +35,8 @@ export const FOLD_HEIGHT = 860
 
 const ITEM =
   'relative flex w-[78px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
-/** The station on the page: a raised pill and a bar at the rail's edge, no accent colour. */
-const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-foreground before:content-['']"
+/** The station on the page: a raised pill and an orange bar at the rail's edge. */
+const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-primary before:content-['']"
 const AWAY = 'text-muted-foreground hover:bg-accent hover:text-foreground'
 
 /** Whether the window is lower than `height`, followed as it changes. */

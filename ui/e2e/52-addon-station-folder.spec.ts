@@ -32,7 +32,7 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
   await expect(folder(page)).toHaveCount(0)
   await goTo(page, 'Add-ons')
   await page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name: 'many.zip', mimeType: 'application/zip', buffer: zipOf(ADDON) })
-  await page.getByRole('button', { name: 'Trust and add' }).click()
+  await page.getByRole('button', { name: 'Trust and install' }).click()
 
   // All in the folder, none in the rail; by their names; a field to find them by.
   await folder(page).click()
