@@ -118,13 +118,17 @@ class ModelIndexTest(unittest.TestCase):
             "old_check.safetensors": ["cond_stage_model.transformer.text_model.final_layer_norm.weight"],
             "kleinish.safetensors": ["double_blocks.0.img_attn.qkv.weight", "double_stream_modulation_img.lin.weight"],
             "zimageish.safetensors": ["cap_embedder.0.weight", "context_refiner.0.attention.qkv.weight"],
+            "songish.safetensors": ["model.diffusion_model.embeddings.hk_music_token_pair_proj.weight"],
+            "meshish.safetensors": ["model.blocks.0.attn1.k_norm.weight"],
+            "filmish.safetensors": ["model.diffusion_model.patchify_proj.weight"],
             "animaish.safetensors": ["net.blocks.0.self_attn.q_proj.weight", "net.llm_adapter.embed.weight"],
         }
         for name, names in made.items():
             header(os.path.join(self.checkpoints, name), names)
         bases = dict((entry["name"], entry["base"]) for entry in self.index.list("checkpoints"))
         self.assertEqual(bases, {"base_model": "SDXL", "xl_check": "SDXL", "old_check": "SD 1.5", "kleinish": "FLUX.2",
-                                 "zimageish": "Z-Image", "animaish": "Anima"})
+                                 "zimageish": "Z-Image", "animaish": "Anima", "songish": "Audio", "meshish": "3D",
+                                 "filmish": "Video"})
         header(os.path.join(self.loras, "Hero_Illu_v2.safetensors"), ["lora_te1_text_model_encoder_layers_0_mlp_fc1.alpha",
                                                                       "lora_te2_text_model_encoder_layers_0_mlp_fc1.alpha"])
         header(os.path.join(self.loras, "anima_lora.safetensors"), ["lora_unet_blocks_0_cross_attn_k_proj.alpha"])

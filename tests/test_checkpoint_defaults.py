@@ -88,7 +88,10 @@ class CheckpointDefaultsTest(unittest.TestCase):
 
     def test_a_checkpoints_line_is_set_in_its_defaults_and_given_to_the_page(self):
         self.assertEqual(model_notes.clean_defaults({"line": "NoobAI", "steps": 20}), {"line": "NoobAI", "steps": 20})
-        self.assertEqual(model_notes.clean_defaults({"line": "Something"}), {})
+        # A family of one's own is any name, cut to its length; an empty one is none.
+        self.assertEqual(model_notes.clean_defaults({"line": "  Something "}), {"line": "Something"})
+        self.assertEqual(model_notes.clean_defaults({"line": "x" * 50}), {"line": "x" * 40})
+        self.assertEqual(model_notes.clean_defaults({"line": "  "}), {})
         self.assertEqual(self.works.answer_options()[1]["checkpointLines"], {})
         self.works.answer_model_note({"kind": "checkpoints", "file": "sd/mine.safetensors", "defaults": {"line": "NoobAI"}})
         options = self.works.answer_options()[1]

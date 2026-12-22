@@ -201,7 +201,7 @@ export const embeddingWord = (entry: ModelEntry) => `embedding:${entry.file.repl
 
 // ------------------------------------------------------------------ bases and lines
 
-/** The lines a LoRA or a checkpoint can be made for (model_index.LINES). */
+/** The lines told by a file's name or header (model_index.LINES); a user may name others (FamilyChoice). */
 export const LINES = ['NoobAI', 'Illustrious', 'Pony', 'Animagine']
 /** NoobAI is built on Illustrious: their LoRAs work with each other's checkpoints. */
 const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line)
@@ -217,6 +217,10 @@ export function madeFor(options: Options | null, model: string, checkpoints: Mod
   const entry = entryOfCheckpoint(model, checkpoints)
   return { base: entry?.base ?? '', line: options?.checkpointLines?.[model] ?? '' }
 }
+
+/** Checkpoints of these make sounds, models or videos in stations of their own, not pictures. */
+const NOT_PICTURES = ['Audio', '3D', 'Video']
+export const makesPictures = (entry: ModelEntry) => entry.kind !== 'checkpoints' || !NOT_PICTURES.includes(entry.base)
 
 /** Why a model is for another base than the model of the next sheet, as its line on a tile
  * ('made for Pony'); '' when it is not, or when that cannot be told. A model whose base is not

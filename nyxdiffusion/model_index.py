@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 3   # 2: the base is also told from the tensors' names; 3: checkpoints have a line
+CACHE_VERSION = 4   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told
 
 
 def read_safetensors_shapes(path):
@@ -93,6 +93,10 @@ def read_header(path):
 # any name holds. Checked against the user's own files: SDXL checkpoints and LoRAs, Anima,
 # FLUX.2 Klein and Z-Image diffusion models.
 BY_TENSORS = [
+    # Not models of pictures, though some of them lie among the checkpoints (audio, mesh, video).
+    (r"hk_music_token_pair_proj|(^|\.)to_global_embed\.0\.weight$", "Audio"),
+    (r"^model\.blocks\.0\.attn1\.k_norm\.weight$", "3D"),
+    (r"(^|\.)patchify_proj\.weight$", "Video"),
     (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
     (r"double_stream_modulation_img", "FLUX.2"),
     (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),

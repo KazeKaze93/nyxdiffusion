@@ -471,6 +471,8 @@ let downloadsRead = 0
 
 /** The finishing settings are sent this long after their last change (POST /finish/settings). */
 const FINISH_SAVE_MS = 500
+/** How soon the page asks again when it was opened before the engine was ready. */
+const START_AGAIN_MS = 2000
 let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
@@ -682,6 +684,8 @@ const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
 export const useStore = create<State>((set, get) => {
+  /** The asking again of a page opened before the engine was ready; 0 when there is none. */
+  let starting = 0
   const fail = (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) })
   // The stations of the add-ons, read from the server's list (no engine needed): those of the
   // add-ons that are on, can be read and are trusted as they are now.
@@ -1681,13 +1685,19 @@ ${one.name}`, one])) } }))
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
         const request = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        if (starting) set({ error: '' })
+        starting = 0
         const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded
         // A Civitai download that went on while the page was away: the top bar's dot follows it.
         void get().readDownloads()
       } catch (error) {
-        fail(error)
+        // Opened before the engine is ready, or while it starts again: said once, asked again
+        // until it answers, and the page opens then by itself.
+        if (get().options) return fail(error)
+        if (!starting) set({ error: `${error instanceof Error ? error.message : String(error)} ${t('This page opens by itself once it is ready.')}` })
+        starting = window.setTimeout(() => void get().start(), START_AGAIN_MS)
       }
     },
 

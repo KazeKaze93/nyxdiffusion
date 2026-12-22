@@ -468,3 +468,15 @@
     offset-distance: 100%;
   }
 }
+
+/* A plot zoomed (linkedZoom.ts): each picture shows the same part of itself. */
+.nx-linked [data-tile] {
+  cursor: grab;
+}
+.nx-linked [data-tile]:active {
+  cursor: grabbing;
+}
+.nx-linked [data-tile] img {
+  transform-origin: 0 0;
+  transform: scale(var(--nx-zoom)) translate(var(--nx-left), var(--nx-top));
+}

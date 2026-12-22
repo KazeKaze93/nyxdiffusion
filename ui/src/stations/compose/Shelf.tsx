@@ -4,7 +4,8 @@ import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star
 import { api } from '@/api'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
-import { embeddingWord, entryOfCheckpoint, LINES, madeFor, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
+import { embeddingWord, entryOfCheckpoint, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { modelOf, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
@@ -418,27 +419,27 @@ function Detail({
       {entry.kind === 'checkpoints' && (
         <>
           <p className="text-xs leading-snug text-muted-foreground">{ownLine ? t('Its own settings: {0}.', ownLine) : t('No settings of its own.')}</p>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0">{t('Family')}</span>
-            <Select
-              small
-              label={t('Model family of {0}', entry.name)}
-              className="flex-1 text-foreground"
-              value={own?.line ?? ''}
-              items={[{ value: '', label: entry.line ? t('From its files: {0}', entry.line) : t('Not set') }, ...LINES.map((line) => ({ value: line, label: line }))]}
-              onValueChange={(line) => {
-                const { line: _old, ...rest } = own ?? {}
-                const defaults = line ? { ...rest, line } : rest
-                void useStore
-                  .getState()
-                  .keepOwnSettings(
-                    hostName || entry.file,
-                    Object.keys(defaults).length ? defaults : null,
-                    line ? t('{0} is in the {1} family.', entry.name, line) : t('{0} has no family set.', entry.name),
-                  )
-              }}
-            />
-          </label>
+          {hasFamily(entry.base) && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="shrink-0">{t('Family')}</span>
+              <FamilyChoice
+                name={entry.name}
+                value={own?.line ?? ''}
+                fileLine={entry.line}
+                onChange={(line) => {
+                  const { line: _old, ...rest } = own ?? {}
+                  const defaults = line ? { ...rest, line } : rest
+                  void useStore
+                    .getState()
+                    .keepOwnSettings(
+                      hostName || entry.file,
+                      Object.keys(defaults).length ? defaults : null,
+                      line ? t('{0} is in the {1} family.', entry.name, line) : t('{0} has no family set.', entry.name),
+                    )
+                }}
+              />
+            </div>
+          )}
         </>
       )}
     </div>
@@ -513,7 +514,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         const asking = plainList ? readModels(kind, true) : api.models(kind, { q: query, favourites, sort }).then((answer) => answer.models)
         asking
           .then((models) => {
-            if (mine === asked.current) setFound(models)
+            if (mine === asked.current) setFound(models.filter(makesPictures))
           })
           .catch((error: Error) => {
             if (mine === asked.current) {

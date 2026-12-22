@@ -238,7 +238,7 @@ test('the LoRA axis: which LoRA, its weights, and the request it sends', async (
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
   await goTo(page, 'X/Y/Z plot')
   await choose(page, page.getByRole('combobox', { name: 'X axis' }), 'LoRA weight')
-  await expect(page.locator('aside').getByRole('button', { name: 'Generate', exact: true })).toBeDisabled()
+  await expect(page.locator('aside').getByRole('button', { name: 'Generate pictures', exact: true })).toBeDisabled()
   await expect(page.getByText('Choose which LoRA’s weight changes.')).toBeVisible()
   await page.getByLabel('Which LoRA').first().fill('detail_slider')
   await expect(page.getByText('Not in the prompt: it is added at the end, at each weight.')).toBeVisible()
@@ -277,4 +277,48 @@ test('the page’s own lists: the shelf sorted, a checkpoint’s line chosen and
   await choose(page, line, /^(Not set|From its files)/)
   await expect(notice(page)).toContainText('fake-b has no family set.')
   await expect(line).toHaveText(/^(Not set|From its files)/)
+})
+
+test('the family of a checkpoint: known ones, plain SDXL, or a name of one’s own (remark 3b)', async ({ page }) => {
+  await compose(page)
+  await shelfOf(page, 'Checkpoints')
+  await tile(page, 'fake-b').click()
+  const family = page.getByRole('combobox', { name: 'Model family of fake-b' })
+  await choose(page, family, 'Plain SDXL')
+  await expect(family).toHaveText('Plain SDXL')
+  // Escape leaves what was; Enter keeps the name written.
+  await choose(page, family, 'Another…')
+  const writing = page.getByRole('textbox', { name: 'Model family of fake-b' })
+  await writing.fill('Nowhere')
+  await writing.press('Escape')
+  await expect(family).toHaveText('Plain SDXL')
+  await choose(page, family, 'Another…')
+  await writing.fill('  Harbour XL ')
+  await writing.press('Enter')
+  await expect(notice(page)).toContainText('fake-b is in the Harbour XL family.')
+  await expect(family).toHaveText('Harbour XL')
+  await page.reload()
+  await goTo(page, 'Generate')
+  await shelfOf(page, 'Checkpoints')
+  await tile(page, 'fake-b').click()
+  await expect(family).toHaveText('Harbour XL')
+  await choose(page, family, /^(Not set|From its files)/)
+  await expect(notice(page)).toContainText('fake-b has no family set.')
+})
+
+test('a checkpoint of sounds or 3D is not among those that make pictures', async ({ page }) => {
+  await page.route('**/nyxdiffusion/models?**', async (route) => {
+    const answer = await (await route.fetch()).json()
+    const first = answer.models[0]
+    if (first?.kind === 'checkpoints') for (const [name, base] of [['a_song', 'Audio'], ['a_mesh', '3D'], ['a_video', 'Video'], ['a_mystery', '']]) answer.models.push({ ...first, name, file: `${name}.safetensors`, base })
+    await route.fulfill({ json: answer })
+  })
+  await compose(page)
+  // One of a base not told stays: it may well be one of pictures.
+  await expect(packs(page).getByRole('button', { name: /^Checkpoints/ })).toContainText('3')
+  await shelfOf(page, 'Checkpoints')
+  await expect(tile(page, 'a_mystery')).toBeVisible()
+  // Nor in the folded group of other bases: the shelf counts three in all.
+  await expect(shelf(page)).toContainText(/3 Checkpoints/)
+  for (const name of ['a_song', 'a_mesh', 'a_video']) await expect(tile(page, name)).toHaveCount(0)
 })

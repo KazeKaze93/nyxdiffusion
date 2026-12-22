@@ -10,6 +10,7 @@ import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { SplitView } from '@/components/SplitView'
 import { useClosing } from '@/lib/closing'
+import { categoryName } from '@/lib/category'
 import { alreadySeen, arrive } from '@/lib/motion'
 import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/paintmap'
 import { detailsOn, finishingSentence, plainWhy } from '@/lib/loras'
@@ -404,7 +405,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
                   <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? card.category} />
                   <span>
                     {card.region !== undefined && `${card.region + 1} · `}
-                    {card.category} → {cardTitle(card.name)}
+                    {categoryName(card.category)} → {cardTitle(card.name)}
                   </span>
                 </li>
               ))}
