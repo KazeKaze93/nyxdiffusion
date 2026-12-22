@@ -15,7 +15,7 @@ const usualLayout = (page: Page) => page.request.post('/nyxdiffusion/setup', { d
 const openSettings = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible()
-  // Settings opens on Look (language and theme); the stations are a section of their own.
+  // Settings opens on Appearance (language and theme); the stations are a section of their own.
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Stations', exact: true }).click()
 }
 const row = (page: Page, id: string) => page.locator(`li[data-part="${id}"]`)
@@ -123,13 +123,13 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   await open(page)
   await openSettings(page)
   await row(page, 'stats').getByRole('switch', { name: 'Show Statistics' }).click()
-  await page.getByRole('button', { name: 'Setups', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.getByLabel('Name', { exact: true }).first().fill('Quiet desk')
-  await page.getByRole('button', { name: 'Keep as a setup' }).click()
+  await page.getByRole('button', { name: 'Save the layout' }).click()
   const card = page.locator('li[data-setup="Quiet desk"]')
   await expect(card).toBeVisible()
 
-  await page.getByRole('button', { name: 'Back to the usual layout' }).click()
+  await page.getByRole('button', { name: 'Restore the standard layout' }).click()
   await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Statistics', exact: true })).toBeVisible()
   await card.getByRole('button', { name: 'Use', exact: true }).click()
   await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Statistics', exact: true })).toHaveCount(0)
@@ -163,7 +163,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await strip.click()
 
   await openSettings(page)
-  await page.getByRole('button', { name: 'Request form', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Generation settings', exact: true }).click()
   await expect(row(page, 'model').getByRole('switch')).toHaveCount(0)
   await row(page, 'seamless').getByRole('switch', { name: 'Show Seamless tile' }).click()
   await row(page, 'seed').getByRole('button', { name: 'Move Seed (-1: random) up' }).click()
@@ -224,7 +224,7 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   await page.reload()
   await openSettings(page)
-  await page.getByRole('button', { name: 'Fix panel', exact: true }).click()
+  await page.getByRole('button', { name: 'Anatomy panel', exact: true }).click()
   await expect(row(page, 'tool').getByRole('switch')).toHaveCount(0)
   await row(page, 'strength').getByRole('switch', { name: 'Show Strength' }).click()
   await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Fix', exact: true }).click()
@@ -274,11 +274,11 @@ test('section 3a: Tag suggestions: where the tags come from, Danbooru fetched ag
 
   // A failure says why and that the old list stays; a refresh that ends says what came.
   now = { ...base, state: 'failed', error: 'Danbooru answered 503.' }
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Setups' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Tag suggestions' }).click()
   await expect(page.getByRole('status')).toHaveText('Danbooru answered 503. The old list stays.')
   now = { ...base, state: 'done', tags: 100000, aliases: 61000, updated: 1797000000 }
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Setups' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Tag suggestions' }).click()
   await expect(page.getByRole('status')).toHaveText(`Done: 100 000 tags, 61 000 aliases.`)
   await expect(page.getByText(/^danbooru\.csv written /)).toBeVisible()
@@ -312,14 +312,14 @@ test('section 3a: Fonts: Google’s collection searched by name, kind and script
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Fonts', exact: true }).click()
   const list = page.getByRole('list', { name: 'Fonts' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
-  await expect(list.getByRole('listitem', { name: 'Roboto Slab' })).toContainText('Fetched')
+  await expect(list.getByRole('listitem', { name: 'Roboto Slab' })).toContainText('Installed')
   await expect(list.getByRole('listitem', { name: 'Comic Neue' })).toContainText('Handwriting · Latin, Cyrillic · OFL-1.1')
 
   await page.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Display' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(1)
   await page.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'All' }).click()
   await page.getByRole('combobox', { name: 'Script' }).click()
-  await page.getByRole('option', { name: 'Cyrillic' }).click()
+  await page.getByRole('option', { name: 'Cyrillic', exact: true }).click()
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await page.getByRole('searchbox', { name: 'Search fonts' }).fill('comic')
   await expect(list.getByRole('listitem')).toHaveCount(1)
@@ -330,11 +330,11 @@ test('section 3a: Fonts: Google’s collection searched by name, kind and script
   await page.getByRole('searchbox', { name: 'Search fonts' }).fill('')
   await page.getByRole('combobox', { name: 'Script' }).click()
   await page.getByRole('option', { name: 'Any script' }).click()
-  await list.getByRole('listitem', { name: 'Bangers' }).getByRole('button', { name: 'Fetch' }).click()
+  await list.getByRole('listitem', { name: 'Bangers' }).getByRole('button', { name: 'Install' }).click()
   await expect.poll(() => fetched).toEqual([{ id: 'bangers' }])
-  await expect(list.getByRole('listitem', { name: 'Bangers' }).getByRole('button', { name: 'Coming…' })).toBeDisabled()
+  await expect(list.getByRole('listitem', { name: 'Bangers' }).getByRole('button', { name: 'Installing…' })).toBeDisabled()
   // Once its files have come the list is read again and says so.
   all[0].fetched = true
   jobs = [{ ...jobs[0], state: 'done', path: 'D:/data/fonts/Bangers/Bangers-Regular.ttf' }]
-  await expect(list.getByRole('listitem', { name: 'Bangers' })).toContainText('Fetched')
+  await expect(list.getByRole('listitem', { name: 'Bangers' })).toContainText('Installed')
 })

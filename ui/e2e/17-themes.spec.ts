@@ -9,7 +9,7 @@ const variable = (page: Page, name: string) =>
 test('the theme: dark at first, light, one of your own, and the system’s, kept after a reload', async ({ page }) => {
   await open(page)
   expect(await dark(page)).toBe(true)
-  // The theme is chosen in Settings › Look, which Settings opens on.
+  // The theme is chosen in Settings › Appearance, which Settings opens on.
   await goTo(page, 'Settings')
   const menu = page.getByRole('radiogroup', { name: 'Theme' })
   const choose = async (name: string) => {
@@ -23,7 +23,7 @@ test('the theme: dark at first, light, one of your own, and the system’s, kept
 
   // A theme of one's own sets its colours over its base, and says where such a file goes. The
   // page opens again on Settings, where it was.
-  await expect(page.getByText(/A theme of your own is a \.json file of colours in .*themes/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'About: Theme' })).toHaveAttribute('title', /A theme of your own is a \.json file of colours in .*themes/)
   await expect(page.locator('[data-no-own-theme]')).toHaveCount(0)
   await expect(menu.getByRole('radio', { name: /^Light/ })).toHaveAttribute('aria-checked', 'true')
   await menu.getByRole('radio', { name: /^Sea/ }).click()
@@ -45,11 +45,11 @@ test('the theme: dark at first, light, one of your own, and the system’s, kept
   await expect.poll(() => dark(page)).toBe(true)
 })
 
-test('with no theme of its own, Look says there is none and where one goes', async ({ page }) => {
+test('with no theme of its own, Appearance says there is none and where one goes', async ({ page }) => {
   await page.route('**/nyxdiffusion/themes', (route) => route.fulfill({ json: { themes: [], folder: 'D:/Data/themes' } }))
   await open(page)
   await goTo(page, 'Settings')
   await expect(page.locator('[data-no-own-theme]')).toHaveText('No theme of your own yet.')
-  await expect(page.getByText('A theme of your own is a .json file of colours in D:/Data/themes, or in an add-on’s themes folder. It shows here under the others.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'About: Theme' })).toHaveAttribute('title', 'A theme of your own is a .json file of colours in D:/Data/themes, or in an add-on’s themes folder. It shows here under the others.')
   await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio')).toHaveCount(3)
 })
