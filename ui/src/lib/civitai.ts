@@ -1,5 +1,6 @@
 import type { CivitaiItem, CivitaiPicture, ModelEntry, ModelKind, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
+import { sameLine } from '@/lib/loras'
 
 /* The Civitai station's own reckoning (handoff 15d): the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
@@ -39,12 +40,17 @@ export interface Filters {
   sort: string
   period: string
   adult: boolean
+  /** A creator's name and a tag, as Civitai writes them; '' for any. */
+  author: string
+  tag: string
+  /** Models that are here already are left out of the results. */
+  hideInstalled: boolean
 }
 
 /** What the station's filters start from: the loaded checkpoint's line chooses the bases. */
 export function defaultFilters(line: string, base: string): Filters {
   const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : !line && base === 'SDXL' ? ['SDXL 1.0'] : []
-  return { kinds: ['LoRAs'], bases, sort: 'Highest Rated', period: 'AllTime', adult: true }
+  return { kinds: ['LoRAs'], bases, sort: 'Highest Rated', period: 'AllTime', adult: true, author: '', tag: '', hideInstalled: false }
 }
 
 const FILTERS_KEY = 'nyxdiffusion.civitai'
@@ -60,6 +66,9 @@ export function storedFilters(): Filters | null {
       sort: SORTS.some((one) => one.value === kept.sort) ? String(kept.sort) : 'Highest Rated',
       period: PERIODS.some((one) => one.value === kept.period) ? String(kept.period) : 'AllTime',
       adult: kept.adult !== false,
+      author: typeof kept.author === 'string' ? kept.author : '',
+      tag: typeof kept.tag === 'string' ? kept.tag : '',
+      hideInstalled: kept.hideInstalled === true,
     }
   } catch {
     return null
@@ -85,6 +94,8 @@ export function searchQuery(filters: Filters, words: string, cursor = ''): Recor
     limit: '20',
   }
   if (words.trim()) query.query = words.trim()
+  if (filters.author.trim()) query.username = filters.author.trim()
+  if (filters.tag.trim()) query.tag = filters.tag.trim()
   if (cursor) query.cursor = cursor
   if (!query.types) delete query.types
   if (!query.baseModels) delete query.baseModels
@@ -120,6 +131,26 @@ export function tileTag(item: CivitaiItem, index: ModelEntry[]): 'installed' | '
   if (!mine.length) return ''
   return item.latest && !mine.some((entry) => entry.civitai?.version === item.latest) ? 'newer version' : 'installed'
 }
+
+/** What a Civitai base is here: the base a file is read as and its line; null for one not known. */
+function baseHere(name: string): { base: string; line: string } | null {
+  if (/noob/i.test(name)) return { base: 'SDXL', line: 'NoobAI' }
+  if (/illustrious/i.test(name)) return { base: 'SDXL', line: 'Illustrious' }
+  if (/^pony$/i.test(name)) return { base: 'SDXL', line: 'Pony' }
+  if (/^sdxl/i.test(name)) return { base: 'SDXL', line: '' }
+  if (/^sd 1/i.test(name)) return { base: 'SD 1.5', line: '' }
+  return null
+}
+
+/** Whether a LoRA or an embedding is for another base than the loaded checkpoint, as far as both are known. */
+export function forAnother(item: Pick<CivitaiItem, 'kind' | 'baseModel'>, loaded: { base: string; line: string }): boolean {
+  const own = item.kind === 'checkpoints' || !item.kind ? null : baseHere(item.baseModel ?? '')
+  if (!own || !loaded.base) return false
+  return own.base !== loaded.base || (item.kind === 'loras' && !!own.line && !!loaded.line && !sameLine(own.line, loaded.line))
+}
+
+/** Civitai's levels over 2 are for adults. */
+export const forAdults = (level: number | null | undefined) => (level ?? 0) > 2
 
 /** A Civitai sampler or schedule name as this host has it, or '' when it has neither name. On
  * ComfyUI `names` maps its own names to the A1111 family's; the A1111 family takes its own. */

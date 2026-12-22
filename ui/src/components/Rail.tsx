@@ -24,7 +24,7 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
   library: { label: t('Library'), hint: t('Every picture kept, found by its prompt, styles, checkpoint, LoRAs, date and marks'), icon: Library },
   recipes: { label: t('Recipes'), hint: t('Save the current setup as files to reuse or share'), icon: BookOpen },
   stats: { label: t('Statistics'), hint: t('Which styles and settings appear in picks, and which never do'), icon: BarChart3 },
-  civitai: { label: t('Civitai'), hint: t('Find models on Civitai, download them and send draft posts'), icon: Download },
+  civitai: { label: t('Catalog'), hint: t('Find models on Civitai and Hugging Face, download them and keep them up to date'), icon: Download },
   merge: { label: t('Merge'), hint: t('Merge checkpoints, bake in LoRAs or extract a LoRA from two checkpoints'), icon: Merge },
   addons: { label: t('Add-ons'), hint: t('Style packs, LUTs, fonts, presets, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
   settings: { label: t('Settings'), hint: t('Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others'), icon: Settings },

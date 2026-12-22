@@ -715,11 +715,12 @@ pub fn summary(model: &Value) -> Done<Value> {
             _ => return Err(shape()),
         }
     };
-    let mut picture = json!("");
+    let (mut picture, mut level) = (json!(""), Value::Null);
     for image in items(get(&first, "images")?)? {
         let url = get(&image, "url")?;
         if truthy(url) {
             picture = url.cloned().unwrap_or(Value::Null);
+            level = got(&image, "nsfwLevel")?;
             break;
         }
     }
@@ -728,7 +729,7 @@ pub fn summary(model: &Value) -> Done<Value> {
     Ok(json!({"id": got(model, "id")?, "name": text_or(get(model, "name")?), "type": got(model, "type")?,
               "kind": kind_of(get(model, "type")?)?, "nsfw": truthy(get(model, "nsfw")?),
               "creator": text_or(get(&or_dict(get(model, "creator")?)?, "username")?), "tags": tags,
-              "baseModel": got(&first, "baseModel")?, "picture": picture,
+              "baseModel": got(&first, "baseModel")?, "picture": picture, "level": level,
               "stats": if truthy(stats) { stats.cloned().unwrap_or(Value::Null) } else { json!({}) }, "latest": got(&first, "id")?}))
 }
 
@@ -916,9 +917,9 @@ mod tests {
     #[test]
     fn a_summary_and_a_version() {
         let model = read(r#"{"id": 7, "name": "Look", "type": "LORA", "nsfw": 0, "creator": {"username": "maker"}, "tags": "ab",
-            "stats": 0, "modelVersions": [{"id": 12, "baseModel": "Pony", "images": [{"url": ""}, {"url": "u"}, 5]}]}"#);
+            "stats": 0, "modelVersions": [{"id": 12, "baseModel": "Pony", "images": [{"url": ""}, {"url": "u", "nsfwLevel": 4}, 5]}]}"#);
         assert_eq!(summary(&model).unwrap(), json!({"id": 7, "name": "Look", "type": "LORA", "kind": "loras", "nsfw": false,
-            "creator": "maker", "tags": ["a", "b"], "baseModel": "Pony", "picture": "u", "stats": {}, "latest": 12}));
+            "creator": "maker", "tags": ["a", "b"], "baseModel": "Pony", "picture": "u", "level": 4, "stats": {}, "latest": 12}));
         for wrong in [r#"{"modelVersions": "abc"}"#, r#"{"modelVersions": {"a": 1}}"#, r#"{"modelVersions": [5]}"#, r#"{"creator": "x"}"#,
                       r#"{"tags": 7}"#, r#"{"type": {"a": 1}}"#, r#"{"modelVersions": [{"images": [5]}]}"#, "[1]"] {
             assert_eq!(summary(&read(wrong)), Err(shape()), "{wrong}");

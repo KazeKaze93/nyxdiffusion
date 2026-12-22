@@ -1146,6 +1146,8 @@ export interface CivitaiItem {
   tags: string[]
   baseModel: string | null
   picture: string
+  /** Civitai's level of that picture: over 2 it is for adults. */
+  level?: number | null
   stats: { downloadCount?: number; thumbsUpCount?: number; favoriteCount?: number; rating?: number }
   /** The newest version's id. */
   latest: number | null
