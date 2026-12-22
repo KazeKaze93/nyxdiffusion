@@ -506,8 +506,8 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   const { request } = state
   if (!request) return ''
   if (request.regions) return t('Not with regions: take them off first.')
-  if (request.refs.length) return t('Not with reference pictures: remove them first.')
-  if (request.controls?.length) return t('Not with guides: remove them first.')
+  if (request.refs.length) return t('Not with reference images: remove them first.')
+  if (request.controls?.length) return t('Not with ControlNet: remove it first.')
   if (request.loras?.some(overSteps)) return t('Not with LoRA weight changes over steps.')
   if (familyOf(state)) return t('Works only with SDXL-family checkpoints.')
   if (/align.?your.?steps|gits/i.test(request.scheduler)) return t('Not with the Align Your Steps or GITS schedule.')
@@ -521,9 +521,9 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
   const { request, options } = state
   if (!request || (request.batch ?? 1) <= 1) return ''
   if (/\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s]\S*?__/i.test(`${request.prompt} ${request.negative}`))
-    return t('Words drawn for each picture give each picture its own request.')
+    return t('Text drawn for each picture gives each picture its own prompt.')
   if (request.refs.length) return t('References work with one picture at a time.')
-  if (request.controls?.length) return t('Guides are followed one picture at a time.')
+  if (request.controls?.length) return t('With ControlNet, pictures are made one at a time.')
   if (request.regions) return t('Regions work with one picture at a time.')
   if (state.turbo) return t('Turbo’s engine is built for one picture at a time.')
   if (request.transparent) return t('Transparent pictures are made one at a time.')
@@ -695,7 +695,7 @@ export const useStore = create<State>((set, get) => {
           if (job.kind === 'finish' && plain > 0 && job.state === 'done' && was && was.state !== 'done') {
             const why = [...new Set((job.notes?.why ?? []).map(plainWhy))].join(', ')
             set({
-              notice: t('Finished {0}. {1} {1|was|were} finished without tiles: {1|it has|they have} {2}.', job.done, plain, why),
+              notice: t('Hires fix done for {0}. {1} went without tiles: {1|it has|they have} {2}.', job.done, plain, why),
               noticeUndo: null,
             })
             continue
@@ -725,8 +725,8 @@ export const useStore = create<State>((set, get) => {
           set({
             notice:
               job.state === 'done'
-                ? t('Made {0} card {0|picture|pictures}{1}.', job.done, tail)
-                : t('Stopped: made {0} of {1} card pictures{2}.', job.done, job.total, tail),
+                ? t('Made {0} style {0|preview|previews}{1}.', job.done, tail)
+                : t('Stopped: made {0} of {1} style previews{2}.', job.done, job.total, tail),
             noticeUndo: null,
           })
         }
@@ -1027,7 +1027,7 @@ ${one.name}`, one])) } }))
         regions: request.regions,
         loras: request.loras ?? [],
       }
-      const notice = t('The request is cleared.')
+      const notice = t('The prompt is cleared.')
       const run = () => {
         const now = get().request
         if (!now) return
@@ -1198,7 +1198,7 @@ ${one.name}`, one])) } }))
     referenceFrom: async (id) => {
       try {
         const { card, cards } = await api.referenceFrom(id)
-        set({ refCards: cards, error: '', notice: t('Kept as the reference card “{0}”. It is on Compose, under Reference pictures.', card.name || 'picture') })
+        set({ refCards: cards, error: '', notice: t('Kept as the reference image “{0}”. It is on Generate, under Reference images.', card.name || 'picture') })
       } catch (error) {
         fail(error)
       }
@@ -1346,7 +1346,7 @@ ${one.name}`, one])) } }))
           axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
           station: 'compose',
           error: '',
-          notice: [t('The forms are filled from the recipe “{0}”. Nothing is made until you ask.', recipe.name), ...notes].join(' '),
+          notice: [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' '),
         })
       } catch (error) {
         fail(error)
@@ -1427,7 +1427,7 @@ ${one.name}`, one])) } }))
         const regions = request.regions
         const lists = regions.prompts.map((_, index) => regions.cards?.[index] ?? [])
         const mine = lists[target]
-        if (!mine.some(same) && mine.length >= MOST_PART_CARDS) return set({ error: t('A part holds up to {0} cards.', MOST_PART_CARDS) })
+        if (!mine.some(same) && mine.length >= MOST_PART_CARDS) return set({ error: t('A region holds up to {0} styles.', MOST_PART_CARDS) })
         lists[target] = mine.some(same) ? mine.filter((entry) => !same(entry)) : [...mine, { source: card.source, name: card.name }]
         const cards = lists.some((list) => list.length) ? lists : undefined
         return set({ request: { ...request, regions: { ...regions, cards } } })
@@ -1586,7 +1586,7 @@ ${one.name}`, one])) } }))
       try {
         const { job, pictures, skipped } = await api.finishFolder(folder, finish, prompt)
         const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
-        set({ error: '', notice: t('{0} {0|picture|pictures} added as one sheet in Pick.{1}', pictures, left), noticeUndo: null })
+        set({ error: '', notice: t('{0} {0|picture|pictures} added to Results as one batch.{1}', pictures, left), noticeUndo: null })
         started(job)
         // The new sheet is on Pick as any sheet is.
         void loadLibrary().catch(fail)
@@ -1607,7 +1607,7 @@ ${one.name}`, one])) } }))
         if (!request) return
         const { text, added } = withTags(request.prompt, words)
         const library = !(from instanceof Blob)
-        const notice = added ? (said ?? t('{0} {0|tag|tags} put in at the end of your words.', added)) : t('The words have all its tags already.')
+        const notice = added ? (said ?? t('{0} {0|tag|tags} added to the end of the prompt.', added)) : t('The prompt has all its tags already.')
         const was = request.prompt
         const run = () => {
           const now = get().request
@@ -1650,13 +1650,13 @@ ${one.name}`, one])) } }))
       const request = get().request
       if (!request?.prompt.trim()) return
       try {
-        set({ error: '', notice: t('Expanding your words…'), noticeUndo: null })
+        set({ error: '', notice: t('Expanding the prompt…'), noticeUndo: null })
         const made = await api.writeOut({ words: request.prompt, width: request.width, height: request.height, seed: -1 })
         const now = get().request
         if (!now) return
         if (!made.added) return set({ notice: t('{0} had nothing to add.', made.model) })
         const was = now.prompt
-        const notice = t('{0} expanded your words.', made.model)
+        const notice = t('{0} expanded the prompt.', made.model)
         const run = () => {
           const back = get().request
           if (back) set({ request: { ...back, prompt: was }, notice: '', noticeUndo: null })
@@ -1675,7 +1675,7 @@ ${one.name}`, one])) } }))
         const request = get().request
         if (!request || !text) return
         const was = request.prompt
-        const notice = t('Its description was added to the end of your words.')
+        const notice = t('Its description was added to the end of the prompt.')
         const run = () => {
           const now = get().request
           if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
@@ -1742,7 +1742,7 @@ ${one.name}`, one])) } }))
           const { picture } = await api.addToLibrary(file, file.name, sheet)
           sheet = picture.sheet
         }
-        const notice = all ? t('Added {0} pictures to the library as one sheet.', files.length) : t('Added {0} to the library as a one-picture sheet. The request is unchanged.', files[0].name)
+        const notice = all ? t('Added {0} pictures to the library as one batch.', files.length) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)
         set({ reading: null, error: '', notice, noticeUndo: null })
         await loadLibrary()
       } catch (error) {
@@ -1774,7 +1774,7 @@ ${one.name}`, one])) } }))
         const { picture, cleared, sheets, tray } = await api.mark(id, changes)
         // A picture of the oldest sheet that was deleted a moment ago: nothing to pick, and
         // nothing went wrong either. The sheet goes with the answer's sheets.
-        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That sheet was just cleared, so nothing was picked.') })
+        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
         if (!picture) return
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
         const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, sheet.deletable]))

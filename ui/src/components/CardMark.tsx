@@ -43,7 +43,7 @@ export function pictureFrom(card: Pictured | Card, full = false) {
   if (card.picture === 'chosen') return when ? t('chosen from a picture of {0}', when) : t('chosen for it')
   if (card.picture === 'made') {
     const how = full
-      ? [card.pictureModel && shortModel(card.pictureModel), card.pictureSeed !== undefined && t('seed {0}', card.pictureSeed), t('the base words of then')]
+      ? [card.pictureModel && shortModel(card.pictureModel), card.pictureSeed !== undefined && t('seed {0}', card.pictureSeed), t('the main prompt of then')]
           .filter(Boolean)
           .join(', ')
       : ''

@@ -170,7 +170,7 @@ export function MeshStation() {
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('From the picture')}</span>
           {tray.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t('Pick a picture in Pick to make a 3D model of it.')}</p>
+            <p className="text-xs text-muted-foreground">{t('Pick a picture in the results to make a 3D model of it.')}</p>
           ) : (
             <div role="group" aria-label={t('From the picture')} className="flex flex-wrap gap-1.5">
               {tray.map((one) => (
@@ -240,7 +240,7 @@ export function MeshStation() {
         ) : (
           <div className="flex flex-col gap-6">
             {sheets.map((sheet) => (
-              <section key={sheet.id} aria-label={t('Sheet of 3D models')} className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+              <section key={sheet.id} aria-label={t('Batch of 3D models')} className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
                 {sheet.pictures.map((one) => (
                   <ShapeTile key={one.id} shape={one} onOpen={() => setOpen(one)} />
                 ))}

@@ -528,7 +528,7 @@ export function LightStation() {
           <div className="flex flex-col gap-1.5">
             {models.length > 0 && <VariantsField className="justify-between" value={count} onChange={setCount} />}
             <Button className={cn('h-9 w-full', DISABLED)} onClick={() => void finish()} disabled={!ready}>
-              {t('Finish by the edit model · {0} {0|variant|variants}', count)}
+              {t('Redraw with the edit model · {0} {0|variant|variants}', count)}
             </Button>
           </div>
           {asked > 0 && (

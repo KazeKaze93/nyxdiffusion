@@ -353,7 +353,7 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(Host().edit_models(), [])
         with self.assertRaises(RuntimeError) as raised:
             Host().edit(Image.new("RGB", (8, 8)), "x", {"model": "m", "seed": 1})
-        self.assertEqual(str(raised.exception), "Editing with words runs on NyxDiffusion's own engine.")
+        self.assertEqual(str(raised.exception), "Editing with a prompt runs on NyxDiffusion's own engine.")
         fake = FakeHost()
         self.assertEqual(fake.edit_models(), ["fake-edit.safetensors"])
         out, info = fake.edit(Image.new("RGB", (40, 30), (0, 0, 0)), "night", {"model": "m", "seed": 1})

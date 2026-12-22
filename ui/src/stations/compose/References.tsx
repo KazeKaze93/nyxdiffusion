@@ -12,10 +12,10 @@ import { PoseEditor } from './PoseEditor'
 import { t } from '@/lib/i18n'
 
 const WORDS: Record<RefKind, { label: string; hint: string }> = {
-  pose: { label: t('Pose'), hint: t('The body follows the pose. Your words and cards set the person and the scene.') },
+  pose: { label: t('Pose'), hint: t('The body follows the pose. Your prompt and styles set the person and the scene.') },
   character: {
     label: t('Character'),
-    hint: t('The picture transfers the person\'s hair, face and how they are drawn. Your words and cards set the scene.'),
+    hint: t('The picture transfers the person\'s hair, face and how they are drawn. Your prompt and styles set the scene.'),
   },
   style: {
     label: t('Style'),
@@ -68,7 +68,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
       )}
       {!picking && ways.length === 0 && (
         <p className="mb-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
-          {t('This engine cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.')}</p>
+          {t('This engine cannot follow reference images: it has no ControlNet. They can be kept, but not used.')}</p>
       )}
       {!picking && goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
       {!picking && !goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">{t('Not with regions: a Pose reference only.')}</p>}
@@ -104,7 +104,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
           <button
             type="button"
             onClick={() => setQr('')}
-            title={t('A QR code as a card: with a QR guide, the picture is drawn round it and can still be scanned')}
+            title={t('A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned')}
             className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-center text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <QrCode className="size-5" aria-hidden />
@@ -129,7 +129,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
             />
             <div className="flex gap-1.5">
               <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground">
-                {t('Make the card')}</button>
+                {t('Make the QR code')}</button>
               <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
                 {t('Cancel')}</button>
             </div>
@@ -145,10 +145,10 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                 aria-label={
                   picking
                     ? t('{0}: press to choose it', card.name || 'Reference picture')
-                    : `${card.name || t('Reference picture')}: ${on ? t('in the request, press to remove') : t('press to put into the request')}`
+                    : `${card.name || t('Reference picture')}: ${on ? t('in use, press to remove') : t('press to use it')}`
                 }
                 disabled={!picking && !on && (full || noWay)}
-                title={!picking && !on && full ? t('A request uses up to three reference pictures') : card.name}
+                title={!picking && !on && full ? t('Up to three reference images at a time') : card.name}
                 onClick={() => (picking ? picking.onPick(card.id) : toggleRef(card.id))}
                 className={cn(
                   'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
@@ -178,7 +178,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                 <button
                   type="button"
                   aria-label={t('Delete {0}', card.name || 'the reference picture')}
-                  title={t('Delete this reference card')}
+                  title={t('Delete this reference image')}
                   onClick={() => setSure(card.id)}
                   className="absolute right-1.5 top-1.5 hidden size-6 items-center justify-center rounded bg-background/90 text-xs leading-none ring-1 ring-border hover:bg-accent group-focus-within:flex group-hover:flex"
                 >
@@ -191,7 +191,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
       </div>
       <OpenverseDialog open={finding} onClose={() => setFinding(false)} />
       <p className={cn('mt-4 max-w-xl text-[11px] leading-snug text-muted-foreground', picking && 'hidden')}>
-        {t('A reference card is a picture the model is asked to follow: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any picture of a sheet large and press “Use as a reference”. A request follows three at most.')}</p>
+        {t('A reference image is a picture the model follows: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any result large and press “Use as a reference”. Three at most are used at a time.')}</p>
     </div>
   )
 }
@@ -213,7 +213,7 @@ export function ChosenReferences() {
   return (
     <div className="flex flex-col gap-2">
       <span className="text-xs text-muted-foreground">
-        {t('Reference pictures')}{' '}<span className="tabular-nums text-foreground">{chosen.length}</span>
+        {t('Reference images')}{' '}<span className="tabular-nums text-foreground">{chosen.length}</span>
       </span>
       {chosen.map((pick) => {
         const card = cards.find((entry) => entry.id === pick.id)
@@ -234,7 +234,7 @@ export function ChosenReferences() {
                 <button
                   type="button"
                   aria-label={t('Remove {0}', card?.name || 'the reference picture')}
-                  title={t('Remove from the request')}
+                  title={t('Stop using')}
                   onClick={() => toggleRef(pick.id)}
                   className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
@@ -271,7 +271,7 @@ export function ChosenReferences() {
               {editing === pick.id && <PoseEditor cardId={pick.id} name={card?.name ?? ''} onClose={() => setEditing(null)} />}
               <p className="text-[11px] leading-snug text-muted-foreground" title={way ? t('Here: {0}', way.with) : undefined}>
                 {pick.kind === 'pose' && poseGuides
-                  ? t('The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.')
+                  ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
               </p>
             </div>

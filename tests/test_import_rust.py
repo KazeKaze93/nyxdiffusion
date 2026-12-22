@@ -661,7 +661,7 @@ class CardPictureTest(Both):
         self.start()
         started = time.time()
         self.assertEqual(self.ask("/cards/picture/choose", dict(PLAIN, picture=second)),
-                         (400, {"error": "That picture was not made with this card."}))
+                         (400, {"error": "That picture was not made with this style."}))
         self.assertLess(time.time() - started, 10)
 
 

@@ -75,7 +75,7 @@ function OnDisk({ disk }: { disk: Disk }) {
         )}
       </dl>
       <p className="text-xs leading-snug text-muted-foreground">
-        {t('Drafts of sheets older than the')}{' '}{disk.keep} {' '}{t('newest are deleted automatically.')}{disk.inside && t(' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).')}
+        {t('Drafts of batches older than the')}{' '}{disk.keep} {' '}{t('newest are deleted automatically.')}{disk.inside && t(' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).')}
       </p>
     </section>
   )
@@ -165,7 +165,7 @@ export function StatsView() {
     return (
       <div className="m-auto flex max-w-md flex-col gap-6 p-8">
         <p className="text-center text-sm text-muted-foreground">
-          {t('Nothing to count yet. Make sheets and pick from them: this page then says which cards and settings you take and which you never do.')}</p>
+          {t('Nothing to count yet. Generate pictures and pick from them: this page then says which styles and settings you take and which you never do.')}</p>
         {stats.disk && <OnDisk disk={stats.disk} />}
       </div>
     )
@@ -180,7 +180,7 @@ export function StatsView() {
       <div className="flex flex-col gap-4 px-6 pb-6 pt-4">
         <div>
           <p className="text-[15px]">
-            <b className="tabular-nums">{stats.pictures}</b> {' '}{t('pictures on the sheets,')}{' '}<b className="tabular-nums">{stats.picked}</b> {' '}{t('picked')}{stats.rejected ? (
+            <b className="tabular-nums">{stats.pictures}</b> {' '}{t('pictures in the results,')}{' '}<b className="tabular-nums">{stats.picked}</b> {' '}{t('picked')}{stats.rejected ? (
               <>
                 , <b className="tabular-nums">{stats.rejected}</b> {' '}{t('rejected')}</>
             ) : null}
@@ -203,7 +203,7 @@ ${card.name}`}>
         {/* Two columns of equal width from a window of 1200 pixels on; one column under that. */}
         <div className="grid grid-cols-1 items-start gap-x-10 gap-y-6 min-[1200px]:grid-cols-2">
           {stats.cards.length > 0 ? (
-            <Table title={t('Cards')} first={t('Card')}>
+            <Table title={t('Styles')} first={t('Style')}>
               {stats.cards.map((card) => (
                 <Row
                   key={`${card.source}\n${card.name}`}
@@ -216,8 +216,8 @@ ${card.name}`}>
             </Table>
           ) : (
             <section className="flex flex-col gap-1">
-              <h2 className="text-sm font-bold">{t('Cards')}</h2>
-              <p className="text-xs text-muted-foreground">{t('No picture on the sheets was made with cards.')}</p>
+              <h2 className="text-sm font-bold">{t('Styles')}</h2>
+              <p className="text-xs text-muted-foreground">{t('No picture in the results was made with styles.')}</p>
             </section>
           )}
           <div className="flex flex-col gap-6">
@@ -233,7 +233,7 @@ ${card.name}`}>
                   ))}
                 </dl>
                 <p className="text-xs leading-snug text-muted-foreground">
-                  {t('The same on all')}{' '}{stats.pictures} {' '}{t('pictures, so there is nothing to compare yet. A setting gets a table of its own, like Cards, when the sheets have more than one value of it.')}</p>
+                  {t('The same on all')}{' '}{stats.pictures} {' '}{t('pictures, so there is nothing to compare yet. A setting gets a table of its own, like Styles, when the results have more than one value of it.')}</p>
               </section>
             )}
             {several.map(([key, title]) => (
@@ -243,7 +243,7 @@ ${card.name}`}>
                 ))}
               </Table>
             ))}
-            <p className="text-xs text-muted-foreground">{t('Finishing or fixing a picture does not count as a second pick.')}</p>
+            <p className="text-xs text-muted-foreground">{t('Hires fix or fixing a picture does not count as a second pick.')}</p>
             {stats.disk && <OnDisk disk={stats.disk} />}
           </div>
         </div>

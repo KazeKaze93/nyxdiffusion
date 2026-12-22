@@ -214,12 +214,12 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
             values.append(value)
 
     if kind == "without":
-        add(None, {"label": "All cards"})
+        add(None, {"label": "All styles"})
         for pick in request.get("cards") or []:
             card = card_of(pick)
             if card is not None:
                 add((pick["source"], pick["name"]), {"label": "Without " + card["title"], "without": dict(pick)})
-        name = "Cards left out" if len(values) > 2 else ""  # one card leaves nothing to compare
+        name = "Styles left out" if len(values) > 2 else ""  # one card leaves nothing to compare
     elif kind == "cards":
         category = str(given.get("category") or "")
         for pick in request.get("cards") or []:

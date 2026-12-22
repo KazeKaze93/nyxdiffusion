@@ -1,4 +1,4 @@
-"""Several pictures of a sheet in one pass of the model (request["batch"], "Pictures at once").
+"""Several pictures of a sheet in one pass of the model (request["batch"], "Batch size").
 
 The pictures of a pass are the pictures their seeds give alone: each has the starting noise of
 its own seed and, on the steps that add noise (ancestral and SDE samplers), noise drawn from a
@@ -53,11 +53,11 @@ def why_not(request, samplers=SAMPLERS):
         return ""
     words = "%s %s" % (request.get("prompt") or "", request.get("negative") or "")
     if DRAWN.search(words):
-        return "Words drawn for each picture (cards, variants, wildcard lists) give each picture its own request."
+        return "Text drawn for each picture (styles, variants, wildcards) gives each picture its own prompt."
     if request.get("_references") or request.get("references"):
         return "References work with one picture at a time."
     if request.get("_controls") or request.get("controls"):
-        return "Guides are followed one picture at a time."
+        return "With ControlNet, pictures are made one at a time."
     if request.get("regions"):
         return "Regions work with one picture at a time."
     if request.get("turbo"):

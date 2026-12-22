@@ -134,10 +134,10 @@ def conflict(params):
     given = params.get("regions") or {}
     if given:
         if any(masked_lora.split_tags(text)[1] for text in given.get("prompts") or []):
-            return "A tiled finish cannot go with a LoRA in a region."
-        return "A tiled finish cannot go with regions: they are placed on the whole frame."
+            return "Tiled Hires fix cannot go with a LoRA in a region."
+        return "Tiled Hires fix cannot go with regions: they are placed on the whole frame."
     if "hypertile" in (params.get("sampling") or {}):
-        return "Tiled finishing cannot use HyperTile, which divides attention into tiles itself."
+        return "Tiled Hires fix cannot use HyperTile, which divides attention into tiles itself."
     if params.get("_references"):
-        return "A tiled finish cannot go with a pose kept in finishing: turn one of them off."
+        return "Tiled Hires fix cannot go with Keep the pose: turn one of them off."
     return None

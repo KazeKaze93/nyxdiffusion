@@ -30,9 +30,9 @@ test('a sheet made elsewhere keeps the tile under the pointer where it was, and 
   // The page reads the library again when a job of its own ends: a picture finished, by the
   // keyboard, so that the pointer stays where it is.
   await makeSheet(request, 'made elsewhere', 2)
-  await page.getByRole('button', { name: /^Finish \d+$/ }).focus()
+  await page.getByRole('button', { name: /^Hires fix \d+$/ }).focus()
   await page.keyboard.press('Enter')
-  const note = page.getByRole('button', { name: 'New sheet above ↑' })
+  const note = page.getByRole('button', { name: 'New pictures above ↑' })
   await expect(note).toBeVisible({ timeout: 20_000 })
   const after = (await page.getByRole('button', { name: label }).boundingBox())!
   expect(Math.abs(after.y - box.y)).toBeLessThan(2)
@@ -64,7 +64,7 @@ test('remark 15: More like this from far below goes to the new sheet at once', a
   await list(page).evaluate((element) => (element.scrollTop = element.scrollHeight))
   const left = await list(page).evaluate((element) => element.scrollTop)
   expect(left).toBeGreaterThan(100)
-  const note = page.getByRole('button', { name: 'New sheet above ↑' })
+  const note = page.getByRole('button', { name: 'New pictures above ↑' })
   await expect(note).toBeVisible({ timeout: 30_000 })
   await note.click()
   await newestInView(page)

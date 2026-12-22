@@ -37,7 +37,7 @@ from nyxdiffusion.references import References  # noqa: E402
 
 FOREVER = "max-age=31536000, immutable"
 NOT_HERE = (404, {"error": "There is no such thing here."})
-NO_CARD = (404, {"error": "There is no such reference card."})
+NO_CARD = (404, {"error": "There is no such reference image."})
 POSE = {"figures": [{"points": [[0.25, 0.5], [1e-07, 0.333333333333]]}], "width": 512, "height": 768}
 
 

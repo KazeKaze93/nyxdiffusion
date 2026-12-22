@@ -92,7 +92,7 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
         if !regions.is_empty() {
             let parts = if truthy(request.get("regions")) { request["regions"]["prompts"].as_array().map_or(0, Vec::len) } else { 0 };
             notes.push(if parts > 0 {
-                format!("The regions of the frame ({parts} parts) are in the request.")
+                format!("The regions of the frame ({parts}) are in use.")
             } else {
                 "The recipe's regions could not be used here.".to_string()
             });
@@ -107,7 +107,7 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
         };
         dropped.sort();
         if !kept.is_empty() {
-            notes.push(format!("Sampling options in the request: {}.", kept.join(", ")));
+            notes.push(format!("Sampling options in use: {}.", kept.join(", ")));
         }
         if !dropped.is_empty() {
             let missing: Vec<&String> = dropped.iter().filter(|key| key.contains(':')).collect();
@@ -135,7 +135,7 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
             }
         }
     }
-    for (key, ident, label) in [("refs", "id", "Reference pictures"), ("controls", "ref", "Guides")] {
+    for (key, ident, label) in [("refs", "id", "Reference images"), ("controls", "ref", "ControlNet")] {
         let asked = given.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
         if asked.is_empty() {
             continue;
@@ -151,10 +151,10 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
             .map(|one| if truthy(one.get("card")) { py_str(&one["card"]) } else { "a picture".to_string() })
             .collect();
         if !got.is_empty() {
-            notes.push(format!("{label} in the request: {}.", got.len()));
+            notes.push(format!("{label} in use: {}.", got.len()));
         }
         if !gone.is_empty() {
-            notes.push(format!("{label} left out, their card or model is not here: {}.", gone.join(", ")));
+            notes.push(format!("{label} left out, their picture or model is not here: {}.", gone.join(", ")));
         }
     }
     notes
@@ -214,7 +214,7 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
         }
     }
     if !loose.is_empty() {
-        notes.push(format!("Texts from cards missing from your packs were added directly to the words: {}.", loose.join(", ")));
+        notes.push(format!("Texts of styles missing from your packs were added directly to the prompt: {}.", loose.join(", ")));
     }
     given.insert("prompt".into(), json!(prompt));
     given.insert("negative".into(), json!(negative));

@@ -9,30 +9,30 @@ import { choose, goTo, open, settled, sheets } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
-const form = (page: Page) => page.getByRole('dialog', { name: 'The request' })
-const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /settings of the next sheet/ })
+const form = (page: Page) => page.getByRole('dialog', { name: 'Prompt and settings' })
+const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
 const shift = (page: Page) => form(page).getByLabel('Shift (empty: the model’s)')
 const prediction = (page: Page) => form(page).getByRole('combobox', { name: 'Prediction' })
 
 async function compose(page: Page) {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
-  await panel(page).getByLabel('Your own words').fill('a lighthouse at dusk')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')
   await settingsButton(page).click()
 }
 
 /** The form again, from Compose: a sheet made goes to Pick. */
 async function again(page: Page) {
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await settingsButton(page).click()
 }
 
 async function sent(page: Page) {
   const asked = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   if (await form(page).count()) await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /^Make a sheet of / }).click()
+  await page.getByRole('button', { name: /^Generate / }).click()
   return ((await asked).postDataJSON() as { request: Record<string, unknown> }).request
 }
 

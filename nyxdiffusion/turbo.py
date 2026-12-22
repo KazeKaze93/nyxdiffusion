@@ -66,7 +66,7 @@ def why_not(request):
     if request.get("regions"):
         return "Not with regions."
     if request.get("_controls") or request.get("controls"):
-        return "Not with ControlNet guides."
+        return "Not with ControlNet."
     if request.get("_references") or request.get("references") or request.get("refs"):
         return "Not with references."
     if request.get("mix"):

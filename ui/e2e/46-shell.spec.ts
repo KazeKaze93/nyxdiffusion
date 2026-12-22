@@ -15,7 +15,7 @@ test.afterEach(async ({ page }) => {
 
 test('the rail: the path, the stations beside it, what is kept, Settings last; the bar names the station', async ({ page }) => {
   await open(page)
-  await expect(rail(page).locator('[data-group="path"] button')).toHaveText(['Compose', 'Fix'])
+  await expect(rail(page).locator('[data-group="path"] button')).toHaveText(['Generate', 'Fix'])
   await expect(rail(page).locator('[data-group="beside"] button')).toHaveText(['Compare', 'Letter', 'Video', 'Audio', '3D'])
   const kept = await rail(page).locator('[data-group="side"] button').allTextContents()
   expect(kept[0]).toBe('Library')
@@ -25,9 +25,9 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
   await expect(page.getByRole('button', { name: 'Language', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Theme', exact: true })).toHaveCount(0)
 
-  await goTo(page, 'Compose')
-  await expect(page.locator('header h1')).toHaveText('Compose')
-  await expect(page.locator('header')).toContainText('What to make: the request put together from cards')
+  await goTo(page, 'Generate')
+  await expect(page.locator('header h1')).toHaveText('Generate')
+  await expect(page.locator('header')).toContainText('Prompt, styles and settings; the results beside them')
   // A place of what is kept, pressed again, leads back to Pick.
   await goTo(page, 'Library')
   await rail(page).getByRole('button', { name: 'Library', exact: true }).click()
@@ -128,13 +128,13 @@ test('the tray: groups with their counts, one menu of what to make with these, g
 test('one of each control: no list or slider of the browser anywhere, one disabled look, one empty state', async ({ page }) => {
   await open(page)
   // Every station that shows: the page's own lists and sliders only.
-  for (const name of ['Compose', 'Compare', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
+  for (const name of ['Generate', 'Compare', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
     await goTo(page, name)
     await expect(page.locator('select, input[type="range"]'), name).toHaveCount(0)
   }
 
   // Disabled is the fill of `disabled`, with its text, whatever the kind of button, and says why on hover.
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const disabled = page.locator('button:disabled').filter({ visible: true })
   const count = await disabled.count()
   expect(count).toBeGreaterThan(0)
@@ -148,15 +148,15 @@ test('one of each control: no list or slider of the browser anywhere, one disabl
   await goTo(page, 'Library')
   const empty = page.getByRole('status').filter({ hasText: 'The library is empty' })
   await expect(empty.getByRole('heading', { name: 'The library is empty' })).toBeVisible()
-  await expect(empty).toContainText('The pictures you keep on Pick come here.')
-  await empty.getByRole('button', { name: 'Go to Pick' }).click()
+  await expect(empty).toContainText('The pictures you pick in the results come here.')
+  await empty.getByRole('button', { name: 'Go to Results' }).click()
   await onResults(page)
 })
 
 test('Compose: a card without a picture is a neutral tile with its words; chosen, a blue edge and its number', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
-  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await goTo(page, 'Generate')
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All packs \d+$/ }).click()
   // Categories are not in capitals, with a round dot.
   const heading = page.locator('main h3').filter({ hasText: /^Creature/ })
   await expect(heading).toBeVisible()
@@ -265,7 +265,7 @@ test('the large view: one bar floating under the picture, its state the first bu
 
 test('Compose: a card without a picture offers to make it; one pack shown offers to make all of its pictures', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const tile = page.locator('[data-cell]').filter({ hasText: 'no picture yet' }).first()
   await expect(tile).toBeVisible()
   const title = (await tile.locator('button[aria-pressed]').first().getAttribute('aria-label'))!
@@ -301,7 +301,7 @@ test('Compose: a card without a picture offers to make it; one pack shown offers
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.locator('[data-waiting]')).toHaveCount(0)
   // A search shows its own button in its place.
-  await page.getByPlaceholder('Find a card by its name, its description or its tags').fill('a')
+  await page.getByPlaceholder('Find a style by its name, its description or its tags').fill('a')
   await expect(packWide).toHaveCount(0)
 })
 
@@ -319,7 +319,7 @@ test('Recipes: a recipe shows up to four pictures made from it, picked first; a 
   // Used, the form carries the recipe, and the sheet made from it says so.
   await card.getByRole('button', { name: 'Use', exact: true }).click()
   const sent = page.waitForRequest((asked) => asked.url().endsWith('/nyxdiffusion/sheet') && asked.method() === 'POST')
-  await page.getByRole('button', { name: /^Make a sheet of / }).click()
+  await page.getByRole('button', { name: /^Generate / }).click()
   expect((await sent).postDataJSON().request.recipe).toBe(recipe.id)
   await settled(request)
   // A second sheet from it, by the server: six pictures, four shown.
@@ -436,9 +436,9 @@ test('a finished picture opened in Fix or Letter has its own size in the top bar
   await page.locator('header').getByRole('button', { name: 'Close', exact: true }).click()
 
   // Finished, larger: the bar says the finished size in every tool.
-  await page.getByRole('button', { name: /^Finish \d+$/ }).click()
-  await expect(tray.getByRole('group', { name: 'finished' }).getByRole('button', { name: /^Seed 515151,/ })).toHaveCount(1, { timeout: 30_000 })
-  const finished = await page.evaluate("(async () => { const image = new Image(); image.src = document.querySelector('footer [aria-label=finished] img').src.replace('/thumb', '/full'); await image.decode(); return image.naturalWidth + ' × ' + image.naturalHeight })()")
+  await page.getByRole('button', { name: /^Hires fix \d+$/ }).click()
+  await expect(tray.getByRole('group', { name: 'hires fix' }).getByRole('button', { name: /^Seed 515151,/ })).toHaveCount(1, { timeout: 30_000 })
+  const finished = await page.evaluate("(async () => { const image = new Image(); image.src = document.querySelector('footer [aria-label=\"hires fix\"] img').src.replace('/thumb', '/full'); await image.decode(); return image.naturalWidth + ' × ' + image.naturalHeight })()")
   expect(finished).not.toBe('512 × 512')
   for (const station of ['Fix', 'Letter']) {
     await thumb().hover()

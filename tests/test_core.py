@@ -744,7 +744,7 @@ class FixTest(Temp):
 
     def test_regions_that_cannot_be_used_refuse_the_sheet_with_their_reason(self):
         works = Works(FakeHost(), self.folder)
-        for regions, said in (({"layout": "grid", "prompts": ["a", "b", "c"]}, "A grid has four parts."),
+        for regions, said in (({"layout": "grid", "prompts": ["a", "b", "c"]}, "A grid has four regions."),
                               ({"layout": "paint", "prompts": ["a", "b"], "map": "????"},
                                "The painted parts could not be read: paint them again.")):
             request = {"prompt": "2girls", "count": 1, "seed": 1, "width": 256, "height": 256, "regions": regions}
@@ -1344,7 +1344,7 @@ class AxesTest(Temp):
         picks = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "CLOTHES_Coat"}]
         pictures = self.matrix(works, request={"cards": picks}, x={"kind": "without"})
         matrix = pictures[0]["params"]["matrix"]
-        self.assertEqual((matrix["xname"], matrix["xs"]), ("Cards left out", ["All cards", "Without Park", "Without Coat"]))
+        self.assertEqual((matrix["xname"], matrix["xs"]), ("Styles left out", ["All styles", "Without Park", "Without Coat"]))
         self.assertEqual(matrix["xcards"], [None, picks[0], picks[1]])
         self.assertEqual([p["params"]["cards"] for p in pictures], [picks, picks[1:], picks[:1]])
         self.assertEqual([p["params"]["prompt"] for p in pictures],
@@ -1570,8 +1570,8 @@ class RecipesTest(Temp):
         self.assertIn("hypertile", request["sampling"])
         self.assertEqual((request["mix"]["model"], request["switch"]["model"]), ("fake-b", "fake-b"))
         self.assertEqual((request["controls"][0]["weight"], request["refs"][0]["weight"]), (0.7, 0.8))
-        self.assertTrue(any("regions of the frame (2 parts)" in note for note in use["notes"]), use["notes"])
-        self.assertTrue(any("Guides in the request: 1" in note for note in use["notes"]), use["notes"])
+        self.assertTrue(any("regions of the frame (2)" in note for note in use["notes"]), use["notes"])
+        self.assertTrue(any("ControlNet in use: 1" in note for note in use["notes"]), use["notes"])
         # Another install, which has the same checkpoints but not the card: the guide and the
         # reference are left out, by the card's name; the rest is used.
         name, data = works.recipe_file(answer["recipe"]["id"])
@@ -1580,8 +1580,8 @@ class RecipesTest(Temp):
         use = there.answer_recipe_use({"id": imported["id"]})[1]
         self.assertEqual((use["request"].get("controls", []), use["request"].get("refs", [])), ([], []))
         self.assertEqual(use["request"]["regions"]["prompts"], regions["prompts"])
-        self.assertTrue(any(note.startswith("Guides left out") and "dancer" in note for note in use["notes"]), use["notes"])
-        self.assertTrue(any(note.startswith("Reference pictures left out") for note in use["notes"]), use["notes"])
+        self.assertTrue(any(note.startswith("ControlNet left out") and "dancer" in note for note in use["notes"]), use["notes"])
+        self.assertTrue(any(note.startswith("Reference images left out") for note in use["notes"]), use["notes"])
         # A recipe from a picture keeps them too: what the picture was made with.
         picture = works.library.add(Image.new("RGB", (64, 64)), works.clean(dict({"prompt": "two girls", "seed": 3}, **extras)), "sheet-x")
         recipe = works.answer_recipe_from({"id": picture["id"]})[1]["recipe"]
@@ -1633,7 +1633,7 @@ class RecipesTest(Temp):
         use = works.answer_recipe_use({"id": recipe["id"]})[1]
         self.assertEqual(use["request"]["regions"]["cards"], [[{"source": "one.csv", "name": "CLOTHES_Coat"}], []])
         self.assertEqual(use["request"]["regions"]["prompts"], ["red hair", "blue hair"])
-        # A sheet with axes puts the parts' cards in as well.
+        # X/Y plot puts the parts' cards in as well.
         status, answer = works.answer_matrix({"request": {"prompt": "2girls", "seed": 3, "regions": regions},
                                               "x": {"kind": "cfg", "values": "3\n7"}})
         self.assertEqual(status, 200, answer)

@@ -1,4 +1,4 @@
-//! Reference pictures found on Openverse (ROADMAP 3a): openly licensed pictures searched by
+//! Reference images found on Openverse (ROADMAP 3a): openly licensed pictures searched by
 //! words, and one the user picks kept as a reference card with its attribution in the card.
 //! GET /openverse/search, POST /openverse/take.
 //!
@@ -141,11 +141,11 @@ async fn take(data: &Path, body: &Map<String, Value>) -> Done<Value> {
         let Some(opened) = pictures::open(&bytes) else { return Err(Trouble::Bad("That file is not a picture.".into())) };
         let mut more = Map::new();
         more.insert("source".into(), Value::Object(source));
-        let card = references::add_with(&data_folder, &opened.rgb, &title, more).map_err(|_| Trouble::Remote("The reference card could not be saved.".into()))?;
+        let card = references::add_with(&data_folder, &opened.rgb, &title, more).map_err(|_| Trouble::Remote("The reference image could not be saved.".into()))?;
         Ok(json!({"card": card, "cards": references::listed(&data_folder)}))
     })
     .await
-    .map_err(|_| Trouble::Remote("The reference card could not be saved.".into()))?
+    .map_err(|_| Trouble::Remote("The reference image could not be saved.".into()))?
 }
 
 #[cfg(test)]

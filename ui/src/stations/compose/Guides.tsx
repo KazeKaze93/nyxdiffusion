@@ -14,7 +14,7 @@ import { t } from '@/lib/i18n'
 
 /** The kinds' names and lines on the page, by the server's type. */
 export const KINDS: Record<string, { name: string; line: string }> = {
-  pose: { name: t('Pose'), line: t('the body’s pose as a skeleton; clothes, face and style come from the words') },
+  pose: { name: t('Pose'), line: t('the body’s pose as a skeleton; clothes, face and style come from the prompt') },
   lines: { name: t('Lines'), line: t('the drawn lines of the picture') },
   edges: { name: t('Edges'), line: t('the hard edges found in the picture; the thresholds set how many') },
   softedge: { name: t('Soft edges'), line: t('the outlines without fine detail') },
@@ -30,9 +30,9 @@ export const KINDS: Record<string, { name: string; line: string }> = {
 const kindName = (type: string) => KINDS[type]?.name ?? type
 
 const MODES: Record<GuideMode, { label: string; line: string }> = {
-  balanced: { label: t('Balanced'), line: t('The words and the picture have equal weight.') },
-  prompt: { label: t('Words'), line: t('The words lead; the picture only guides.') },
-  picture: { label: t('Picture'), line: t('The picture takes priority over the words. On SDXL it needs a weight of about 1.5 to 2; at 1 it has less effect than Balanced.') },
+  balanced: { label: t('Balanced'), line: t('The prompt and the picture have equal weight.') },
+  prompt: { label: t('Prompt'), line: t('The prompt leads; the picture only guides.') },
+  picture: { label: t('Picture'), line: t('The picture takes priority over the prompt. On SDXL it needs a weight of about 1.5 to 2; at 1 it has less effect than Balanced.') },
 }
 
 const NONE = 'none'
@@ -93,7 +93,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span>
-          {t('Guides')}{' '}
+          {t('ControlNet')}{' '}
           <span className="tabular-nums text-foreground">
             {guides.length} {' '}{t('of')}{' '}{most}
           </span>
@@ -101,16 +101,16 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
         {offered && (
           <button type="button" className={cn(QUIET, 'ml-auto text-foreground')} disabled={guides.length >= most || goingOn} onClick={onAdd}>
             <Plus className="size-3.5" aria-hidden />
-            {t('Add a guide')}</button>
+            {t('Add a ControlNet')}</button>
         )}
       </div>
       {offered && goingOn && <p className="text-xs leading-snug text-muted-foreground">{GOING_ON}</p>}
       {family ? (
         <p className="text-xs leading-snug text-muted-foreground">
-          {FAMILY_NAMES[family] ?? family} {' '}{t('models take no guides')}{guides.length ? t(': the next sheet is made without these.') : '.'}
+          {FAMILY_NAMES[family] ?? family} {' '}{t('models take no ControlNet')}{guides.length ? t(': the next generation goes without these.') : '.'}
         </p>
       ) : (
-        !offered && <p className="text-xs leading-snug text-muted-foreground">{t('This engine has no ControlNet models, so there are no guides.')}</p>
+        !offered && <p className="text-xs leading-snug text-muted-foreground">{t('This engine has no ControlNet models.')}</p>
       )}
       {guides.map((guide, index) => {
         const card = cards.find((entry) => entry.id === guide.ref)
@@ -126,7 +126,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
             <button
               type="button"
               onClick={() => onOpen(index)}
-              aria-label={t('Open guide {0}: {1}', index + 1, kindName(guide.type))}
+              aria-label={t('Open ControlNet {0}: {1}', index + 1, kindName(guide.type))}
               className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <img src={api.referenceUrl(guide.ref, 'thumb')} alt="" className="h-[46px] w-9 shrink-0 rounded object-cover" title={card?.name} />
@@ -137,8 +137,8 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
             </button>
             <button
               type="button"
-              aria-label={t('Remove guide {0}', index + 1)}
-              title={t('Remove this guide')}
+              aria-label={t('Remove ControlNet {0}', index + 1)}
+              title={t('Remove this ControlNet')}
               onClick={() => removeGuide(index)}
               className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
             >
@@ -146,7 +146,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
             </button>
             <button
               type="button"
-              aria-label={open === index ? t('Close guide {0}', index + 1) : t('Open guide {0}', index + 1)}
+              aria-label={open === index ? t('Close ControlNet {0}', index + 1) : t('Open ControlNet {0}', index + 1)}
               aria-expanded={open === index}
               onClick={() => (open === index ? onClose() : onOpen(index))}
               className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -315,7 +315,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   const asking = preview.state === 'asking'
   const seen =
     guide.preprocessor === NONE
-      ? picture(t('The card as it is'), api.referenceUrl(guide.ref, 'full'), false)
+      ? picture(t('The picture as it is'), api.referenceUrl(guide.ref, 'full'), false)
       : picture(
           t('What the model sees'),
           preview.state === 'failed' ? '' : preview.url,
@@ -326,7 +326,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             </span>
           ) : preview.state === 'failed' ? (
             <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-muted-foreground">
-              {t('The card could not be read. Another reader or other settings may work.')}</span>
+              {t('The picture could not be read. Another preprocessor or other settings may work.')}</span>
           ) : null,
         )
 
@@ -335,22 +335,22 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
       <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={QUIET}>
           <ArrowLeft className="size-3.5" aria-hidden />
-          {t('Back to the cards')}</button>
+          {t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">
-          {t('Guide')}{' '}{index + 1} {' '}{t('of')}{' '}{guides.length}
+          {t('ControlNet')}{' '}{index + 1} {' '}{t('of')}{' '}{guides.length}
         </span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {t('follows the card “')}{card?.name || 'picture'}{t('” · everything here applies at once')}</span>
+          {t('follows the picture “')}{card?.name || 'picture'}{t('” · everything here applies at once')}</span>
       </div>
       <div className="flex min-h-0 flex-1 gap-4 p-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           <div ref={area} className="flex min-h-0 flex-1 items-start gap-4">
-            {picture(t('The card'), api.referenceUrl(guide.ref, 'full'), false)}
+            {picture(t('The picture'), api.referenceUrl(guide.ref, 'full'), false)}
             {seen}
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <button type="button" className={QUIET} onClick={() => onPick('card')}>
-              {t('Another card')}</button>
+              {t('Another picture')}</button>
             <span className="text-xs text-muted-foreground">{t('The right picture follows every setting at once; a slider updates it when you let go.')}</span>
           </div>
           <div className="flex shrink-0 gap-3 rounded-lg border border-dashed border-input p-3">
@@ -362,10 +362,10 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="text-[13px] font-bold">{t('Only where a mask is white')}</span>
               <span className="text-xs leading-snug text-muted-foreground">
-                {t('No mask: the guide acts on the whole picture. Choose a black-and-white card to limit it to the white part.')}</span>
+                {t('No mask: the ControlNet acts on the whole picture. Choose a black-and-white picture to limit it to the white part.')}</span>
               <div className="mt-1 flex gap-2">
                 <button type="button" className={QUIET} onClick={() => onPick('mask')}>
-                  {mask ? t('Another mask') : t('Choose a mask card')}
+                  {mask ? t('Another mask') : t('Choose a mask')}
                 </button>
                 {mask && (
                   <button type="button" className={QUIET} onClick={() => setGuide(index, { mask: undefined })}>
@@ -388,7 +388,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             {t('Read as')}<Select
               value={guide.preprocessor}
               options={[...(kind?.preprocessors ?? []), NONE]}
-              renderOption={(name) => (name === NONE ? t('none · the card is the guide as it is') : name)}
+              renderOption={(name) => (name === NONE ? t('none · the picture is used as it is') : name)}
               onValueChange={(preprocessor) => setGuide(index, { preprocessor, settings: undefined })}
             />
             <span className="leading-snug">{t('The engine may download this reader\'s model the first time it is used.')}</span>

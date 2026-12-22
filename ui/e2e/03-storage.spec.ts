@@ -6,7 +6,7 @@ import { goTo, makeSheet, notice, open, results, sheets } from './helpers'
 // the library past what is kept.
 test.describe.configure({ mode: 'serial' })
 
-test('the oldest of the kept sheets says what the next sheet deletes', async ({ page, request }) => {
+test('the oldest of the kept sheets says what the next generation deletes', async ({ page, request }) => {
   const { keep } = await (await request.get('/nyxdiffusion/library')).json()
   let made = (await sheets(request)).length
   // One sheet short of what is kept: no warning anywhere.
@@ -16,7 +16,7 @@ test('the oldest of the kept sheets says what the next sheet deletes', async ({ 
   const headers = page.locator('main section > header')
   await expect(headers).toHaveCount(keep - 1)
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(0)
-  await expect(page.getByText(`Pick keeps the ${keep} newest sheets.`)).toBeVisible()
+  await expect(page.getByText(`Results keep the ${keep} newest batches.`)).toBeVisible()
 
   // The last one kept: the oldest says how many of its drafts go, as the server counts them.
   await makeSheet(request, `sheet ${++made}`)
@@ -24,11 +24,11 @@ test('the oldest of the kept sheets says what the next sheet deletes', async ({ 
   await expect(headers).toHaveCount(keep)
   const oldest = headers.last()
   const expected = (await sheets(request)).at(-1)!.deletable
-  await expect(oldest).toContainText(expected ? `the next sheet deletes ${expected} draft` : 'nothing here will be deleted')
+  await expect(oldest).toContainText(expected ? `the next generation deletes ${expected} draft` : 'nothing here will be deleted')
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(1)
 })
 
-test('picking on the oldest sheet lowers the count, and the next sheet deletes exactly that many', async ({ page, request }) => {
+test('picking on the oldest sheet lowers the count, and the next generation deletes exactly that many', async ({ page, request }) => {
   await open(page)
   await results(page)
   const oldestSection = page.locator('main section').last()
@@ -36,7 +36,7 @@ test('picking on the oldest sheet lowers the count, and the next sheet deletes e
   await oldestSection.scrollIntoViewIfNeeded()
   await oldestSection.getByRole('button', { name: /: press to pick$/ }).first().click()
   await expect(oldestSection.locator('header')).toContainText(
-    before.deletable - 1 ? `the next sheet deletes ${before.deletable - 1} draft` : 'nothing here will be deleted',
+    before.deletable - 1 ? `the next generation deletes ${before.deletable - 1} draft` : 'nothing here will be deleted',
   )
 
   const marked = (await sheets(request)).at(-1)!
@@ -59,7 +59,7 @@ test('a click on a picture deleted a moment ago is a calm notice, not an error',
   // A new sheet arrives while this page still shows the oldest one.
   await makeSheet(request, 'behind the page')
   await tile.click()
-  await expect(notice(page)).toContainText('That sheet was just cleared, so nothing was picked.')
+  await expect(notice(page)).toContainText('That batch was just deleted, so nothing was picked.')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 

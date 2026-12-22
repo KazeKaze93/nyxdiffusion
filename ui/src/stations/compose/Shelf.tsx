@@ -106,9 +106,9 @@ function useInRequest(): (entry: ModelEntry) => string {
   const prompt = useStore((state) => state.request?.prompt ?? '')
   const model = useStore(modelOf)
   return (entry) => {
-    if (entry.kind === 'loras') return chips?.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? t('in the request') : ''
+    if (entry.kind === 'loras') return chips?.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? t('in use') : ''
     if (entry.kind === 'checkpoints') return model && entryOfCheckpoint(model, [entry]) ? t('in use') : ''
-    return prompt.includes(embeddingWord(entry)) ? t('in the words') : ''
+    return prompt.includes(embeddingWord(entry)) ? t('in the prompt') : ''
   }
 }
 
@@ -243,7 +243,7 @@ function Detail({
         <>
           {words.length ? (
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">{t('Trigger words: selected ones are added to your words')}</span>
+              <span className="text-xs text-muted-foreground">{t('Trigger words: selected ones are added to the prompt')}</span>
               <TriggerChips
                 words={words}
                 ticked={ticked}
@@ -312,22 +312,22 @@ function Detail({
           tag ? (
             <>
               <Check className="size-4" aria-hidden />
-              {t('In the request · remove')}</>
+              {t('In use · remove')}</>
           ) : (
             <>
               <Plus className="size-4" aria-hidden />
-              {t('Put in the request')}</>
+              {t('Use it')}</>
           )
         ) : entry.kind === 'checkpoints' ? (
           tag ? (
             t('In use')
           ) : (
-            t('Use for the next sheet')
+            t('Use for generation')
           )
         ) : (
           <>
             <Plus className="size-4" aria-hidden />
-            {t('Put into the words')}</>
+            {t('Add to the prompt')}</>
         )}
       </button>
     </div>

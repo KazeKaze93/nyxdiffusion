@@ -38,17 +38,17 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
   const words = read.format === 'nyxdiffusion' ? (read.own_words ?? read.words) : read.words
   if (words !== null || read.format === 'comfyui') {
     const taken = take.prompt
-    line('words', t('Words'), 'words', words, nowWords, taken !== undefined ? { prompt: taken } : null, taken !== undefined && !same(taken, nowWords))
+    line('words', t('Prompt'), 'words', words, nowWords, taken !== undefined ? { prompt: taken } : null, taken !== undefined && !same(taken, nowWords))
   }
   const negative = read.format === 'nyxdiffusion' ? (read.own_negative ?? read.negative) : read.negative
   if (negative !== null || read.format === 'comfyui') {
     const taken = take.negative
-    line('negative', t('Negative'), 'negative', negative, request.negative, taken !== undefined ? { negative: taken } : null, taken !== undefined && !same(taken, request.negative))
+    line('negative', t('Negative prompt'), 'negative', negative, request.negative, taken !== undefined ? { negative: taken } : null, taken !== undefined && !same(taken, request.negative))
   }
   if (read.format === 'nyxdiffusion') {
     const chosen = take.cards ?? []
     const differs = chosen.map(cardKey).join('\t') !== request.cards.map(cardKey).join('\t')
-    line('cards', t('Cards'), 'cards', read.cards.map((card) => card.title).join(', ') || null, request.cards.map((card) => card.name).join(', '), { cards: chosen }, differs)
+    line('cards', t('Styles'), 'cards', read.cards.map((card) => card.title).join(', ') || null, request.cards.map((card) => card.name).join(', '), { cards: chosen }, differs)
   }
   const s = read.settings
   if (s.width && s.height) {

@@ -15,7 +15,7 @@ The models: --models-dir names a folder laid out as ComfyUI's models/ (checkpoin
 the rest), --models-root one laid out as Stability Matrix lays out its models; either or both,
 and the folders an extra_model_paths.yaml in the engine folder lists.
 The models of the preprocessors are kept in the engine folder (preprocessors), those of the text
-tool too (textfix). Packs of cards put in by hand are in --styles, a copy of the ComfyUI Style
+tool too (textfix). Style packs put in by hand are in --styles, a copy of the ComfyUI Style
 Grid's packs and thumbnails in --style-grid. Anything after -- goes to the core's own arguments
 (--lowvram and the like).
 

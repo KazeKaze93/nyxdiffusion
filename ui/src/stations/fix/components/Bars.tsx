@@ -64,7 +64,7 @@ export function TopBar() {
     { value: 'draft', label: <><Brush /> {' '}{t('Draft')}</>, hint: t('What the model gets: the picture with the tools applied') },
     { value: 'levels', label: <><Layers /> {' '}{t('Strength')}</>, hint: t('How strongly each place may be repainted (white: most)') },
   ]
-  if (draft?.guide) views.push({ value: 'guide', label: <><Waypoints /> {' '}{t('Guide')}</>, hint: t('What the ControlNet follows') })
+  if (draft?.guide) views.push({ value: 'guide', label: <><Waypoints /> {' '}{t('ControlNet')}</>, hint: t('What the ControlNet follows') })
   if (seed !== null) views.push({ value: 'variant', label: t('Variant {0}', seed), hint: t('The variant chosen below') })
 
   return (
