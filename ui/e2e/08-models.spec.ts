@@ -31,7 +31,7 @@ async function compose(page: Page) {
 
 async function shelfOf(page: Page, kind: 'Checkpoints' | 'LoRAs' | 'Embeddings') {
   await packs(page).getByRole('button', { name: new RegExp(`^${kind}`) }).click()
-  await expect(page.getByRole('searchbox').or(page.getByPlaceholder('Search names, trigger words, tags'))).toBeVisible()
+  await expect(page.getByRole('searchbox').or(page.getByPlaceholder('Search models and tags'))).toBeVisible()
 }
 
 test('the shelf: three entries, folders, search by trigger words, favourites', async ({ page }) => {
@@ -48,10 +48,10 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await expect(shelf(page)).toContainText('For other bases (1)')
   await expect(tile(page, 'old_ink')).toHaveCount(0)
 
-  await page.getByPlaceholder('Search names, trigger words, tags').fill('silver armor')
+  await page.getByPlaceholder('Search models and tags').fill('silver armor')
   await expect(tile(page, 'knight_girl')).toBeVisible()
   await expect(tile(page, 'detail_slider')).toHaveCount(0)
-  await page.getByPlaceholder('Search names, trigger words, tags').fill('')
+  await page.getByPlaceholder('Search models and tags').fill('')
 
   await page.getByRole('button', { name: 'Star pony_look' }).click()
   await page.getByRole('button', { name: 'Favourites', exact: true }).click()

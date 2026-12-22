@@ -32,7 +32,8 @@ class ModelNotesTest(unittest.TestCase):
                                                                           "sampler": " Euler a ", "unknown": 1}})
         self.assertEqual(made, {"favourite": True, "weight": 2.0, "triggers": ["hero", "red scarf"], "note": "kept",
                                 "defaults": {"steps": 150, "cfg": 4.57, "width": 1000, "sampler": "Euler a"}})
-        gone = model_notes.clean_change({"favourite": False, "weight": "x", "triggers": [], "note": "", "defaults": {}})
+        gone = model_notes.clean_change({"favourite": False, "weight": "x", "triggers": None, "note": "", "defaults": {}})
+        self.assertEqual(model_notes.clean_change({"triggers": []}), {"triggers": []})
         self.assertEqual(gone, {"favourite": None, "weight": None, "triggers": None, "note": None, "defaults": None})
         self.assertEqual(model_notes.clean_change({"weight": -0.555})["weight"], -0.56)
         self.assertEqual(model_notes.clean_change("nothing"), {})

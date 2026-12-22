@@ -60,7 +60,7 @@ const numbered = (text) => {
 }
 if (fs.existsSync(rust)) {
   for (const name of fs.readdirSync(rust).filter((one) => one.endsWith('.rs'))) {
-    const source = fs.readFileSync(path.join(rust, name), 'utf8').replace(/#\[cfg\(test\)\][\s\S]*$/, '')
+    const source = fs.readFileSync(path.join(rust, name), 'utf8').replace(/^#\[cfg\(test\)\]\s*mod [\s\S]*$/m, '')
     for (const found of source.matchAll(/tr\("((?:[^"\\]|\\.)*)"\)/g)) if (!texts.has(found[1])) texts.set(found[1], 'app')
     for (const found of source.matchAll(/"([A-Z][a-z’']* [^"\\]{8,}[.?])"/g)) {
       const text = numbered(found[1])
@@ -76,7 +76,7 @@ if (fs.existsSync(serverRust)) {
   for (const name of fs.readdirSync(serverRust).filter((one) => one.endsWith('.rs'))) {
     const source = fs
       .readFileSync(path.join(serverRust, name), 'utf8')
-      .replace(/#\[cfg\(test\)\][\s\S]*$/, '')
+      .replace(/^#\[cfg\(test\)\]\s*mod [\s\S]*$/m, '')
       .split('\n')
       .filter((line) => !line.includes('// told to a model'))
       .join('\n')

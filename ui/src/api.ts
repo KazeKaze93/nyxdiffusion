@@ -616,6 +616,9 @@ export const api = {
     return get<{ kind: ModelKind; models: ModelEntry[] }>(`/models?${params}`)
   },
   modelPictureUrl: (kind: ModelKind, file: string) => `${BASE}/models/${kind}/picture?file=${encodeURIComponent(file)}`,
+  /** Keep a picture as the preview of a model that has none. */
+  setModelPreview: (kind: ModelKind, file: string, picture: Blob) =>
+    fetch(`${BASE}/models/${kind}/preview?file=${encodeURIComponent(file)}`, { method: 'POST', body: picture }).then((response) => unwrap<{ picture: true }>(response)),
   /** Change NyxDiffusion's own note on a model; null takes a field away. */
   modelNote: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) =>
     post<{ kind: ModelKind; file: string; mine: ModelNote }>('/models/note', { kind, file, ...changes }),
