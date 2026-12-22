@@ -223,3 +223,26 @@ test('interface size: only in the app’s window, kept, by keys too', async ({ p
   await page.reload()
   await expect.poll(asked).toEqual([100])
 })
+
+for (const language of ['en', 'ru', 'zh-CN']) {
+  test(`placeholders of the narrow search fields fit: ${language}`, async ({ page }) => {
+    await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.language', '${language}')`)
+    for (const at of ['civitai', 'library']) {
+      await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: '${at}' }))`)
+      await page.goto('/nyxdiffusion/ui')
+      await expect(page.locator('input[placeholder]').first()).toBeVisible()
+      // A search field also keeps room for its clear button, a little wider than its text is high.
+      const cut = await page.evaluate(`(() => {
+        const pen = document.createElement('canvas').getContext('2d')
+        return [...document.querySelectorAll('input[placeholder]')].filter((field) => {
+          if (!field.offsetParent) return false
+          const style = getComputedStyle(field)
+          pen.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily
+          const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - (field.type === 'search' ? parseFloat(style.fontSize) + 2 : 0)
+          return pen.measureText(field.placeholder).width > room + 0.5
+        }).map((field) => field.placeholder)
+      })()`)
+      expect(cut, at).toEqual([])
+    }
+  })
+}

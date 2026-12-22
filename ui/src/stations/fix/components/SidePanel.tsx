@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import { Square } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { KitInstall } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -376,8 +377,7 @@ function GuideSection() {
   if (!models.length) {
     return (
       <Section title={t('ControlNet')} defaultOpen={false}>
-        <p className="text-xs text-muted-foreground">
-          {t('Not available: there are no ControlNet models. Put an SDXL ControlNet model in the controlnet folder of the models: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.')}</p>
+        <KitInstall id="control" />
       </Section>
     )
   }

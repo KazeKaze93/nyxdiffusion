@@ -1,0 +1,260 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+
+import { goTo, open, settled, sheets } from './helpers'
+
+// Remark 21e: a model a tool lacks is installed by one button, in the tool itself, and the tool
+// opens by itself. The server's side (which files, where, the checks) is tests/test_kits_rust.py;
+// here it is played, so nothing is fetched.
+
+const MB = 1024 * 1024
+type File = { name: string; size: number; here: boolean; folder: string; path: string; page: string }
+const file = (name: string, size: number, folder: string): File => ({ name, size, here: false, folder, path: '', page: `https://huggingface.co/a/b/blob/0/${name}` })
+const kitOf = (id: string, name: string, files: File[]) => ({ id, name, license: 'Apache-2.0', files })
+
+/** The server's side: the sets, the line of downloads, and what was asked of them. */
+class Kits {
+  sets = [
+    kitOf('colour', 'DDColor', [file('ddcolor.pth', 100 * MB, 'D:\\models\\colorization')]),
+    kitOf('face', 'LivePortrait', [file('one.safetensors', 60 * MB, 'D:\\models\\liveportrait'), file('face.pt', 40 * MB, 'D:\\models\\bbox')]),
+    kitOf('edit', 'FLUX.2 klein 4B', [file('klein.safetensors', 900 * MB, 'D:\\models\\diffusion_models')]),
+    kitOf('masks', 'SAM 2.1 small', [file('sam.safetensors', 50 * MB, 'D:\\models\\sams')]),
+  ]
+  jobs: Record<string, unknown>[] = []
+  asked: string[] = []
+  refusal = ''
+
+  shown() {
+    return this.sets.map((kit) => {
+      const missing = kit.files.filter((one) => !one.here).reduce((sum, one) => sum + one.size, 0)
+      return { ...kit, size: kit.files.reduce((sum, one) => sum + one.size, 0), missing, ready: missing === 0 }
+    })
+  }
+
+  set(id: string) {
+    return this.sets.find((kit) => kit.id === id)!
+  }
+
+  job(name: string, more: Record<string, unknown>) {
+    Object.assign(this.jobs.filter((one) => one.file === name).at(-1)!, more)
+  }
+
+  arrive(id: string) {
+    for (const one of this.set(id).files) {
+      one.here = true
+      for (const job of this.jobs) if (job.file === one.name) Object.assign(job, { state: 'done', done: one.size })
+    }
+  }
+
+  async play(page: Page) {
+    const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body })
+    await page.route('**/nyxdiffusion/kits', (route) => json(route, { kits: this.shown() }))
+    await page.route('**/nyxdiffusion/civitai/downloads', (route) => json(route, { jobs: this.jobs }))
+    await page.route('**/nyxdiffusion/civitai/downloads/cancel', (route) => {
+      const { id } = route.request().postDataJSON() as { id: string }
+      this.asked.push(`cancel ${id}`)
+      Object.assign(this.jobs.find((one) => one.id === id)!, { state: 'cancelled' })
+      return json(route, { jobs: this.jobs })
+    })
+    await page.route('**/nyxdiffusion/kits/folder', (route) => {
+      this.asked.push(`folder ${(route.request().postDataJSON() as { id: string }).id}`)
+      return json(route, {})
+    })
+    await page.route('**/nyxdiffusion/kits/install', (route) => {
+      const { id } = route.request().postDataJSON() as { id: string }
+      this.asked.push(`install ${id}`)
+      if (this.refusal) return json(route, { error: this.refusal }, 400)
+      const kit = this.set(id)
+      const made = kit.files.filter((one) => !one.here).map((one, index) => ({
+        id: `${id}-${this.jobs.length + index}`, state: 'waiting', error: '', version: null, model: 'a/b', name: kit.name, file: one.name, kind: 'kit', kit: id,
+        folder: one.folder, size: one.size, done: 0, path: '', source: 'huggingface', remote: one.name,
+      }))
+      this.jobs.push(...made)
+      return json(route, { jobs: made })
+    })
+    // What the tools can do follows from what is here.
+    await page.route('**/nyxdiffusion/options', async (route) => {
+      const answer = await route.fetch()
+      const options = (await answer.json()) as { instruct: Record<string, unknown> }
+      const ready = (id: string) => this.set(id).files.every((one) => one.here)
+      await route.fulfill({
+        response: answer,
+        json: { ...options, colour_models: ready('colour') ? ['ddcolor_fake.pth'] : [], instruct: { ...options.instruct, ...(ready('edit') ? {} : { models: [] }) } },
+      })
+    })
+    await page.route('**/nyxdiffusion/portrait', (route) =>
+      route.request().method() === 'GET' ? json(route, { missing: this.set('face').files.every((one) => one.here) ? '' : 'No LivePortrait files.' }) : route.fallback())
+  }
+}
+
+let picture = ''
+test.beforeAll(async ({ request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const made = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'an old street', count: 1, width: 512, height: 512, seed: 64, cards: [], refs: [] } } })
+  expect(made.ok()).toBe(true)
+  await settled(request)
+  picture = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
+})
+
+const tools = (page: Page) => page.getByRole('group', { name: 'Tool of the Fix station' })
+const aside = (page: Page) => page.locator('aside').last()
+const fix = async (page: Page, tool: string) => {
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture}' }))`)
+  await open(page)
+  await tools(page).getByRole('button', { name: tool }).click()
+}
+
+test('Colour without its model: the picture stays, one button installs it, the tool opens by itself', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  await fix(page, 'Colour')
+  await expect(page.getByRole('img', { name: 'The picture as it was' })).toBeVisible()
+  const kit = aside(page).locator('[data-kit="colour"]')
+  await expect(kit).toContainText('Colour a black-and-white photo')
+  await expect(kit).toContainText('DDColor · 1 file · 100 MB · licence Apache-2.0')
+
+  await kit.getByRole('button', { name: 'Download and install · 100 MB' }).click()
+  await expect(kit).toContainText('Waiting for other downloads')
+  kits.job('ddcolor.pth', { state: 'running', done: 25 * MB })
+  await expect(kit.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
+  await expect(kit).toContainText('25 MB of 100 MB')
+  await expect(kit.getByRole('button', { name: /^Download/ })).toHaveCount(0)
+
+  kits.arrive('colour')
+  await expect(kit).toHaveCount(0)
+  await expect(page.getByRole('img', { name: 'The picture coloured' })).toBeVisible()
+  expect(kits.asked).toEqual(['install colour'])
+})
+
+test('stopped, refused, failed and tried again', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  await fix(page, 'Face')
+  const kit = aside(page).locator('[data-kit="face"]')
+  const install = kit.getByRole('button', { name: /^Download and install/ })
+  await install.click()
+  kits.job('one.safetensors', { state: 'running', done: 10 * MB })
+  await expect(kit.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '10')
+  // Cancel stops every file of the set.
+  await kit.getByRole('button', { name: 'Cancel' }).click()
+  await expect(install).toBeVisible()
+  expect(kits.asked).toEqual(['install face', 'cancel face-0', 'cancel face-1'])
+  await expect(kit.getByRole('alert')).toHaveCount(0)
+
+  kits.refusal = 'D:\\models\\bbox\\face.pt is there, but it is another file or not whole: move it away first.'
+  await install.click()
+  await expect(kit.getByRole('alert')).toContainText('move it away first')
+  kits.refusal = ''
+  // One of the two came, the other failed: only what is missing is asked for again.
+  await kit.getByRole('button', { name: 'Try again' }).click()
+  await expect(kit.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  kits.set('face').files[0].here = true
+  kits.job('one.safetensors', { state: 'done', done: 60 * MB })
+  kits.job('face.pt', { state: 'failed', error: 'The disk is full.' })
+  await expect(kit.getByRole('alert')).toHaveText('The disk is full.')
+  await kit.getByRole('button', { name: 'Try again' }).click()
+  await expect(kit).toContainText('Waiting for other downloads')
+  await expect(kit.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60')
+  kits.arrive('face')
+  await expect(aside(page).getByRole('button', { name: 'Make video' })).toBeVisible()
+})
+
+test('by hand: the folders, the files with their pages, found by a new look', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  await fix(page, 'Face')
+  const kit = aside(page).locator('[data-kit="face"]')
+  await kit.getByRole('button', { name: 'Open folder' }).click()
+  await expect.poll(() => kits.asked).toEqual(['folder face'])
+  const by = kit.getByRole('button', { name: 'Install by hand' })
+  await expect(by).toHaveAttribute('aria-expanded', 'false')
+  await by.click()
+  await expect(kit.locator('code')).toHaveText(['D:\\models\\liveportrait', 'D:\\models\\bbox'])
+  await expect(kit.getByRole('link', { name: 'face.pt' })).toHaveAttribute('href', 'https://huggingface.co/a/b/blob/0/face.pt')
+  await expect(kit.getByLabel('is there')).toHaveCount(0)
+  kits.set('face').files[0].here = true
+  await kit.getByRole('button', { name: 'Check again' }).click()
+  await expect(kit.getByLabel('is there')).toHaveCount(1)
+  await expect(kit.getByRole('button', { name: 'Download and install · 40 MB' })).toBeVisible()
+  kits.set('face').files[1].here = true
+  await kit.getByRole('button', { name: 'Check again' }).click()
+  await expect(aside(page).getByRole('button', { name: 'Make video' })).toBeVisible()
+})
+
+test('put there by hand, the tool opens after a new look; what was here counts from the start', async ({ page }) => {
+  const kits = new Kits()
+  kits.set('face').files[0].here = true
+  await kits.play(page)
+  await fix(page, 'Colour')
+  await aside(page).getByRole('button', { name: 'Install by hand' }).click()
+  kits.arrive('colour')
+  await aside(page).getByRole('button', { name: 'Check again' }).click()
+  await expect(page.getByRole('img', { name: 'The picture coloured' })).toBeVisible()
+  expect(kits.asked).toEqual([])
+
+  await tools(page).getByRole('button', { name: 'Face' }).click()
+  await aside(page).getByRole('button', { name: 'Download and install · 40 MB' }).click()
+  await expect(aside(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60')
+  expect(kits.jobs.map((job) => job.file)).toEqual(['face.pt'])
+})
+
+test('the tools say which of them wait for a model; Change offers its own', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const kits = new Kits()
+  kits.arrive('colour')
+  await kits.play(page)
+  await fix(page, 'Change')
+  await expect(aside(page).locator('[data-kit="edit"]')).toContainText('FLUX.2 klein 4B')
+  await expect(tools(page).getByRole('img', { name: 'its model is not installed' })).toHaveCount(2)
+  await expect(tools(page).getByRole('button', { name: /^Colour/ }).getByRole('img', { name: 'its model is not installed' })).toHaveCount(0)
+})
+
+test('Settings, Optional models: every set, and one that is here', async ({ page }) => {
+  const kits = new Kits()
+  kits.arrive('masks')
+  await kits.play(page)
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const main = page.locator('main')
+  await expect(main.locator('[data-kit]')).toHaveCount(4)
+  await expect(main.locator('[data-kit="masks"]')).toContainText('Installed')
+  await expect(main.locator('[data-kit="masks"]').getByRole('button')).toHaveCount(0)
+  // Two at once, each with its own progress.
+  await main.locator('[data-kit="colour"]').getByRole('button', { name: /^Download/ }).click()
+  await main.locator('[data-kit="edit"]').getByRole('button', { name: /^Download/ }).click()
+  await expect(main.getByRole('progressbar')).toHaveCount(2)
+  kits.arrive('colour')
+  await expect(main.locator('[data-kit="colour"]')).toContainText('Installed')
+  await expect(main.getByRole('progressbar')).toHaveCount(1)
+})
+
+test('a file shared with another set, on its way for that one, does not look like this set being installed', async ({ page }) => {
+  const kits = new Kits()
+  const shared = file('read.onnx', 10 * MB, 'D:\\models\\textfix')
+  kits.sets.push(kitOf('text-light', 'Small', [file('small.onnx', 10 * MB, shared.folder), shared]), kitOf('text-full', 'Large', [file('large.onnx', 30 * MB, shared.folder), shared]))
+  await kits.play(page)
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const [light, full] = ['text-light', 'text-full'].map((id) => page.locator(`main [data-kit="${id}"]`))
+  await light.getByRole('button', { name: /^Download/ }).click()
+  await expect(light.getByRole('progressbar')).toBeVisible()
+  await expect(full.getByRole('button', { name: 'Download and install · 40 MB' })).toBeVisible()
+  // What has come of the shared file is here for both.
+  kits.arrive('text-light')
+  await expect(light).toContainText('Installed')
+  await expect(full.getByRole('button', { name: 'Download and install · 30 MB' })).toBeVisible()
+})
+
+test('the list cannot be read: said, and asked for again', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  let broken = true
+  await page.route('**/nyxdiffusion/kits', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'The engine does not answer.' } }) : route.fallback()))
+  await fix(page, 'Colour')
+  await expect(aside(page).getByRole('alert')).toContainText('The engine does not answer.')
+  broken = false
+  await aside(page).getByRole('button', { name: 'Try again' }).click()
+  await expect(aside(page).locator('[data-kit="colour"]')).toBeVisible()
+})

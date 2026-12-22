@@ -308,6 +308,31 @@ def part_folders_of(host):
     return dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in PART_KINDS)
 
 
+def kit_folders_of(host, data_dir):
+    # type: (Any, str) -> Dict[str, List[str]]
+    """The folders the optional tools read their models from, the one to download into first, for
+    the server's installer of them (app/server/src/kits.rs): the host's own kinds, the ones beside
+    its model folders (LaMa, SAM, the tagger) and the text tool's own."""
+    from .host import KIT_KINDS
+    from .tools.textfix import neural
+
+    try:
+        found = host.kit_folders() or {}
+    except Exception:
+        found = {}
+    made = dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in KIT_KINDS)
+    made["textfix"] = [neural.model_dir()]
+    made.update(part_folders_of(host))
+    listed = model_folders_of(host)
+    for kind, reader in (("inpaint", fill), ("sams", segment), ("taggers", tagger)):
+        made[kind] = reader.folders_of(listed, data_dir)
+        # Several names beside each model folder: the one that is there goes before the usual name,
+        # the places themselves stay in the host's order.
+        places = [os.path.dirname(folder) for folder in made[kind]]
+        made[kind].sort(key=lambda folder: (places.index(os.path.dirname(folder)), not os.path.isdir(folder)))
+    return made
+
+
 def is_loopback(address):
     # type: (str) -> bool
     """Whether a client address is this machine itself (127.0.0.0/8, ::1, ::ffff:127.x)."""
@@ -1201,6 +1226,7 @@ class Works(object):
                  "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
                  "modelFolders": model_folders_of(self.host), "partFolders": part_folders_of(self.host),
+                 "kitFolders": kit_folders_of(self.host, self.folder),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()

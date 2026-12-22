@@ -5,6 +5,7 @@ import { Pipette } from 'lucide-react'
 
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
+import { KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Slider, Switch, ToggleGroup } from '@/components/ui/controls'
@@ -684,6 +685,10 @@ export function RepaintStation() {
               ))}
             </div>
           )}
+          {!sam && <KitOffer id="masks" />}
+          {!limits?.mask?.cutout && <KitOffer id="cutout" />}
+          {take && !lama && <KitOffer id="erase" />}
+          {!take && !faceMode && !inpaintModel && <KitOffer id="control" />}
         </div>
         {!take && !faceMode && hand !== 'click' && (
           <>
@@ -832,7 +837,7 @@ export function RepaintStation() {
             {take
               ? spot.length === 0 && !mask
                 ? t('Paint over the thing to take away, a little beyond its edge.')
-                : t('The spot is filled from what is around it ({0}), then the model goes over it lightly. The prompt is optional.', lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models')
+                : t('The spot is filled from what is around it ({0}), then the model goes over it lightly. The prompt is optional.', lama ? `LaMa, ${lama}` : 'OpenCV')
               : faceMode
                 ? !donor
                   ? t('Choose a picture to take the face from, or add one.')

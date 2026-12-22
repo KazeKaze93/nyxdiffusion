@@ -46,9 +46,20 @@ class EngineTest(unittest.TestCase):
                 os.makedirs(os.path.join(models, folder))
             with open(engine.models_file(os.path.join(root, "Engine"), models), encoding="utf-8") as text:
                 written = text.read()
-            self.assertEqual(written, "nyxdiffusion_models:\n  checkpoints: |-\n    {0}/StableDiffusion\n  loras: |-\n"
-                                      "    {0}/Lora\n    {0}/LyCORIS\n  ultralytics: |-\n    {0}/Ultralytics\n"
-                                      "  ultralytics_bbox: |-\n    {0}/Ultralytics/bbox\n".format(models.replace("\\", "/")))
+            base = models.replace("\\", "/")
+            self.assertTrue(written.startswith("nyxdiffusion_models:\n  is_default: true\n  checkpoints: |-\n    %s/StableDiffusion\n" % base), written)
+            # Read as ComfyUI reads it: each folder goes to the front of its kind's list.
+            listed = {}
+            for line in written.splitlines()[2:]:
+                if line.endswith("|-"):
+                    kind = line.split(":")[0].strip()
+                    listed[kind] = ["core/" + kind]
+                else:
+                    listed[kind].insert(0, line.strip())
+            self.assertEqual(sorted(listed), sorted(kind for kind, _ in engine.SM_LAYOUT), "every kind, so that none goes into the core")
+            self.assertEqual(listed["loras"], [base + "/Lora", base + "/LyCORIS", "core/loras"])
+            self.assertEqual(listed["ultralytics_bbox"][0], base + "/Ultralytics/bbox")
+            self.assertEqual(listed["controlnet"], [base + "/ControlNet", "core/controlnet"], "not there yet: its usual name")
         finally:
             shutil.rmtree(root, ignore_errors=True)
 

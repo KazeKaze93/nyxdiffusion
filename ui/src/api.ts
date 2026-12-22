@@ -1,6 +1,8 @@
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
+  Kit,
+  KitId,
   LoopSettings,
   FilmEdit,
   CatalogFont,
@@ -645,6 +647,9 @@ export const api = {
   hfModel: (id: string, signal?: AbortSignal) =>
     fetch(`${BASE}/hf/model?id=${encodeURIComponent(id)}`, { signal }).then((response) => unwrap<HubModel>(response)),
   hfDownload: (id: string, path: string, kind: HubKind, folder = '') => post<CivitaiDownload>('/hf/download', { id, path, kind, folder }),
+  kits: () => get<{ kits: Kit[] }>('/kits'),
+  installKit: (id: KitId) => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id }),
+  openKitFolder: (id: KitId) => post<Record<string, never>>('/kits/folder', { id }),
   hfKey: () => get<CivitaiKey>('/hf/key'),
   setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>

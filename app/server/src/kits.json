@@ -1,0 +1,311 @@
+[
+ {
+  "id": "colour",
+  "name": "DDColor",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "piddnad/DDColor-models",
+    "rev": "e9e7b527709c8aeb2f5e1bf701e72fd468a13baa",
+    "path": "ddcolor_modelscope.pth",
+    "folder": "colorization",
+    "size": 911950059,
+    "sha256": "17c460d7e55b32a598370621d77173be59e03c24b0823f06821db23a50c263ce"
+   }
+  ]
+ },
+ {
+  "id": "face",
+  "name": "LivePortrait",
+  "license": "MIT",
+  "files": [
+   {
+    "repo": "Kijai/LivePortrait_safetensors",
+    "rev": "59f30f36d7b791929c25437df7461d5b0e0010b1",
+    "path": "appearance_feature_extractor.safetensors",
+    "folder": "liveportrait",
+    "size": 3361936,
+    "sha256": "38bef5de50a92bf1fc66e8c511051a19dfacdf80c37f8713425ec15dc9ca7d34"
+   },
+   {
+    "repo": "Kijai/LivePortrait_safetensors",
+    "rev": "59f30f36d7b791929c25437df7461d5b0e0010b1",
+    "path": "motion_extractor.safetensors",
+    "folder": "liveportrait",
+    "size": 112496256,
+    "sha256": "3568cd410e29d046771acb55ecfdfe4c7c197d345bd8b7f95942ef63130b6c9e"
+   },
+   {
+    "repo": "Kijai/LivePortrait_safetensors",
+    "rev": "59f30f36d7b791929c25437df7461d5b0e0010b1",
+    "path": "warping_module.safetensors",
+    "folder": "liveportrait",
+    "size": 182158564,
+    "sha256": "f7b7834bd6039b4088f72e5161e60ad366f68a3763df8a3eac0bc0f9d46fdbbf"
+   },
+   {
+    "repo": "Kijai/LivePortrait_safetensors",
+    "rev": "59f30f36d7b791929c25437df7461d5b0e0010b1",
+    "path": "spade_generator.safetensors",
+    "folder": "liveportrait",
+    "size": 221771768,
+    "sha256": "ca04fbec765745e9eae836d2d7522c274647b277ce5f25104fa1705b75222212"
+   },
+   {
+    "repo": "Kijai/LivePortrait_safetensors",
+    "rev": "59f30f36d7b791929c25437df7461d5b0e0010b1",
+    "path": "stitching_retargeting_module.safetensors",
+    "folder": "liveportrait",
+    "size": 911836,
+    "sha256": "60725cf3523ae413880da28ed583c9e84c5c25695a0cef1b77210ea31cc424ea"
+   },
+   {
+    "repo": "Kijai/LivePortrait_safetensors",
+    "rev": "59f30f36d7b791929c25437df7461d5b0e0010b1",
+    "path": "landmark.onnx",
+    "folder": "liveportrait",
+    "size": 114666491,
+    "sha256": "31d22a5041326c31f19b78886939a634a5aedcaa5ab8b9b951a1167595d147db"
+   },
+   {
+    "repo": "Bingsu/adetailer",
+    "rev": "53cc19de382014514d9d4038601d261a7faa9b7b",
+    "path": "face_yolov8m.pt",
+    "folder": "ultralytics_bbox",
+    "size": 52026019,
+    "sha256": "717923c19b3f4bbf5250b728f1fa6b2cb72a33aed1d236ea9caf0e21ad943e5f"
+   }
+  ]
+ },
+ {
+  "id": "text-light",
+  "name": "PP-OCRv4 mobile",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "SWHL/RapidOCR",
+    "rev": "1cfba2e90fc938db55889873735088de210cc173",
+    "path": "PP-OCRv4/ch_PP-OCRv4_det_infer.onnx",
+    "folder": "textfix",
+    "size": 4745517,
+    "sha256": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+    "name": "det_v4_mobile.onnx"
+   },
+   {
+    "repo": "monkt/paddleocr-onnx",
+    "rev": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+    "path": "languages/english/rec.onnx",
+    "folder": "textfix",
+    "size": 7830888,
+    "sha256": "4e16deb22c4da6468bdca539b2cd3c8687825538b67109177c47d359ab994cd7",
+    "name": "rec_en_v5.onnx"
+   },
+   {
+    "repo": "monkt/paddleocr-onnx",
+    "rev": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+    "path": "languages/english/dict.txt",
+    "folder": "textfix",
+    "size": 1416,
+    "name": "rec_en_v5_dict.txt"
+   }
+  ]
+ },
+ {
+  "id": "text-full",
+  "name": "PP-OCRv5",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "monkt/paddleocr-onnx",
+    "rev": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+    "path": "detection/v5/det.onnx",
+    "folder": "textfix",
+    "size": 88030804,
+    "sha256": "61824840edf6e74581898930b8091b1b2318f4b2705a2e8a40ad3de7ac480133",
+    "name": "det_v5.onnx"
+   },
+   {
+    "repo": "monkt/paddleocr-onnx",
+    "rev": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+    "path": "languages/english/rec.onnx",
+    "folder": "textfix",
+    "size": 7830888,
+    "sha256": "4e16deb22c4da6468bdca539b2cd3c8687825538b67109177c47d359ab994cd7",
+    "name": "rec_en_v5.onnx"
+   },
+   {
+    "repo": "monkt/paddleocr-onnx",
+    "rev": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+    "path": "languages/english/dict.txt",
+    "folder": "textfix",
+    "size": 1416,
+    "name": "rec_en_v5_dict.txt"
+   }
+  ]
+ },
+ {
+  "id": "edit",
+  "name": "FLUX.2 klein 4B",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "path": "split_files/diffusion_models/flux-2-klein-4b.safetensors",
+    "folder": "diffusion_models",
+    "size": 7751105712,
+    "sha256": "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"
+   },
+   {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "path": "split_files/text_encoders/qwen_3_4b.safetensors",
+    "folder": "text_encoders",
+    "size": 8044982048,
+    "sha256": "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a"
+   },
+   {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "path": "split_files/vae/flux2-vae.safetensors",
+    "folder": "vae",
+    "size": 336211292,
+    "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+   }
+  ]
+ },
+ {
+  "id": "control",
+  "name": "ControlNet Union ProMax (SDXL)",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "xinsir/controlnet-union-sdxl-1.0",
+    "rev": "801a4a3fa3d4c936f4feea95b98607bc6726f80c",
+    "path": "diffusion_pytorch_model_promax.safetensors",
+    "folder": "controlnet",
+    "size": 2513342408,
+    "sha256": "9fae2e50cb431bfcbe05822b59ec2228df545ef27f711dea8949e9f4ed9f7cdc",
+    "name": "controlnet-union-sdxl-promax.safetensors"
+   }
+  ]
+ },
+ {
+  "id": "cutout",
+  "name": "BiRefNet",
+  "license": "MIT",
+  "files": [
+   {
+    "repo": "Comfy-Org/BiRefNet",
+    "rev": "884af709e9b795d89dafbf97f29c8d6a2386f5c6",
+    "path": "background_removal/birefnet.safetensors",
+    "folder": "background_removal",
+    "size": 444473596,
+    "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+   }
+  ]
+ },
+ {
+  "id": "masks",
+  "name": "SAM 2.1 small",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "facebook/sam2.1-hiera-small",
+    "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+    "path": "model.safetensors",
+    "folder": "sams/sam2.1-hiera-small",
+    "size": 184305280,
+    "sha256": "0a4067b11ce1e23d5229203f11c718a823060d15a4b23fa2372a7d4b77cbbc60"
+   },
+   {
+    "repo": "facebook/sam2.1-hiera-small",
+    "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+    "path": "config.json",
+    "folder": "sams/sam2.1-hiera-small",
+    "size": 5698
+   },
+   {
+    "repo": "facebook/sam2.1-hiera-small",
+    "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+    "path": "preprocessor_config.json",
+    "folder": "sams/sam2.1-hiera-small",
+    "size": 683
+   },
+   {
+    "repo": "facebook/sam2.1-hiera-small",
+    "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+    "path": "processor_config.json",
+    "folder": "sams/sam2.1-hiera-small",
+    "size": 95
+   },
+   {
+    "repo": "facebook/sam2.1-hiera-small",
+    "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+    "path": "video_preprocessor_config.json",
+    "folder": "sams/sam2.1-hiera-small",
+    "size": 705
+   }
+  ]
+ },
+ {
+  "id": "erase",
+  "name": "LaMa",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "fashn-ai/LaMa",
+    "rev": "da55aaf971ce271b42eddca79831e0f646c7711e",
+    "path": "big-lama.pt",
+    "folder": "inpaint",
+    "size": 205803670,
+    "sha256": "7ba7aa7ac37a4d41fdbbeba3a2af7ead18058552997e3a3cd1a3b2210c9e6b4c"
+   }
+  ]
+ },
+ {
+  "id": "tags",
+  "name": "WD SwinV2 tagger v3",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "SmilingWolf/wd-swinv2-tagger-v3",
+    "rev": "627aef95638667ddcaa3ac8ae625e88ea5b02f51",
+    "path": "model.onnx",
+    "folder": "taggers/wd-swinv2-tagger-v3",
+    "size": 467460978,
+    "sha256": "e6774bff34d43bd49f75a47db4ef217dce701c9847b546523eb85ff6dbba1db1"
+   },
+   {
+    "repo": "SmilingWolf/wd-swinv2-tagger-v3",
+    "rev": "627aef95638667ddcaa3ac8ae625e88ea5b02f51",
+    "path": "selected_tags.csv",
+    "folder": "taggers/wd-swinv2-tagger-v3",
+    "size": 308468
+   }
+  ]
+ },
+ {
+  "id": "transparent",
+  "name": "LayerDiffuse (SDXL)",
+  "license": "CreativeML OpenRAIL-M",
+  "files": [
+   {
+    "repo": "LayerDiffusion/layerdiffusion-v1",
+    "rev": "e337e9d7a0f2a6fee6c3580374327380f88d065b",
+    "path": "layer_xl_transparent_attn.safetensors",
+    "folder": "layer_model",
+    "size": 743352688,
+    "sha256": "b7919c5b4837fb64f24c97a7abdf1a9c6e8d60de080a5dae089dde098266df95"
+   },
+   {
+    "repo": "LayerDiffusion/layerdiffusion-v1",
+    "rev": "e337e9d7a0f2a6fee6c3580374327380f88d065b",
+    "path": "vae_transparent_decoder.safetensors",
+    "folder": "layer_model",
+    "size": 208266320,
+    "sha256": "59dc8feefe40d26b6cb7186aed7af70c60d94ac4f9db8ebe7f121a01ba27a2fc"
+   }
+  ]
+ }
+]

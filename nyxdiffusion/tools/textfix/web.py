@@ -854,24 +854,13 @@ def answer_pick(body):
 
 
 def answer_models(body, host):
-    """The detector's models: what is here, and fetching the ones a choice needs."""
-    body = body if isinstance(body, dict) else {}
-    if body.get("action") == "download":
-        choice = body.get("choice")
-        if choice not in neural.NEEDS:
-            return 400, {"error": "No such detector."}
-        if not neural.available():
-            return 400, {"error": "onnxruntime is not installed in this host's Python."}
-        neural.download(choice)
+    """The detector's models: what is here (the server installs them, app/server/src/kits.rs)."""
     return 200, models_state()
 
 
 def models_state():
-    sizes = {choice: sum(neural.MODELS[name][2] for name in names if not neural.present(name))
-             for choice, names in neural.NEEDS.items()}
     return {"onnx": neural.available(), "ready": {choice: neural.ready(choice) for choice in neural.NEEDS},
-            "missing": sizes, "download": neural.download_state(), "inUse": search_in_use(),
-            "folder": neural.model_dir()}
+            "inUse": search_in_use(), "folder": neural.model_dir()}
 
 
 def answer_resolve(body):

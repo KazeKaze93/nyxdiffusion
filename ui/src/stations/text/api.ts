@@ -56,8 +56,8 @@ export const api = {
   pick: (session: string, x: number, y: number, reach: number, extend?: Recipe) =>
     post<{ recipe: Recipe | null; selection: Shape | null; reading?: string }>('/pick', { session, x, y, reach, extend }),
 
-  /** The detector's models: what is here, or fetch the ones a detector needs. */
-  models: (action: 'status' | 'download', choice?: 'light' | 'full') => post<Models>('/models', { action, choice }),
+  /** The detector's models: what is here. */
+  models: (action: 'status') => post<Models>('/models', { action }),
 
   resolve: (session: string, items: ItemBody[]) => post<{ selections: (Shape | null)[] }>('/resolve', { session, items }),
 

@@ -29,6 +29,7 @@ pub mod frame;
 pub mod openverse;
 pub mod polyhaven;
 pub mod hf;
+pub mod kits;
 pub mod edits;
 pub mod fonts;
 pub mod posts;
@@ -376,6 +377,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/hf/search"), get(hf_search))
         .route(&format!("{PREFIX}/hf/model"), get(hf_model))
         .route(&format!("{PREFIX}/hf/download"), axum::routing::post(hf_download))
+        .route(&format!("{PREFIX}/kits"), get(kits_list))
+        .route(&format!("{PREFIX}/kits/install"), axum::routing::post(kits_install))
+        .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
         .route(&format!("{PREFIX}/civitai/post/preview"), axum::routing::post(civitai_post_preview))
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
@@ -1397,6 +1401,36 @@ async fn hf_download(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     };
     let (status, answer) = hf::answer_download(&shared.downloads, &shared.config.data, &facts, &object_of(&body)).await;
     answered(status, answer)
+}
+
+/// The optional tools' models: what is here, one set fetched, its folder opened (kits.rs).
+async fn kits_list(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    answered(200, on_files(move || kits::answer_list(&facts)).await)
+}
+
+async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = kits::answer_install(&shared.downloads, &facts, &object_of(&body));
+    answered(status, answer)
+}
+
+async fn kits_folder(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    match on_files(move || kits::folder_of(&facts, &given).map(|made| made.and_then(|folder| open_folder(&folder)))).await {
+        Ok(done) => opened(done),
+        Err((status, answer)) => answered(status, answer),
+    }
 }
 
 /// A download from Civitai into the host's folder for the version's kind (downloads.rs).

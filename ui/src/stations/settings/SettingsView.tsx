@@ -16,12 +16,13 @@ import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
 import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
+import { ModelsSection } from './ModelsSection'
 import { SoundsSection } from './SoundsSection'
 import { TagsSection } from './TagsSection'
 import { UpdatesSection, desktopInvoke } from './UpdatesSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'updates'
+type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'updates'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -386,6 +387,7 @@ export function SettingsView() {
     ['compose', t('Generate panel')],
     ['fixPanel', t('Fix panel')],
     ['setups', t('Setups')],
+    ['models', t('Optional models')],
     ['tags', t('Tag suggestions')],
     ['fonts', t('Fonts')],
     ['sounds', t('Sounds')],
@@ -426,6 +428,8 @@ export function SettingsView() {
             <TagsSection />
           ) : section === 'fonts' ? (
             <FontsSection />
+          ) : section === 'models' ? (
+            <ModelsSection />
           ) : section === 'sounds' ? (
             <SoundsSection />
           ) : section === 'updates' ? (

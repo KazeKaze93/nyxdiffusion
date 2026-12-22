@@ -170,6 +170,12 @@ class HubTest(CivitaiRig):
         status, answer = self.ask("GET", "/hf/model?id=maker/look")
         self.assertEqual((answer["license"], answer["rev"], answer["files"]), ("openrail", "main", []), "license from the tags, no usable sha")
 
+    def test_a_model_that_writes_text_is_said_to_be_one(self):
+        for pipeline, language in (("text-generation", True), ("image-text-to-text", True), ("text-to-image", False), (None, False), (5, False)):
+            Stand.script[("GET", "/api/models/maker/look")] = ok(listing(pipeline_tag=pipeline, tags=["gguf"], siblings=[{"rfilename": "chat-Q4.gguf", "size": 5}]))
+            answer = self.ask("GET", "/hf/model?id=maker/look")[1]
+            self.assertEqual((answer["language"], answer["files"][0]["kind"]), (language, "" if language else "diffusion_models"), pipeline)
+
     def test_a_model_asked_wrongly_or_not_there(self):
         for bad in ["", "a/b/c", "../x", "a%20b/c", "a/b%3Fx%3D1"]:
             self.assertEqual(self.ask("GET", "/hf/model?id=" + bad), (400, {"error": "That is not the name of a model on Hugging Face (owner/name)."}), bad)
