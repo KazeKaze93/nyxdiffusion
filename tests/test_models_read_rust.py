@@ -288,6 +288,45 @@ class ModelsTest(ModelFolders):
             self.assertEqual((headers["Content-Type"], headers["Cache-Control"]), (expected[1], expected[2]), (kind, file))
         self.assertEqual(self.get("/models/loras/picture")[0], 404)
 
+    def preview(self, kind, file, data):
+        address = "http://127.0.0.1:%d/nyxdiffusion/models/%s/preview?%s" % (self.port, kind, urllib.parse.urlencode({"file": file}))
+        asked = urllib.request.Request(address, data=data, headers={"Origin": "http://127.0.0.1:%d" % self.port}, method="POST")
+        try:
+            with urllib.request.urlopen(asked, timeout=60) as answer:
+                return answer.status, json.loads(answer.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read().decode("utf-8"))
+
+    def test_a_preview_is_kept_for_a_model_that_has_none(self):
+        def picture(width, height, kind="PNG"):
+            out = io.BytesIO()
+            Image.new("RGB", (width, height), (200, 30, 30)).save(out, kind)
+            return out.getvalue()
+
+        def entry(name):
+            return next(one for one in json.loads(self.get("/models?kind=loras")[2].decode("utf-8"))["models"] if one["name"] == name)
+
+        bare = entry("z")
+        self.assertFalse(bare["picture"])
+        # Not a picture, no such model, and a name that leads out of the folder: nothing kept.
+        for file, data, code in ((bare["file"], b"text", 400), (bare["file"], b"", 400), ("nothing.safetensors", picture(8, 8), 404),
+                                 ("../checkpoints/One.safetensors", picture(8, 8), 404)):
+            self.assertEqual(self.preview("loras", file, data)[0], code, (file, code))
+        self.assertFalse(entry("z")["picture"])
+        self.assertEqual(self.preview("nothing", bare["file"], picture(8, 8))[0], 404)
+
+        # Kept beside the model, 1024 at most on its longer side; listed and given from then on.
+        self.assertEqual(self.preview("loras", bare["file"], picture(3000, 1500, "JPEG"))[0], 200)
+        self.assertTrue(entry("z")["picture"])
+        status, headers, body = self.get("/models/loras/picture?%s" % urllib.parse.urlencode({"file": bare["file"]}))
+        self.assertEqual((status, Image.open(io.BytesIO(body)).size), (200, (1024, 512)))
+        # The one there is never written over, whoever put it there.
+        for file in (bare["file"], "style.safetensors"):
+            before = self.get("/models/loras/picture?%s" % urllib.parse.urlencode({"file": file}))[2]
+            status, answer = self.preview("loras", file, picture(8, 8))
+            self.assertEqual((status, answer), (409, {"error": "That model already has a preview."}))
+            self.assertEqual(self.get("/models/loras/picture?%s" % urllib.parse.urlencode({"file": file}))[2], before)
+
     def test_the_cache_is_one_file_for_both(self):
         # What the engine wrote is the server's: no header is read again, the file is not written.
         self.same({"kind": "loras"})

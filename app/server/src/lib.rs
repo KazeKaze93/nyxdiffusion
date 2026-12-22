@@ -349,6 +349,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
+        .route(
+            &format!("{PREFIX}/models/{{kind}}/preview"),
+            axum::routing::post(models_preview).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024 * 1024)),
+        )
         .route(&format!("{PREFIX}/tags/list"), get(tags_list))
         .route(&format!("{PREFIX}/tags/refresh"), get(tags_refresh).post(tags_refresh_start))
         .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
@@ -1477,6 +1481,29 @@ async fn models_picture(
         }
         None => not_here(),
     }
+}
+
+/// A picture kept as a model's preview: the body is its file, `file` the model's.
+async fn models_preview(
+    State(shared): State<Shared>,
+    axum::extract::Path(kind): axum::extract::Path<String>,
+    Query(pairs): Query<Vec<(String, String)>>,
+    body: axum::body::Bytes,
+) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let file = card_answers::query_of(pairs).remove("file").unwrap_or_default();
+    let (status, answer) = on_files(move || {
+        if body.len() > references::MAX_BYTES {
+            return (400, json!({"error": "That file is too large."}));
+        }
+        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        shared.model_index.set_picture(&kind, &models::folders_of(&facts, &kind), &file, &opened.rgb)
+    })
+    .await;
+    answered(status, answer)
 }
 
 /// NyxDiffusion's own note on a model changed (Works.answer_model_note).
