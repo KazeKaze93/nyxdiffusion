@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
 
 import { api } from '@/api'
 import { triggersOf } from '@/lib/loras'
@@ -110,12 +110,18 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
         source: suggestion.card.source,
         name: suggestion.card.name,
       })
+    box.focus()
+    put.current = made
     onChange(made.text)
-    requestAnimationFrame(() => {
-      box.focus()
-      box.setSelectionRange(made.caret, made.caret)
-    })
   }
+  // The caret goes with the words, before anything more is typed: a frame later it would jump
+  // into what was written since.
+  const put = useRef<{ text: string; caret: number } | null>(null)
+  useLayoutEffect(() => {
+    const made = put.current
+    put.current = null
+    if (made && made.text === value) area.current?.setSelectionRange(made.caret, made.caret)
+  }, [value])
 
   useEffect(() => () => void (asked.current += 1), [])
 
