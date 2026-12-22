@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronRight, Plus, Search, Star } from 'lucide-react'
+import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star, X } from 'lucide-react'
 
 import { api } from '@/api'
+import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { embeddingWord, entryOfCheckpoint, LINES, madeFor, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
@@ -32,22 +33,9 @@ const SORTS: { value: string; label: string; use?: boolean }[] = [
 
 const FIELD = 'h-[30px] rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
-/** The text of a description, which Civitai gives as HTML. */
-const plain = (text: string) =>
-  text
-    .replace(/<br\s*\/?>|<\/p>/gi, '\n')
-    // Inline tags sit inside the words: `<b>detail</b>.` stays `detail.`
-    .replace(/<\/?(?:a|b|i|u|em|strong|span|code|small|sup|sub)\b[^>]*>/gi, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n\s*\n+/g, '\n')
-    .trim()
+const megabytes = (size: number) => (size >= 1024 ** 3 ? `${(size / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(size / (1024 * 1024)))} MB`)
 
-const megabytes = (size: number) => `${Math.max(1, Math.round(size / (1024 * 1024)))} MB`
+const KIND_ICONS = { checkpoints: Box, loras: Layers, embeddings: Hash }
 
 /** Base and line of a model, as one line: `SDXL · NoobAI`, or `base unknown`. */
 const baseLine = (entry: ModelEntry) => [entry.base || t('base unknown'), entry.line].filter(Boolean).join(' · ')
@@ -55,12 +43,12 @@ const baseLine = (entry: ModelEntry) => [entry.base || t('base unknown'), entry.
 /** What a tile says under its name. */
 function tileLine(entry: ModelEntry, other: string) {
   if (other) return other
-  const use = entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : t('never used')) : ''
+  const use = entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : t('No generations yet')) : ''
   return [entry.base || t('base unknown'), entry.line, use].filter(Boolean).join(' · ')
 }
 
-/** A model's picture, or the first letter of its name where it has none. */
-function Picture({ entry, className }: { entry: ModelEntry; className: string }) {
+/** A model's picture; without one, what kind of model it is, its base and its size. */
+function Picture({ entry, className, whole, onBroken }: { entry: ModelEntry; className: string; whole?: boolean; onBroken?: () => void }) {
   const [broken, setBroken] = useState(false)
   if (entry.picture && !broken) {
     return (
@@ -69,15 +57,50 @@ function Picture({ entry, className }: { entry: ModelEntry; className: string })
         alt=""
         loading="lazy"
         draggable={false}
-        onError={() => setBroken(true)}
-        className={cn('rounded-[6px] object-cover', className)}
+        onError={() => {
+          setBroken(true)
+          onBroken?.()
+        }}
+        className={cn('rounded-[6px]', whole ? 'object-contain' : 'object-cover', className)}
       />
     )
   }
+  const Icon = KIND_ICONS[entry.kind]
   return (
-    <span aria-hidden className={cn('flex items-center justify-center rounded-[6px] bg-card shadow-[inset_0_0_0_1px_hsl(var(--border))]', className)}>
-      <span className="text-[28px] font-bold text-muted-foreground/50">{entry.name.charAt(0).toUpperCase()}</span>
+    <span aria-hidden className={cn('flex flex-col items-center justify-center gap-1.5 rounded-[6px] bg-card text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))]', className)}>
+      <Icon className="size-6" />
+      <span className="text-xs">{entry.base || t('base unknown')}</span>
+      <span className="text-[11px] tabular-nums">{megabytes(entry.size)}</span>
     </span>
+  )
+}
+
+/** The picture of a model as large as the window; a click or Escape closes it. */
+function LargePicture({ entry, onClose }: { entry: ModelEntry; onClose: () => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    button.current?.focus()
+    return () => before?.focus()
+  }, [])
+  return (
+    <div role="dialog" aria-modal aria-label={t('The preview of {0}', entry.name)} className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.92)]">
+      <button
+        ref={button}
+        type="button"
+        aria-label={t('Close')}
+        onClick={onClose}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' && event.key !== 'Tab') return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.key === 'Escape') onClose()
+        }}
+        className="flex size-full cursor-zoom-out items-center justify-center p-8 outline-none"
+      >
+        <img src={api.modelPictureUrl(entry.kind, entry.file)} alt="" className="max-h-full max-w-full rounded-[6px] object-contain" />
+      </button>
+    </div>
   )
 }
 
@@ -116,6 +139,7 @@ function Tile({
   entry,
   other,
   tag,
+  compact,
   selected,
   onSelect,
   onMain,
@@ -124,39 +148,121 @@ function Tile({
   entry: ModelEntry
   other: string
   tag: string
+  /** No model beside it has a picture: a row of its icon and its words. */
+  compact: boolean
   selected: boolean
   onSelect: () => void
   onMain: () => void
   onStar: () => void
 }) {
+  const Icon = KIND_ICONS[entry.kind]
+  const sign = tag && <span className="rounded bg-chosen px-1.5 py-px text-[11px] font-semibold text-[hsl(var(--canvas))]">{tag}</span>
+  // A row has less room: its base and size first, how often it was used only where it was.
+  const line = compact
+    ? [other || baseLine(entry), megabytes(entry.size), entry.use?.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : ''].filter(Boolean).join(' · ')
+    : tileLine(entry, other)
   return (
     <div
       role="button"
       tabIndex={0}
+      data-model-file={entry.file}
       aria-pressed={selected}
       aria-label={entry.name}
       onClick={onSelect}
       onDoubleClick={onMain}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
           onSelect()
         }
       }}
-      className={cn('flex w-[150px] flex-col gap-1 rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60', other && 'opacity-45')}
+      className={cn(
+        'min-w-0 cursor-pointer rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        compact
+          ? cn('flex items-center gap-2.5 bg-card px-2.5 py-2 hover:bg-accent', selected ? 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]' : 'shadow-[inset_0_0_0_1px_hsl(var(--border))]')
+          : 'flex flex-col gap-1',
+      )}
     >
-      <div className="relative h-[192px] w-[150px]">
-        <Picture entry={entry} className="h-[192px] w-[150px]" />
-        {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[6px] shadow-[inset_0_0_0_2px_hsl(var(--foreground))]" />}
-        <StarButton entry={entry} onStar={onStar} className="absolute right-1.5 top-1.5 bg-[hsl(var(--canvas)/0.75)]" />
-        {tag && <span className="absolute bottom-1.5 left-1.5 rounded bg-chosen px-1.5 py-px text-[11px] font-semibold text-[hsl(var(--canvas))]">{tag}</span>}
+      {compact ? (
+        <Icon className={cn('size-5 shrink-0 text-muted-foreground', other && 'opacity-45')} aria-hidden />
+      ) : (
+        <div className="relative aspect-[25/32] w-full">
+          <Picture entry={entry} className={cn('size-full', other && 'opacity-45')} />
+          {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[6px] shadow-[inset_0_0_0_2px_hsl(var(--foreground))]" />}
+          <StarButton entry={entry} onStar={onStar} className="absolute right-1.5 top-1.5 bg-[hsl(var(--canvas)/0.75)]" />
+          {sign && <span className="absolute bottom-1.5 left-1.5 flex">{sign}</span>}
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={cn('text-[13px] font-semibold leading-snug', compact ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate')} title={entry.name}>
+          {entry.name}
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {compact && sign && <span className="flex shrink-0">{sign}</span>}
+          <span className={cn('truncate text-xs', other ? 'text-foreground/80' : 'text-muted-foreground')} title={line}>
+            {line}
+          </span>
+        </span>
       </div>
-      <span className="truncate text-xs font-semibold" title={entry.name}>
-        {entry.name}
-      </span>
-      <span className="truncate text-[11px] text-muted-foreground" title={tileLine(entry, other)}>
-        {tileLine(entry, other)}
-      </span>
+      {compact && <StarButton entry={entry} onStar={onStar} className="shrink-0" />}
+    </div>
+  )
+}
+
+/** A preview for a model that has none: from a file, or the newest result. */
+function SetPreview({ entry, onSet }: { entry: ModelEntry; onSet: () => void }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const newest = useStore((state) => {
+    let found: { id: string; created: number } | undefined
+    for (const sheet of state.sheets) for (const picture of sheet.pictures) if (!found || picture.created > found.created) found = picture
+    return found?.id ?? ''
+  })
+  const keep = async (picture: () => Promise<Blob>) => {
+    setBusy(true)
+    try {
+      await api.setModelPreview(entry.kind, entry.file, await picture())
+      onSet()
+    } catch (error) {
+      useStore.setState({ error: (error as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const button = 'rounded text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  return (
+    <div role="group" aria-label={t('Set a preview')} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>{t('Set a preview')}</span>
+      <button type="button" disabled={busy} className={button} onClick={() => file.current?.click()}>
+        {t('From a file…')}
+      </button>
+      {newest && (
+        <button
+          type="button"
+          disabled={busy}
+          className={button}
+          onClick={() =>
+            void keep(async () => {
+              const answer = await fetch(api.imageUrl(newest, 'full'))
+              if (!answer.ok) throw new Error(t('That picture could not be read.'))
+              return answer.blob()
+            })
+          }
+        >
+          {t('The newest result')}
+        </button>
+      )}
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/webp,image/jpeg"
+        hidden
+        onChange={(event) => {
+          const chosen = event.target.files?.[0]
+          event.target.value = ''
+          if (chosen) void keep(() => Promise.resolve(chosen))
+        }}
+      />
     </div>
   )
 }
@@ -164,16 +270,32 @@ function Tile({
 /** The note the user keeps on a model, kept when the field is left. */
 function NoteField({ entry, onNote }: { entry: ModelEntry; onNote: (note: string) => void }) {
   const [text, setText] = useState(entry.mine.note ?? '')
+  const [writing, setWriting] = useState(false)
   useEffect(() => setText(entry.mine.note ?? ''), [entry.file, entry.mine.note])
+  useEffect(() => setWriting(false), [entry.file])
+  if (!writing && !entry.mine.note) {
+    return (
+      <button
+        type="button"
+        onClick={() => setWriting(true)}
+        className="flex items-center gap-1.5 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      >
+        <NotebookPen className="size-3.5" aria-hidden />
+        {t('Add a note')}
+      </button>
+    )
+  }
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
       {t('Your note')}<textarea
         rows={2}
+        autoFocus={writing}
         maxLength={2000}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onBlur={() => {
           if (text.trim() !== (entry.mine.note ?? '')) onNote(text)
+          setWriting(false)
         }}
         className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       />
@@ -190,26 +312,26 @@ function Detail({
   onMain,
   onStar,
   onChange,
+  onClose,
 }: {
-  entry: ModelEntry | undefined
+  entry: ModelEntry
   tag: string
   onMain: () => void
   onStar: () => void
   onChange: (entry: ModelEntry) => void
+  onClose: () => void
 }) {
   const options = useStore((state) => state.options)
   const chips = useStore((state) => state.request?.loras) ?? NO_CHIPS
   const { noteModel, setChip } = useStore.getState()
-  const [more, setMore] = useState(false)
-  useEffect(() => setMore(false), [entry?.file])
-  if (!entry || !options) {
-    return <p className="text-xs text-muted-foreground">{t('Choose a model to see what it is.')}</p>
-  }
+  const [large, setLarge] = useState(false)
+  // The preview could not be read: then there is nothing to open large.
+  const [broken, setBroken] = useState(false)
+  if (!options) return null
   const note = (changes: Parameters<typeof noteModel>[2]) =>
     void noteModel(entry.kind, entry.file, changes).then((mine) => {
       if (mine) onChange({ ...entry, mine })
     })
-  const description = plain(entry.description)
   const words = triggersOf(entry)
   const chipAt = chips.findIndex((chip) => chip.name.toLowerCase() === entry.name.toLowerCase())
   const ticked = chipAt >= 0 ? chips[chipAt].triggers : (entry.mine.triggers ?? words.slice(0, 1))
@@ -220,31 +342,43 @@ function Detail({
   const own = hostName ? options.checkpointDefaults?.[hostName] : undefined
   const ownLine = own ? ownSettingsLine(own, options).line : ''
   return (
-    <div className="flex flex-col gap-[10px]">
-      <Picture entry={entry} className="h-[250px] w-[284px]" />
-      <div className="flex items-start gap-2">
-        <h2 className="min-w-0 flex-1 break-words text-sm font-bold">{entry.name}</h2>
+    <>
+    <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto overflow-x-hidden px-4 py-3">
+      <div className="flex items-start gap-1">
+        <h2 className="min-w-0 flex-1 text-sm font-bold [overflow-wrap:anywhere]">{entry.name}</h2>
         <StarButton entry={entry} onStar={onStar} className="-mt-0.5 shrink-0 hover:bg-accent" />
+        <button
+          type="button"
+          aria-label={t('Close the details')}
+          onClick={onClose}
+          className="-mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
       </div>
-      <p className="break-words text-xs text-muted-foreground">
+      {entry.picture && !broken && (
+        <button
+          type="button"
+          aria-label={t('Show the preview of {0} large', entry.name)}
+          onClick={() => setLarge(true)}
+          className="shrink-0 cursor-zoom-in rounded-[6px] bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <Picture entry={entry} whole onBroken={() => setBroken(true)} className="mx-auto max-h-[300px] w-full" />
+        </button>
+      )}
+      {!entry.picture && <SetPreview entry={entry} onSet={() => onChange({ ...entry, picture: true })} />}
+      {large && <LargePicture entry={entry} onClose={() => setLarge(false)} />}
+      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {entry.file} · {megabytes(entry.size)} · {baseLine(entry)}
       </p>
-      {description && (
-        <div className="flex flex-col items-start gap-0.5">
-          <p className={cn('whitespace-pre-line break-words text-xs leading-snug text-foreground/85', !more && 'line-clamp-6')}>{description}</p>
-          {description.length > 300 && (
-            <button type="button" className="text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => setMore(!more)}>
-              {more ? t('Less') : t('More')}
-            </button>
-          )}
-        </div>
-      )}
+      {entry.description.trim() && <Described text={entry.description} />}
       {entry.kind === 'loras' && (
         <>
           {words.length ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('Trigger words: selected ones are added to the prompt')}</span>
               <TriggerChips
+                all
                 words={words}
                 ticked={ticked}
                 onChange={(triggers) => {
@@ -307,6 +441,8 @@ function Detail({
           </label>
         </>
       )}
+    </div>
+    <div className="shrink-0 border-t px-4 py-3">
       <button type="button" className={MAIN} onClick={onMain} disabled={entry.kind === 'checkpoints' && !!tag}>
         {entry.kind === 'loras' ? (
           tag ? (
@@ -331,6 +467,7 @@ function Detail({
         )}
       </button>
     </div>
+    </>
   )
 }
 
@@ -348,7 +485,20 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const [selected, setSelected] = useState(select ?? '')
   const [othersOpen, setOthersOpen] = useState(false)
   const asked = useRef(0)
+  const list = useRef<HTMLDivElement>(null)
   useEffect(() => setSelected(select ?? ''), [select, kind])
+  // The details take a part of the width: the tile chosen stays in sight as the others move up.
+  const ready = found !== null
+  useEffect(() => {
+    if (selected && ready) list.current?.querySelector(`[data-model-file="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selected, ready])
+  // A weight or a word kept elsewhere (the LoRA's own popover) is the same one here.
+  const kept = useStore((state) => state.models[kind])
+  useEffect(() => {
+    if (!kept) return
+    const mine = new Map(kept.map((entry) => [entry.file, entry.mine]))
+    setFound((now) => now && now.map((entry) => (mine.has(entry.file) ? { ...entry, mine: mine.get(entry.file)! } : entry)))
+  }, [kept])
 
   useEffect(() => {
     void readModels('checkpoints').catch(() => undefined)
@@ -447,6 +597,9 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     }
   }
 
+  /** With no picture among them, models are rows of words, not empty frames. */
+  const compact = (list: ModelEntry[]) => !list.some((entry) => entry.picture)
+
   /** The tiles of some models, by folder when the order is by folder. */
   const tiles = (list: ModelEntry[], grouped: boolean) => {
     const groups: { folder: string; entries: ModelEntry[] }[] = []
@@ -464,13 +617,14 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             <span className="text-[13px] tabular-nums text-muted-foreground">{group.entries.length}</span>
           </h3>
         )}
-        <div className="flex flex-wrap gap-3">
+        <div className={cn('grid', compact(group.entries) ? 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>
           {group.entries.map((entry) => (
             <Tile
               key={entry.file}
               entry={entry}
               other={otherBase(entry, against)}
               tag={inRequest(entry)}
+              compact={compact(group.entries)}
               selected={entry.file === selected}
               onSelect={() => setSelected(entry.file)}
               onMain={() => main(entry)}
@@ -495,7 +649,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                 aria-label={t('Find {0}', names.many)}
                 className={cn(FIELD, 'w-full pl-7')}
                 value={query}
-                placeholder={t('Search names, trigger words, tags')}
+                placeholder={t('Search models and tags')}
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -532,7 +686,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {t('Set it')}</button>{' '}
             {t('to hide LoRAs for other families.')}</p>
         )}
-        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
+        <div ref={list} className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
           {found === null ? (
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 ? (
@@ -563,15 +717,11 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
           )}
         </div>
       </div>
-      <aside aria-label={t('The chosen model')} className="scroll-thin w-[300px] shrink-0 overflow-y-auto border-l py-3 pl-4 pr-2">
-        <Detail
-          entry={chosen}
-          tag={chosen ? inRequest(chosen) : ''}
-          onMain={() => chosen && main(chosen)}
-          onStar={() => chosen && star(chosen)}
-          onChange={change}
-        />
-      </aside>
+      {chosen && (
+        <aside aria-label={t('The chosen model')} className="flex w-[300px] shrink-0 flex-col overflow-hidden border-l">
+          <Detail key={chosen.file} entry={chosen} tag={inRequest(chosen)} onMain={() => main(chosen)} onStar={() => star(chosen)} onChange={change} onClose={() => setSelected('')} />
+        </aside>
+      )}
     </div>
   )
 }

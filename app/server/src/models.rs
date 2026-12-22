@@ -37,6 +37,8 @@ use crate::py;
 pub const KINDS: [&str; 3] = ["checkpoints", "loras", "embeddings"];
 const EXTENSIONS: [&str; 7] = [".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft"];
 const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".png", ".jpg", ".jpeg", ".webp"];
+/// The longer side of a preview kept for a model.
+const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
 const CACHE_VERSION: f64 = 3.0;
@@ -564,6 +566,34 @@ impl ModelIndex {
     /// The preview of a model named by its file as list() gives it, or None: only a file inside
     /// one of the kind's folders is looked at (ModelIndex.picture).
     pub fn picture(&self, kind: &str, folders: &[String], file: &str) -> Option<PathBuf> {
+        picture_of(&stem_of(&self.model_path(kind, folders, file)?))
+    }
+
+    /// A picture kept as the preview of a model that has none, beside it as A1111 keeps one.
+    /// One that is there already is never written over.
+    pub fn set_picture(&self, kind: &str, folders: &[String], file: &str, picture: &crate::pictures::Pixels) -> (u16, Value) {
+        use std::io::Write;
+        let Some(path) = self.model_path(kind, folders, file) else { return (404, json!({"error": "There is no such model here."})) };
+        let stem = stem_of(&path);
+        if picture_of(&stem).is_some() {
+            return (409, json!({"error": "That model already has a preview."}));
+        }
+        let whole = crate::pictures::png(&crate::pictures::thumbnail(picture, PREVIEW_SIDE), &[]);
+        let target = PathBuf::from(format!("{stem}{}", PICTURES[0]));
+        let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&target).and_then(|mut out| {
+            out.write_all(&whole).inspect_err(|_| {
+                // Half a picture is no preview.
+                let _ = std::fs::remove_file(&target);
+            })
+        });
+        match written {
+            Ok(()) => (200, json!({"kind": kind, "file": file, "picture": true})),
+            Err(_) => (500, json!({"error": "The preview could not be saved beside the model."})),
+        }
+    }
+
+    /// Where a model named by its file as list() gives it is; None for any other name.
+    fn model_path(&self, kind: &str, folders: &[String], file: &str) -> Option<PathBuf> {
         if !KINDS.contains(&kind) || file.is_empty() {
             return None;
         }
@@ -580,7 +610,7 @@ impl ModelIndex {
             if !path.starts_with(&root) || !path.is_file() || !is_model(&name) {
                 continue;
             }
-            return picture_of(&stem_of(&path));
+            return Some(path);
         }
         None
     }
@@ -676,7 +706,8 @@ fn clean_change(given: &Map<String, Value>) -> Vec<(&'static str, Option<Value>)
             }
         }
         words.truncate(MOST_TRIGGERS);
-        made.push(("triggers", (!words.is_empty()).then(|| json!(words))));
+        // An empty list is a choice too: none of its words go in.
+        made.push(("triggers", given["triggers"].is_array().then(|| json!(words))));
     }
     if given.contains_key("note") {
         let text = cut(py::strip(given["note"].as_str().unwrap_or("")), MOST_NOTE);
