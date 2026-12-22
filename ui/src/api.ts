@@ -49,6 +49,7 @@ import type {
   Pack,
   Picture,
   Recipe,
+  RecipePart,
   SavedSetup,
   Setup,
   ReferenceCard,
@@ -323,6 +324,7 @@ export const api = {
     if (!response.ok) await unwrap(response)
     return { blob: await response.blob(), size: response.headers.get('x-nyxd-size') ?? '' }
   },
+  exportNames: (body: { ids: string[]; settings: unknown; to: 'download' | 'folder'; folder?: string }) => post<{ names: string[]; numbered: number }>('/export/names', body),
   exportStart: (body: { ids: string[]; settings: unknown; to: 'download' | 'folder'; folder?: string }) => post<{ run: ExportRun }>('/export/start', body),
   exportRun: (id: string) => get<{ run: ExportRun }>(`/export/run/${id}`),
   exportCancel: (id: string) => post<object>(`/export/run/${id}/cancel`, {}),
@@ -498,8 +500,9 @@ export const api = {
     post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/pose/save', { figures, width, height, name }),
   recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
   /** Keep the way of working the page has now as a recipe. */
-  saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm; z: AxisForm } | null }) =>
+  saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm; z: AxisForm } | null; parts?: RecipePart[]; id?: string }) =>
     post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body),
+  recipeModel: (id: string, from: string, to: string) => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to }),
   /** A recipe of how a picture was made. */
   recipeFrom: (id: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id }),
   /** A recipe made ready for this host; `notes` say what of it this host does not have. */
@@ -519,8 +522,13 @@ export const api = {
   importSetup: (file: Blob) =>
     fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response)),
   setupFileUrl: (id: string) => `${BASE}/setups/${id}/file`,
-  stats: () => get<Stats>('/stats'),
+  stats: (query: { since?: number | null; until?: number | null; model?: string; source?: string } = {}) => {
+    const asked = new URLSearchParams(Object.entries(query).filter(([, value]) => value).map(([key, value]) => [key, String(value)]))
+    return get<Stats>(`/stats${asked.size ? `?${asked}` : ''}`)
+  },
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
+  /** The ids of all a search finds, the newest version of each picked one. */
+  libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number }>('/library/search', { ...query, ids: true }),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** Add-ons: the folders of data here, which are on, and what is in each. */

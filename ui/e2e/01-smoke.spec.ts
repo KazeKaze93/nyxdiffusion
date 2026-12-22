@@ -101,7 +101,8 @@ test('X/Y/Z plot, Recipes and Statistics open', async ({ page }) => {
   await goTo(page, 'Recipes')
   await expect(page.getByRole('button', { name: 'Save as a recipe' })).toBeVisible()
   await goTo(page, 'Statistics')
-  await expect(page.getByRole('heading', { name: 'On disk' })).toBeVisible()
+  await page.getByRole('button', { name: 'On disk' }).click()
+  await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy the folder path' })).toBeVisible()
 })
 

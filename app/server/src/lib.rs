@@ -307,6 +307,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/recipes"), get(recipes_list))
         .route(&format!("{PREFIX}/recipes/rename"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_rename)))
         .route(&format!("{PREFIX}/recipes/delete"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_delete)))
+        .route(&format!("{PREFIX}/recipes/model"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_model)))
         .route(&format!("{PREFIX}/recipes/import"), axum::routing::post(recipes_import))
         .route(&format!("{PREFIX}/recipes/save"), axum::routing::post(recipes_save))
         .route(&format!("{PREFIX}/recipes/from"), axum::routing::post(recipes_from))
@@ -412,6 +413,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/export/marks"), get(export_marks).post(export_mark_add))
         .route(&format!("{PREFIX}/export/marks/delete"), axum::routing::post(export_mark_delete))
         .route(&format!("{PREFIX}/export/preview"), axum::routing::post(export_preview))
+        .route(&format!("{PREFIX}/export/names"), axum::routing::post(export_names))
         .route(&format!("{PREFIX}/export/start"), axum::routing::post(export_start))
         .route(&format!("{PREFIX}/export/run/{{id}}"), get(export_state))
         .route(&format!("{PREFIX}/export/run/{{id}}/cancel"), axum::routing::post(export_cancel))
@@ -2826,7 +2828,10 @@ async fn export_items(shared: &Shared, ids: Vec<String>) -> Result<Vec<export::I
                 _ => String::new(),
             });
             let seed = seed.filter(|seed| !seed.is_empty()).unwrap_or_else(|| id.clone());
-            items.push(export::Item { id: id.clone(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")) });
+            items.push(export::Item { id: id.clone(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")),
+                model: params.and_then(|params| params.get("model")).and_then(Value::as_str).map(library::model_file).map(|name| {
+                    name.rsplit_once('.').map_or(name.clone(), |(stem, _)| stem.to_string())
+                }).unwrap_or_default() });
         }
         Ok(Some(items))
     })
@@ -2886,6 +2891,39 @@ async fn export_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
     }
 }
 
+/// The folder an export goes to: the one named, or the library's exports/<today>.
+fn export_folder(shared: &Shared, named: &str) -> std::path::PathBuf {
+    if named.trim().is_empty() {
+        shared.library.folder().join("exports").join(chrono::Local::now().format("%Y-%m-%d").to_string())
+    } else {
+        std::path::PathBuf::from(named.trim())
+    }
+}
+
+/// POST /export/names, as /export/start: what the files would be called, nothing written:
+/// {"names", "numbered": how many of them get -2, -3… as their name is another's already}.
+async fn export_names(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let ids: Vec<String> = given.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(export::MOST).map(str::to_string).collect();
+    let mut asked = given.get("settings").cloned().unwrap_or(Value::Null);
+    // The names do not depend on it, and the page asks before it is chosen.
+    if let Some(asked) = asked.as_object_mut() {
+        asked.insert("words".into(), json!(false));
+        asked.remove("mark");
+    }
+    let settings = match export::clean(Some(&asked)) {
+        Ok(settings) => settings,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let items = match export_items(&shared, ids).await {
+        Ok(items) => items,
+        Err(response) => return response,
+    };
+    let folder = (given.get("to") == Some(&json!("folder"))).then(|| export_folder(&shared, &importing::text_or_empty(given.get("folder")))).filter(|folder| folder.is_absolute());
+    let (names, numbered) = on_files(move || export::names_for(&items, &settings, folder.as_deref())).await;
+    answered(200, json!({"names": names, "numbered": numbered}))
+}
+
 /// POST /export/start {ids, settings, to: "download" | "folder", folder}: an export started:
 /// {"run": its state}. "folder" writes into `folder` (a full path, made when missing), or into
 /// the library's exports/<today> when it is left out.
@@ -2909,12 +2947,7 @@ async fn export_start(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Err(response) => return response,
     };
     let destination = if to == "folder" {
-        let named = importing::text_or_empty(given.get("folder"));
-        let folder = if named.trim().is_empty() {
-            shared.library.folder().join("exports").join(chrono::Local::now().format("%Y-%m-%d").to_string())
-        } else {
-            std::path::PathBuf::from(named.trim())
-        };
+        let folder = export_folder(&shared, &importing::text_or_empty(given.get("folder")));
         if !folder.is_absolute() {
             return answered(400, json!({"error": "Give the folder's full path."}));
         }
@@ -4756,9 +4789,10 @@ async fn library_search(State(shared): State<Shared>, body: axum::body::Bytes) -
     }
 }
 
-async fn library_stats(State(shared): State<Shared>) -> Response {
+async fn library_stats(State(shared): State<Shared>, axum::extract::Query(asked): axum::extract::Query<std::collections::HashMap<String, String>>) -> Response {
     let code = shared.config.code.clone();
-    match ask_library(&shared, move |library, packs| library.answer_stats(&packs, &code)).await {
+    let query = asked.into_iter().map(|(key, value)| (key, Value::String(value))).collect();
+    match ask_library(&shared, move |library, packs| library.answer_stats(&packs, &code, &query)).await {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
