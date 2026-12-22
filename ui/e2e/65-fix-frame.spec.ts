@@ -185,6 +185,12 @@ test('undo and redo stand in every tool, greyed while there is nothing to take b
   await page.mouse.move(box.x + 200, box.y + 250, { steps: 3 })
   await page.mouse.up()
   await expect(top(page, 'Redo')).toBeDisabled()
+  // The strokes taken back before it do not come after it either.
+  await top(page, 'Undo').click()
+  await expect(lines).toHaveCount(0)
+  await top(page, 'Redo').click()
+  await expect(lines).toHaveCount(1)
+  await expect(top(page, 'Redo')).toBeDisabled()
 
   // Pixel art: its settings.
   await tool(page, 'Pixel art')
@@ -226,6 +232,11 @@ test('a result beside the original: held, side by side, a slider, the same in th
   // Side by side: each has half of the canvas, both whole, and they move together.
   await compare(page).getByRole('radio', { name: 'Side by side' }).click()
   await expect(original).toBeDisabled()
+  // The key does nothing here: the original is on show already.
+  await page.keyboard.down('\\')
+  await page.waitForTimeout(300)
+  await expect(result).toBeVisible()
+  await page.keyboard.up('\\')
   const room = (await canvas(page).boundingBox())!
   const [left, right] = [(await before.boundingBox())!, (await result.boundingBox())!]
   expect(left.x + left.width).toBeLessThanOrEqual(room.x + room.width / 2)
