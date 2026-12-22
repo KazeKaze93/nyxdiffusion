@@ -26,7 +26,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
 
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
-  await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
+  await expect(panel(page)).toContainText('Regional Prompter2/4')
   await expect(panel(page)).toContainText('Columns · 50 : 50')
 
   // The grip: whole percents, none under 10.
@@ -89,23 +89,23 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await settled(request)
   // Made, the results show it; the request stays as it was beside them.
   await expect(page.locator('[data-tile]').first()).toBeVisible()
-  await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
+  await expect(panel(page)).toContainText('Regional Prompter2/4')
 
   // A reload brings them back from the last sheet, the editor closed.
   await page.reload()
   await goTo(page, 'Generate')
-  await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
+  await expect(panel(page)).toContainText('Regional Prompter2/4')
   await expect(page.getByText('Regional Prompter · 2 regions')).toHaveCount(0)
 
   // × takes them off, Undo brings them back; Clear likewise.
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await expect(panel(page)).toContainText('Regional Prompter off')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
+  await expect(panel(page)).toContainText('Regional Prompter2/4')
   await page.getByRole('button', { name: 'Clear the prompt' }).click()
   await expect(panel(page)).toContainText('Regional Prompter off')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
+  await expect(panel(page)).toContainText('Regional Prompter2/4')
 })
 
 test('with regions a reference is a Pose one; a Character one stops the split', async ({ page, request }) => {
@@ -116,7 +116,7 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
   expect((await request.post('/nyxdiffusion/references/add?name=someone.png', { data: card })).ok()).toBe(true)
   await open(page)
   await goTo(page, 'Generate')
-  await expect(panel(page)).toContainText('Regional Prompter 2 of 4')
+  await expect(panel(page)).toContainText('Regional Prompter2/4')
   await page.getByRole('button', { name: /^Reference images/ }).click()
   await page.getByRole('button', { name: 'someone: press to use it' }).click()
   const kind = panel(page).getByRole('combobox', { name: /is followed/ })

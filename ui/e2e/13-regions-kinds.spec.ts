@@ -121,14 +121,14 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
   await expect(page.getByLabel('In region 2')).toBeVisible()
   await expect(panel(page)).toContainText('Right')
   await expect(panel(page).getByRole('button', { name: 'Remove Red Coat from region 2' })).toBeVisible()
-  await expect(panel(page)).toContainText('Chosen styles, in prompt order0')
+  await expect(panel(page)).toContainText('Styles0')
 
   // Alt+0 the whole frame: the same card goes there too.
   await coat.focus()
   await page.keyboard.press('Alt+0')
   await expect(row.getByRole('button', { name: 'Whole frame' })).toHaveAttribute('aria-pressed', 'true')
   await coat.click()
-  await expect(panel(page)).toContainText('Chosen styles, in prompt order1')
+  await expect(panel(page)).toContainText('Styles1')
 
   // The editor's part names its cards.
   await panel(page).getByRole('button', { name: /^Open the regions:/ }).click()

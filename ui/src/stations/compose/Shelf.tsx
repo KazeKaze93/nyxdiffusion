@@ -19,7 +19,7 @@ import { t } from '@/lib/i18n'
 
 export const KIND_NAMES: Record<ModelKind, { many: string; one: string }> = {
   checkpoints: { many: t('Checkpoints'), one: 'checkpoint' },
-  loras: { many: 'LoRAs', one: 'LoRA' },
+  loras: { many: t('LoRAs'), one: 'LoRA' },
   embeddings: { many: t('Embeddings'), one: 'embedding' },
 }
 
