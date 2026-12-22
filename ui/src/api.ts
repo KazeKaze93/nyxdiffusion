@@ -130,10 +130,13 @@ export type CardPreset = {
 
 const get = <T,>(path: string) => fetch(BASE + path).then((response) => unwrap<T>(response))
 
-const post = <T,>(path: string, body: unknown) =>
-  fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(
+const post = <T,>(path: string, body: unknown, more: RequestInit = {}) =>
+  fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...more }).then(
     (response) => unwrap<T>(response),
   )
+/** For a choice kept by the server: it arrives though the page is loaded anew or closed right
+ * after. The browser takes only small ones so (64 KB in all). */
+const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keepalive: JSON.stringify(body).length < 16_000 })
 
 export const api = {
   options: () => get<Options>('/options'),
@@ -152,7 +155,7 @@ export const api = {
   ggufInstall: () => post<{ job?: Job; installed?: boolean }>('/gguf/install', {}),
   finish: (ids: string[], how: FinishHow, turbo = false) => post<{ job: Job }>('/finish', { ids, how, turbo }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
-  finishSettings: (how: FinishHow) => post<{ finish: FinishHow }>('/finish/settings', { how }),
+  finishSettings: (how: FinishHow) => postKept<{ finish: FinishHow }>('/finish/settings', { how }),
   /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
    * refusal throws an error whose `skipped` holds the files it named. */
   finishFolder: async (folder: string, how: FinishHow, prompt: string) => {
@@ -499,7 +502,7 @@ export const api = {
   importRecipe: (file: Blob) =>
     fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
   recipeFileUrl: (id: string) => `${BASE}/recipes/${id}/file`,
-  setSetup: (setup: Setup | null) => post<{ setup: Setup | null }>('/setup', { setup }),
+  setSetup: (setup: Setup | null) => postKept<{ setup: Setup | null }>('/setup', { setup }),
   setups: () => get<{ setups: SavedSetup[] }>('/setups'),
   saveSetup: (setup: Setup) => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup }),
   useSetup: (id: string) => post<{ setup: Setup }>('/setups/use', { id }),
