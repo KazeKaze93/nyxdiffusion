@@ -173,9 +173,9 @@ test('Keep the pose is in finishing where the host has pose, and says so in the 
   await expect(dialog.getByText('Keep the pose')).toBeVisible()
   await expect(dialog).toContainText('A picture made with a Pose reference or a pose ControlNet is redrawn with that pose followed again.')
   await dialog.getByRole('switch').last().click()
-  await expect(sentence).toContainText('pose kept')
+  await expect(sentence).toHaveAccessibleName(/pose kept/)
   await dialog.getByRole('switch').last().click()
-  await expect(sentence).not.toContainText('pose kept')
+  await expect(sentence).not.toHaveAccessibleName(/pose kept/)
 })
 
 test('a Pose reference says it is the quick way where the host has pose guides', async ({ page }) => {
