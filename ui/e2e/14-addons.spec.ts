@@ -12,7 +12,7 @@ const ADDON = {
 
 const pick = (page: Page, name: string, files: Record<string, string>) =>
   page.locator('input[type=file][accept^=".zip"]').setInputFiles({ name, mimeType: 'application/zip', buffer: zipOf(files) })
-const packs = (page: Page) => page.getByRole('navigation', { name: 'Packs of cards' })
+const packs = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 
 test('an add-on: shown first, added, on Compose while on, gone when off and deleted', async ({ page }) => {
   await open(page)
@@ -23,19 +23,19 @@ test('an add-on: shown first, added, on Compose while on, gone when off and dele
   await expect(page.getByText(/cards\/run\.py/)).toBeVisible()
 
   await pick(page, 'quiet.zip', ADDON)
-  await expect(page.locator('aside')).toContainText('1 pack (1 card)')
+  await expect(page.locator('aside')).toContainText('1 pack (1 style)')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(notice(page)).toContainText('Added “Quiet places”')
   const card = page.getByRole('article', { name: 'Quiet places' })
   await expect(card.getByRole('switch')).toHaveAttribute('data-state', 'checked')
 
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await expect(packs(page).getByRole('button', { name: /^quiet-places\/quiet \d+$/ })).toBeVisible()
 
   await goTo(page, 'Add-ons')
   await card.getByRole('switch').click()
   await expect(card.getByRole('switch')).toHaveAttribute('data-state', 'unchecked')
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await expect(packs(page).getByRole('button', { name: /^quiet-places\// })).toHaveCount(0)
 
   await goTo(page, 'Add-ons')

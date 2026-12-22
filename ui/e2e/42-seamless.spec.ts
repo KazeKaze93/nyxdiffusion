@@ -7,16 +7,16 @@ import { goTo, open, settled } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
-const form = (page: Page) => page.getByRole('dialog', { name: 'The request' })
-const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /settings of the next sheet/ })
-const makeButton = (page: Page) => page.getByRole('button', { name: /^Make a sheet of / })
+const form = (page: Page) => page.getByRole('dialog', { name: 'Prompt and settings' })
+const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
+const makeButton = (page: Page) => page.getByRole('button', { name: /^Generate / })
 
 test('Seamless tile: off, a tile, a panorama; kept with the picture', async ({ page, request }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
-  await panel(page).getByLabel('Your own words').fill('a valley under snowy peaks')
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a valley under snowy peaks')
   await settingsButton(page).click()
   const field = form(page).locator('[data-field="seamless"]')
   await expect(field.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true')
@@ -37,7 +37,7 @@ test('Seamless tile: off, a tile, a panorama; kept with the picture', async ({ p
     .toContain('across')
 
   // A tile, then off again: the summary says so.
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await settingsButton(page).click()
   await field.getByRole('radio', { name: 'Tile' }).click()
   await expect(settingsButton(page)).toHaveAccessibleName(/seamless/)

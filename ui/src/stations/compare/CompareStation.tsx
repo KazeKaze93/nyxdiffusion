@@ -20,8 +20,8 @@ const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const HINTS: Record<string, string> = {
-  text: t('Words for one column on each line. A line with only - adds nothing: the picture to compare the others with.'),
-  emotions: t('One emotion on each line. Those it knows are put into the words with what draws them; any other line goes in as written. The seed, the words and the cards keep the character.'),
+  text: t('Prompt for one column on each line. A line with only - adds nothing: the picture to compare the others with.'),
+  emotions: t('One emotion on each line. Those it knows are put into the prompt with the tags that draw them; any other line goes in as written. The seed, the prompt and the styles keep the character.'),
   cfg: t('One CFG value on each line.'),
   steps: t('One number of steps on each line.'),
   sampler: t('One sampler on each line, by its name.'),
@@ -44,8 +44,8 @@ const NO_OPTIONS: SamplingOption[] = []
 
 const KIND_LABELS: Record<string, string> = {
   none: t('None: one row'),
-  text: t('Words added'),
-  without: t('Each card left out in turn'),
+  text: t('Added to the prompt'),
+  without: t('Each style left out in turn'),
   emotions: t('Emotions of one character'),
   cfg: 'CFG',
   steps: t('Steps'),
@@ -111,7 +111,7 @@ function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: strin
       />
       <p className="text-xs leading-snug text-muted-foreground">
         {several
-          ? t('Each is added to the request\'s existing options. - keeps the request unchanged.')
+          ? t('Each is added to the options already in use. - keeps them unchanged.')
           : setting
             ? t('From {0} to {1}, or off and on. off is the picture without it.', setting.min, setting.max)
             : t('off and on only.')}
@@ -159,11 +159,11 @@ function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
         <p className="text-xs leading-snug text-muted-foreground">
           {form.kind === 'lora_blocks'
             ? inWords
-              ? t('Already in the words: weight stays the same; block weights change with each picture.')
-              : t('Not in the words: it is added at the end, at weight 1.')
+              ? t('Already in the prompt: weight stays the same; block weights change with each picture.')
+              : t('Not in the prompt: it is added at the end, at weight 1.')
             : inWords
-              ? t('In the words already: its weight there is changed on each picture.')
-              : t('Not in the words: it is added at the end, at each weight.')}
+              ? t('In the prompt already: its weight there is changed on each picture.')
+              : t('Not in the prompt: it is added at the end, at each weight.')}
         </p>
       )}
     </div>
@@ -210,7 +210,7 @@ function AxisField({
       label={label}
       describe={{
         name: label,
-        value: category !== null ? t('Chosen cards: {0}', category) : chosen ? `${KIND_LABELS.sampling}: ${chosen.label}` : KIND_LABELS[form.kind] ?? form.kind,
+        value: category !== null ? t('Chosen styles: {0}', category) : chosen ? `${KIND_LABELS.sampling}: ${chosen.label}` : KIND_LABELS[form.kind] ?? form.kind,
         entry: chosen ? (sampling?.[chosen.name] ?? axes?.sampling) : axes?.[base],
       }}
     >
@@ -222,9 +222,9 @@ function AxisField({
             onValueChange={(value) => setAxis(which, { kind: value, values: value === 'emotions' ? emotions.join('\n') : '' })}
             items={[
               ...(optional ? [{ value: 'none', label: t('None: one row') }] : []),
-              { value: 'text', label: t('Words added') },
-              ...categories.map((entry) => ({ value: `cards:${entry.name}`, label: `${t('Chosen cards:')} ${entry.name} (${entry.count}${t('), one at a time')}` })),
-              ...(allTitles.length > 1 ? [{ value: 'without', label: t('Each card left out in turn ({0} pictures)', allTitles.length + 1) }] : []),
+              { value: 'text', label: t('Added to the prompt') },
+              ...categories.map((entry) => ({ value: `cards:${entry.name}`, label: `${t('Chosen styles:')} ${entry.name} (${entry.count}${t('), one at a time')}` })),
+              ...(allTitles.length > 1 ? [{ value: 'without', label: t('Each style left out in turn ({0} pictures)', allTitles.length + 1) }] : []),
               { value: 'emotions', label: t('Emotions of one character') },
               { value: 'cfg', label: t('CFG') },
               { value: 'steps', label: t('Steps') },
@@ -240,12 +240,12 @@ function AxisField({
           ) : form.kind === 'without' ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {allTitles.length > 1
-                ? t('All cards, then without {0}.', allTitles.join(', without '))
-                : t('Choose two cards or more on Compose: each is left out in turn.')}
+                ? t('All styles, then without {0}.', allTitles.join(', without '))
+                : t('Choose two styles or more on Generate: each is left out in turn.')}
             </p>
           ) : category !== null ? (
             <p className="text-xs leading-snug text-muted-foreground">
-              {cardTitles(category).join(' · ') || t('No selected card remains in this category.')}
+              {cardTitles(category).join(' · ') || t('No selected style remains in this category.')}
             </p>
           ) : (
             form.kind !== 'none' && (
@@ -332,7 +332,7 @@ function MatrixBlock({
     ? `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`
     : shape?.xname
       ? `${shape.xname}${shape.yname ? ` × ${shape.yname}` : ''}`
-      : t('A sheet with axes')
+      : t('X/Y plot')
   // A sheet of one row has no headings of rows, so it spends no column on them.
   const headed = matrix ? !!matrix.yname : (shape?.down ?? 0) > 0
   const width = first?.width ?? request?.width ?? 1
@@ -373,7 +373,7 @@ function MatrixBlock({
       </header>
       <div
         role="table"
-        aria-label={matrix ? `${matrix.xname}${matrix.yname ? ` by ${matrix.yname}` : ''}` : t('A sheet with axes')}
+        aria-label={matrix ? `${matrix.xname}${matrix.yname ? ` by ${matrix.yname}` : ''}` : t('X/Y plot')}
         className="grid gap-2"
         style={{ gridTemplateColumns: template, justifyContent: size === 'whole' ? 'start' : 'stretch' }}
       >
@@ -508,7 +508,7 @@ export function CompareStation() {
     .map((form) => samplingAxisProblem(form, options.sampling ?? [], listed))
     .find(Boolean)
   const problem = !composed?.prompt.trim()
-    ? t('The request is empty: write its words on Pick or choose cards on Compose.')
+    ? t('The prompt is empty: write it or choose styles on Generate.')
     : noLora
       ? [axisX, axisY].some((form) => form.kind === 'lora' && !form.lora)
         ? t('Choose which LoRA’s weight changes.')
@@ -524,7 +524,7 @@ export function CompareStation() {
           : across > options.axes.values || down > options.axes.values
             ? t('An axis has {0} values at most.', options.axes.values)
             : total > options.axes.cells
-              ? t('That is {0} pictures; a sheet with axes has {1} at most.', total, options.axes.cells)
+              ? t('That is {0} pictures; an X/Y plot has {1} at most.', total, options.axes.cells)
               : ''
   const matrices = sheets.filter((sheet) => sheet.pictures[0]?.params.matrix)
   const known = new Set(sheets.map((sheet) => sheet.id))
@@ -542,7 +542,7 @@ export function CompareStation() {
         const category = form.kind.slice('cards:'.length)
         return { name: category, values: cardTitles(category) }
       }
-      if (form.kind === 'without') return { name: t('Cards left out'), values: [t('All cards'), ...allTitles.map((title) => t('Without {0}', title))] }
+      if (form.kind === 'without') return { name: t('Styles left out'), values: [t('All styles'), ...allTitles.map((title) => t('Without {0}', title))] }
       const seen = new Set<string>()
       const values = form.values
         .split('\n')
@@ -582,14 +582,14 @@ export function CompareStation() {
             key={entry}
             type="button"
             aria-pressed={size === entry}
-            title={entry === 'whole' ? t('Every row and column of the sheet in view at once') : t('Tiles as wide as the columns allow; the sheet scrolls')}
+            title={entry === 'whole' ? t('The whole plot in view at once') : t('Tiles as wide as the columns allow; the plot scrolls')}
             onClick={() => choose(entry)}
             className={cn(
               'h-6 rounded px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
               size === entry ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {entry === 'whole' ? t('Whole sheet') : t('Large')}
+            {entry === 'whole' ? t('Whole plot') : t('Large')}
           </button>
         ))}
       </span>
@@ -622,9 +622,9 @@ export function CompareStation() {
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-            <span>{t('The request')}</span>
+            <span>{t('Prompt and settings')}</span>
             <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
-              {t('Cards')}</button>
+              {t('Styles')}</button>
             <button type="button" className="hover:text-foreground hover:underline" onClick={() => useStore.getState().showResults()}>
               {t('Settings')}</button>
           </div>
@@ -641,7 +641,7 @@ export function CompareStation() {
           onClick={() => void makeMatrix(asking())}
           title={problem || t('Every picture is made with the same seed')}
         >
-          {problem ? t('Make a sheet') : t('Make a sheet of {0}{1}', total, axisY.kind === 'none' ? '' : ` · ${across} × ${down}`)}
+          {problem ? t('Generate pictures') : t('Generate {0}{1}', total, axisY.kind === 'none' ? '' : ` · ${across} × ${down}`)}
         </Button>
         {/* Under the button, so that the button stays under the pointer that pressed it. */}
         {job && (
@@ -660,7 +660,7 @@ export function CompareStation() {
         )}
         <p className="text-xs leading-snug text-muted-foreground">
           {problem ||
-            t('Every picture has the same seed and the same settings, so two of them differ only by what the axes say. The seed is the one on Pick; -1 takes a new one for the whole sheet.')}
+            t('Every picture has the same seed and the same settings, so two of them differ only by what the axes say. The seed is the one on Generate; -1 takes a new one for the whole plot.')}
         </p>
       </div>
       <HintStrip className="mx-3 mb-2" />
@@ -670,9 +670,9 @@ export function CompareStation() {
         <ProgressLine className="top-0 z-20" />
         <div ref={area} className="flex min-h-0 flex-1 flex-col">
           {matrices.length + coming.length === 0 ? (
-            <EmptyState icon={Grid3x3} title={t('No sheets with axes yet')}>
+            <EmptyState icon={Grid3x3} title={t('No X/Y plots yet')}>
               {t('Say on the left what changes across and what changes down, and press')}{' '}
-              <span className="text-foreground">{t('Make a sheet')}</span>.
+              <span className="text-foreground">{t('Generate pictures')}</span>.
             </EmptyState>
           ) : (
             <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [&>section+section]:mt-4">

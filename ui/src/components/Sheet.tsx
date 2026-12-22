@@ -38,7 +38,7 @@ function EarlyField() {
   if (!samplers.length) return null
   const can = samplers.includes(sampler) && !deepCache
   return (
-    <Labeled label={t('Show sheet at halfway')} describe={{ name: t('Show sheet at halfway'), value: early ? 'on' : 'off', entry }}>
+    <Labeled label={t('Show pictures at halfway')} describe={{ name: t('Show pictures at halfway'), value: early ? 'on' : 'off', entry }}>
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
           <Switch id={id} checked={early} onCheckedChange={setEarly} />
@@ -56,7 +56,7 @@ function EarlyField() {
 function BatchField() {
   const can = useStore((state) => !!state.options?.batch?.can)
   if (!can) return null
-  return <NumberField name="batch" label={t('Pictures at once')} field="batch" fallback={1} />
+  return <NumberField name="batch" label={t('Batch size')} field="batch" fallback={1} />
 }
 
 /** Why the sheet goes one picture at a time though more at once are asked for. */
@@ -155,14 +155,14 @@ function TurboField() {
     : said.state === 'ready'
       ? t('Built for this checkpoint, LoRAs and size.')
       : said.state === 'build'
-        ? t('Built after the next sheet, once for this checkpoint, LoRAs and size: about two minutes.')
+        ? t('Built after the next generation, once for this checkpoint, LoRAs and size: about two minutes.')
         : said.state === 'building'
           ? t('Being built for this set.')
           : said.state === 'failed'
             ? t('Could not be built: {0}', said.why)
             : t('{0} Pictures are made without it.', said.why)
   return (
-    <Labeled label={t('Turbo (TensorRT)')} hint={t('Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles finishing at up to twice the size.')}>
+    <Labeled label={t('Turbo (TensorRT)')} hint={t('Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.')}>
       {(id) =>
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
@@ -262,7 +262,7 @@ export function ClearButton() {
   return (
     <button
       type="button"
-      aria-label={t('Clear the request')}
+      aria-label={t('Clear the prompt')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
       className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
@@ -440,7 +440,7 @@ const KEYS: [string, string][] = [
   [t('V or a double-click'), t('opens it large')],
   ['M', t('makes more like it')],
   [t('Left and right arrows'), t('go from picture to picture')],
-  [t('Ctrl+Enter in the words'), 'makes a sheet'],
+  [t('Ctrl+Enter in the prompt'), 'makes a sheet'],
 ]
 
 const TILE_WIDTH: Record<TileSize, number> = { S: 150, M: 180, L: 240 }
@@ -519,7 +519,7 @@ export function RequestForm({ place }: { place: string }) {
     <HintScope>
     <div
       role="dialog"
-      aria-label={t('The request')}
+      aria-label={t('Prompt and settings')}
       className={cn(
         'absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card text-left shadow-lg',
         place,
@@ -562,8 +562,8 @@ export function RequestForm({ place }: { place: string }) {
 
 /** The names of the hidden fields the line of settings can say are in use. */
 const HIDDEN_NAMES = (): Record<string, string> => ({
-  batch: t('Pictures at once'),
-  early: t('Show sheet at halfway'),
+  batch: t('Batch size'),
+  early: t('Show pictures at halfway'),
   turbo: t('Turbo (TensorRT)'),
   seamless: t('Seamless tile'),
   likeness: t('More like this: how different'),
@@ -702,7 +702,7 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
       <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2 group-focus-within:opacity-0 group-hover:opacity-0" />
       {picture.early && (
         <span
-          title={t('Shown at half of its steps. It is being carried on to the end, and is whole before it is finished or fixed.')}
+          title={t('Shown at half of its steps. It is being completed, and is whole before Hires fix or fixing.')}
           className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-overlay/70 px-1.5 py-0.5 text-2xs font-medium leading-none text-on-overlay backdrop-blur-sm group-focus-within:opacity-0 group-hover:opacity-0"
         >
           {t('Half-way')}</span>
@@ -753,7 +753,7 @@ function naming(sheet: SheetData): { what: string; more: string } {
   if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || 'a picture'), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
   const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''
-  return own.trim() ? { what: own, more: '' } : { what: '', more: t('no words of your own') }
+  return own.trim() ? { what: own, more: '' } : { what: '', more: t('no prompt of your own') }
 }
 
 const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -780,7 +780,7 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
         picked ? t('{0} picked', picked) : '',
         rejected ? t('{0} rejected', rejected) : '',
         // The oldest of the kept sheets: what the next sheet deletes of it, by the server's count.
-        oldest ? (sheet.deletable ? t('the next sheet deletes {0} {0|draft|drafts}', sheet.deletable) : t('nothing here will be deleted')) : '',
+        oldest ? (sheet.deletable ? t('the next generation deletes {0} {0|draft|drafts}', sheet.deletable) : t('nothing here will be deleted')) : '',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -801,7 +801,7 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
         </h2>
         {cards > 0 && (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {t('{0} {0|card|cards}', cards)}
+            {t('{0} {0|style|styles}', cards)}
           </span>
         )}
         <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -875,7 +875,7 @@ export function Sheets() {
   const awaited = useRef('')
 
   // The sheets put above the window that way, not seen yet: once one is ready (its job is over)
-  // and still above, a quiet "New sheet above ↑" says where it went. A sheet counts as seen as
+  // and still above, a quiet "New pictures above ↑" says where it went. A sheet counts as seen as
   // soon as its top is in the window.
   const unseen = useRef<string[]>([])
   const [above, setAbove] = useState<string[]>([])
@@ -950,8 +950,8 @@ export function Sheets() {
 
   if (!sheets.length && !asked.length) {
     return (
-      <EmptyState icon={Images} title={t('Nothing to pick yet')}>
-        {t('No sheets yet. Write what the pictures should show and press')}{' '}<span className="text-foreground">{t('Make a sheet of')}{' '}{count}</span>.
+      <EmptyState icon={Images} title={t('No pictures yet')}>
+        {t('Write a prompt or choose styles, then press')}{' '}<span className="text-foreground">{t('Generate {0}', count)}</span>.
       </EmptyState>
     )
   }
@@ -963,7 +963,7 @@ export function Sheets() {
           onClick={toNewest}
           className="absolute left-1/2 top-2 z-10 h-7 -translate-x-1/2 rounded-md border border-input bg-card px-3 text-xs text-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          {above.length === 1 ? t('New sheet above ↑') : t('{0} new {0|sheet|sheets} above ↑', above.length)}
+          {above.length === 1 ? t('New pictures above ↑') : t('{0} new {0|batch|batches} above ↑', above.length)}
         </button>
       )}
     <div
@@ -984,7 +984,7 @@ export function Sheets() {
         <SheetBlock
           key={job.sheet}
           sheet={{ id: job.sheet, created: 0, pictures: [] }}
-          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('A sheet from Compare') : words }}
+          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y plot from Compare') : words }}
         />
       ))}
       {sheets.map((sheet, place) => (
@@ -992,7 +992,7 @@ export function Sheets() {
       ))}
       {sheets.length > 0 && keep > 0 && (
         <p className="text-xs text-muted-foreground">
-          {t('Pick keeps the')}{' '}{keep} {' '}{t('newest sheets. When a new sheet starts, unpicked drafts from the oldest are deleted from disk. Picked pictures and their versions stay.')}</p>
+          {t('Results keep the')}{' '}{keep} {' '}{t('newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.')}</p>
       )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
     </div>

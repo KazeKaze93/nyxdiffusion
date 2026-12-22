@@ -8,26 +8,26 @@ export const station = (page: Page, name: string) => page.getByRole('navigation'
 /** The station the page is on. */
 export const current = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).locator('[aria-current]')
 
-/** One of the two tabs over the middle of Compose: Styles or Results. */
+/** One of the two tabs over the middle of Generate: Styles or Results. */
 export const tab = (page: Page, name: 'Styles' | 'Results') => page.getByLabel('What the middle shows').getByRole('radio', { name: new RegExp(`^${name}`) })
 
-/** Go to a station; Compose is opened with the styles in its middle. */
+/** Go to a station; Generate is opened with the styles in its middle. */
 export async function goTo(page: Page, name: string) {
   await station(page, name).click()
   await expect(current(page)).toHaveText(name)
-  if (name === 'Compose') await tab(page, 'Styles').click()
+  if (name === 'Generate') await tab(page, 'Styles').click()
 }
 
-/** Compose with the results in its middle. */
+/** Generate with the results in its middle. */
 export async function results(page: Page) {
-  await station(page, 'Compose').click()
+  await station(page, 'Generate').click()
   await tab(page, 'Results').click()
   await onResults(page)
 }
 
-/** The page is on Compose and shows the results. */
+/** The page is on Generate and shows the results. */
 export async function onResults(page: Page) {
-  await expect(current(page)).toHaveText('Compose')
+  await expect(current(page)).toHaveText('Generate')
   await expect(tab(page, 'Results')).toBeChecked()
 }
 

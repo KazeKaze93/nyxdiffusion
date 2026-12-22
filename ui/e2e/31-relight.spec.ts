@@ -33,7 +33,7 @@ test('Relight: nothing asked until the light moves, a colour and the dial, the p
   const side = panel(page)
   const shown = page.getByTestId('light-shown')
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
-  const finish = side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ })
+  const finish = side.getByRole('button', { name: /^Redraw with the edit model · \d+ variants?$/ })
   await expect(side).toContainText('Move the light to see it on the picture.')
   // The edit model, and IC-Light's file after it; the edit model chosen at first.
   await expect(side.getByRole('combobox', { name: 'Edit model' })).toContainText('fake-edit')
@@ -124,7 +124,7 @@ test('Relight: more lights, each set on its own, told to the model together', as
   // The model told both lights; the version kept first holds both.
   const kept = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/keep'))
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
-  await side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ }).click()
+  await side.getByRole('button', { name: /^Redraw with the edit model · \d+ variants?$/ }).click()
   expect((await asked).postDataJSON().words).toBe(
     'Make the lighting look natural and believable, as it is lit now: a pale orange light coming from the upper left and a pale blue light coming from the lower right. Keep everything else as it is.',
   )
@@ -177,7 +177,7 @@ test('Relight: light painted by hand, a stroke taken back, told to the model', a
   await side.getByRole('button', { name: 'Undo a stroke' }).click()
   await sent
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
-  await side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ }).click()
+  await side.getByRole('button', { name: /^Redraw with the edit model · \d+ variants?$/ }).click()
   expect((await asked).postDataJSON().words).toContain('Some places glow brighter in a pale orange light, as painted.')
   // Cleared: no painting left; Start again turns the painting off.
   await settled(page.request)
@@ -202,7 +202,7 @@ test('Relight: finished by the edit model, a variant kept', async ({ page, reque
   await side.getByRole('button', { name: 'Sunset' }).click()
   // Two variants: one more than the first time's one (remark 23).
   await side.getByRole('button', { name: 'One variant more' }).click()
-  const finish = side.getByRole('button', { name: 'Finish by the edit model · 2 variants' })
+  const finish = side.getByRole('button', { name: 'Redraw with the edit model · 2 variants' })
   const kept = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/relight/keep'))
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   await finish.click()
@@ -235,7 +235,7 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   await side.getByRole('button', { name: 'Cool' }).click()
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
-  await side.getByRole('button', { name: 'Finish by the edit model · 1 variant' }).click()
+  await side.getByRole('button', { name: 'Redraw with the edit model · 1 variant' }).click()
   expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/^[a-z ,]*blue light coming from [a-z ,]+$/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1 })
   const job = (await (await answered).json()).job.id as string
   await settled(request)
@@ -260,7 +260,7 @@ test('Relight: IC-Light lit by a background picked from the tray', async ({ page
   await side.getByRole('combobox', { name: 'Edit model' }).click()
   await page.getByRole('option', { name: 'iclight_sd15_fbc' }).click()
   const backgrounds = side.getByRole('group', { name: 'Background' })
-  const finish = side.getByRole('button', { name: /^Finish by the edit model/ })
+  const finish = side.getByRole('button', { name: /^Redraw with the edit model/ })
   await expect(finish).toBeDisabled()
   const pictures = backgrounds.getByRole('button')
   const count = await pictures.count()

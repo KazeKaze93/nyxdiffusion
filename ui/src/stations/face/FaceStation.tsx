@@ -189,7 +189,7 @@ function Moving({ picture }: { picture: Picture }) {
         {job && running && <p role="status" className="text-xs tabular-nums text-muted-foreground">{jobLine(job, jobs)}</p>}
         {made && (
           <div className="flex flex-col gap-2">
-            <p className="text-xs text-muted-foreground">{t('Kept in Video on its own sheet.')}</p>
+            <p className="text-xs text-muted-foreground">{t('Kept in Video.')}</p>
             <Button size="sm" variant="outline" className="self-start" onClick={() => useStore.getState().goTo('video')}>
               {t('Open the Video station')}</Button>
           </div>

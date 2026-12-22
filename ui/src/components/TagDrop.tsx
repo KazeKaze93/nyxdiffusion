@@ -79,7 +79,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
               style={place}
             >
               <Tag className="pointer-events-none size-4 shrink-0" aria-hidden />
-              <span className="pointer-events-none">{t('Add its tags to the words')}</span>
+              <span className="pointer-events-none">{t('Add its tags to the prompt')}</span>
             </div>
           ),
           document.body,

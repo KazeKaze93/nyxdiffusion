@@ -191,16 +191,16 @@ function PackList({
     </button>
   )
   return (
-    <nav aria-label={t('Packs of cards')} className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
+    <nav aria-label={t('Style packs')} className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
       <h3 className="px-2 pb-1 pt-1.5 text-[13px] font-semibold text-foreground">{t('Models')}</h3>
       {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
       <hr className="my-1" />
-      {row(t('Reference pictures'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
+      {row(t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
       <RowMore
         label={t('Favourites')}
         item={t('Make preview pictures…')}
-        hint={t('One preview picture for each favourite card, made in the background.')}
-        off={favourites === 0 ? t('No favourite cards yet: star a card first.') : undefined}
+        hint={t('One preview for each favourite style, made in the background.')}
+        off={favourites === 0 ? t('No favourite styles yet: star a style first.') : undefined}
         onPick={() => make({ kind: 'favourites' })}
         className={source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
       >
@@ -229,7 +229,7 @@ function PackList({
             <RowMore
               label={name}
               item={t('Make preview pictures…')}
-              hint={t('One preview picture for each card of this pack, made in the background.')}
+              hint={t('One preview for each style of this pack, made in the background.')}
               onPick={() => make({ kind: 'pack', source: pack.source, name })}
               className={on ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
             >
@@ -380,7 +380,7 @@ const CardTile = memo(function CardTile({
         {/* A card that adds nothing and only holds back: the one thing about a card that
             changes what a click on it does, so it is said on the tile itself. */}
         {!card.prompt && !!card.negative && (
-          <span role="img" aria-label={t('only holds back')} title={t('Adds no words to the prompt, only to the negative')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+          <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
             −
           </span>
         )}
@@ -389,7 +389,7 @@ const CardTile = memo(function CardTile({
         </span>
         {place > 0 && <Place place={place} />}
         {parts && (
-          <span aria-label={t('In part {0}', parts.split('').join(' and '))} className="flex shrink-0 gap-[2px]">
+          <span aria-label={t('In region {0}', parts.split('').join(' and '))} className="flex shrink-0 gap-[2px]">
             {parts.split('').map((number) => (
               <span
                 key={number}
@@ -491,7 +491,7 @@ const PictureTile = memo(function PictureTile({
             >
               {place === 0 && <span aria-hidden className="mb-[3px] h-[14px] w-[3px] shrink-0 rounded-[2px]" style={{ background: stripe }} />}
               {holds && (
-                <span role="img" aria-label={t('only holds back')} title={t('Adds no words to the prompt, only to the negative')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
+                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
                   −
                 </span>
               )}
@@ -505,7 +505,7 @@ const PictureTile = memo(function PictureTile({
             <span className="flex h-full flex-col gap-1 px-3 pb-2.5 pt-3.5">
               <span className="flex min-w-0 items-start gap-1.5">
                 {holds && (
-                  <span role="img" aria-label={t('only holds back')} title={t('Adds no words to the prompt, only to the negative')} className="shrink-0 text-sm font-semibold text-muted-foreground">
+                  <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-sm font-semibold text-muted-foreground">
                     −
                   </span>
                 )}
@@ -531,7 +531,7 @@ const PictureTile = memo(function PictureTile({
           <span className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
             {place > 0 && <Place place={place} />}
             {parts && (
-              <span aria-label={t('In part {0}', parts.split('').join(' and '))} className="flex gap-[2px]">
+              <span aria-label={t('In region {0}', parts.split('').join(' and '))} className="flex gap-[2px]">
                 {parts.split('').map((number) => (
                   <span
                     key={number}
@@ -575,7 +575,7 @@ const PictureTile = memo(function PictureTile({
       <span className={cn('absolute top-1.5 flex gap-1', place > 0 || parts ? 'right-8' : 'right-1.5')}>
         <button
           type="button"
-          aria-label={t('The picture of {0}', card.title)}
+          aria-label={t('The preview of {0}', card.title)}
           title={t('Its picture')}
           onClick={(event) => {
             event.stopPropagation()
@@ -616,13 +616,13 @@ function InfoLine() {
           <span className="shrink-0 text-[13px] font-semibold">{card.title}</span>
           <span className="shrink-0 text-muted-foreground">
             {categoryName(card.category)} · {packName(card.source)}
-            {!card.prompt && card.negative ? t(' · negative only') : ''}
+            {!card.prompt && card.negative ? t(' · negative prompt only') : ''}
           </span>
           <span className="min-w-0 flex-1 truncate">{card.description || card.prompt}</span>
           <span className="shrink-0 text-muted-foreground">{pictureFrom(card)}</span>
         </>
       ) : (
-        <span className="text-muted-foreground">{t('Point at a card to read what it adds.')}</span>
+        <span className="text-muted-foreground">{t('Point at a style to read what it adds.')}</span>
       )}
     </p>
   )
@@ -662,12 +662,12 @@ function TokenChip({ category, words, put }: { category: string; words: string; 
     <button
       type="button"
       disabled={there}
-      title={t('Each picture of the sheet draws one card of {0}', category)}
+      title={t('Each picture draws one style of {0}', category)}
       onClick={() => put(category)}
       className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
     >
       <Braces className="size-3" aria-hidden />
-      {there ? t('In the words') : t('One per picture')}
+      {there ? t('In the prompt') : t('One per picture')}
     </button>
   )
 }
@@ -1024,11 +1024,11 @@ export function ComposeStation() {
     const many = categories.get(category.toLowerCase())?.count
     const pictures = now.count
     const part = cardTargetOf(useStore.getState())
-    const draws = many == null ? t('each of the {0} {0|picture|pictures} draws one of the {1} cards.', pictures, category) : t('each of the {0} {0|picture|pictures} draws one of {1} {2} cards.', pictures, many, category)
+    const draws = many == null ? t('each of the {0} {0|picture|pictures} draws one of the {1} styles.', pictures, category) : t('each of the {0} {0|picture|pictures} draws one of {1} {2} styles.', pictures, many, category)
     if (part >= 0 && now.regions) {
       // Into the words of the part `Cards go to` names.
       const was = now.regions
-      const notice = t('{0} is in part {1}’s words: {2}', token, part + 1, draws)
+      const notice = t('{0} is in region {1}’s prompt: {2}', token, part + 1, draws)
       const run = () => {
         const after = useStore.getState().request
         if (after) useStore.setState({ request: { ...after, regions: after.regions ? { ...after.regions, prompts: was.prompts } : after.regions }, notice: '', noticeUndo: null })
@@ -1038,7 +1038,7 @@ export function ComposeStation() {
       return
     }
     const was = now.prompt
-    const notice = t('{0} is in your words: {1}', token, draws)
+    const notice = t('{0} is in the prompt: {1}', token, draws)
     const run = () => {
       const after = useStore.getState().request
       if (after) useStore.setState({ request: { ...after, prompt: was }, notice: '', noticeUndo: null })
@@ -1161,7 +1161,7 @@ export function ComposeStation() {
         ) : guideView.mode === 'pick' ? (
           <ReferenceGrid
             picking={{
-              title: guideView.what === 'mask' ? t('Pick a mask for guide {0}', guideView.index + 1) : t('Pick the card for guide {0}', guideView.index + 1),
+              title: guideView.what === 'mask' ? t('Pick a mask for ControlNet {0}', guideView.index + 1) : t('Pick the picture for ControlNet {0}', guideView.index + 1),
               onPick: picked,
               onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
             }}
@@ -1183,7 +1183,7 @@ export function ComposeStation() {
           <PresetList />
         ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
-            <p className="text-foreground">{t('No packs of cards found.')}</p>
+            <p className="text-foreground">{t('No style packs found.')}</p>
             <p className="mt-2">
               {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the engine\'s own')}{' '}
               <code>{t('styles.csv')}</code>{t(', and open this station again. The text on the right works without them.')}</p>
@@ -1193,22 +1193,22 @@ export function ComposeStation() {
             <div className="flex shrink-0 items-center gap-3 px-4 pt-[10px]">
               <input
                 type="search"
-                aria-label={t('Find a card')}
+                aria-label={t('Find a style')}
                 className={cn(FIELD, 'min-w-[160px] max-w-[420px] shrink-[4]')}
                 value={query}
-                placeholder={t('Find a card by its name, its description or its tags')}
+                placeholder={t('Find a style by its name, its description or its tags')}
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
               {/* While pictures are made the run line takes the room: the count keeps its numbers, the hint goes. */}
               <span
-                title={t('The number on a chosen card is its place in the prompt.')}
+                title={t('The number on a chosen style is its place in the prompt.')}
                 className={cn(
                   'text-xs tabular-nums text-muted-foreground',
                   run ? 'shrink-0 whitespace-nowrap' : searching || onePack ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
                 )}
               >
-                {t('{0} {0|card|cards} · {1} chosen', found.total, cards.length)}</span>
+                {t('{0} {0|style|styles} · {1} chosen', found.total, cards.length)}</span>
               {onePack && !searching && !run && (
                 <>
                   <MakeChip without={0} making={false} label={t('Make pictures for this pack…')} onClick={() => setMakeAsk({ kind: 'pack', source, name: packName(source) })} />
@@ -1246,8 +1246,8 @@ export function ComposeStation() {
               <TileSizes label={t('Size of the tiles')} value={tiles} sizes={['S', 'M', 'L'] as CardTiles[]} onChange={setTiles} title={(size) => t('Tiles at least {0} pixels wide', CARD_TILE_WIDTH[size])} />
             </div>
             {request.regions && (
-              <div role="toolbar" aria-label={t('Cards go to')} className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">
-                <span className="mr-1 shrink-0 text-xs text-muted-foreground">{t('Cards go to')}</span>
+              <div role="toolbar" aria-label={t('Styles go to')} className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">
+                <span className="mr-1 shrink-0 text-xs text-muted-foreground">{t('Styles go to')}</span>
                 {[-1, ...request.regions.prompts.map((_, index) => index)].map((place) => (
                   <button
                     key={place}
@@ -1265,7 +1265,7 @@ export function ComposeStation() {
                   </button>
                 ))}
                 <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-                  {t('A click puts a card into')}{' '}{target < 0 ? t('the whole frame') : t('part {0} · {1}', target + 1, partNames[target])}
+                  {t('A click puts a style into')}{' '}{target < 0 ? t('the whole frame') : t('region {0} · {1}', target + 1, partNames[target])}
                 </span>
               </div>
             )}
@@ -1287,8 +1287,8 @@ export function ComposeStation() {
               {packs && found.total === 0 ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">
                   {source === FAVOURITES && !query.trim()
-                    ? t('No favourite cards yet. Mark one with the star on its tile.')
-                    : t('No card matches. Try fewer words or another pack.')}
+                    ? t('No favourite styles yet. Mark one with the star on its tile.')
+                    : t('No style matches. Try fewer words or another pack.')}
                 </p>
               ) : (
                 <div className="grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_TILE_WIDTH[tiles]}px, 1fr))` }}>
@@ -1320,7 +1320,7 @@ export function ComposeStation() {
       >
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
           <div className="-my-1 flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t('The request')}</span>
+            <span className="text-xs text-muted-foreground">{t('Prompt and settings')}</span>
             <span className="ml-auto">
               <ClearButton />
             </span>
@@ -1333,15 +1333,15 @@ export function ComposeStation() {
                 <>
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-                    <span>{t('Chosen cards, in prompt order')}</span>
+                    <span>{t('Chosen styles, in prompt order')}</span>
                     <span className="tabular-nums text-foreground">{cards.length}</span>
                     {cards.length > 0 && (
                       <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
-                        {t('Remove all cards')}</button>
+                        {t('Remove all styles')}</button>
                     )}
                   </div>
                   {cards.length === 0 ? (
-                    <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a card to add it to the request; click again to remove it.')}</p>
+                    <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a style to add it to the prompt; click again to remove it.')}</p>
                   ) : (
                     <ul className="flex flex-wrap gap-1">
                       {cards.map((card, index) => {
@@ -1379,8 +1379,8 @@ export function ComposeStation() {
                             <button
                               key={keyOf(card)}
                               type="button"
-                              aria-label={t('Remove {0} from part {1}', cardTitle(card.name), index + 1)}
-                              title={t('{0}. Click to remove from part {1}.', packName(card.source), index + 1)}
+                              aria-label={t('Remove {0} from region {1}', cardTitle(card.name), index + 1)}
+                              title={t('{0}. Click to remove from region {1}.', packName(card.source), index + 1)}
                               onClick={() => {
                                 const regions = useStore.getState().request?.regions
                                 if (!regions?.cards) return
@@ -1438,7 +1438,7 @@ export function ComposeStation() {
               ),
               words: (
                 <>
-                <Labeled label={t('Your own words')} hint={t('The words come before the cards. You can write everything here without using cards.')}>
+                <Labeled label={t('Prompt')} hint={t('Goes before the styles. You can write everything here without using styles.')}>
                   {(id) => (
                     <TagDrop>
                       <WordsField
@@ -1448,7 +1448,7 @@ export function ComposeStation() {
                         value={request.prompt}
                         cards
                         spellCheck={false}
-                        placeholder={t('What the cards do not say: who, how many, what is happening')}
+                        placeholder={t('Tags or a sentence: who, how many, what is happening')}
                         onChange={(text) => setRequest({ prompt: text })}
                         // A LoRA tag typed or pasted here becomes a chip when the field is left.
                         onBlur={() => useStore.getState().takeTags()}
@@ -1467,7 +1467,7 @@ export function ComposeStation() {
                     {t('Write it out')}</button>
                 )}
                 {tokenLines.length > 0 && (
-                  <ul aria-label={t('The tokens in your words')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
+                  <ul aria-label={t('The wildcards in the prompt')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
                     {tokenLines.slice(0, 3).map((line) => (
                       <li key={line.text} className="break-words">
                         {line.text}
@@ -1480,7 +1480,7 @@ export function ComposeStation() {
               ),
               negative: (
                 <>
-                <Labeled label={t('Negative')}>
+                <Labeled label={t('Negative prompt')}>
                   {(id) => (
                     <WordsField id={id} rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
                   )}
@@ -1490,7 +1490,7 @@ export function ComposeStation() {
               prompt: (
                 <>
                 <div className="flex flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">{t('The prompt as it will be')}</span>
+                  <span className="text-xs text-muted-foreground">{t('Full prompt')}</span>
                   <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
                     {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
                   </p>
@@ -1516,7 +1516,7 @@ export function ComposeStation() {
                       className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
                     >
                       <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
-                      {t('Held back')}{heldTags > 0 && ' · ' + t('{0} {0|tag|tags}', heldTags)}
+                      {t('Full negative prompt')}{heldTags > 0 && ' · ' + t('{0} {0|tag|tags}', heldTags)}
                     </button>
                     {held && (
                       <>
@@ -1525,7 +1525,7 @@ export function ComposeStation() {
                         </p>
                         {composed.dropped.length > 0 && (
                           <p className="text-xs leading-snug text-muted-foreground">
-                            {t('Left out of the negative because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
+                            {t('Left out of the negative prompt because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
                           </p>
                         )}
                       </>
@@ -1578,8 +1578,8 @@ export function ComposeStation() {
             <button
               type="button"
               aria-expanded={form}
-              aria-label={t('The settings of the next sheet: {0}{1}. Press to change them.', settings, samplingLabels ? ` · ${samplingLabels}` : '')}
-              title={t('The model, the size and the rest of the next sheet')}
+              aria-label={t('Generation settings: {0}{1}. Press to change them.', settings, samplingLabels ? ` · ${samplingLabels}` : '')}
+              title={t('Checkpoint, size, steps, CFG, sampler and the rest')}
               onClick={(event) => {
                 // The sampling options' part of the sentence opens the form at them.
                 if ((event.target as Element).closest('[data-sampling-part]')) {
@@ -1624,9 +1624,9 @@ export function ComposeStation() {
               className={cn('h-9 min-w-0 flex-1', DISABLED)}
               disabled={!ready || !!blocked}
               onClick={() => void makeSheet()}
-              title={t('Ctrl+Enter in the words')}
+              title={t('Ctrl+Enter in the prompt')}
             >
-              {t('Make a sheet of')}{' '}{request.count}
+              {t('Generate {0}', request.count)}
             </Button>
           </div>
           {blocked && <p className="text-xs leading-snug text-muted-foreground">{blocked}</p>}

@@ -671,10 +671,10 @@ class MapTest(unittest.TestCase):
         for label in ("halves L", "P 8 bits", "P 4 bits", "P 2 bits", "P with transparency", "interlaced L",
                       "part 2 on the least", "side 2048", "no end chunk"):
             self.assertEqual(problem(label), "", label)
-        self.assertEqual(problem("part 2 below the least"), "Part 2 has nothing painted.")
+        self.assertEqual(problem("part 2 below the least"), "Region 2 has nothing painted.")
         # 2 and 4 bits of grey are stretched to 0..255: 1 is read as 85 or 17, no part's number.
-        self.assertEqual(problem("L 2 bits by hand"), "Part 1 has nothing painted.")
-        self.assertEqual(problem("L 4 bits by hand"), "Part 1 has nothing painted.")
+        self.assertEqual(problem("L 2 bits by hand"), "Region 1 has nothing painted.")
+        self.assertEqual(problem("L 4 bits by hand"), "Region 1 has nothing painted.")
         for label in ("L 1 bit (mode 1)", "LA", "RGB", "I;16", "side 2049", "over 512 KiB", "JPEG", "data URL", "padding missing",
                       "space in it", "not base64", "cut in the data", "header checksum broken", "a number", "a list", "empty"):
             self.assertEqual(problem(label), "The painted parts could not be read: paint them again.", label)

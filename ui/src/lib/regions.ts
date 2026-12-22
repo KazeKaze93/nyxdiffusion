@@ -66,7 +66,7 @@ export function namesOf(regions: Regions): string[] {
   const count = regions.prompts.length
   const layout = layoutOf(regions)
   if (layout === 'grid') return GRID_NAMES.slice(0, count)
-  if (layout === 'paint') return Array.from({ length: count }, (_, index) => t('Part {0}', index + 1))
+  if (layout === 'paint') return Array.from({ length: count }, (_, index) => t('Region {0}', index + 1))
   return partNames(count, regions.across !== false)
 }
 
@@ -98,7 +98,7 @@ export const newRegions = (): Regions => ({ across: true, ratios: [50, 50], prom
 export function splitLine(regions: Regions) {
   const layout = layoutOf(regions)
   if (layout === 'grid') return t('Grid · {0}', gridLine(regions, ', '))
-  if (layout === 'paint') return t('Painted · {0} parts', regions.prompts.length)
+  if (layout === 'paint') return t('Painted · {0} regions', regions.prompts.length)
   return `${regions.across ? t('Side by side') : t('One above the other')} · ${percents(regions.ratios).join(' : ')}`
 }
 
@@ -122,9 +122,9 @@ const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
 export function partProblem(regions: Regions, index: number, family: string, sampling?: SheetRequest['sampling']): string {
   const words = regions.prompts[index] ?? ''
   const against = regions.negatives[index] ?? ''
-  if (LORA_STEPS.test(words) || LORA_STEPS.test(against)) return t('A LoRA’s weight over the steps works in the base words, not in a part’s.')
+  if (LORA_STEPS.test(words) || LORA_STEPS.test(against)) return t('A LoRA’s weight over the steps works in the main prompt, not in a region’s.')
   if (DIT.has(family) && LORA.test(words)) return t('A LoRA for one region works on SDXL models for now, not on {0}.', familyName(family))
-  if (sampling?.hypertile && LORA.test(words)) return t('HyperTile can’t go with a LoRA in a part: turn it off under Sampling options.')
+  if (sampling?.hypertile && LORA.test(words)) return t('HyperTile can’t go with a LoRA in a region: turn it off under Sampling options.')
   return ''
 }
 
@@ -147,14 +147,14 @@ export function regionsBlock(request: SheetRequest | null, family: string): stri
   if (!regions) return ''
   // A part with cards and no words is fine.
   const empty = regions.prompts.findIndex((words, index) => !words.trim() && !partCards(regions, index).length)
-  if (empty >= 0) return t('Part {0} has no words.', empty + 1)
+  if (empty >= 0) return t('Region {0} has no prompt.', empty + 1)
   if (layoutOf(regions) === 'paint') {
     if (!regions.map) return t('The parts are not painted yet.')
     const thin = unpaintedPart(regions)
-    if (thin >= 0) return t('Part {0} has nothing painted.', thin + 1)
+    if (thin >= 0) return t('Region {0} has nothing painted.', thin + 1)
   }
   const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family, request.sampling))
-  if (wrong >= 0) return t('Part {0} cannot be made: see under its words.', wrong + 1)
+  if (wrong >= 0) return t('Region {0} cannot be made: see under its prompt.', wrong + 1)
   if (request.refs.some((pick) => pick.kind !== 'pose')) return t('Regions work only with a Pose reference.')
   return ''
 }
@@ -198,19 +198,19 @@ export function checkMark(check: RegionCheck | undefined): CheckMark | null {
     return { tone: 'quiet', icon: 'check', text, short: `${told.length}/${told.length}`, sentence: '' }
   }
   if (failing.length > 1) {
-    const text = t('{0} parts failed', failing.length)
-    return { tone: 'bad', icon: 'alert', text, short: t('{0} {0|part|parts}', failing.length), sentence: `${text}.` }
+    const text = t('{0} regions failed', failing.length)
+    return { tone: 'bad', icon: 'alert', text, short: t('{0} {0|region|regions}', failing.length), sentence: `${text}.` }
   }
   const { part, index } = failing[0]
   const number = index + 1
   const from = part.others.length ? fromPart(check, index, part.others[0]) : 0
   if (from) {
-    return { tone: 'bad', icon: 'alert', text: t('Part {0} took part {1}’s look', number, from), short: t('Part {0}', number), sentence: t('Part {0} does not hold: it took part {1}’s look.', number, from) }
+    return { tone: 'bad', icon: 'alert', text: t('Region {0} took region {1}’s look', number, from), short: t('Region {0}', number), sentence: t('Region {0} does not hold: it took region {1}’s look.', number, from) }
   }
   if (part.figures === 0) {
-    return { tone: 'bad', icon: 'alert', text: t('No one in part {0}', number), short: t('Part {0}', number), sentence: t('Part {0} does not hold: no one was found in it.', number) }
+    return { tone: 'bad', icon: 'alert', text: t('No one in region {0}', number), short: t('Region {0}', number), sentence: t('Region {0} does not hold: no one was found in it.', number) }
   }
-  return { tone: 'bad', icon: 'alert', text: t('Part {0} is not clear', number), short: t('Part {0}', number), sentence: t('Part {0} does not hold: its look is not clear.', number) }
+  return { tone: 'bad', icon: 'alert', text: t('Region {0} is not clear', number), short: t('Region {0}', number), sentence: t('Region {0} does not hold: its look is not clear.', number) }
 }
 
 /** Another part's words seen in part `index`, by the part they belong to. */

@@ -6,13 +6,13 @@ import { current, goTo, makeSheet, notice, open, results, settled, sheets } from
 // and guide chevrons, favourites, the LoRA block, the left list.
 test.describe.configure({ mode: 'serial' })
 
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Packs of cards' })
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 const panel = (page: Page) => page.locator('aside')
 
 test('remark 22: a hint in an empty field is faint, never the colour of typed text', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
-  const field = page.getByPlaceholder('Find a card by its name, its description or its tags')
+  await goTo(page, 'Generate')
+  const field = page.getByPlaceholder('Find a style by its name, its description or its tags')
   await expect(field).toBeVisible()
   const colours = await field.evaluate((input) => {
     const home = input.ownerDocument
@@ -57,26 +57,26 @@ test('remark 14: a click beside the picture closes the large view; on the pictur
 
 test('remark 4: the regions chevron opens and closes the editor, and says which', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   if (await panel(page).getByRole('button', { name: 'Remove regions' }).count()) {
     await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   }
   await panel(page).getByRole('button', { name: 'Split the frame' }).click()
-  await expect(page.getByText('Regions · 2 parts')).toBeVisible()
+  await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   const closer = panel(page).getByRole('button', { name: 'Close the regions', exact: true })
   await expect(closer).toHaveAttribute('aria-expanded', 'true')
   await closer.click()
-  await expect(page.getByText('Regions · 2 parts')).toHaveCount(0)
+  await expect(page.getByText('Regional Prompter · 2 regions')).toHaveCount(0)
   const opener = panel(page).getByRole('button', { name: 'Open the regions', exact: true })
   await expect(opener).toHaveAttribute('aria-expanded', 'false')
   await opener.click()
-  await expect(page.getByText('Regions · 2 parts')).toBeVisible()
+  await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
 })
 
 test('remark 5: a card unstarred under Favourites leaves at once, the count follows, Undo puts it back', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
   for (const name of ['Dragon', 'Griffin']) {
     const tile = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name, exact: true }) })
@@ -112,14 +112,14 @@ test('remark 5: a card unstarred under Favourites leaves at once, the count foll
 
 test('remark 8: the favourites menu says what it makes, and is off with no favourite cards', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const favourites = nav(page).getByRole('button', { name: /^Favourites \d+$/ })
   await expect(favourites).toHaveText(/0$/)
   await favourites.hover()
   await nav(page).getByRole('button', { name: 'More for Favourites' }).click()
   const item = page.getByRole('menuitem', { name: /^Make preview pictures…/ })
   await expect(item).toBeDisabled()
-  await expect(item).toContainText('No favourite cards yet: star a card first.')
+  await expect(item).toContainText('No favourite styles yet: star a style first.')
   await page.keyboard.press('Escape')
 
   await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()
@@ -129,7 +129,7 @@ test('remark 8: the favourites menu says what it makes, and is off with no favou
   await favourites.hover()
   await nav(page).getByRole('button', { name: 'More for Favourites' }).click()
   await expect(item).toBeEnabled()
-  await expect(item).toContainText('One preview picture for each favourite card, made in the background.')
+  await expect(item).toContainText('One preview for each favourite style, made in the background.')
   await item.click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -139,7 +139,7 @@ test('remark 8: the favourites menu says what it makes, and is off with no favou
 
 test('remarks 6, 3, 3a: no second way to LoRAs; one column of counts; Models is a heading', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   const loras = page.getByRole('region', { name: 'LoRAs' })
   await expect(loras.getByRole('button', { name: 'Browse' })).toHaveCount(0)
   await expect(loras).toContainText('Pick them under LoRAs in the list on the left.')

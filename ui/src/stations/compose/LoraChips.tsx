@@ -71,7 +71,7 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
     options!.loras.some((one) => one.toLowerCase() === name) || Object.keys(options!.loraAliases ?? {}).some((alias) => alias.toLowerCase() === name)
   if (options && !known(chip.name.toLowerCase())) return t('Not in the engine\'s LoRA folders.')
   const other = entry ? otherBase(entry, madeFor(options, model, checkpoints ?? [])) : ''
-  return other ? t('It is {0}, not for the model of the next sheet.', other) : ''
+  return other ? t('It is {0}, not for the checkpoint in use.', other) : ''
 }
 
 function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
@@ -97,7 +97,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
   return (
     <div
       role="dialog"
-      aria-label={t('{0}: its weight and words', chip.name)}
+      aria-label={t('{0}: its weight and trigger words', chip.name)}
       className="absolute left-0 top-full z-30 mt-1 flex w-[328px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-lg border bg-card p-3 text-left shadow-lg"
     >
       {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
@@ -206,7 +206,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
         <button
           type="button"
           aria-expanded={open}
-          aria-label={t('{0} {1}: its weight and words', chip.name, shown)}
+          aria-label={t('{0} {1}: its weight and trigger words', chip.name, shown)}
           title={problem || undefined}
           onClick={() => setOpen(!open)}
           className="flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60"

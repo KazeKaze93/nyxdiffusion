@@ -225,7 +225,7 @@ export function AudioStation() {
         ) : (
           <div className="flex flex-col gap-6">
             {sheets.map((sheet) => (
-              <section key={sheet.id} aria-label={t('Sheet of sounds')} className="flex flex-col gap-2">
+              <section key={sheet.id} aria-label={t('Batch of sounds')} className="flex flex-col gap-2">
                 <p className="line-clamp-1 text-xs text-muted-foreground">{sheet.pictures[0]?.params.prompt}</p>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-3">
                   {sheet.pictures.map((one) => (

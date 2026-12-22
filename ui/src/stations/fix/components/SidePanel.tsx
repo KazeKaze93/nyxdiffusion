@@ -180,7 +180,7 @@ function ModelSection() {
           <SliderField label={t('Tilt (pitch)')} hint={t('Tilts the model towards or away from the viewer.')} value={model.pitch} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(pitch) => setModelItem(model.id, { pitch })} />
         </>
       )}
-      <p className="text-xs text-muted-foreground">{t('The model is drawn as the draft in the skin\'s colour. With a Guide (depth, skeleton, outline) it is followed by a ControlNet too.')}</p>
+      <p className="text-xs text-muted-foreground">{t('The model is drawn as the draft in the skin\'s colour. With ControlNet (depth, skeleton, outline) it is followed by that too.')}</p>
     </Section>
   )
 }
@@ -280,13 +280,13 @@ function RunSection() {
 
   return (
     <Section title={t('Model pass')}>
-      <Field label={t('Words')}>
+      <Field label={t('Prompt')}>
         <WordsField className={TEXTAREA} value={prompts.prompt} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
       <Field label={t('Background')} hint={t('Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.')}>
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
-      <Field label={t('Negative')}>
+      <Field label={t('Negative prompt')}>
         <WordsField className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
       </Field>
       <div className="grid grid-cols-1 gap-3">
@@ -375,7 +375,7 @@ function GuideSection() {
   const models = options?.controlnets ?? []
   if (!models.length) {
     return (
-      <Section title={t('Guide')} defaultOpen={false}>
+      <Section title={t('ControlNet')} defaultOpen={false}>
         <p className="text-xs text-muted-foreground">
           {t('Not available: there are no ControlNet models. Put an SDXL ControlNet model in the controlnet folder of the models: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.')}</p>
       </Section>
@@ -386,9 +386,9 @@ function GuideSection() {
   const model = kind !== 'none' ? modelFor(kind, guide.model, models) : ''
   const guideWords = usePage.getState().options?.descriptions?.tools.anatomy?.guide
   return (
-    <Section title={t('Guide')} defaultOpen={false}>
+    <Section title={t('ControlNet')} defaultOpen={false}>
       <p className="text-xs text-muted-foreground">{t('Drawn from the same marks: no need to draw anything again.')}</p>
-      <Hinted hint={{ name: t('Guide'), value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
+      <Hinted hint={{ name: t('ControlNet'), value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
       <ToggleGroup
         value={kind}
         onValueChange={(value) => setGuide({ kind: value as GuideKind | 'none' })}
@@ -403,7 +403,7 @@ function GuideSection() {
       />
       </Hinted>
       {kind !== 'none' && !offered.includes(kind) && draft && (
-        <p className="text-xs text-warning">{kind === 'outline' ? t('Place bones, eyes or a mouth for an outline.') : t('Place bones for this guide.')}</p>
+        <p className="text-xs text-warning">{kind === 'outline' ? t('Place bones, eyes or a mouth for an outline.') : t('Place bones for this ControlNet.')}</p>
       )}
       {kind === 'skeleton' && <p className="text-xs text-muted-foreground">{t('A skeleton is a hand: the first bone is taken for the thumb (the fan places them so).')}</p>}
       {kind !== 'none' && (
@@ -411,7 +411,7 @@ function GuideSection() {
           <Field label={t('Model')}>
             <Select value={model || models[0]} options={models} onValueChange={(value) => setGuide({ model: value })} />
           </Field>
-          {!model && <p className="text-xs text-warning">{t('No model name matches this guide. Choose a model.')}</p>}
+          {!model && <p className="text-xs text-warning">{t('No ControlNet model name matches this kind. Choose a model.')}</p>}
           <SliderField label={t('Weight')} value={guide.weight} min={0.1} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(weight) => setGuide({ weight })} />
           <SliderField label={t('Until')} hint={t('Followed for this share of the steps. The model adds the remaining details on its own.')} value={guide.end} min={0.1} max={1} step={0.05} format={pct} onChange={(end) => setGuide({ end })} />
         </>

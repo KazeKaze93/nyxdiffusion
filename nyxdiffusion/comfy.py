@@ -3517,7 +3517,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Parts of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -3551,7 +3551,7 @@ class ComfyHost(Host):
         loras = self._region_loras(patched, clip, given) if wanted else None
         positive_regions = [encoded(text, loras[1][number] if loras else None) for number, text in enumerate(given["prompts"])]
         if any(one is None for one in positive_regions):
-            raise RuntimeError("A region has no words.")
+            raise RuntimeError("A region has no prompt.")
         negative_regions = [encoded(text) for text in given["negatives"]]
         until = None
         if given["bound"] > 0 and given["until"] < 1.0:
@@ -3667,7 +3667,7 @@ class ComfyHost(Host):
             return [[whole, extra]], regions.text_owners(lengths, front, 0 if family == "anima" else back) + ([regions.BASE] * back if family == "anima" else [])
 
         if any(not str(text).strip() for text in given["prompts"]):
-            raise RuntimeError("A region has no words.")
+            raise RuntimeError("A region has no prompt.")
         positive, owners_positive = joined(positive, given["prompts"])
         negative, owners_negative = joined(negative, given["negatives"])
         # The picture is cut into tokens of 16 × 16 pixels in all three; Z-Image pads their count.
@@ -4133,7 +4133,7 @@ class ComfyHost(Host):
             raise RuntimeError("Anima can no longer follow a person in a picture. It needs Anima's IP-Adapter in "
                                "ipadapter and the image encoder %s in clip_vision." % ANIMA_READER)
         if len(looks) > 1:
-            raise RuntimeError("Anima follows a person in one reference picture. Keep one of the %d references in the request." % len(looks))
+            raise RuntimeError("Anima follows a person in one reference image. Keep one of the %d references." % len(looks))
         from .tools.animaip import nodes as taken
 
         name, reader = found
@@ -4218,10 +4218,10 @@ class ComfyHost(Host):
         if any(prompt_syntax.has_negative_weights(one) for one in words) \
                 and self.family(self._checkpoint_for(request.get("model"))) in (None, "anima", "zimage"):
             if regions:
-                raise RuntimeError("A negative weight in the words (NegPiP) does not work together with regions yet: "
-                                   "remove the regions or write the tag without a negative weight.")
+                raise RuntimeError("A negative weight in the prompt (NegPiP) does not work together with regions yet: remove "
+                                   "the regions or write the tag without a negative weight.")
             if "perpneg" in (request.get("sampling") or {}):
-                raise RuntimeError("A negative weight in the words (NegPiP) and Perp-Neg both work on the negative words: "
+                raise RuntimeError("A negative weight in the prompt (NegPiP) and Perp-Neg both work on the negative prompt: "
                                    "turn Perp-Neg off.")
         if not request.get("sampling"):
             return
@@ -4460,7 +4460,7 @@ class ComfyHost(Host):
         can = [way["kind"] for way in self.references(name)] if references else []
         cannot = [one["kind"] for one in references if one["kind"] not in can]
         if cannot:
-            raise RuntimeError("The model %s cannot use a reference for %s: remove it from the request." % (name, cannot[0]))
+            raise RuntimeError("The model %s cannot use a reference for %s: remove it." % (name, cannot[0]))
         if request.get("regions") and any(one["kind"] != "pose" for one in references):
             # A character reference works through the same attention the regions take over.
             raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
@@ -4875,7 +4875,7 @@ class ComfyHost(Host):
                                        seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
                                        denoise=float(how["denoise"]), last_text=True)
                 if tiles is not None and not tiles.seen:
-                    raise RuntimeError("The finishing pass did not use tiles.")
+                    raise RuntimeError("Hires fix did not use tiles.")
                 return self._picture(vae, samples)
 
         return self._run(work), ""
@@ -4950,7 +4950,7 @@ class ComfyHost(Host):
                 follow = None
                 if guide is not None:
                     if not guide.model:
-                        raise RuntimeError("The Guide needs a ControlNet model: pick one, or turn the Guide off.")
+                        raise RuntimeError("ControlNet needs a model: pick one, or turn ControlNet off.")
                     follow = {"model": guide.model, "kind": guide.kind, "weight": guide.weight, "end": guide.end,
                               "image": guide.image}
 

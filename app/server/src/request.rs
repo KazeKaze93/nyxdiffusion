@@ -547,7 +547,7 @@ pub fn regions_problem(given: Option<&Value>) -> String {
     let count = prompts.iter().take(MOST_REGIONS).filter(|text| text.is_string()).count();
     let layout = given.get("layout").and_then(Value::as_str);
     if layout == Some("grid") && count != 4 {
-        return "A grid has four parts.".into();
+        return "A grid has four regions.".into();
     }
     if layout == Some("paint") && count >= 2 {
         let Some(shares) = painted_shares(given.get("map"), count) else {
@@ -555,7 +555,7 @@ pub fn regions_problem(given: Option<&Value>) -> String {
         };
         for (number, share) in shares.iter().enumerate() {
             if *share < LEAST_PAINTED {
-                return format!("Part {} has nothing painted.", number + 1);
+                return format!("Region {} has nothing painted.", number + 1);
             }
         }
     }

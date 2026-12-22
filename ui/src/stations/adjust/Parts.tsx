@@ -176,7 +176,7 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
           type="button"
           className={cn(ICON_BUTTON, 'hover:text-destructive')}
           aria-label={t('Delete {0}', part.name)}
-          title={t('Delete this part')}
+          title={t('Delete this region')}
           onClick={(event) => {
             event.stopPropagation()
             remove()

@@ -44,7 +44,7 @@ const startWords = (picture: Picture | undefined) => (drewCards(picture) ? (pict
 function drawnLine(picture: Picture | undefined) {
   const drawn = picture?.params.drawn ?? []
   const named = drawn.slice(0, 3).map((card) => `${card.category} → ${cardTitle(card.name)}`)
-  return t('Cards picked for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
+  return t('Styles drawn for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
 }
 
 function Range({
@@ -234,16 +234,16 @@ export function RedrawStation() {
         )}
       </div>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
-        <Labeled label={t('What the picture should show')} hint={t('The words of the whole picture: change the light, the colours, or the scene')}>
+        <Labeled label={t('What the picture should show')} hint={t('The prompt of the whole picture: change the light, the colours, or the scene')}>
           {(id) => (
             <div className="flex flex-col gap-1">
               <WordsField id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(text) => setPrompt(text)} />
-              {token && <p className="text-xs leading-snug text-destructive">{t('Redraw does not draw cards: write the card’s words in place of')}{' '}{token}.</p>}
+              {token && <p className="text-xs leading-snug text-destructive">{t('Redraw does not draw random styles: write the style’s text in place of')}{' '}{token}.</p>}
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-[11px] text-muted-foreground">
-                <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own words.')}</span>
+                <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own prompt.')}</span>
                 {prompt !== own && (
                   <button type="button" onClick={() => setPrompt(own)} className="underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60">
-                    {t('Back to its own words')}</button>
+                    {t('Back to its own prompt')}</button>
                 )}
               </p>
             </div>
@@ -252,7 +252,7 @@ export function RedrawStation() {
         <div className="flex flex-col gap-1">
           <Range
             label={t('Strength')}
-            hint={t('Low keeps the picture and changes its light and colours; high draws the scene anew by the words')}
+            hint={t('Low keeps the picture and changes its light and colours; high draws the scene anew by the prompt')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.1}
             max={limits?.limits.strength[1] ?? 1}
@@ -260,9 +260,9 @@ export function RedrawStation() {
             show={strength.toFixed(2)}
             onChange={setStrength}
           />
-          <p className="text-[11px] leading-snug text-muted-foreground">{t('0.4 keeps the picture with new light and colours; 0.75 redraws the scene by the words.')}</p>
+          <p className="text-[11px] leading-snug text-muted-foreground">{t('0.4 keeps the picture with new light and colours; 0.75 redraws the scene by the prompt.')}</p>
         </div>
-        <p className="text-[11px] leading-snug text-muted-foreground">{t('Its regions, references and guides are left out; its sampling options and checkpoint mix go on.')}</p>
+        <p className="text-[11px] leading-snug text-muted-foreground">{t('Its regions, references and ControlNet are left out; its sampling options and checkpoint mix go on.')}</p>
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
@@ -285,7 +285,7 @@ export function RedrawStation() {
           {!prompt.trim() ? (
             <p className="text-[11px] text-muted-foreground">{t('Write what the picture should show.')}</p>
           ) : (
-            token && <p className="text-[11px] text-muted-foreground">{t('Redraw does not draw cards.')}</p>
+            token && <p className="text-[11px] text-muted-foreground">{t('Redraw does not draw random styles.')}</p>
           )}
         </div>
       </aside>

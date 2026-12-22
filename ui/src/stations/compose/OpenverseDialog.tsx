@@ -99,9 +99,9 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex h-[calc(100vh-96px)] w-[880px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">{t('Reference pictures from Openverse')}</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Reference images from Openverse')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything. The card keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
+            {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything. The reference image keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
           <div className="flex flex-wrap items-center gap-3">
             <label className="relative block w-80">
               <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -133,7 +133,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
                       </span>
                       <Button size="sm" variant={kept ? 'secondary' : 'outline'} className="h-7 text-xs" disabled={kept || taking === picture.id}
                         onClick={() => void take(picture)}>
-                        {kept ? t('Kept as a card') : taking === picture.id ? t('Taking…') : t('Keep as a reference card')}</Button>
+                        {kept ? t('Kept as a reference image') : taking === picture.id ? t('Taking…') : t('Keep as a reference image')}</Button>
                     </li>
                   )
                 })}

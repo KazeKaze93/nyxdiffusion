@@ -13,19 +13,19 @@ import { t } from '@/lib/i18n'
 
 /** Every station and place of the page: its name, a line of what it does, and its sign in the rail. */
 export const STATIONS: Record<StationId | 'settings', { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
-  compose: { label: t('Compose'), hint: t('What to make: the request put together from cards'), icon: Layers },
+  compose: { label: t('Generate'), hint: t('Prompt, styles and settings; the results beside them'), icon: Layers },
   fix: { label: t('Fix'), hint: t('Anatomy, the text in the picture, any spot'), icon: Wand2 },
-  compare: { label: t('Compare'), hint: t('A sheet with named axes: one seed, one thing changed at a time'), icon: Columns3 },
+  compare: { label: t('Compare'), hint: t('X/Y plot: one seed, one thing changed at a time'), icon: Columns3 },
   letter: { label: t('Letter'), hint: t('Bubbles, captions, sound effects'), icon: MessageSquare },
   video: { label: t('Video'), hint: t('Short videos from words or a picture, with sound'), icon: Film },
   audio: { label: t('Audio'), hint: t('Sounds, ambience and songs from words'), icon: AudioLines },
   mesh: { label: t('3D'), hint: t('3D models of objects from a picture'), icon: Box },
-  library: { label: t('Library'), hint: t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks'), icon: Library },
+  library: { label: t('Library'), hint: t('Every picture kept, found by its prompt, styles, checkpoint, LoRAs, date and marks'), icon: Library },
   recipes: { label: t('Recipes'), hint: t('Save the current setup as files to reuse or share'), icon: BookOpen },
-  stats: { label: t('Statistics'), hint: t('Which cards and settings appear in picks, and which never do'), icon: BarChart3 },
+  stats: { label: t('Statistics'), hint: t('Which styles and settings appear in picks, and which never do'), icon: BarChart3 },
   civitai: { label: t('Civitai'), hint: t('Find models on Civitai, download them and send draft posts'), icon: Download },
   merge: { label: t('Merge'), hint: t('Merge checkpoints, bake in LoRAs or extract a LoRA from two checkpoints'), icon: Merge },
-  addons: { label: t('Add-ons'), hint: t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
+  addons: { label: t('Add-ons'), hint: t('Style packs, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
   settings: { label: t('Settings'), hint: t('Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others'), icon: Settings },
 }
 

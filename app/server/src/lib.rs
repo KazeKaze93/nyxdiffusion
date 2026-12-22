@@ -826,7 +826,7 @@ async fn cards_made_with(State(shared): State<Shared>, Query(pairs): Query<Vec<(
         on_files(move || card_answers::card_in_query(&shared.library.cards, &shared.packs(), &query)).await
     };
     let Some((source, name)) = found else {
-        return answered(404, json!({"error": "There is no such card."}));
+        return answered(404, json!({"error": "There is no such style."}));
     };
     match ask_library(&shared, move |library, _| library.made_with(&source, &name)).await {
         Ok(pictures) => answered(200, json!({"pictures": pictures})),
@@ -1977,7 +1977,7 @@ async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         let named = py::splitext(request::basename(&name)).0.to_string();
         match references::add(&data, &opened.rgb, &named, None) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
-            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+            Err(_) => (500, json!({"error": "The reference image could not be saved."})),
         }
     })
     .await;
@@ -2000,7 +2000,7 @@ async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -
         let name = if seed == json!("") { String::new() } else { format!("Seed {}", py::py_str(&seed)) };
         Ok(match references::add(&data, &picture, &name, None) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
-            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+            Err(_) => (500, json!({"error": "The reference image could not be saved."})),
         })
     })
     .await;
@@ -2020,7 +2020,7 @@ async fn reference_qr(State(shared): State<Shared>, body: axum::body::Bytes) -> 
             Err(why) => (400, json!({"error": why})),
             Ok(picture) => match references::add(&data, &picture, &qr::name_of(text), None) {
                 Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
-                Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+                Err(_) => (500, json!({"error": "The reference image could not be saved."})),
             },
         }
     })
@@ -2033,7 +2033,7 @@ async fn reference_delete(State(shared): State<Shared>, body: axum::body::Bytes)
     let data = shared.config.data.clone();
     let (status, answer) = on_files(move || {
         if !references::delete(&data, &py::id_text(given.get("id"))) {
-            return (404, json!({"error": "There is no such reference card."}));
+            return (404, json!({"error": "There is no such reference image."}));
         }
         (200, json!({"cards": references::listed(&data)}))
     })
@@ -4178,7 +4178,7 @@ const FOLDER_PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
 const MAX_FINISH: usize = 64;
 
 /// POST /adjust/folder (Works.answer_adjust_folder): a look, body["look"], on every picture of
-/// body["folder"] on this machine. They are taken into the library as one sheet, as
+/// body["folder"] on this machine. They are taken into the library as one batch, as
 /// Works._take_folder does, and each gets a new version with the look in one job of kind
 /// "adjust". The look is checked first, so a refused one reads nothing.
 async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -4406,7 +4406,7 @@ async fn card_pose(shared: &Shared, body: &serde_json::Map<String, Value>) -> Re
     };
     let card = on_files(move || references::kept(&data).into_iter().find(|card| card.get("id").and_then(Value::as_str) == Some(id.as_str()))).await;
     match card {
-        None => Err(answered(404, json!({"error": "That reference card is not here any more."}))),
+        None => Err(answered(404, json!({"error": "That reference image is not here any more."}))),
         Some(card) => Ok(pose_regions::pose_of(&card)),
     }
 }
@@ -4483,7 +4483,7 @@ async fn pose_save(State(shared): State<Shared>, body: axum::body::Bytes) -> Res
         };
         match references::add(&data, &pose::draw(&figures, width, height), &name, Some(pose::kept(&figures, width, height))) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
-            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+            Err(_) => (500, json!({"error": "The reference image could not be saved."})),
         }
     })
     .await;

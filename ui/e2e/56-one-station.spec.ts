@@ -4,15 +4,15 @@ import { current, goTo, makeSheet, onResults, open, results, settled, station, t
 
 // Remark 16: Compose and Pick are one station. The styles or the results in the middle, the
 // request and its button at the right.
-const cards = (page: Page) => page.getByRole('searchbox', { name: 'Find a card' })
-const words = (page: Page) => page.locator('aside').getByLabel('Your own words')
+const cards = (page: Page) => page.getByRole('searchbox', { name: 'Find a style' })
+const words = (page: Page) => page.locator('aside').getByLabel('Prompt', { exact: true })
 const count = (page: Page) => page.locator('aside input[type=number]').last()
 
 test('one station: Pick is gone from the rail, the middle turns from styles to results and back', async ({ page, request }) => {
   await makeSheet(request, 'a jug', 2)
   await open(page)
   await expect(station(page, 'Pick')).toHaveCount(0)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await expect(cards(page)).toBeVisible()
   await words(page).fill('a jug on a table')
   await tab(page, 'Results').click()
@@ -24,7 +24,7 @@ test('one station: Pick is gone from the rail, the middle turns from styles to r
   await page.reload()
   await onResults(page)
   // A pack pressed in the list at the left shows its styles.
-  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All packs \d+$/ }).click()
   await expect(tab(page, 'Styles')).toBeChecked()
   await expect(cards(page)).toBeVisible()
   // The styles are kept over a reload too, though there are pictures to show.
@@ -35,7 +35,7 @@ test('one station: Pick is gone from the rail, the middle turns from styles to r
 test('More like this in the large view over another station does not leave it; the results wait', async ({ page, request }) => {
   await makeSheet(request, 'a tin cup', 1)
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await goTo(page, 'Library')
   await page.locator('[data-found]').first().dblclick()
   const large = page.getByRole('dialog', { name: 'Picture, large' })
@@ -47,14 +47,14 @@ test('More like this in the large view over another station does not leave it; t
   await page.keyboard.press('Escape')
   await expect(large).toHaveCount(0)
   await expect(current(page)).toHaveText('Library')
-  await station(page, 'Compose').click()
+  await station(page, 'Generate').click()
   await onResults(page)
   await settled(request)
 })
 
 test('made with Ctrl+Enter, it shows in the results at once', async ({ page, request }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   await count(page).fill('1')
   await words(page).fill('a lone pear')
   const sent = page.waitForRequest((asked) => asked.url().endsWith('/nyxdiffusion/sheet') && asked.method() === 'POST')
@@ -67,11 +67,11 @@ test('made with Ctrl+Enter, it shows in the results at once', async ({ page, req
 
 test('nothing to make: Ctrl+Enter sends nothing', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Compose')
+  await goTo(page, 'Generate')
   let asked = 0
   page.on('request', (one) => { if (one.url().endsWith('/nyxdiffusion/sheet')) asked++ })
   await words(page).fill('')
-  await expect(page.locator('aside').getByRole('button', { name: /^Make a sheet of / })).toBeDisabled()
+  await expect(page.locator('aside').getByRole('button', { name: /^Generate / })).toBeDisabled()
   await words(page).press('Control+Enter')
   await page.waitForTimeout(300)
   expect(asked).toBe(0)
@@ -103,5 +103,5 @@ test('a page or a setup from before opens on the results where it said Pick', as
   })
   await page.reload()
   await onResults(page)
-  await expect(current(page)).toHaveText('Compose')
+  await expect(current(page)).toHaveText('Generate')
 })

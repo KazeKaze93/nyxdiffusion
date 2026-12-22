@@ -18,8 +18,8 @@ type Mark = NonNullable<LibraryQuery['mark']>
 
 const MARKS: { value: Mark | 'all'; label: string; hint: string }[] = [
   { value: 'all', label: t('All'), hint: t('Picked, rejected and not marked') },
-  { value: 'picked', label: t('Picked'), hint: t('Only the pictures picked on their sheet') },
-  { value: 'rejected', label: t('Rejected'), hint: t('Only the pictures rejected on their sheet') },
+  { value: 'picked', label: t('Picked'), hint: t('Only picked pictures') },
+  { value: 'rejected', label: t('Rejected'), hint: t('Only rejected pictures') },
   { value: 'unmarked', label: t('Not marked'), hint: t('Neither picked nor rejected') },
 ]
 
@@ -115,7 +115,7 @@ export function LibraryView() {
       <div role="search" aria-label={t('Search the library')} className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
         <div className="relative w-[260px]">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-          <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('In the words or the negative')} aria-label={t('Words')} className="pl-8" />
+          <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('In the prompt or the negative prompt')} aria-label={t('Prompt')} className="pl-8" />
         </div>
         <FilterChip
           name={t('Checkpoint')}
@@ -130,7 +130,7 @@ export function LibraryView() {
           options={(choices?.loras ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))}
         />
         <FilterChip
-          name={t('Card')}
+          name={t('Style')}
           value={card}
           onChange={(value) => setCard(value)}
           options={(choices?.cards ?? []).map((one) => ({ value: `${one.source}\n${one.name}`, label: one.title, count: one.count }))}
@@ -162,10 +162,10 @@ export function LibraryView() {
             title={t('The library is empty')}
             action={
               <Button variant="secondary" onClick={() => useStore.getState().showResults()}>
-                {t('Go to Pick')}</Button>
+                {t('Go to Results')}</Button>
             }
           >
-            {t('The pictures you keep on Pick come here.')}
+            {t('The pictures you pick in the results come here.')}
           </EmptyState>
         ) : (
           <>
@@ -174,9 +174,9 @@ export function LibraryView() {
               {found.total === 0
                 ? filtered
                   ? t('No saved picture matches.')
-                  : t('The library is empty: make a sheet first.')
+                  : t('The library is empty: generate something first.')
                 : t('{0} {0|picture|pictures}, the newest first.', found.total)}
-              {found.gone > 0 && t(' {0} more matched, but were thrown away with their old sheets: only what was picked is kept for good.', found.gone)}
+              {found.gone > 0 && t(' {0} more matched, but were deleted with their old batches: only picked pictures are kept for good.', found.gone)}
             </p>
             {found.pictures.length > 0 && (
               <ExportDialog

@@ -68,9 +68,9 @@ export type TokenLine = { text: string; skipped: boolean }
 
 export function tokenLine(token: Token, known: boolean, count: number | null, shown: string): TokenLine {
   if (!known) return { text: t('No pack contains category {0}. Skipped.', token.category), skipped: true }
-  if (count === 0) return { text: t('{0} No card in {1} matches. Skipped.', token.text, shown), skipped: true }
-  if (count === null) return { text: t('{0} one card of {1} per picture.', token.text, shown), skipped: false }
-  const cards = t('one of {0} {0|card|cards} per picture', count)
+  if (count === 0) return { text: t('{0} No style in {1} matches. Skipped.', token.text, shown), skipped: true }
+  if (count === null) return { text: t('{0} one style of {1} per picture.', token.text, shown), skipped: false }
+  const cards = t('one of {0} {0|style|styles} per picture', count)
   if (token.spec) return { text: `${token.text} ${cards}.`, skipped: false }
   const text = token.kind === 'sgd' ? t('{0} {1}, no repeats until all have been used.', token.text, cards) : t('{0} {1}, drawn anew for each.', token.text, cards)
   return { text, skipped: false }

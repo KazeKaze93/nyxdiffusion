@@ -34,10 +34,10 @@ async function openSounds(page: Page) {
 }
 
 async function makeOne(page: Page, prompt: string) {
-  await page.getByRole('button', { name: 'Compose', exact: true }).click()
-  await page.locator('aside').getByLabel('Your own words').fill(prompt)
+  await page.getByRole('button', { name: 'Generate', exact: true }).click()
+  await page.locator('aside').getByLabel('Prompt', { exact: true }).fill(prompt)
   await page.locator('aside input[type=number]').fill('1')
-  await page.getByRole('button', { name: /^Make a sheet of 1$/ }).click()
+  await page.getByRole('button', { name: /^Generate 1$/ }).click()
   await onResults(page)
 }
 

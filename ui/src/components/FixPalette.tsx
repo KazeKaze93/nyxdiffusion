@@ -14,7 +14,7 @@ export const FIX_TOOLS: Record<ToolId, { label: string; hint: string; icon: Comp
   text: { label: t('Text'), hint: t('Replace unreadable text on clothes, signs and equipment'), icon: Type },
   repaint: { label: t('Repaint'), hint: t('Any spot: paint over it and say what should be there'), icon: Brush },
   extend: { label: t('Extend'), hint: t('Extend the picture on any side: the model draws the new margins'), icon: Expand },
-  redraw: { label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene'), icon: Repeat2 },
+  redraw: { label: t('Redraw'), hint: t('The whole picture again, with a new prompt: new light and colours, or a new scene'), icon: Repeat2 },
   instruct: { label: t('Change'), hint: t('Say what to change, as to a person: "make it night", "turn her head", "a red coat". An edit model draws it'), icon: MessageSquareText },
   light: { label: t('Relight'), hint: t('Relight the picture from any side, with any colour. An edit model can make the lighting realistic.'), icon: Sun },
   colour: { label: t('Colour'), hint: t('A black-and-white photo coloured by a model'), icon: Palette },

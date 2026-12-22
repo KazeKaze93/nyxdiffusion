@@ -133,5 +133,5 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   await goTo(page, 'Video')
   await expect(page.getByText('Made from a still by Warp, a tool of Fix')).toBeVisible()
   await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
 })

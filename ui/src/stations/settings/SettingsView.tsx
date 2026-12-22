@@ -34,10 +34,10 @@ const ARROW =
 const names = (): Record<string, [string, string]> => ({
   ...Object.fromEntries(Object.entries(STATIONS).map(([id, entry]) => [id, [entry.label, entry.hint]])),
   ...Object.fromEntries(Object.entries(FIX_TOOLS).map(([id, entry]) => [id, [entry.label, entry.hint]])),
-  words: [t('Words'), t('What the pictures should show')],
-  loras: [t('LoRAs'), t('The LoRAs of the request, with their weights')],
-  negative: [t('Negative'), t('What the pictures should not show')],
-  model: [t('Checkpoint'), t('The model the sheet is made with, and a second one for the last steps')],
+  words: [t('Prompt'), t('What the pictures should show')],
+  loras: [t('LoRAs'), t('The LoRAs in use, with their weights')],
+  negative: [t('Negative prompt'), t('What the pictures should not show')],
+  model: [t('Checkpoint'), t('The checkpoint, and a second one for the last steps')],
   vae: ['VAE', t('The VAE the pictures are decoded with')],
   width: [t('Width'), ''],
   height: [t('Height'), ''],
@@ -49,25 +49,25 @@ const names = (): Record<string, [string, string]> => ({
   scheduler: [t('Schedule'), ''],
   seed: [t('Seed (-1: random)'), ''],
   clipSkip: [t('Clip skip (0: the model’s)'), ''],
-  count: [t('Pictures'), t('How many pictures a sheet has')],
-  batch: [t('Pictures at once'), t('Only where the engine can make several in one pass')],
-  early: [t('Show sheet at halfway'), t('Only where the engine can')],
+  count: [t('Pictures'), t('How many pictures one press of Generate makes')],
+  batch: [t('Batch size'), t('Only where the engine can make several in one pass')],
+  early: [t('Show pictures at halfway'), t('Only where the engine can')],
   turbo: [t('Turbo (TensorRT)'), t('Only where the engine has it')],
   transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
   seamless: [t('Seamless tile'), t('Textures and patterns; SD 1.5 and SDXL checkpoints')],
   likeness: [t('More like this: how different'), ''],
   sampling: [t('Sampling options'), t('FreeU, PAG, DeepCache and the rest')],
-  cards: [t('Chosen cards, in prompt order'), t('With the cards of each part of the frame')],
-  references: [t('Reference pictures'), t('The reference cards chosen for the request')],
-  guides: [t('Guides'), t('Pose, depth, outline and the rest the sheet follows')],
-  regions: [t('Regions'), t('The frame split into parts, each with its own words')],
-  prompt: [t('The prompt as it will be'), t('Cards and words put together, each tag once')],
-  held: [t('Held back'), t('The negative as it will be, and the tags left out of it')],
+  cards: [t('Chosen styles, in prompt order'), t('With the styles of each region')],
+  references: [t('Reference images'), t('The reference images in use')],
+  guides: [t('ControlNet'), t('Pose, depth, outline and the rest the pictures follow')],
+  regions: [t('Regional Prompter'), t('The frame split into regions, each with its own prompt')],
+  prompt: [t('Full prompt'), t('The prompt and the styles put together, each tag once')],
+  held: [t('Full negative prompt'), t('The full negative prompt, and the tags left out of it')],
   tool: [t('Tool'), t('What the chosen tool adds to the picture: bones, a model or a mask')],
-  guide: [t('Guide'), t('Depth, skeleton or outline from the same marks')],
+  guide: [t('ControlNet'), t('Depth, skeleton or outline from the same marks')],
   draft: [t('Draft'), t('Colour, roundness and light of what is drawn')],
   strength: [t('Strength'), t('How much the model redraws each kind of fix')],
-  run: [t('Model pass'), t('Words, steps, seed and sampler of the fix')],
+  run: [t('Model pass'), t('Prompt, steps, seed and sampler of the fix')],
 })
 
 /** The parts of one place: shown or hidden, one step up or down. */
@@ -126,7 +126,7 @@ function StationsSection() {
   const parts = arranged('stations', setup)
   const named = names()
   const groups: [Group, string, string][] = [
-    ['path', t('The path a picture goes through'), t('Always in this order. Pick and Fix stay: every way back leads to them.')],
+    ['path', t('The path a picture goes through'), t('Always in this order. Generate and Fix stay: every way back leads to them.')],
     ['beside', t('Beside the path'), ''],
     ['side', t('What is kept'), ''],
   ]
@@ -237,7 +237,7 @@ function RequestSection() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
-        {t('The request fields on Pick and Compose. Hidden fields keep their values and are used to make the sheet; the settings row shows any hidden field that affects it and is not shown elsewhere.')}</p>
+        {t('The generation settings. Hidden fields keep their values and are still used; when one of them changes the pictures, a mark over the Generate button says so.')}</p>
       <Labeled label={t('Numbers and lists')} hint={t('Size, steps, CFG, sampler, seed and the rest: side by side, or one under another')}>
         {(id) => (
           <Select
@@ -383,7 +383,7 @@ export function SettingsView() {
     ['stations', t('Stations')],
     ['fixTools', t('Fix tools')],
     ['request', t('Request form')],
-    ['compose', t('Compose panel')],
+    ['compose', t('Generate panel')],
     ['fixPanel', t('Fix panel')],
     ['setups', t('Setups')],
     ['tags', t('Tag suggestions')],
@@ -418,7 +418,7 @@ export function SettingsView() {
           ) : section === 'compose' ? (
             <PanelSection
               place="compose"
-              about={t('The blocks in the right column of Compose. Hidden blocks keep their settings and are used in the request; the column shows which active blocks are hidden.')}
+              about={t('The blocks in the right column of Generate. Hidden blocks keep their settings and are still used; the column shows which active blocks are hidden.')}
             />
           ) : section === 'fixPanel' ? (
             <PanelSection place="fixPanel" about={t('The sections of the panel of Anatomy in Fix. A hidden section keeps its values, and the fix is made with them.')} />

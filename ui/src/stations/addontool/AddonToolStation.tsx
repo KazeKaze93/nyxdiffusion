@@ -302,7 +302,7 @@ export function AddonToolStation() {
           </div>
         )}
         {tool.words && (
-          <Labeled label={t('Words')} hint={t('What the tool is told to draw or do')}>
+          <Labeled label={t('Prompt')} hint={t('What the tool is told to draw or do')}>
             {(id) => <WordsField id={id} rows={3} className={AREA} value={words} spellCheck={false} onChange={(text) => setWords(text)} />}
           </Labeled>
         )}
