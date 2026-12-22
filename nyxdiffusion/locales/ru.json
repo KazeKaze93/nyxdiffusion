@@ -5095,6 +5095,9 @@
   "The starting checkpoint, the same with the extracted LoRA, and the trained one": "Исходный чекпоинт, он же с извлечённой LoRA и обученный",
   "These checkpoints are of different kinds ({0}): their weights do not fit each other.": "Это чекпоинты разных видов ({0}): их веса не подходят друг другу.",
   "With the LoRAs": "С LoRA",
-  "With the prompt and settings of Generate; nothing is saved.": "С промптом и настройками генерации; файл не сохраняется."
+  "With the prompt and settings of Generate; nothing is saved.": "С промптом и настройками генерации; файл не сохраняется.",
+  "by {0}": "автор: {0}",
+  "Not checked yet": "Проверки ещё не было",
+  "Newer versions of your models will be listed here.": "Здесь появятся новые версии ваших моделей."
  }
 }
