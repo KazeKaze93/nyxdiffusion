@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import shutil
 import threading
 import time
 import traceback
@@ -1046,6 +1047,39 @@ class Works(object):
         if os.path.exists(path):
             raise merging.Refused("There is a file named %s.safetensors in that folder already: give another name." % name)
         return merging.SUBFOLDER + os.sep + name + ".safetensors"
+
+    def answer_merge_about(self, body):
+        """What is known before a merge or an extraction is written: {"models": [names], "kind":
+        "checkpoints" or "loras", "name"}. Each model's file (its size, its precision and about how
+        large a LoRA out of it would be at each rank), the folder it goes to, the free space there
+        and whether the name is taken."""
+        body = body or {}
+        if not self.host.merges():
+            return 200, {"files": {}, "folder": "", "free": None, "taken": False}
+        listed = self.host.models()
+        models = [name for name in (body.get("models") if isinstance(body.get("models"), list) else []) if name in listed][:3]
+        files = {}
+        for name in models:
+            path = self.host.merge_source(name)
+            if path:
+                files[name] = merging.about_file(path, (4, 8, 16, 32, 64, 128, 256))
+        kind = "loras" if body.get("kind") == "loras" else "checkpoints"
+        try:
+            name = merging.clean_name(body.get("name"))
+        except merging.Refused:
+            name = ""
+        folder, free = "", None
+        try:
+            folder = os.path.dirname(self.host.merge_path(kind, name or "x", models[0] if models else ""))
+            there = folder
+            # The folder is made with the first merge: its disk is that of the one above.
+            while there and not os.path.isdir(there) and os.path.dirname(there) != there:
+                there = os.path.dirname(there)
+            free = shutil.disk_usage(there).free if there else None
+        except (OSError, RuntimeError):
+            pass
+        return 200, {"files": files, "folder": folder, "free": free,
+                     "taken": bool(name and folder and os.path.exists(os.path.join(folder, name + ".safetensors")))}
 
     def answer_merge_save(self, body):
         """Save a merge as a checkpoint: {"merge": recipe, "name"}. A job; its note says the file."""
@@ -5033,7 +5067,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),

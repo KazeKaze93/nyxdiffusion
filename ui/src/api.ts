@@ -10,7 +10,7 @@ import type {
   HdriItem,
   PoseFigure,
   Finds,
-  MergeRecipe,
+  MergeAbout, MergeRecipe,
   ColourStats,
   MockupTemplate,
   Addon,
@@ -305,6 +305,8 @@ export const api = {
   /** The templates of mock-ups, the app's own and those of the add-ons that are on. */
   /** The Merge station: the blocks of a checkpoint, a merge saved, a LoRA taken out (jobs). */
   mergeBlocks: (model: string) => get<{ blocks: string[] }>(`/merge/blocks?model=${encodeURIComponent(model)}`),
+  /** What is known before a merge or an extraction is written: files, room, the name. */
+  mergeAbout: (models: string[], kind: 'checkpoints' | 'loras', name: string) => post<MergeAbout>('/merge/about', { models, kind, name }),
   mergeSave: (merge: MergeRecipe, name: string) => post<{ job: Job; file: string }>('/merge/save', { merge, name }),
   mergeExtract: (tuned: string, base: string, rank: number, name: string) =>
     post<{ job: Job; file: string }>('/merge/extract', { tuned, base, rank, name }),

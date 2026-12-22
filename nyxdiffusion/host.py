@@ -158,6 +158,11 @@ class Host(object):
         merged as a whole."""
         return []
 
+    def merge_source(self, name):
+        # type: (str) -> str
+        """The file of a checkpoint the host lists, "" when it is not found."""
+        return ""
+
     def merge_path(self, kind, name, near):
         # type: (str, str, str) -> str
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") named so is written:

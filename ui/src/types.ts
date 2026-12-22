@@ -316,6 +316,14 @@ export interface RefPick {
 /** A picture kept to be followed. */
 /** A merge of checkpoints (nyxdiffusion/merging.py): A·(1 − r) + B·r, or A + (B − C)·r; a share for
  * each block of the UNet in place of r where given; the text encoder's share; LoRAs baked in. */
+/** What the engine says of checkpoints before a merge (web.py answer_merge_about). */
+export interface MergeAbout {
+  files: Record<string, { size: number; precision: string; loraSizes: Record<string, number> }>
+  folder: string
+  free: number | null
+  taken: boolean
+}
+
 export interface MergeRecipe {
   a: string
   b: string
