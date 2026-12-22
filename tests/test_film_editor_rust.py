@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 import urllib.error
 import urllib.request
@@ -142,7 +141,7 @@ class FilmEditorTest(unittest.TestCase):
         with Image.open(os.path.join(self.folder, "images", record["id"] + ".png")) as cover:
             self.assertLess(np.abs(np.asarray(cover.convert("RGB")).astype(int) - frames[0].astype(int)).mean(), 4)
         self.assertFalse([name for name in self.images() if ".making." in name])
-        self.assertFalse([name for name in os.listdir(tempfile.gettempdir()) if name.startswith("nyxd-edit-")])
+        self.assertFalse([name for name in os.listdir(self.scratch) if name.startswith("nyxd-edit-")])
         # It is a film of the Video station, newest first.
         with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/videos" % self.port, timeout=60) as answered:
             sheets = json.loads(answered.read())["sheets"]
@@ -194,7 +193,7 @@ class FilmEditorTest(unittest.TestCase):
         self.assertEqual(len(frames_of(path, 90, 160)), 48)
         self.assertAlmostEqual(duration(path), 4.0, delta=0.1)
         self.assertEqual(self.images(), before)
-        self.assertFalse([name for name in os.listdir(tempfile.gettempdir()) if name.startswith("nyxd-edit-")])
+        self.assertFalse([name for name in os.listdir(self.scratch) if name.startswith("nyxd-edit-")])
 
     def test_what_is_refused(self):
         before = self.images()
@@ -247,7 +246,7 @@ class FilmEditorTest(unittest.TestCase):
         self.assertTrue(kinds[0].startswith("Video: vp9"), kinds)
         self.assertTrue(kinds[1].startswith("Audio: opus"), kinds)
         self.assertEqual(len(frames_of(path, W, H)), 60)
-        self.assertFalse([name for name in os.listdir(tempfile.gettempdir()) if name.startswith("nyxd-webm-")])
+        self.assertFalse([name for name in os.listdir(self.scratch) if name.startswith("nyxd-webm-")])
         for picture in (BASE["ids"]["wide"], "0" * 32):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/webm" % (self.port, picture), timeout=60)
