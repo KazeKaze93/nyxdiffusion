@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { goTo, makeSheet, open } from './helpers'
+import { modelTitle } from '../src/lib/modelTitle'
 
 // Remarks 18a–18d: the models shelf fills its width, a model without a preview says what it is,
 // the details open for a model chosen and never scroll sideways, the main button stays in sight.
@@ -223,4 +224,27 @@ test('a model for another base keeps a readable name and says what it is for', a
   const old = tile(page, 'old_ink')
   await expect(old).toContainText('SD 1.5')
   expect(await old.evaluate((element) => Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity))).toBe(1)
+})
+
+test('remark 10: a tile names its model in words, and nothing under it is cut', async ({ page }) => {
+  expect(modelTitle('Heirloom_ember_illu-000012')).toBe('Heirloom ember illu')
+  expect(modelTitle('Character_-_Twin_from_Atomic')).toBe('Character - Twin from Atomic')
+  expect(modelTitle('brigitta-illu-nvwls-v1')).toBe('brigitta-illu-nvwls-v1')
+  // Six digits are a step only at the end after a dash; a name of nothing else is left as it is.
+  expect(modelTitle('style_2024')).toBe('style 2024')
+  expect(modelTitle('___')).toBe('___')
+  await changed(page, { detail_slider: { picture: true, base: 'SDXL', line: 'Illustrious' } })
+  const tall = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="900"><rect width="300" height="900"/></svg>'
+  await page.route('**/nyxdiffusion/models/loras/picture*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: tall }))
+  await open(page)
+  await loras(page)
+  const one = tile(page, 'detail_slider')
+  await expect(one).toContainText('detail slider')
+  await expect(one).not.toContainText('detail_slider')
+  // A tall preview does not stretch its frame.
+  const frame = (await one.locator('img').locator('..').boundingBox())!
+  expect(Math.abs(frame.height / frame.width - 32 / 25)).toBeLessThan(0.02)
+  const lines = one.locator('span.truncate')
+  await expect(lines.first()).toHaveText('SDXL · Illustrious')
+  for (const line of await lines.all()) expect(await line.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
 })
