@@ -7,6 +7,9 @@ const list = (page: Page) => page.locator('main .scroll-thin').first()
 const sizes = (page: Page) => page.getByRole('group', { name: 'Size of the tiles' })
 const batch = (page: Page, place: number) => list(page).locator('section').nth(place)
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('remark 18i: how many columns and how wide, by the count, the shape and the room', () => {
   // One: as high as its share of the window, or as wide as the window.
   expect(fitTiles(1, 1, 1000, 1000)).toEqual({ columns: 1, width: 720 })

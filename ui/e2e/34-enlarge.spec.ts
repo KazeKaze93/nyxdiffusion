@@ -6,6 +6,9 @@ import { goTo, open, settled } from './helpers'
 // upscaler resizes each frame: a new film beside the first on its sheet, marked with its scale.
 test.describe.configure({ mode: 'serial' })
 
+// A page still asking when its test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('a film enlarged three times, beside the film on its sheet', async ({ page, request }) => {
   const { video } = await (await request.get('/nyxdiffusion/options')).json()
   expect(video.upscalers).toEqual(['fake-seedvr2.safetensors'])
