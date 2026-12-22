@@ -206,9 +206,12 @@ test('a recipe holds what was chosen, is used in parts, updated and copied', asy
   const holds = page.getByRole('group', { name: 'What it holds' })
   await expect(holds.getByRole('checkbox', { name: 'Prompt, negative and LoRAs' })).toBeChecked()
   await holds.getByRole('checkbox', { name: 'Hires fix' }).uncheck()
-  // A seed stays in the form from the tests before; alone there is none, and no box for it.
-  const seed = holds.getByRole('checkbox', { name: 'Seed' })
-  if (await seed.count()) await seed.uncheck()
+  // Only the prompt and the settings: a seed, a checkpoint or styles may stay in the form from
+  // the tests before, and there is no box for what the form does not have.
+  for (const box of await holds.getByRole('checkbox').all()) {
+    const wanted = (await box.getAttribute('aria-label')) ?? (await box.evaluate((node) => (node as unknown as { labels?: { textContent: string }[] }).labels?.[0]?.textContent ?? ''))
+    if (!/^(Prompt, negative|Generation settings)/.test(wanted)) await box.uncheck()
+  }
   await empty.getByRole('button', { name: 'Save the current request' }).click()
   const saved = card(page, 'Recipe')
   await expect(saved).toContainText('a clay whistle')
