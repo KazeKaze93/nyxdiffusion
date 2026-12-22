@@ -5185,7 +5185,9 @@
   "Width of the list": "Ширина списка",
   "Back to the whole pictures": "Вернуться к целым картинкам",
   "Zoom every picture of the plot at the same place: Ctrl+wheel over a cell, then drag": "Приблизить одно и то же место на всех картинках: Ctrl+колесо над ячейкой, затем тяните",
-  "Whole · {0}%": "Целиком · {0}%",
-  "Zoom all": "Зум всех"
+  "Zoom all": "Зум всех",
+  "Reset zoom · {0}%": "Сбросить зум · {0}%",
+  "This page opens by itself once it is ready.": "Страница откроется сама, когда он будет готов.",
+  "Generate pictures": "Генерировать картинки"
  }
 }

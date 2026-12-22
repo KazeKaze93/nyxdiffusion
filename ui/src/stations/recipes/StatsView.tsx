@@ -8,6 +8,7 @@ import { ToggleGroup } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { DateRangeChip, dayKey, FilterChip } from '@/components/ui/filter'
 import { modelFile } from '@/lib/captions'
+import { categoryName } from '@/lib/category'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
 import { packName } from '@/lib/packName'
@@ -246,7 +247,7 @@ export function StatsView() {
                     key={`${card.source}\n${card.name}`}
                     label={card.title}
                     name={<CardName card={markOf(card)}>{card.title}</CardName>}
-                    hint={`${card.category}${card.category ? ' · ' : ''}${packName(card.source)}`}
+                    hint={`${categoryName(card.category)}${card.category ? ' · ' : ''}${packName(card.source)}`}
                     tally={card}
                     rate={rate}
                     onOpen={() => open({ card: { source: card.source, name: card.name } })}

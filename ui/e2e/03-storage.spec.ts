@@ -18,7 +18,15 @@ test('the oldest of the kept sheets says what the next generation deletes', asyn
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(0)
   // How many there are, the rule behind a press; at the limit with drafts to go, it warns.
   const history = page.getByRole('button', { name: /^Batch history/ })
-  await expect(history).toHaveText(`Batch history · ${keep - 1}/${keep}`)
+  await expect(history).toHaveAccessibleName(`Batch history · ${keep - 1}/${keep}`)
+  // A narrow window: the sign and the numbers, whole; the words stay its name.
+  const size = page.viewportSize()!
+  await expect(history.getByText(`${keep - 1}/${keep}`, { exact: true })).toBeHidden()
+  await page.setViewportSize({ width: 1100, height: 700 })
+  await expect(history).toHaveAccessibleName(`Batch history · ${keep - 1}/${keep}`)
+  await expect(history.getByText(`${keep - 1}/${keep}`, { exact: true })).toBeVisible()
+  expect(await history.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true)
+  await page.setViewportSize(size)
   await history.click()
   await expect(page.getByRole('dialog', { name: 'Batch history' })).toContainText(`Results keep the ${keep} newest batches.`)
   await page.keyboard.press('Escape')
@@ -32,7 +40,7 @@ test('the oldest of the kept sheets says what the next generation deletes', asyn
   const expected = (await sheets(request)).at(-1)!.deletable
   await expect(oldest).toContainText(expected ? `the next generation deletes ${expected} draft` : 'nothing here will be deleted')
   await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(1)
-  await expect(history).toHaveText(`Batch history · ${keep}/${keep}${expected ? ` · the next generation deletes ${expected} draft${expected === 1 ? '' : 's'}` : ''}`)
+  await expect(history).toHaveAccessibleName(`Batch history · ${keep}/${keep}${expected ? ` · the next generation deletes ${expected} draft${expected === 1 ? '' : 's'}` : ''}`)
 })
 
 test('picking on the oldest sheet lowers the count, and the next generation deletes exactly that many', async ({ page, request }) => {

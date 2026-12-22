@@ -150,7 +150,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
               onClick={() => linked.setZoom(linked.on ? WHOLE : zoomedAt(WHOLE, 2, 0.5, 0.3))}
             >
               <ZoomIn aria-hidden />
-              {linked.on ? t('Whole · {0}%', Math.round(linked.zoom.scale * 100)) : t('Zoom all')}
+              {linked.on ? t('Reset zoom · {0}%', Math.round(linked.zoom.scale * 100)) : t('Zoom all')}
             </button>
           )}
           {matrix && !job && (

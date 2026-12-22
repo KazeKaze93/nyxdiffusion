@@ -290,7 +290,7 @@ test('every picture of a plot is zoomed at the same place, moved together, and w
   await page.keyboard.down('Control')
   for (let step = 0; step < 4; step++) await page.mouse.wheel(0, -100)
   await page.keyboard.up('Control')
-  await expect(made.getByRole('button', { name: 'Whole · 244%' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(made.getByRole('button', { name: 'Reset zoom · 244%' })).toHaveAttribute('aria-pressed', 'true')
   const near = await alike()
   expect(near.scale).toBeCloseTo(1.25 ** 4, 1)
   expect(near.left + 0.25 / near.scale).toBeCloseTo(0.25, 1)
@@ -311,7 +311,7 @@ test('every picture of a plot is zoomed at the same place, moved together, and w
   // A click without a drag still picks.
   await cells.first().click()
   await expect(cells.first()).toHaveAttribute('aria-pressed', 'true')
-  await made.getByRole('button', { name: /^Whole/ }).click()
+  await made.getByRole('button', { name: /^Reset zoom/ }).click()
   expect((await alike()).scale).toBeCloseTo(1, 1)
   // The button alone, without a wheel.
   await made.getByRole('button', { name: 'Zoom all' }).click()
@@ -334,4 +334,8 @@ test('emotions: a drawn face each, chosen by a press, and one of one’s own', a
   await add(page, 'X').press('Enter')
   await expect(faces.getByRole('button', { name: 'sad' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('region', { name: 'Preview of the plot' }).getByRole('columnheader')).toHaveText(['sad', 'bored'])
+  // Pressed again a face is taken off, and what was typed stays.
+  await faces.getByRole('button', { name: 'sad' }).click()
+  await expect(faces.getByRole('button', { name: 'sad' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('region', { name: 'Preview of the plot' }).getByRole('columnheader')).toHaveText(['bored'])
 })

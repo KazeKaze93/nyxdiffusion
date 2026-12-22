@@ -13,7 +13,7 @@ import { active, counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
 import { arrive } from '@/lib/motion'
-import { settingsSentence } from '@/lib/loras'
+import { makesPictures, settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
@@ -220,7 +220,7 @@ function PackList({
     <div className="relative flex min-h-0 max-w-[40%] shrink-0" style={{ width }}>
       <nav aria-label={t('Style packs')} className="scroll-thin flex w-full min-w-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
         <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
-        {KINDS.map((kind) => row(kind, KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
+        {KINDS.map((kind) => row(kind, KIND_NAMES[kind].many, counts[kind]?.filter(makesPictures).length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
         <hr className="my-1" />
         {row('references', t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
         <RowMore

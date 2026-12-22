@@ -463,7 +463,7 @@ test('Text: an area found that is no text is excluded, and all of them come back
   await opened(page, request, 660020, 'Text')
   const line = side(page).locator('[data-found-areas]')
   await expect(line).toHaveText('Possible text areas: 2')
-  const box = (await page.locator('main image, main img').first().boundingBox())!
+  const box = (await canvas(page).locator('svg.size-full').boundingBox())!
   const over = (x: number, y: number) => page.mouse.move(box.x + (x / 512) * box.width, box.y + (y / 768) * box.height)
   const exclude = page.getByRole('button', { name: 'Not text: exclude this area' })
   await expect(exclude).toHaveCount(0)
