@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, goTo, notice, open, settled, sheets } from './helpers'
+import { current, goTo, notice, open, results, settled, sheets } from './helpers'
 
 // Handoff 15e: Redraw in Fix, Enlarge only and finishing a folder, tags from a picture (the fake
 // host has no tagger), favourite cards and tokens on Compose.
@@ -86,7 +86,7 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
 
 test('Enlarge only: greyed fields and the sentence, and still on after a reload with no finish', async ({ page }) => {
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   await sentence(page).click()
   const dialog = page.getByRole('dialog')
   const toggle = dialog.locator('#finish-enlarge-only')
@@ -110,7 +110,7 @@ test('Enlarge only: greyed fields and the sentence, and still on after a reload 
 
 test('Finishing a folder: a missing path, then a folder of two pictures and a text file', async ({ page, request }) => {
   // Two pictures made by NyxDiffusion and a text file, in a folder of the run.
-  const folder = resolve('e2e', '.run', 'folder')
+  const folder = resolve('e2e', process.env.NYXD_E2E_PORT && process.env.NYXD_E2E_PORT !== '7871' ? `.run-${process.env.NYXD_E2E_PORT}` : '.run', 'folder')
   mkdirSync(folder, { recursive: true })
   const ids = [await onePicture(page, 'a red boat'), await onePicture(page, 'a green field')]
   for (const [index, id] of ids.entries()) writeFileSync(join(folder, `p${index}.png`), await (await request.get(`/nyxdiffusion/image/${id}/full`)).body())
@@ -120,7 +120,7 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   const before = (await sheets(request)).map((sheet) => sheet.id)
 
   await open(page)
-  await goTo(page, 'Pick')
+  await results(page)
   await sentence(page).click()
   await page.getByRole('button', { name: 'Finish a folder…' }).click()
   const popover = page.getByRole('dialog', { name: 'Finish a folder' })

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, makeSheet, open, settled, sheets } from './helpers'
+import { current, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The 3D station on the fake host: a picture in work sent to it from the tray, a sheet of 3D
 // models made of it, and one turned in the viewer. The fake host's models are boxes.
@@ -48,7 +48,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   const id = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   await open(page)
-  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Pick', exact: true }).first().click()
+  await results(page)
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).filter({ has: page.locator(`img[src*="${id}"]`) }).hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Make 3D', exact: true }).click()
   await expect(current(page)).toHaveText('3D')

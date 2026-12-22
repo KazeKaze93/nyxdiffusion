@@ -29,7 +29,7 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
 export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: (id: string) => void; onBack: () => void } }) {
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
-  const chosen = useStore((state) => state.request?.refs ?? [])
+  const chosen = useStore((state) => state.request?.refs) ?? []
   // With regions, a reference is followed for its pose only: where the host has no Pose way, none can be put in.
   const regions = useStore((state) => !!state.request?.regions)
   // None while the pass goes on with a second model.
@@ -198,7 +198,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
 
 /** The reference cards of the request, each with what of it is followed and how strongly. */
 export function ChosenReferences() {
-  const chosen = useStore((state) => state.request?.refs ?? [])
+  const chosen = useStore((state) => state.request?.refs) ?? []
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
   // Where the host has pose guides, a Pose reference is the quick way and a guide the full one.

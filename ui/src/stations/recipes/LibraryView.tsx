@@ -161,7 +161,7 @@ export function LibraryView() {
             icon={Library}
             title={t('The library is empty')}
             action={
-              <Button variant="secondary" onClick={() => useStore.getState().goTo('pick')}>
+              <Button variant="secondary" onClick={() => useStore.getState().showResults()}>
                 {t('Go to Pick')}</Button>
             }
           >

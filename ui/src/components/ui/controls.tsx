@@ -219,16 +219,19 @@ export function ToggleGroup<T extends string>({
   value,
   onValueChange,
   items,
+  label,
   className,
 }: {
   value: T
   onValueChange: (value: T) => void
   items: { value: T; label: React.ReactNode; hint?: string }[]
+  label?: string
   className?: string
 }) {
   return (
     <ToggleGroupPrimitive.Root
       type="single"
+      aria-label={label}
       value={value}
       onValueChange={(next) => next && onValueChange(next as T)}
       className={cn('inline-flex rounded-md bg-sunken p-0.5', className)}

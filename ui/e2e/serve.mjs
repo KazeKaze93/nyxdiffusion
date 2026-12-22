@@ -16,8 +16,9 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..', '..')
-const run = join(here, '.run')
 const port = process.env.NYXD_E2E_PORT ?? '7871'
+// Another port, another folder: parts of the tests can run side by side.
+const run = join(here, port === '7871' ? '.run' : `.run-${port}`)
 const enginePort = String(Number(port) + 1)
 
 // The app's server, built (a moment when it is built already).
@@ -40,7 +41,7 @@ mkdirSync(join(run, 'data', 'themes'), { recursive: true })
 writeFileSync(join(run, 'data', 'themes', 'sea.json'), JSON.stringify({ name: 'Sea', base: 'light', tokens: { primary: '#0ea5e9', background: '204 94% 94%' } }))
 // A translation of one's own, for the language menu: a few texts, the rest stays in English.
 mkdirSync(join(run, 'data', 'locales'), { recursive: true })
-writeFileSync(join(run, 'data', 'locales', 'eo.json'), JSON.stringify({ code: 'eo', name: 'Esperanto', strings: { Pick: 'Elekti', 'Make a sheet of': 'Faru folion de', 'The test engine cannot read poses.': 'La falsa gastiganto legas neniun pozon.' } }))
+writeFileSync(join(run, 'data', 'locales', 'eo.json'), JSON.stringify({ code: 'eo', name: 'Esperanto', strings: { Compose: 'Verki', 'Make a sheet of': 'Faru folion de', 'The test engine cannot read poses.': 'La falsa gastiganto legas neniun pozon.' } }))
 // A tag list, as tagcomplete's lists are written, for the tags offered while typing.
 mkdirSync(join(run, 'data', 'tags'), { recursive: true })
 writeFileSync(join(run, 'data', 'tags', 'test.csv'), 'red_hair,0,9000,"redhead"\nred_eyes,0,8000,""\nsmile_(expression),0,100,""\n')

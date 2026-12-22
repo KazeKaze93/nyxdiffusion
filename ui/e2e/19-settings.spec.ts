@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, open, settled, sheets } from './helpers'
+import { current, open, results, settled, sheets } from './helpers'
 
 // The Settings page: which stations and tools of Fix are shown, in what order, and setups kept,
 // handed out as files and taken in again. Each test leaves the page as it always is.
@@ -27,7 +27,7 @@ test.afterEach(async ({ page }) => {
 test('the usual layout is as it always was, a station hidden and moved, kept after a reload', async ({ page }) => {
   await usualLayout(page)
   await open(page)
-  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter', 'Video', 'Audio', '3D'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Fix', 'Compare', 'Letter', 'Video', 'Audio', '3D'])
   const before = await sides(page).allTextContents()
   expect(before.slice(0, 4)).toEqual(['Library', 'Recipes', 'Statistics', 'Civitai'])
   expect(before[before.length - 1]).toBe('Add-ons')
@@ -39,12 +39,12 @@ test('the usual layout is as it always was, a station hidden and moved, kept aft
   await expect(row(page, 'compose').getByRole('button', { name: /^Move/ })).toHaveCount(0)
   await row(page, 'compare').getByRole('switch', { name: 'Show Compare' }).click()
   await row(page, 'addons').getByRole('button', { name: 'Move Add-ons up' }).click()
-  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter', 'Video', 'Audio', '3D'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Fix', 'Letter', 'Video', 'Audio', '3D'])
   const after = await sides(page).allTextContents()
   expect(after.indexOf('Add-ons')).toBe(after.length - 2)
 
   await page.reload()
-  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter', 'Video', 'Audio', '3D'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Fix', 'Letter', 'Video', 'Audio', '3D'])
   expect(await sides(page).allTextContents()).toEqual(after)
   const kept = (await (await page.request.get('/nyxdiffusion/setup')).json()).setup
   expect(kept.places.stations.hidden).toEqual(['compare'])
@@ -105,30 +105,29 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
 test('the request form: the usual fields in order, one hidden keeps its value and is said in use', async ({ page }) => {
   await usualLayout(page)
   await open(page)
-  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Pick', exact: true }).click()
-  const strip = page.getByRole('button', { name: /^The request: / })
+  await results(page)
+  const strip = page.getByRole('button', { name: /^The settings of the next sheet: / })
   await strip.click()
   const form = page.getByRole('dialog', { name: 'The request' })
   const fields = form.locator('[data-field]')
-  const usual = ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling']
+  const usual = ['model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling']
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toEqual(usual)
-  await form.getByLabel('Negative', { exact: true }).fill('blurry')
+  await form.locator('[data-field="seamless"]').getByRole('radio', { name: 'Tile', exact: true }).click()
   await strip.click()
 
   await openSettings(page)
   await page.getByRole('button', { name: 'Request form', exact: true }).click()
-  await expect(row(page, 'words').getByRole('switch')).toHaveCount(0)
-  await expect(row(page, 'words').getByRole('button', { name: /^Move/ })).toHaveCount(0)
-  await row(page, 'negative').getByRole('switch', { name: 'Show Negative' }).click()
+  await expect(row(page, 'model').getByRole('switch')).toHaveCount(0)
+  await row(page, 'seamless').getByRole('switch', { name: 'Show Seamless tile' }).click()
   await row(page, 'seed').getByRole('button', { name: 'Move Seed (-1: random) up' }).click()
   await page.getByLabel('Numbers and lists').click()
   await page.getByRole('option', { name: 'One column' }).click()
 
-  await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Pick', exact: true }).click()
+  await results(page)
   const mark = page.getByRole('button', { name: '1 hidden setting in use' })
   await expect(mark).toBeVisible()
   await strip.click()
-  await expect(form.locator('[data-field="negative"]')).toHaveCount(0)
+  await expect(form.locator('[data-field="seamless"]')).toHaveCount(0)
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toContain('clipSkip')
   const order = await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))
   expect(order.indexOf('seed')).toBe(order.indexOf('scheduler') - 1)
@@ -137,11 +136,11 @@ test('the request form: the usual fields in order, one hidden keeps its value an
 
   // The mark opens the form with the hidden fields, the value kept.
   await mark.click()
-  await expect(form.getByLabel('Negative', { exact: true })).toHaveValue('blurry')
+  await expect(form.locator('[data-field="seamless"]').getByRole('radio', { name: 'Tile', exact: true })).toBeChecked()
   await form.getByRole('button', { name: 'Hide the fields hidden in Settings' }).click()
-  await expect(form.locator('[data-field="negative"]')).toHaveCount(0)
+  await expect(form.locator('[data-field="seamless"]')).toHaveCount(0)
   await form.getByRole('button', { name: 'Show the 1 field hidden in Settings' }).click()
-  await form.getByLabel('Negative', { exact: true }).fill('')
+  await form.locator('[data-field="seamless"]').getByRole('radio', { name: 'Off', exact: true }).click()
   await expect(mark).toHaveCount(0)
 })
 
