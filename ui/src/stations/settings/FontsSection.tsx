@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Search, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { counted } from '@/components/Shell'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import { favouriteFonts, keepFavouriteFonts, showSample } from '@/lib/fontSamples'
 import type { CatalogFont } from '@/types'
 
 import { CHIP, chipLook } from '../civitai/CivitaiStation'
@@ -38,6 +39,63 @@ const SCRIPT_WORDS: Record<string, string> = {
   hebrew: t('Hebrew'),
   thai: t('Thai'),
   devanagari: t('Devanagari'),
+  'latin-ext': t('Latin (extended)'),
+  'cyrillic-ext': t('Cyrillic (extended)'),
+  'greek-ext': t('Greek (extended)'),
+  'chinese-traditional': t('Chinese (traditional)'),
+  'chinese-hongkong': t('Chinese (Hong Kong)'),
+  armenian: t('Armenian'),
+  bengali: t('Bengali'),
+  cherokee: t('Cherokee'),
+  ethiopic: t('Ethiopic'),
+  georgian: t('Georgian'),
+  gujarati: t('Gujarati'),
+  gurmukhi: t('Gurmukhi'),
+  kannada: t('Kannada'),
+  khmer: t('Khmer'),
+  lao: t('Lao'),
+  malayalam: t('Malayalam'),
+  math: t('Mathematics'),
+  myanmar: t('Burmese'),
+  oriya: t('Odia'),
+  sinhala: t('Sinhala'),
+  symbols: t('Symbols'),
+  tamil: t('Tamil'),
+  telugu: t('Telugu'),
+  tibetan: t('Tibetan'),
+}
+type Tab = 'all' | 'installed' | 'favourites'
+const TABS: [Tab, string][] = [
+  ['all', t('All')],
+  ['installed', t('Installed')],
+  ['favourites', t('Favourites')],
+]
+
+/** Words drawn in a font that is not installed: its small cut is fetched once they are in sight. */
+function Sample({ font, words }: { font: CatalogFont; words: string }) {
+  const place = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(false)
+  const [face, setFace] = useState('')
+  useEffect(() => {
+    const node = place.current
+    if (!node) return
+    const watcher = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), { rootMargin: '200px' })
+    watcher.observe(node)
+    return () => watcher.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!near) return
+    let here = true
+    void showSample(font, words).then((name) => here && setFace(name))
+    return () => {
+      here = false
+    }
+  }, [near, font, words])
+  return (
+    <span ref={place} data-sample={face ? 'shown' : ''} className={cn('block h-8 truncate text-xl leading-8', !face && 'text-faint')} style={face ? { fontFamily: `"${face}", sans-serif` } : undefined}>
+      {words}
+    </span>
+  )
 }
 
 export function FontsSection() {
@@ -45,6 +103,9 @@ export function FontsSection() {
   const [asked, setAsked] = useState('')
   const [kind, setKind] = useState('')
   const [script, setScript] = useState('')
+  const [tab, setTab] = useState<Tab>('all')
+  const [sample, setSample] = useState('')
+  const [stars, setStars] = useState(favouriteFonts)
   const [fonts, setFonts] = useState<CatalogFont[] | null>(null)
   const [total, setTotal] = useState(0)
   const [problem, setProblem] = useState('')
@@ -56,18 +117,23 @@ export function FontsSection() {
     return () => window.clearTimeout(timer)
   }, [words])
 
+  // Only the tab of favourites is read again when one is marked.
+  const starred = tab === 'favourites' ? stars.join(',') : ''
   useEffect(() => {
     const control = new AbortController()
     setProblem('')
     api
-      .fontCatalog({ q: asked, category: kind, subset: script }, control.signal)
+      .fontCatalog(
+        { q: asked, category: kind, subset: script, ...(tab === 'installed' ? { fetched: '1' } : tab === 'favourites' ? { ids: starred } : {}) },
+        control.signal,
+      )
       .then((found) => {
         setFonts(found.fonts)
         setTotal(found.total)
       })
       .catch((error: Error) => !control.signal.aborted && (setFonts([]), setProblem(error.message)))
     return () => control.abort()
-  }, [asked, kind, script, nonce])
+  }, [asked, kind, script, tab, starred, nonce])
 
   useEffect(() => {
     void useStore.getState().readDownloads()
@@ -101,6 +167,20 @@ export function FontsSection() {
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
         {t('Google’s fonts, free to use in pictures and to share. A family comes whole, with its licence beside it, into the fonts folder of the data folder; Letter and the text tool draw with it.')}</p>
+      <div role="tablist" aria-label={t('Fonts shown')} className="flex gap-4 border-b">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={cn('-mb-px border-b-2 pb-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60', tab === id ? 'border-primary font-medium' : 'border-transparent text-muted-foreground hover:text-foreground')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative block w-64">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -121,6 +201,17 @@ export function FontsSection() {
           renderOption={(value) => SCRIPT_WORDS[value === 'any' ? '' : value]}
           onValueChange={(value) => setScript(value === 'any' ? '' : value)}
         />
+        <button type="button" aria-pressed={script === 'cyrillic'} onClick={() => setScript(script === 'cyrillic' ? '' : 'cyrillic')} className={cn(CHIP, chipLook(script === 'cyrillic'))}>
+          {t('With Cyrillic')}
+        </button>
+        <input
+          aria-label={t('Sample text')}
+          placeholder={t('Your own sample text')}
+          value={sample}
+          maxLength={80}
+          onChange={(event) => setSample(event.target.value)}
+          className="h-8 min-w-40 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+        />
       </div>
       <div role="group" aria-label={t('Kind of font')} className="flex flex-wrap gap-1.5">
         {KINDS.map((one) => (
@@ -134,7 +225,7 @@ export function FontsSection() {
       ) : fonts === null ? (
         <p className="text-xs text-muted-foreground">{t('Reading the list…')}</p>
       ) : fonts.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('No font matches.')}</p>
+        <p className="text-xs text-muted-foreground">{tab === 'favourites' && !stars.length ? t('Mark a font with the star and it will be here.') : tab === 'installed' && !asked && !kind && !script ? t('No font installed from here yet.') : t('No font matches.')}</p>
       ) : (
         <>
           <p className="text-2xs text-muted-foreground">
@@ -146,17 +237,28 @@ export function FontsSection() {
               return (
                 <li key={font.id} aria-label={font.family} className="flex items-center gap-3 px-3 py-2">
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm">{font.family}</span>
+                    <Sample font={font} words={sample.trim() || font.family} />
+                    {sample.trim() && <span className="truncate text-xs">{font.family}</span>}
                     <span className="truncate text-2xs text-muted-foreground">
                       {[KINDS.find((one) => one.value === font.category)?.label ?? font.category, font.subsets.map((one) => SCRIPT_WORDS[one] ?? one).join(', '), font.license].join(' · ')}
                     </span>
                     {broke && <span className="text-2xs text-destructive">{broke.error}</span>}
                   </div>
+                  <button
+                    type="button"
+                    aria-pressed={stars.includes(font.id)}
+                    aria-label={t('Favourite: {0}', font.family)}
+                    title={stars.includes(font.id) ? t('Remove from favourites') : t('Add to favourites')}
+                    onClick={() => setStars(keepFavouriteFonts(stars.includes(font.id) ? stars.filter((one) => one !== font.id) : [...stars, font.id]))}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                  >
+                    <Star className={cn('size-4', stars.includes(font.id) && 'fill-primary text-primary')} aria-hidden />
+                  </button>
                   {font.fetched ? (
-                    <span className="text-xs text-muted-foreground">{t('Fetched')}</span>
+                    <span className="text-xs text-muted-foreground">{t('Installed')}</span>
                   ) : (
                     <Button variant="outline" className="h-7 px-3 text-xs" disabled={coming} onClick={() => void fetchFont(font)}>
-                      {coming ? t('Coming…') : t('Fetch')}</Button>
+                      {coming ? t('Installing…') : t('Install')}</Button>
                   )}
                 </li>
               )
