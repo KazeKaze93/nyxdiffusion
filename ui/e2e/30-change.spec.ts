@@ -110,6 +110,8 @@ test('Change: other pictures of the tray read beside it', async ({ page, request
   await main.click()
   const body = (await sent).postDataJSON()
   expect(body.references).toEqual([besides[1], besides[0]])
+  // Answered: the job is on the list, so waiting for it cannot come too early.
+  expect((await (await sent).response())?.ok()).toBe(true)
   await settled(request)
   const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
   const made = jobs.filter((job: { kind: string }) => job.kind === 'instruct').at(-1)
@@ -121,6 +123,7 @@ test('Change: other pictures of the tray read beside it', async ({ page, request
   const again = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   await main.click()
   expect((await again).postDataJSON().references).toBeUndefined()
+  expect((await (await again).response())?.ok()).toBe(true)
   await settled(request)
 })
 
