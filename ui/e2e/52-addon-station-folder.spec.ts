@@ -123,7 +123,8 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
 
   // Gone: the pins stay, "Not installed", with the words they had.
   const card = page.locator('article').filter({ hasText: 'Many kit' })
-  await card.getByRole('button', { name: 'Delete', exact: true }).click()
+  await card.getByRole('button', { name: /^More/ }).click()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
   await card.getByRole('button', { name: 'Delete for good' }).click()
   await expect.poll(async () => (await (await request.get('/nyxdiffusion/addons')).json()).addons.some((addon: { id: string }) => addon.id === 'many-kit')).toBe(false)
   await folder(page).click()
