@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, CopyPlus, Eraser, Images, Maximize2, Undo2, X } from 'lucide-react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
@@ -11,13 +11,15 @@ import { useClosing } from '@/lib/closing'
 import { arrive, seenEarly } from '@/lib/motion'
 import { GAP, fitTiles } from '@/lib/tiles'
 import { ModelPart } from '@/components/ModelPart'
+import { SizeTools } from '@/components/SizeTools'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { batchBlock, clearable, hiddenInUse, sendable, useStore, type TileSize } from '@/store'
-import { REQUEST_GRID, arranged, columnsOf } from '@/lib/layout'
+import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
+import { alongside } from '@/lib/sizes'
 import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 import { t } from '@/lib/i18n'
 
@@ -294,6 +296,8 @@ function NumberField({
   const limits = useStore((state) => state.options?.limits[name])
   const setRequest = useStore((state) => state.setRequest)
   const entry = useField(field)
+  // As typed, until the field is left: emptied to write another number, it stays empty.
+  const [text, setText] = useState<string | null>(null)
   return (
     <Labeled label={label} describe={{ name: label.replace(/ \(.*\)$/, ''), value: value === undefined ? '' : String(value), entry }}>
       {(id) => (
@@ -301,13 +305,22 @@ function NumberField({
           id={id}
           type="number"
           className={FIELD}
-          value={value ?? ''}
+          value={text !== null && (text === '' || Number(text) === value) ? text : (value ?? '')}
+          onBlur={() => setText(null)}
           min={limits?.[0]}
           max={limits?.[1]}
           step={step}
           onChange={(event) => {
+            setText(event.target.value)
             const parsed = Number(event.target.value)
-            if (event.target.value !== '' && !Number.isNaN(parsed)) setRequest({ [name]: parsed })
+            if (event.target.value === '' || Number.isNaN(parsed)) return
+            const { heldSize, request, options } = useStore.getState()
+            // The shape held: the other side goes with this one.
+            if (heldSize && request && parsed > 0 && (name === 'width' || name === 'height')) {
+              const next = alongside(heldSize, request, name, parsed, options?.limits)
+              useStore.setState({ heldSize: next })
+              setRequest({ width: next.width, height: next.height })
+            } else setRequest({ [name]: parsed })
           }}
         />
       )}
@@ -447,13 +460,44 @@ const KEYS: [string, string][] = [
 /** The least width of a tile; Auto's is for the batches it does not show large. */
 const TILE_WIDTH: Record<TileSize, number> = { Auto: 150, S: 150, M: 180, L: 240 }
 
-/** The settings of a request, as a panel over the button that says them in one line. */
-export function RequestForm({ place }: { place: string }) {
+const GROUP_NAMES: Record<RequestGroup, string> = {
+  model: t('Model'),
+  picture: t('Image'),
+  sampling: t('Sampling'),
+  more: t('Advanced'),
+  speed: t('Performance'),
+}
+const FOLDED_KEY = 'nyxdiffusion.settingsFolded'
+const foldedGroups = (): string[] => {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(FOLDED_KEY) ?? '[]')
+    return Array.isArray(kept) ? kept.filter((one): one is string => REQUEST_GROUPS.includes(one as RequestGroup)) : []
+  } catch {
+    return []
+  }
+}
+
+/** The generation settings, in the place of the request over the button that says them in one
+ * line: five groups, each folded as it was left. */
+export function RequestForm({ onClose }: { onClose: () => void }) {
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)
   const likeness = useStore((state) => state.likeness)
   const all = useStore((state) => state.formAll)
   const { setLikeness, setFormAll } = useStore.getState()
+  const [folded, setFolded] = useState(foldedGroups)
+  const fold = (group: RequestGroup) => {
+    const next = folded.includes(group) ? folded.filter((one) => one !== group) : [...folded, group]
+    setFolded(next)
+    try {
+      window.localStorage.setItem(FOLDED_KEY, JSON.stringify(next))
+    } catch {
+      // Without storage the choice lasts until the panel closes.
+    }
+  }
+  // What was asked for by name is shown, folded or not: the sampling options, the hidden fields.
+  const samplingOpen = useStore((state) => state.samplingOpen)
+  const shut = (group: RequestGroup) => folded.includes(group) && !all && !(group === 'more' && samplingOpen)
   // The hidden fields are hidden again when the form closes.
   useEffect(() => () => useStore.getState().setFormAll(false), [])
   if (!options || !request) return null
@@ -510,54 +554,76 @@ export function RequestForm({ place }: { place: string }) {
     ),
     sampling: <SamplingOptions />,
   }
-  const runs: string[][] = []
-  for (const part of parts) {
-    if (part.hidden && !all) continue
-    const last = runs[runs.length - 1]
-    if (last && REQUEST_GRID.includes(part.id) && REQUEST_GRID.includes(last[0])) last.push(part.id)
-    else runs.push([part.id])
-  }
+  const visible = parts.filter((part) => all || !part.hidden).map((part) => part.id)
   return (
     <HintScope>
-    <div
-      role="dialog"
-      aria-label={t('Prompt and settings')}
-      className={cn(
-        'absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card text-left shadow-lg',
-        place,
-      )}
-    >
-      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      {runs.map((run) =>
-        REQUEST_GRID.includes(run[0]) ? (
-          <div key={run[0]} className="flex flex-col gap-3">
-            <div className={cn('grid gap-2', columns === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
-              {run.map((id) => (
-                <span key={id} className="contents" data-field={id}>
-                  {field[id]}
-                </span>
-              ))}
-            </div>
-            {run.includes('batch') && <BatchNote />}
-          </div>
-        ) : (
-          <div key={run[0]} className="contents" data-field={run[0]}>
-            {field[run[0]]}
-          </div>
-        ),
-      )}
-      {hidden > 0 && (
-        <button
-          type="button"
-          className="self-start text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline"
-          onClick={() => setFormAll(!all)}
-        >
-          {all ? t('Hide the fields hidden in Settings') : t('Show the {0} {0|field|fields} hidden in Settings', hidden)}</button>
-      )}
-      <p className="text-xs leading-snug text-muted-foreground">{t('Drop a PNG on the page to take it in: its settings fill this form.')}</p>
-      </div>
-      <HintStrip className="mx-3 mb-2" />
-    </div>
+      <section aria-label={t('Generation settings')} className="flex min-h-0 flex-1 flex-col">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
+          <h2 className="text-sm font-semibold">{t('Generation settings')}</h2>
+          <button
+            type="button"
+            aria-label={t('Close the settings')}
+            title={t('Back to the prompt (Esc)')}
+            onClick={onClose}
+            className="ml-auto flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+        <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-3">
+          {REQUEST_GROUPS.map((group) => {
+            const ids = visible.filter((id) => REQUEST_GROUP[id] === group)
+            if (!ids.length) return null
+            const side = ids.filter((id) => id === 'width' || id === 'height').at(-1)
+            return (
+              <div key={group} role="group" aria-label={GROUP_NAMES[group]} className="border-b py-2 last-of-type:border-b-0">
+                <button
+                  type="button"
+                  aria-expanded={!shut(group)}
+                  onClick={() => fold(group)}
+                  className="flex h-7 w-full items-center gap-2 rounded-md text-left text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
+                  {GROUP_NAMES[group]}
+                  <ChevronDown className={cn('ml-auto size-4 text-muted-foreground', shut(group) && '-rotate-90')} aria-hidden />
+                </button>
+                {!shut(group) && (
+                  <div className={cn('mt-1 grid gap-x-2 gap-y-3 pb-1', columns === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
+                    {ids.map((id) => (
+                      <Fragment key={id}>
+                        {/* A field this host or model does not have draws nothing and takes no room. */}
+                        <div data-field={id} className={cn('flex min-w-0 flex-col gap-3 empty:hidden', !REQUEST_HALF.includes(id) && 'col-span-full')}>
+                          {field[id]}
+                        </div>
+                        {id === side && (
+                          <div className="col-span-full">
+                            <SizeTools />
+                          </div>
+                        )}
+                        {id === 'batch' && (
+                          <div className="col-span-full empty:hidden">
+                            <BatchNote />
+                          </div>
+                        )}
+                      </Fragment>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {hidden > 0 && (
+            <button
+              type="button"
+              className="mt-2 self-start text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline"
+              onClick={() => setFormAll(!all)}
+            >
+              {all ? t('Hide the fields hidden in Settings') : t('Show the {0} {0|field|fields} hidden in Settings', hidden)}
+            </button>
+          )}
+          <p className="mt-2 text-xs leading-snug text-muted-foreground">{t('Drop a PNG on the page to take it in: its settings fill this form.')}</p>
+        </div>
+        <HintStrip whole className="px-4 pb-2" />
+      </section>
     </HintScope>
   )
 }

@@ -9,7 +9,6 @@ import { ClearButton, FIELD, HiddenInUse, Labeled, RequestForm, ResultsBar, Shee
 import { active, counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
-import { useClosing } from '@/lib/closing'
 import { arrive } from '@/lib/motion'
 import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
@@ -725,8 +724,6 @@ export function ComposeStation() {
   const [allBlocks, setAllBlocks] = useState(false)
   const composeSetup = useStore((state) => state.options?.setup)
   const [form, setForm] = useState(false)
-  const formInside = useRef<HTMLDivElement>(null)
-  useClosing(form, () => setForm(false), formInside)
   const asked = useRef(0)
   const refCount = useStore((state) => state.refCards.length)
   const guideCount = useStore((state) => state.request?.controls?.length ?? 0)
@@ -1312,15 +1309,19 @@ export function ComposeStation() {
         )}
       </main>
       <aside
-        className="flex w-[360px] shrink-0 flex-col border-l bg-card"
+        className={cn('flex shrink-0 flex-col border-l bg-card', form ? 'w-[420px]' : 'w-[360px]')}
         onKeyDown={(event) => {
+          // Esc goes back from the settings to the prompt; in a list or a box open over them it closes that alone.
+          if (event.key === 'Escape' && form && !event.defaultPrevented && !document.querySelector('[role="listbox"], [role="dialog"]')) return setForm(false)
           // Ctrl+Enter anywhere in the request makes it, as the button does.
           if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
           event.preventDefault()
           if (ready && !blocked) void makeSheet()
         }}
       >
-        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+        {form && <RequestForm onClose={() => setForm(false)} />}
+        {/* Kept behind the settings, as it was left. */}
+        <div className={cn('scroll-thin min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3', form ? 'hidden' : 'flex')}>
           <div className="-my-1 flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{t('Prompt and settings')}</span>
             <span className="ml-auto">
@@ -1576,7 +1577,7 @@ export function ComposeStation() {
           })()}
         </div>
         <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
-          <div ref={formInside} className="relative flex">
+          <div className="flex">
             <button
               type="button"
               aria-expanded={form}
@@ -1590,11 +1591,11 @@ export function ComposeStation() {
                 } else setForm(!form)
               }}
               className={cn(
-                'flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-2 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+                'flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-2 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
                 form && 'bg-accent text-foreground',
               )}
             >
-              <span className="min-w-0 flex-1 truncate tabular-nums">
+              <span className="line-clamp-2 min-w-0 flex-1 leading-snug tabular-nums">
                 {settings}
                 {samplingLabels && (
                   <span data-sampling-part className="hover:underline">
@@ -1605,7 +1606,6 @@ export function ComposeStation() {
               </span>
               <ChevronDown className="size-3.5 shrink-0" aria-hidden />
             </button>
-            {form && <RequestForm place="bottom-full right-0 mb-1" />}
           </div>
           <HiddenInUse onOpen={() => setForm(true)} />
           <div className="flex items-center gap-2">

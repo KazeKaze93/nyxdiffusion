@@ -108,9 +108,9 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await results(page)
   const strip = page.getByRole('button', { name: /^Generation settings: / })
   await strip.click()
-  const form = page.getByRole('dialog', { name: 'Prompt and settings' })
+  const form = page.getByRole('region', { name: 'Generation settings' })
   const fields = form.locator('[data-field]')
-  const usual = ['model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling']
+  const usual = ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo']
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toEqual(usual)
   await form.locator('[data-field="seamless"]').getByRole('radio', { name: 'Tile', exact: true }).click()
   await strip.click()
@@ -131,7 +131,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toContain('clipSkip')
   const order = await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))
   expect(order.indexOf('seed')).toBe(order.indexOf('scheduler') - 1)
-  await expect(form.locator('.grid-cols-1')).toHaveCount(1)
+  await expect(form.locator('.grid-cols-2')).toHaveCount(0)
   await strip.click()
 
   // The mark opens the form with the hidden fields, the value kept.

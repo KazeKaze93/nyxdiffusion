@@ -40,11 +40,20 @@ export const PARTS: Record<PlaceName, readonly string[]> = {
   fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'colour', 'face', 'adjust', 'frame', 'motion', 'warp', 'pixel'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
-  request: ['model', 'vae', 'width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling'],
+  request: ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo'],
 }
-/** The fields of the request form that stand in its grid of numbers and lists: those next to each
- * other in the order are drawn together, in one or two columns. */
-export const REQUEST_GRID: readonly string[] = ['width', 'height', 'steps', 'cfg', 'shift', 'prediction', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch']
+/** The groups of the generation settings, in their order. A field moves only inside its group. */
+export type RequestGroup = 'model' | 'picture' | 'sampling' | 'more' | 'speed'
+export const REQUEST_GROUPS: readonly RequestGroup[] = ['model', 'picture', 'sampling', 'more', 'speed']
+export const REQUEST_GROUP: Record<string, RequestGroup> = {
+  model: 'model', vae: 'model',
+  width: 'picture', height: 'picture', count: 'picture', transparent: 'picture', seamless: 'picture',
+  steps: 'sampling', cfg: 'sampling', sampler: 'sampling', scheduler: 'sampling', seed: 'sampling', shift: 'sampling', prediction: 'sampling',
+  clipSkip: 'more', likeness: 'more', sampling: 'more',
+  batch: 'speed', early: 'speed', turbo: 'speed',
+}
+/** The fields short enough to stand two in a row, unless the setup says one column. */
+export const REQUEST_HALF: readonly string[] = ['width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'count', 'batch']
 /** The parts that are always shown. Compose is where every way back leads; Fix is where a picture's
  * own buttons lead. */
 export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['compose', 'fix'], fixTools: [], request: ['model'], compose: ['cards'], fixPanel: ['tool'] }
@@ -80,6 +89,11 @@ export function arranged(place: PlaceName, setup: Setup | null | undefined): Arr
   // The tools of Fix stand in their groups, whatever order a setup made before them gives.
   if (place === 'fixTools') {
     const rank = (id: string) => TOOL_GROUPS.indexOf(TOOL_GROUP[id as ToolId])
+    sequenced = sequenced.map((id, index) => ({ id, index })).sort((a, b) => rank(a.id) - rank(b.id) || a.index - b.index).map((entry) => entry.id)
+  }
+  // So do the generation settings.
+  if (place === 'request') {
+    const rank = (id: string) => REQUEST_GROUPS.indexOf(REQUEST_GROUP[id])
     sequenced = sequenced.map((id, index) => ({ id, index })).sort((a, b) => rank(a.id) - rank(b.id) || a.index - b.index).map((entry) => entry.id)
   }
   return sequenced.map((id) => ({ id, hidden: hidden.has(id) }))
@@ -119,7 +133,7 @@ export const named = (setup: Setup | null | undefined, name: string, note: strin
 /** A part moved one step up or down inside its group, past the parts this host does not have
  * (`absent`); the list as it was when it cannot move. */
 export function moved(place: PlaceName, parts: Arranged[], id: string, step: -1 | 1, absent: (id: string) => boolean = () => false): Arranged[] {
-  const group = (other: string) => (place === 'stations' ? STATION_GROUP[other as StationId] : place === 'fixTools' ? TOOL_GROUP[other as ToolId] : 'all')
+  const group = (other: string) => (place === 'stations' ? STATION_GROUP[other as StationId] : place === 'fixTools' ? TOOL_GROUP[other as ToolId] : place === 'request' ? REQUEST_GROUP[other] : 'all')
   const from = parts.findIndex((part) => part.id === id)
   if (from < 0 || pinned(place, id)) return parts
   let to = from + step

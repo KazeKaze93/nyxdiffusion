@@ -84,14 +84,28 @@ export function Hinted({ hint, className, children }: { hint: Hint | null; class
   )
 }
 
-/** The strip: three lines of 12 px, the same height whether it says anything or not. */
-export function HintStrip({ className }: { className?: string }) {
+/** The strip: three lines of 12 px, the same height whether it says anything or not. `whole`: one
+ * line while it has nothing to say, and as high as its words need. */
+export function HintStrip({ className, whole }: { className?: string; whole?: boolean }) {
   const scope = useContext(HintContext)
-  const hint = scope ? (scope.hints.get(scope.hover) ?? scope.hints.get(scope.focus)) : undefined
+  const pointed = scope ? (scope.hints.get(scope.hover) ?? scope.hints.get(scope.focus)) : undefined
+  // Whole, it keeps the last words until the pointer leaves the panel: growing under the pointer
+  // it would otherwise take it off the setting, shrink, and give it back without end.
+  const box = useRef<HTMLDivElement>(null)
+  const [last, setLast] = useState<Hint>()
+  if (whole && pointed && pointed !== last) setLast(pointed)
+  useEffect(() => {
+    const panel = whole ? box.current?.parentElement : null
+    if (!panel) return
+    const left = () => setLast(undefined)
+    panel.addEventListener('pointerleave', left)
+    return () => panel.removeEventListener('pointerleave', left)
+  }, [whole])
+  const hint = pointed ?? (whole ? last : undefined)
   const entry = hint?.entry
   return (
-    <div role="note" aria-label={t('What the setting does')} className={cn('shrink-0 border-t pt-2', className)}>
-      <p className="line-clamp-3 h-[51px] text-xs leading-[1.4] text-muted-foreground">
+    <div ref={box} role="note" aria-label={t('What the setting does')} className={cn('shrink-0 border-t pt-2', className)}>
+      <p className={cn(whole ? 'scroll-thin max-h-[30vh] overflow-y-auto' : 'line-clamp-3 h-[51px]', 'text-xs leading-[1.4] text-muted-foreground')}>
         {hint ? (
           <>
             <span className="font-semibold text-foreground">
