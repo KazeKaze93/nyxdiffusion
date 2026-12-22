@@ -68,7 +68,7 @@ test('sizes of text: 12 px the least at every station, titles 18 and 16, body 14
   expect(await size('header h1')).toBe('18px')
   expect(await size('aside h2')).toBe('16px')
   expect(await size('#compose-prompt')).toBe('14px')
-  for (const name of ['Generate', 'X/Y/Z plot', 'Library', 'Recipes', 'Statistics', 'Civitai', 'Add-ons', 'Settings']) {
+  for (const name of ['Generate', 'X/Y/Z plot', 'Library', 'Recipes', 'Statistics', 'Catalog', 'Add-ons', 'Settings']) {
     if (!(await station(page, name).count())) continue
     await goTo(page, name)
     const small = (await page.evaluate(`[...document.querySelectorAll('body *')].filter((element) => {

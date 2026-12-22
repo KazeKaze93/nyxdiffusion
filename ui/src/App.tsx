@@ -11,7 +11,7 @@ import { DraftPost } from './components/DraftPost'
 import { FileReading } from './components/FileReading'
 import { Tips } from './components/Tips'
 import { Viewer } from './components/Viewer'
-import { CivitaiStation } from './stations/civitai/CivitaiStation'
+import { CatalogStation } from './stations/civitai/CatalogStation'
 import { CompareStation } from './stations/compare/CompareStation'
 import { AddonToolStation } from './stations/addontool/AddonToolStation'
 import { VideoStation } from './stations/video/VideoStation'
@@ -148,7 +148,7 @@ export default function App() {
           ) : station === 'stats' ? (
             <StatsView />
           ) : station === 'civitai' ? (
-            <CivitaiStation />
+            <CatalogStation />
           ) : station === 'addons' ? (
             <AddonsView />
           ) : station.startsWith('station:') ? (

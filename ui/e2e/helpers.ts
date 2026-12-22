@@ -3,7 +3,7 @@ import { crc32 } from 'node:zlib'
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 /** The button of a station in the rail. */
-export const station = (page: Page, name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name, exact: true }).first()
+export const station = (page: Page, name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: name === 'Catalog' ? /^Catalog( downloading)?$/ : name, exact: true }).first()
 
 /** The station the page is on. */
 export const current = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).locator('[aria-current]')

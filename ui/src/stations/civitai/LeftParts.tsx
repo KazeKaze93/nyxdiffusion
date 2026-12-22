@@ -1,21 +1,22 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { Popover } from 'radix-ui'
-import { Check, KeyRound, RefreshCw } from 'lucide-react'
+import { Check, Download, KeyRound, RefreshCw } from 'lucide-react'
 
 import { api } from '@/api'
-import { KIND_OF, shortSize } from '@/lib/civitai'
+import { KIND_OF, KIND_WORDS, shortSize } from '@/lib/civitai'
+import { EmptyState } from '@/components/ui/empty'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiDownload, CivitaiInstalled, CivitaiKey, ModelEntry, ModelKind } from '@/types'
 
-import { BORDERED, QUIET_LINK } from './CivitaiStation'
+import { BORDERED, CHIP, QUIET_LINK, chipLook } from './CivitaiStation'
 import { HUB_KIND_WORDS } from './HubStation'
 import { t } from '@/lib/i18n'
 
-/* The left column's lower parts on the Civitai station (handoff 15d §3.5–3.7). */
+/* The Catalog's downloads and updates, and the API key's row (handoff 15d §3.5–3.7). */
 
-/** Finished jobs hidden by `Clear finished`: in the page only, until it is reloaded. */
-const cleared = new Set<string>()
+/** Take jobs off the list; the engine keeps its own. */
+const clear = (ids: string[]) => useStore.setState((state) => ({ downloadsCleared: [...state.downloadsCleared, ...ids] }))
 
 const LISTED = ['checkpoints', 'loras', 'embeddings']
 
@@ -31,15 +32,16 @@ const folderOf = (job: CivitaiDownload) => {
   return `${(at >= 0 ? [kind, ...parts.slice(at + 1)] : [kind]).join('/')}/`
 }
 
-/** Civitai's downloads, one at a time, in order. */
+/** Every download, two at a time, in order: on the Catalog's tab and in the top bar's list. */
 export function DownloadsPart() {
   const all = useStore((state) => state.downloads)
-  const [, setTick] = useState(0)
-  const jobs = all.filter((job) => !cleared.has(job.id))
+  const cleared = useStore((state) => state.downloadsCleared)
+  const speeds = useStore((state) => state.downloadSpeeds)
+  const jobs = all.filter((job) => !cleared.includes(job.id))
   const finished = jobs.filter((job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')
   const again = async (job: CivitaiDownload) => {
     try {
-      cleared.add(job.id)
+      clear([job.id])
       if (job.kind === 'kit') await api.installKit(job.kit!)
       else if (job.kind === 'fonts') await api.fetchFont(String(job.model))
       else if (job.kind === 'hdris') await api.fetchHdri(String(job.model), job.remote ?? '1k')
@@ -60,10 +62,7 @@ export function DownloadsPart() {
           <button
             type="button"
             className={QUIET_LINK}
-            onClick={() => {
-              for (const job of finished) cleared.add(job.id)
-              setTick((count) => count + 1)
-            }}
+            onClick={() => clear(finished.map((job) => job.id))}
           >
             {t('Clear finished')}</button>
         )}
@@ -79,7 +78,7 @@ export function DownloadsPart() {
                   {job.name}
                 </span>
                 {job.state === 'waiting' && <span className="shrink-0 text-2xs text-muted-foreground">{t('waiting')}</span>}
-                {job.state === 'running' && (
+                {(job.state === 'running' || job.state === 'waiting') && (
                   <button type="button" className={QUIET_LINK} onClick={() => void api.civitaiCancel(job.id).then(() => useStore.getState().readDownloads())}>
                     {t('Cancel')}</button>
                 )}
@@ -101,7 +100,10 @@ export function DownloadsPart() {
                     <div className="nx-fill h-full bg-foreground" style={{ transform: `scaleX(${job.size ? Math.min(1, job.done / job.size) : 0})` }} />
                   </div>
                   <span className="text-2xs tabular-nums text-muted-foreground">
-                    {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size ?? 0)} {' '}{t('· into')}{' '}{folderOf(job)}
+                    {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size ?? 0)}
+                    {job.size ? ` · ${Math.round((job.done / job.size) * 100)}%` : ''}
+                    {speeds[job.id] ? ` · ${t('{0}/s', shortSize(speeds[job.id]))}` : ''}
+                    {' '}{t('· into')}{' '}{folderOf(job)}
                   </span>
                 </>
               )}
@@ -138,30 +140,82 @@ export function DownloadsPart() {
   )
 }
 
-/** `Look for newer versions…`: the hashes of the installed models go to Civitai on the press only. */
-export function UpdatesPart({
-  kinds,
+/** The share of what is being downloaded that has arrived, in percent; null when nothing is. */
+export function arrived(jobs: CivitaiDownload[]): number | null {
+  const live = jobs.filter((job) => job.state === 'running' || job.state === 'waiting')
+  if (!live.length) return null
+  const size = live.reduce((sum, job) => sum + (job.size ?? 0), 0)
+  return size ? Math.min(100, Math.round((live.reduce((sum, job) => sum + job.done, 0) / size) * 100)) : 0
+}
+
+/** The downloads in the top bar of every station, while there are any on the list. */
+export function DownloadsPill() {
+  const all = useStore((state) => state.downloads)
+  const cleared = useStore((state) => state.downloadsCleared)
+  const jobs = all.filter((job) => !cleared.includes(job.id))
+  if (!jobs.length) return null
+  const share = arrived(jobs)
+  const failed = jobs.some((job) => job.state === 'failed')
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label={share === null ? t('Downloads') : t('Downloads: {0}%', share)}
+          title={t('Downloads')}
+          className={cn(
+            'flex h-7 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs tabular-nums shadow-elevation-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            failed && 'border-destructive text-destructive',
+          )}
+        >
+          <Download className="size-3.5" aria-hidden />
+          {share === null ? jobs.length : `${share}%`}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          data-keeps-panels
+          aria-label={t('Downloads')}
+          align="end"
+          sideOffset={6}
+          className="scroll-thin z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[360px] overflow-y-auto rounded-panel border bg-popover p-3 shadow-elevation-3 outline-none"
+        >
+          <DownloadsPart />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+const ALL_KINDS: ModelKind[] = ['checkpoints', 'loras', 'embeddings']
+
+/** The Updates tab: the models here that Civitai knows, and which have a newer version. The hashes
+ * of the model files go to Civitai on the press only. */
+export function UpdatesView({
+  index,
   updates,
   onAnswer,
-  onShow,
+  open,
 }: {
-  kinds: ModelKind[]
+  index: ModelEntry[]
   updates: CivitaiInstalled[] | null
   onAnswer: (answer: CivitaiInstalled[]) => void
-  onShow: () => void
+  open: (id: number, version: number | null) => void
 }) {
+  const [kinds, setKinds] = useState<ModelKind[]>(ALL_KINDS)
   const [asking, setAsking] = useState('')
   const [problem, setProblem] = useState('')
+  const [known, setKnown] = useState(false)
+  const downloads = useStore((state) => state.downloads)
   // Model files with no hash beside them, still being read by the app: found on a later press.
   const [reading, setReading] = useState(0)
-  const newer = updates?.filter((one) => one.update).length ?? 0
   const ask = async () => {
     setProblem('')
     const found: CivitaiInstalled[] = []
     let unread = 0
     try {
-      for (const kind of kinds.length ? kinds : (['checkpoints', 'loras', 'embeddings'] as ModelKind[])) {
-        setAsking(KIND_OF[kind])
+      for (const kind of kinds) {
+        setAsking(KIND_WORDS[KIND_OF[kind]])
         const answer = await api.civitaiInstalled(kind)
         found.push(...answer.models.map((one) => ({ ...one, kind })))
         unread += answer.reading ?? 0
@@ -174,85 +228,105 @@ export function UpdatesPart({
       setAsking('')
     }
   }
+  const download = async (one: CivitaiInstalled) => {
+    if (!one.latest) return
+    // Beside the version that is here; that one stays.
+    const folder = index.find((entry) => entry.kind === one.kind && entry.file === one.file)?.folder ?? ''
+    setProblem('')
+    try {
+      await api.civitaiDownload(one.latest, 0, folder)
+    } catch (error) {
+      setProblem((error as Error).message)
+    }
+    await useStore.getState().readDownloads()
+  }
+  const all = (updates ?? []).filter((one) => kinds.includes(one.kind))
+  const newer = all.filter((one) => one.update)
+  const rows = known ? all : newer
+  const unknown = index.filter((entry) => kinds.includes(entry.kind) && !all.some((one) => one.kind === entry.kind && one.file === entry.file)).length
   return (
-    <div className="flex flex-col gap-1.5">
-      {updates ? (
-        <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={onShow}>
-          {t('Your models on Civitai ·')}{' '}{newer} {' '}{t('newer')}</button>
-      ) : (
-        <span className="text-xs text-muted-foreground">{t('Your models on Civitai')}</span>
-      )}
-      <button type="button" disabled={!!asking} className={BORDERED} onClick={() => void ask()}>
-        <RefreshCw className="size-3" aria-hidden />
-        {asking ? t('Asking… {0}', asking) : t('Look for newer versions…')}
-      </button>
+    <section aria-label={t('Updates')} className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label={t('Kind')} className="flex gap-1.5">
+          {ALL_KINDS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={kinds.includes(kind)}
+              onClick={() => setKinds(kinds.includes(kind) ? kinds.filter((one) => one !== kind) : [...kinds, kind])}
+              className={cn(CHIP, chipLook(kinds.includes(kind)))}
+            >
+              {KIND_WORDS[KIND_OF[kind]]}
+            </button>
+          ))}
+        </div>
+        <button type="button" disabled={!!asking || !kinds.length} className={cn(BORDERED, 'w-auto px-3')} onClick={() => void ask()}>
+          <RefreshCw className="size-3" aria-hidden />
+          {asking ? t('Asking… {0}', asking) : t('Look for newer versions')}
+        </button>
+        <span className="text-2xs text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
+      </div>
       {asking && (
         <div className="h-0.5 overflow-hidden rounded bg-secondary">
-          <div className="h-full w-1/3 nx-moving bg-foreground" />
+          <div className="nx-moving h-full w-1/3 bg-foreground" />
         </div>
       )}
-      <span className="text-2xs text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
       {reading > 0 && !asking && (
-        <span className="text-2xs text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {t('{0} model files are still being checked for hashes. Try again shortly to include them.', reading)}
         </span>
       )}
       {problem && <span className="text-xs text-destructive">{problem}</span>}
-    </div>
+      {!updates && !asking && !problem && (
+        <EmptyState icon={RefreshCw} title={t('Not checked yet')}>
+          {t('Newer versions of your models will be listed here.')}
+        </EmptyState>
+      )}
+      {updates && (
+        <>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="text-muted-foreground">
+              {t('{0} {0|has|have} a newer version · {1} {1|is|are} the newest · {2} not known to Civitai', newer.length, all.length - newer.length, unknown)}</span>
+            {all.length > newer.length && (
+              <button type="button" className={QUIET_LINK} onClick={() => setKnown(!known)}>
+                {known ? t('Only with a newer version') : t('Show all of them')}</button>
+            )}
+          </div>
+          {rows.length > 0 && (
+            <ul aria-label={t('Your models on Civitai')} className="flex max-w-4xl flex-col divide-y">
+              {rows.map((one) => {
+                const busy = downloads.some((job) => job.version === one.latest && job.state !== 'failed' && job.state !== 'cancelled')
+                return (
+                  <li key={`${one.kind}-${one.file}`} className="flex items-center gap-3 py-2">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold" title={one.file}>
+                      {one.file.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '')}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {[KIND_WORDS[KIND_OF[one.kind]], one.name ?? one.version, one.update ? t('a newer one is out') : t('newest')].filter(Boolean).join(' · ')}</span>
+                    <button
+                      type="button"
+                      disabled={one.model === null}
+                      className={cn(BORDERED, 'h-[26px] w-auto')}
+                      onClick={() => one.model !== null && open(one.model, one.latest)}
+                    >
+                      {t('Open')}</button>
+                    {one.update && (
+                      <button type="button" disabled={busy} className={cn(BORDERED, 'h-[26px] w-auto')} title={t('Goes beside the version that is here, which stays')} onClick={() => void download(one)}>
+                        {busy ? t('In the downloads') : t('Download')}</button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 
-/** The answer about newer versions, in the middle column. */
-export function UpdatesList({
-  updates,
-  index,
-  kinds,
-  back,
-  open,
-}: {
-  updates: CivitaiInstalled[]
-  index: ModelEntry[]
-  kinds: ModelKind[]
-  back: () => void
-  open: (id: number, version: number | null) => void
-}) {
-  const asked = kinds.length ? kinds : (['checkpoints', 'loras', 'embeddings'] as ModelKind[])
-  const newer = updates.filter((one) => one.update)
-  const newest = updates.length - newer.length
-  const unknown = index.filter((entry) => asked.includes(entry.kind) && !updates.some((one) => one.kind === entry.kind && one.file === entry.file)).length
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={cn(BORDERED, 'w-auto')} onClick={back}>
-          {t('Back to the search')}</button>
-        <span className="text-xs text-muted-foreground">
-          {t('{0} {0|has|have} a newer version · {1} {1|is|are} the newest · {2} not known to Civitai', newer.length, newest, unknown)}</span>
-      </div>
-      {newer.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('All')}{' '}{updates.length} {' '}{t('that Civitai knows are the newest.')}</p>
-      ) : (
-        <ul className="flex flex-col divide-y">
-          {newer.map((one) => (
-            <li key={`${one.kind}-${one.file}`} className="flex items-center gap-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-xs font-semibold" title={one.file}>
-                {one.file.replace(/^.*\//, '').replace(/\.[^.]+$/, '')}
-              </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {one.name ?? one.version} {' '}{t('→ newest')}</span>
-              <button
-                type="button"
-                disabled={one.model === null}
-                className={cn(BORDERED, 'h-[26px] w-auto')}
-                onClick={() => one.model !== null && open(one.model, one.latest)}
-              >
-                {t('Open')}</button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
+/** The number of times the key was asked for that this page has answered. */
+let answered = 0
 
 /** The API key's row and its popover. The key is never shown whole nor kept in the page. */
 export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> }) {
@@ -267,11 +341,13 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
       .then(setKey)
       .catch(() => setKey({ set: false, from: '', end: '' }))
   }, [])
-  // `Set the key` from elsewhere (a draft refused for its key) opens the popover.
-  const [seen] = useState(asked)
+  // `Set the key` from elsewhere (a draft refused for its key) opens the popover, also when it
+  // brought the page here.
   useEffect(() => {
-    if (asked !== seen) setOpen(true)
-  }, [asked, seen])
+    if (asked <= answered) return
+    answered = asked
+    setOpen(true)
+  }, [asked])
   const keep = async (value: string) => {
     setProblem('')
     try {
@@ -298,9 +374,9 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
         <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
           <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1 truncate">
-            {from === 'environment' ? t('API key from the environment …{0}', key?.end) : from === 'file' ? t('API key …{0}', key?.end) : t('No API key')}
+            {from ? t('API key set') : t('No API key')}
           </span>
-          {from !== 'environment' && <span className="shrink-0 text-muted-foreground underline-offset-2 hover:underline">{from === 'file' ? t('Change') : t('Set')}</span>}
+          <span className="shrink-0 text-muted-foreground underline-offset-2 hover:underline">{from === 'environment' ? t('Details') : from ? t('Change') : t('Set')}</span>
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -312,10 +388,10 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
           className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none"
         >
           {from === 'environment' ? (
-            <p className="leading-snug text-muted-foreground">{t('CIVITAI_API_KEY is set in the engine\'s environment and overrides a saved key. Change it there.')}</p>
+            <p className="leading-snug text-muted-foreground">{t('The key ends in {0}.', key?.end)}{' '}{t('CIVITAI_API_KEY is set in the engine\'s environment and overrides a saved key. Change it there.')}</p>
           ) : (
             <>
-              <p className="leading-snug text-muted-foreground">{t('Search works without one. Some downloads and every draft post need it.')}</p>
+              <p className="leading-snug text-muted-foreground">{from === 'file' && `${t('The key ends in {0}.', key?.end)} `}{t('Search works without one. Some downloads and every draft post need it.')}</p>
               <input
                 autoFocus
                 type="password"
