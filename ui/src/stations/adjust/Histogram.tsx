@@ -9,7 +9,7 @@ import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
 /* The histogram of the preview with the three level handles under it, and the output bar
- * (handoff 18 §4.4, Tone). Width 312, the histogram 70 high. */
+ * (handoff 18 §4.4, Tone). As wide as the panel, the histogram 70 high. */
 
 const WIDTH = 312
 const HEIGHT = 70
@@ -114,10 +114,10 @@ export function Histogram() {
 
   return (
     <div className="flex flex-col gap-1">
-      <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block max-w-full rounded bg-background" aria-label={t('Histogram of the preview')}>
+      <svg height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" className="block w-full rounded bg-background" aria-label={t('Histogram of the preview')}>
         {histogram && shown.map((name) => <path key={name} d={path(histogram[name], top)} fill={FILLS[name]} />)}
       </svg>
-      <div ref={bar} {...barEvents} className="relative h-[10px] touch-none" style={{ width: WIDTH, maxWidth: '100%' }}>
+      <div ref={bar} {...barEvents} className="relative h-[10px] w-full touch-none">
         <Knob at={level.black} shade="black" label={t('Black: {0}', words.black?.summary ?? '')} onPointerDown={start('black')} />
         <Knob at={midOf(level)} shade="grey" label={t('Midtones: {0}', words.gamma?.summary ?? '')} onPointerDown={start('mid')} />
         <Knob at={level.white} shade="white" label={t('White: {0}', words.white?.summary ?? '')} onPointerDown={start('white')} />

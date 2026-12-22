@@ -1,0 +1,22 @@
+/** The names people know models by, by what their files are called. The first that fits. */
+const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
+  [/flux[-_. ]?2.*klein(?:[-_ ]?base)?[-_ ]?(\d+)b/i, (found) => `FLUX.2 Klein ${found[1]}B`],
+  [/flux[-_. ]?2.*klein/i, () => 'FLUX.2 Klein'],
+  [/flux.*kontext/i, () => 'FLUX.1 Kontext'],
+  [/qwen.*image.*edit[-_ ]?(\d{4})?/i, (found) => `Qwen-Image-Edit${found[1] ? ` ${found[1]}` : ''}`],
+  [/ic[-_]?light.*fbc/i, () => 'IC-Light FBC'],
+  [/ic[-_]?light.*fc/i, () => 'IC-Light FC'],
+  [/promax/i, () => 'ControlNet Union ProMax'],
+]
+
+/** A model file without its folder and kind: "flux-2-klein-4b". */
+export const plainName = (file: string) => file.split(/[\\/]/).pop()!.replace(/\.(safetensors|gguf|ckpt|pth?|bin)$/i, '')
+
+/** A model file by the name people know it by ("FLUX.2 Klein 4B"), or its plain file name. */
+export function modelName(file: string): string {
+  for (const [pattern, name] of KNOWN) {
+    const found = plainName(file).match(pattern)
+    if (found) return name(found)
+  }
+  return plainName(file)
+}

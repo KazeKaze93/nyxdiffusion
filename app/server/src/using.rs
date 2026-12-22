@@ -173,7 +173,7 @@ fn missing_luts(stack: &Value, here: &Here) -> Vec<String> {
         let there = there.get_or_insert_with(|| luts::ids(&here.places.data));
         if !(luts::is_id(&id) && there.contains(&id)) {
             let shown = if truthy(step.get("name")) { py_str(&step["name"]) } else { py_str(&step["lut"]) };
-            notes.push(format!("Its look uses the missing LUT “{shown}”. Import its .cube file under Colour."));
+            notes.push(format!("Its preset uses the missing LUT “{shown}”. Import its .cube file under Colour."));
         }
     }
     notes
@@ -272,7 +272,7 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
         // The look goes into Adjust's Looks; it is not put on anything by itself.
         let name = if truthy(recipe.get("name")) { py_str(&recipe["name"]) } else { "Recipe".to_string() };
         if let Some(name) = looks.take_in(&name, look) {
-            notes.push(format!("Its look is in Adjust’s Looks: {name}."));
+            notes.push(format!("Its preset is in Adjust’s presets: {name}."));
             notes.extend(missing_luts(look, here));
         }
     }

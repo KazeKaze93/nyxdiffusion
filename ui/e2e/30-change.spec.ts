@@ -31,9 +31,9 @@ test('Change: words, an example, what is sent, the variants, Keep', async ({ pag
   await expect(field).toHaveValue('')
   await expect(main).toBeDisabled()
   await expect(side).toContainText('Write what to change.')
-  await expect(side).toContainText('Edit model: fake-edit')
+  await expect(side).toContainText(/Edit model\s*fake-edit/i)
   // An example fills the field.
-  await side.getByRole('button', { name: 'make it night, with the street lamps on' }).click()
+  await side.getByRole('button', { name: 'Lighting', exact: true }).click()
   await expect(field).toHaveValue('make it night, with the street lamps on')
   await expect(main).toBeEnabled()
   await field.fill('  a red sky  ')
@@ -134,6 +134,8 @@ test('Change: a character sheet of four views laid out as one picture', async ({
   const side = panel(page)
   const { views } = await (await request.get('/nyxdiffusion/character/views')).json()
   const sheet = side.getByRole('button', { name: 'Character sheet · 4 views' })
+  await expect(sheet).toHaveCount(0)
+  await side.getByRole('radio', { name: 'Character sheet' }).click()
   await expect(sheet).toBeEnabled()
   // Not before the views are made.
   await expect(side.getByRole('button', { name: 'Lay the views out as one sheet' })).toHaveCount(0)
@@ -155,6 +157,7 @@ test('Change: a character sheet of four views laid out as one picture', async ({
   const { tray: after } = await (await request.get('/nyxdiffusion/library')).json()
   expect(after.length).toBe(before.length + 1)
   // Change's own words afterwards: no sheet to lay out.
+  await side.getByRole('radio', { name: 'Change the picture' }).click()
   await side.getByLabel('What to change').fill('a red cape')
   await side.getByRole('button', { name: /^Change · \d+ variants?$/ }).click()
   await settled(request)

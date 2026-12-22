@@ -1,7 +1,5 @@
 import {
   Brush,
-  Eye,
-  EyeOff,
   Grid3x3,
   MousePointerClick,
   PenTool,
@@ -26,8 +24,6 @@ export function TopBar() {
   const session = useStore((state) => state.session)
   const mode = useStore((state) => state.mode)
   const setMode = useStore((state) => state.setMode)
-  const showFound = useStore((state) => state.showFound)
-  const setShowFound = useStore((state) => state.setShowFound)
   const reach = useStore((state) => state.reach)
   const setReach = useStore((state) => state.setReach)
   const brush = useStore((state) => state.brush)
@@ -75,11 +71,6 @@ export function TopBar() {
             <ScanSearch /> <Wide>{t('Find text')}</Wide>
           </Button>
         </Tooltip>
-        <Tooltip content={showFound ? t('Hide what the search found') : t('Show what the search found')}>
-          <Button variant="ghost" size="icon-sm" onClick={() => setShowFound(!showFound)} aria-label={t('Show what was found')}>
-            {showFound ? <Eye /> : <EyeOff />}
-          </Button>
-        </Tooltip>
         {mode === 'brush' ? (
           <Tooltip content={t('The size of the brush, on the screen')}>
             <div className="flex w-36 items-center gap-2 text-xs text-muted-foreground">
@@ -89,9 +80,9 @@ export function TopBar() {
           </Tooltip>
         ) : (
           <Tooltip content={t('How far from a click the letters are looked for')}>
-            <div className="flex w-32 items-center gap-2 text-xs text-muted-foreground">
-              <span>{t('Reach')}</span>
-              <Slider value={[reach]} min={0.1} max={1} step={0.05} onValueChange={(values) => setReach(values[0])} />
+            <div className="flex w-44 items-center gap-2 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">{t('Search radius')}</span>
+              <Slider label={t('Search radius')} value={[reach]} min={0.1} max={1} step={0.05} onValueChange={(values) => setReach(values[0])} />
             </div>
           </Tooltip>
         )}

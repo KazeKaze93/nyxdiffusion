@@ -305,21 +305,21 @@ class UseTest(unittest.TestCase):
         self.assertIn("The checkpoint missing.safetensors is not here: the one that is loaded is used.", notes("model missing"))
         self.assertEqual(notes("model missing like loaded"), [])
         self.assertEqual(notes("samplers named otherwise"), ["The sampler euler_ancestral is called Euler a here.", "The schedule karras is called Karras here."])
-        missing = "Its look uses the missing LUT “%s”. Import its .cube file under Colour."
+        missing = "Its preset uses the missing LUT “%s”. Import its .cube file under Colour."
         for label, name in (("lut gone", "Gone one"), ("lut off", self.off_lut), ("lut unknown", "abcdefabcdefabcd"),
                             ("lut switched off", "Off step")):
-            self.assertEqual(notes("look: " + label), ["Its look is in Adjust’s Looks: %s." % label, missing % name])
+            self.assertEqual(notes("look: " + label), ["Its preset is in Adjust’s presets: %s." % label, missing % name])
         for label in ("lut own", "lut plain", "lut underscores", "lut domain", "lut none"):
-            self.assertEqual(notes("look: " + label), ["Its look is in Adjust’s Looks: %s." % label])
-        self.assertEqual(notes("look: look equal"), ["Its look is in Adjust’s Looks: Equal."])
-        self.assertEqual(notes("look: Taken"), ["Its look is in Adjust’s Looks: Taken 3."])
-        self.assertEqual(notes("look: TAKEN"), ["Its look is in Adjust’s Looks: TAKEN 4."])
+            self.assertEqual(notes("look: " + label), ["Its preset is in Adjust’s presets: %s." % label])
+        self.assertEqual(notes("look: look equal"), ["Its preset is in Adjust’s presets: Equal."])
+        self.assertEqual(notes("look: Taken"), ["Its preset is in Adjust’s presets: Taken 3."])
+        self.assertEqual(notes("look: TAKEN"), ["Its preset is in Adjust’s presets: TAKEN 4."])
         # A look's name is cut to adjust.MAX_NAME; a taken long name loses room for " 2".
-        self.assertEqual(notes("look: " + "n" * 80), ["Its look is in Adjust’s Looks: %s." % ("n" * adjust.MAX_NAME)])
-        self.assertEqual(notes("look: " + "m" * 39 + " x"), ["Its look is in Adjust’s Looks: %s." % ("m" * 39)])
-        self.assertEqual(notes("look: " + "m" * 39 + " y"), ["Its look is in Adjust’s Looks: %s 2." % ("m" * 38)])
-        self.assertEqual(notes("look: " + "  "), ["Its look is in Adjust’s Looks: Recipe."])
-        self.assertEqual(notes("look: Recipe"), ["Its look is in Adjust’s Looks: Recipe 2."])
+        self.assertEqual(notes("look: " + "n" * 80), ["Its preset is in Adjust’s presets: %s." % ("n" * adjust.MAX_NAME)])
+        self.assertEqual(notes("look: " + "m" * 39 + " x"), ["Its preset is in Adjust’s presets: %s." % ("m" * 39)])
+        self.assertEqual(notes("look: " + "m" * 39 + " y"), ["Its preset is in Adjust’s presets: %s 2." % ("m" * 38)])
+        self.assertEqual(notes("look: " + "  "), ["Its preset is in Adjust’s presets: Recipe."])
+        self.assertEqual(notes("look: Recipe"), ["Its preset is in Adjust’s presets: Recipe 2."])
         self.assertTrue([note for note in notes("finish upscaler gone") if note.startswith("The upscaler 4x-Gone is not here: ")])
         self.assertEqual(notes("finish upscaler here"), [])
         answer = post(self.port, "/recipes/use", json.dumps({"id": self.ids["cards not here"]}).encode())[1]
@@ -339,7 +339,7 @@ class UseTest(unittest.TestCase):
         status, answer = self.both({"id": self.ids["look: look new"]})
         self.assertEqual(answer["notes"], [])
         status, answer = self.both({"id": self.ids["look: look equal"]})
-        self.assertEqual(answer["notes"], ["Its look is in Adjust’s Looks: Look 30."])
+        self.assertEqual(answer["notes"], ["Its preset is in Adjust’s presets: Look 30."])
 
     def test_a_broken_looks_file(self):
         for raw in ("", "[]", "{\"looks\": 5}", "{\"looks\": [{\"name\": \"\"}, 7, {\"name\": \"Ok\", \"stack\": {\"steps\": []}}]}", "not json"):

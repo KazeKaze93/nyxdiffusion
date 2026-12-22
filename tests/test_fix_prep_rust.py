@@ -184,6 +184,18 @@ class RepaintTest(Both):
                 self.check(label, image, picture_id, [] if "no strokes" in label else line, mask=png_url(mask), prepared=ready)
         with self.subTest("optimized"):
             self.check("optimized", image, picture_id, line, mask=png_url(grey((257, 190)), optimize=True))
+        # As the page's own canvas writes a mask: colours, all of them grey, with an alpha passed over.
+        colours = grey((257, 190)).convert("RGBA")
+        see_through = colours.copy()
+        see_through.putalpha(Image.fromarray(rng.integers(0, 256, (190, 257), dtype=np.uint8), "L"))
+        for label, mask in [("grey in colours", grey((257, 190)).convert("RGB")), ("grey in colours with alpha", colours),
+                            ("grey seen through", see_through), ("grey in colours, smaller", grey((40, 30)).convert("RGBA"))]:
+            with self.subTest(label):
+                self.check(label, image, picture_id, line, mask=png_url(mask))
+        almost = colours.copy()
+        almost.putpixel((256, 189), (10, 11, 10, 255))
+        with self.subTest("one pixel in colour"):
+            self.check("one pixel in colour", image, picture_id, line, mask=png_url(almost), prepared=False)
         # Kinds the server does not read as Pillow does: the engine makes the spot itself.
         rgb = Image.fromarray(rng.integers(0, 256, (190, 257, 3), dtype=np.uint8), "RGB")
         for label, mask in [("colour", png_url(rgb)), ("grey with alpha", png_url(grey((257, 190)).convert("LA"))),

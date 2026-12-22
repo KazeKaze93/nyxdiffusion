@@ -166,7 +166,7 @@ export function TopBar() {
                   <Redo2 className="size-4" aria-hidden />
                 </button>
                 <Button className={cn('h-[30px] shrink-0', DISABLED)} disabled={!bar.canKeep} onClick={bar.keep} title={bar.keepHint ?? t('Keep the result: it takes the place of this picture in the tray')}>
-                  {t('Keep')}</Button>
+                  {bar.keepLabel ?? t('Keep')}</Button>
                 <Button variant="outline" className="h-[30px] shrink-0" onClick={bar.close} title={t('Back to the results (Esc)')}>
                   {t('Close')}</Button>
               </>

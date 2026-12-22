@@ -1435,7 +1435,7 @@ def clean_stack(given):
     if isinstance(version, bool) or not isinstance(version, int):
         raise Refused("The changes could not be read.")
     if version > VERSION:
-        raise Refused("This look was made by a newer NyxDiffusion.")
+        raise Refused("This preset was made by a newer NyxDiffusion.")
     for key in stack:
         if key not in ("v", "steps", "parts"):
             raise Refused('The changes have no part called "%s".' % key)
@@ -1699,12 +1699,12 @@ class Looks(object):
     def name(given):
         # type: (Any) -> str
         if not isinstance(given, str) or not 1 <= len(given.strip()) <= MAX_NAME:
-            raise Refused("A look's name is 1 to %d characters." % MAX_NAME)
+            raise Refused("A preset's name is 1 to %d characters." % MAX_NAME)
         return given.strip()
 
     def _clean(self, given):
         # type: (Any) -> Dict[str, Any]
-        look = _dict(given, "The look")
+        look = _dict(given, "The preset")
         created = look.get("created")
         usable = isinstance(created, (int, float)) and not isinstance(created, bool)
         return {"name": self.name(look.get("name")), "stack": without_brushes(clean_stack(look.get("stack"))),
@@ -1736,7 +1736,7 @@ class Looks(object):
         # type: (Any) -> None
         look = next((other for other in self._added() if isinstance(name, str) and _same_name(other["name"], name)), None)
         if look is not None:
-            raise Refused("This look comes with the add-on “%s”: save it under a name of your own to change it." % look["addon"])
+            raise Refused("This preset comes with the add-on “%s”: save it under a name of your own to change it." % look["addon"])
 
     def find(self, name):
         # type: (str) -> Optional[Dict[str, Any]]
@@ -1750,7 +1750,7 @@ class Looks(object):
             looks = self._read()
             kept = [other for other in looks if not _same_name(other["name"], look["name"])]
             if len(kept) >= MAX_LOOKS:
-                raise Refused("There are %d looks: delete one first." % MAX_LOOKS)
+                raise Refused("There are %d presets: delete one first." % MAX_LOOKS)
             self._write(kept + [look])
         return look
 
@@ -1762,9 +1762,9 @@ class Looks(object):
             look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
             if look is None:
                 self._refuse_added(name)
-                raise Refused("There is no such look.")
+                raise Refused("There is no such preset.")
             if any(other is not look and _same_name(other["name"], to) for other in looks):
-                raise Refused("There is a look called “%s” already." % to)
+                raise Refused("There is a preset called “%s” already." % to)
             look["name"] = to
             self._write(looks)
 
@@ -1776,7 +1776,7 @@ class Looks(object):
             look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
             if look is None:
                 self._refuse_added(name)
-                raise Refused("There is no such look.")
+                raise Refused("There is no such preset.")
             self._write([other for other in looks if other is not look])
         return look
 
@@ -1787,7 +1787,7 @@ class Looks(object):
         with self._lock:
             looks = [other for other in self._read() if not _same_name(other["name"], look["name"])]
             if len(looks) >= MAX_LOOKS:
-                raise Refused("There are %d looks: delete one first." % MAX_LOOKS)
+                raise Refused("There are %d presets: delete one first." % MAX_LOOKS)
             self._write(looks + [look])
 
     def take_in(self, name, stack):

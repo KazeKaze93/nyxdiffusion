@@ -117,12 +117,12 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await page.getByRole('button', { name: 'Inpaint', exact: true }).click()
 
   await expect(page.getByRole('radio', { name: 'Brush', exact: true })).toHaveAttribute('data-state', 'on')
-  await expect(page.getByRole('button', { name: 'Other…' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Another colour…' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Click a thing' })).toHaveCount(0) // no SAM model beside the fake host's models
   await expect(page.getByText('Fit what is around')).toHaveCount(0) // the fake host has no inpainting model
 
   // A colour from the browser's own picker: it is in hand and first in the row.
-  // The picker itself is the browser's own window; the hidden input behind `Other…` takes the value.
+  // The picker itself is the browser's own window; the hidden input behind `Another colour…` takes the value.
   await page.locator('input[type=color]').fill('#2266cc', { force: true })
   await expect(page.getByRole('radio', { name: /^Colour/ })).toHaveAttribute('data-state', 'on')
   await expect(page.getByRole('button', { name: '#2266cc' })).toBeVisible()
@@ -146,21 +146,23 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
 
   await page.getByLabel('What should be here').fill('a blue flag')
   await expect(page.getByText(/Colour strokes turn into things at a strength of about 0\.9/)).toBeVisible()
-  await page.getByText('Soft edges', { exact: true }).click()
+  const feather = page.getByRole('slider', { name: 'Feather', exact: true })
+  await feather.focus()
+  for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowRight')
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/fix/repaint'))
   await page.getByRole('button', { name: /^Inpaint · \d+ variants?$/ }).click()
-  const body = (await sent).postDataJSON() as { strokes: unknown[]; colours: { colour: string }[]; soft?: boolean; inpaint?: boolean }
+  const body = (await sent).postDataJSON() as { strokes: unknown[]; colours: { colour: string }[]; soft?: boolean; blur?: number; inpaint?: boolean }
   expect(body.strokes).toHaveLength(0)
   expect(body.colours.map((entry) => entry.colour)).toEqual(['#2266cc'])
-  expect(body.soft).toBe(true)
+  expect([body.soft, body.blur]).toEqual([true, 24])
   expect(body.inpaint).toBeUndefined()
   await settled(request)
 
-  // The recent colour and the switch are kept across a reload.
+  // The recent colour and the feather are kept across a reload.
   await page.reload()
   await page.getByRole('button', { name: 'Inpaint', exact: true }).click()
   await expect(page.getByRole('button', { name: '#2266cc' })).toBeVisible()
-  await expect(page.getByRole('switch').first()).toHaveAttribute('data-state', 'checked')
+  await expect(feather).toHaveAttribute('aria-valuenow', '24')
 })
 
 // After Repaint's test: the finishing sentence stands in the tray, which has a picture in work now.

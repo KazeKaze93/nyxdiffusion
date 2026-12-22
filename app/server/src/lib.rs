@@ -4191,7 +4191,7 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
 /// `_look_to_put`: the name and the checked stack, without brush parts, of a look to put on
 /// many pictures (a brush was painted on one picture), or the refusal.
 fn look_to_put(look: Option<&Value>, luts: &luts::Luts) -> Result<(String, Value), String> {
-    let Some(look @ Value::Object(_)) = look else { return Err("Choose a look first.".into()) };
+    let Some(look @ Value::Object(_)) = look else { return Err("Choose a preset first.".into()) };
     let name = looks::name(look.get("name")).map_err(|why| why.0)?;
     let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack")).map_err(|why| why.0)?);
     if grade::changes_nothing(&stack) {
@@ -4228,7 +4228,7 @@ async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> 
             return Ok((400, json!({"error": "There are no pictures in the tray."})));
         }
         let count = pictures.len();
-        let label = format!("Putting the look {name} on {count} picture{}", if count == 1 { "" } else { "s" });
+        let label = format!("Putting the preset {name} on {count} picture{}", if count == 1 { "" } else { "s" });
         let mut request = serde_json::Map::new();
         request.insert("look".into(), json!(name));
         request.insert("stack".into(), stack);
@@ -4297,7 +4297,7 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
             return Ok((400, json!({"error": "None of that folder's pictures could be read.", "skipped": skipped})));
         }
         let count = ids.len();
-        let label = format!("Putting the look {name} on {count} picture{} of a folder", if count == 1 { "" } else { "s" });
+        let label = format!("Putting the preset {name} on {count} picture{} of a folder", if count == 1 { "" } else { "s" });
         let mut request = serde_json::Map::new();
         request.insert("look".into(), json!(name));
         request.insert("stack".into(), stack);
@@ -4846,7 +4846,7 @@ pub mod tests {
         std::fs::write(code.join("ui").join("dist").join("assets").join("index.js"), "export {}").unwrap();
         std::fs::write(code.join("nyxdiffusion").join("locales").join("ru.json"),
                        json!({"code": "ru", "name": "Русский", "strings": {"Save": "Сохранить", "There is no such folder.": "Такой папки нет."}}).to_string()).unwrap();
-        std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The look {0} is not here."]).to_string()).unwrap();
+        std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The preset {0} is not here."]).to_string()).unwrap();
         Config { code, data: root.join("data"), worker_key: String::new(), styles: None, style_grid: None }
     }
 

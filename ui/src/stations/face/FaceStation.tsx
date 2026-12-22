@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Clapperboard, Upload } from 'lucide-react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Field, Select, SliderField, SwitchField } from '@/components/ui/controls'
@@ -142,7 +143,7 @@ function Moving({ picture }: { picture: Picture }) {
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
+      <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t('The face in the picture follows the expressions, eyes, mouth and head turns in a video. Record yourself or anyone facing the camera; one well-lit face works best.')}</p>
         <Field label={t('Face video')}>
@@ -182,7 +183,7 @@ function Moving({ picture }: { picture: Picture }) {
               {t('Open the Video station')}</Button>
           </div>
         )}
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

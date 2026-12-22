@@ -206,7 +206,7 @@ fn walk(top: &Path, root: &Path, found: &mut Found, count: &mut usize, size: &mu
         }
         if !allowed(&relative) {
             return refused(format!(
-                "It contains a file not allowed in an add-on: {relative}. Add-ons store packs, LUTs, fonts, looks and recipes in their own folders."
+                "It contains a file not allowed in an add-on: {relative}. Add-ons store packs, LUTs, fonts, presets and recipes in their own folders."
             ));
         }
         *count += 1;

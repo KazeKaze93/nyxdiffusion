@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 
+import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { VariantStrip } from '@/components/VariantStrip'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Slider } from '@/components/ui/controls'
+import { SliderField } from '@/components/ui/controls'
 import { cardTitle, tokensOf } from '@/lib/tokens'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -14,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
-import type { Picture } from '@/types'
+import type { Picture, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
@@ -45,44 +46,17 @@ function drawnLine(picture: Picture | undefined) {
   return t('Styles drawn for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
 }
 
-function Range({
-  label,
-  hint,
-  value,
-  min,
-  max,
-  step,
-  show,
-  onChange,
-}: {
-  label: string
-  hint: string
-  value: number
-  min: number
-  max: number
-  step: number
-  show: string
-  onChange: (value: number) => void
-}) {
-  return (
-    <Labeled label={label} hint={hint}>
-      {(id) => (
-        <div className="flex items-center gap-2">
-          <Slider
-            id={id}
-            label={label}
-            className="min-w-0 flex-1"
-            min={min}
-            max={max}
-            step={step}
-            value={[value]}
-            onValueChange={([next]) => onChange(next)}
-          />
-          <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">{show}</span>
-        </div>
-      )}
-    </Labeled>
-  )
+/** The strengths one starts from: from light and colours alone to a scene drawn anew. */
+const PRESETS = [0.25, 0.4, 0.6, 0.75]
+
+/** What the picture was made with that img2img does not take over: said by what it has. */
+function leftOut(picture: Picture | undefined) {
+  const { regions, refs, controls } = (picture?.params ?? {}) as Partial<SheetRequest>
+  return [
+    regions?.prompts?.length ? t('{0} {0|region|regions}', regions.prompts.length) : '',
+    refs?.length ? t('{0} {0|reference image|reference images}', refs.length) : '',
+    controls?.length ? t('ControlNet: {0}', controls.length) : '',
+  ].filter(Boolean)
 }
 
 /** The Redraw tool of the Fix station: the whole picture drawn again with new words, as a few
@@ -97,6 +71,7 @@ export function RedrawStation() {
   const source = picture ? picture.final || picture.id : null
   const own = startWords(picture)
   const fromDrawn = drewCards(picture)
+  const left = leftOut(picture)
 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [prompt, setPrompt] = useState(own)
@@ -194,7 +169,7 @@ export function RedrawStation() {
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
       </CanvasFrame>
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
+      <ToolPanel className="gap-3 overflow-y-auto p-3.5">
         <Labeled label={t('What the picture should show')} hint={t('The prompt of the whole picture: change the light, the colours, or the scene')}>
           {(id) => (
             <div className="flex flex-col gap-1">
@@ -210,20 +185,29 @@ export function RedrawStation() {
             </div>
           )}
         </Labeled>
-        <div className="flex flex-col gap-1">
-          <Range
+        <div className="flex flex-col gap-2">
+          <SliderField
             label={t('Strength')}
             hint={t('Low keeps the picture and changes its light and colours; high draws the scene anew by the prompt')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.1}
             max={limits?.limits.strength[1] ?? 1}
             step={0.05}
-            show={strength.toFixed(2)}
+            usual={limits?.strength ?? 0.5}
+            format={(value) => value.toFixed(2)}
+            ends={[t('Keep the details'), t('Change more')]}
             onChange={setStrength}
           />
-          <p className="text-2xs leading-snug text-muted-foreground">{t('0.4 keeps the picture with new light and colours; 0.75 redraws the scene by the prompt.')}</p>
+          <div role="group" aria-label={t('Strength presets')} className="grid grid-cols-4 gap-1">
+            {PRESETS.map((value) => (
+              <button key={value} type="button" aria-pressed={strength === value} onClick={() => setStrength(value)}
+                className={cn('h-7 rounded-md border border-input text-xs tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', strength === value && 'border-primary bg-accent')}>
+                {value.toFixed(2)}
+              </button>
+            ))}
+          </div>
         </div>
-        <p className="text-2xs leading-snug text-muted-foreground">{t('Its regions, references and ControlNet are left out; its sampling options and checkpoint mix go on.')}</p>
+        {left.length > 0 && <p data-left-out className="text-2xs leading-snug text-warning">{t('Not used here from how the picture was made: {0}.', left.join(', '))}</p>}
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
@@ -249,7 +233,7 @@ export function RedrawStation() {
             token && <p className="text-2xs text-muted-foreground">{t('img2img does not draw random styles.')}</p>
           )}
         </div>
-      </aside>
+      </ToolPanel>
     </div>
   )
 }

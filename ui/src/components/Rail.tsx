@@ -26,7 +26,7 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
   stats: { label: t('Statistics'), hint: t('Which styles and settings appear in picks, and which never do'), icon: BarChart3 },
   civitai: { label: t('Civitai'), hint: t('Find models on Civitai, download them and send draft posts'), icon: Download },
   merge: { label: t('Merge'), hint: t('Merge checkpoints, bake in LoRAs or extract a LoRA from two checkpoints'), icon: Merge },
-  addons: { label: t('Add-ons'), hint: t('Style packs, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
+  addons: { label: t('Add-ons'), hint: t('Style packs, LUTs, fonts, presets, recipes, sampling options, themes and translations made by others'), icon: Puzzle },
   settings: { label: t('Settings'), hint: t('Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others'), icon: Settings },
 }
 
