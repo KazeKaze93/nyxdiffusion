@@ -119,6 +119,22 @@ test('tooltips: the page’s own in place of the system’s, with the key apart'
   }
 })
 
+test('tooltips: a frame keeps its title, an icon button its name', async ({ page }) => {
+  await open(page)
+  await page.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="probe" style="position:fixed;left:300px;top:300px;z-index:99;display:flex"><iframe title="A frame" style="width:120px;height:60px"></iframe><button title="Only a title" style="width:60px;height:60px"></button></div>')`)
+  await page.locator('#probe iframe').hover()
+  await page.waitForTimeout(700)
+  await expect(page.locator('#probe iframe')).toHaveAttribute('title', 'A frame')
+  await expect(tip(page)).toHaveCount(0)
+  const bare = page.locator('#probe button')
+  await bare.hover()
+  await expect(tip(page)).toHaveText('Only a title')
+  await expect(page.getByRole('button', { name: 'Only a title', exact: true })).toBeVisible()
+  await page.locator('header h1').hover()
+  await expect(bare).toHaveAttribute('title', 'Only a title')
+  await expect(bare).not.toHaveAttribute('aria-label', /.*/)
+})
+
 test('tooltips: a title that goes or changes under the pointer does not come back', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
@@ -145,6 +161,28 @@ test('tooltips: a title that goes or changes under the pointer does not come bac
   await star.click()
 })
 
+test('tooltips: a press on plain words takes it away; a title gone meanwhile is not put back', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.locator('main').getByRole('button', { name: 'Knight', exact: true }).click()
+  const head = panel(page).locator('[title="Chosen styles, in prompt order"]')
+  await expect(head).toHaveCount(1)
+  const box = (await head.boundingBox())!
+  const [x, y] = [box.x + 12, box.y + box.height / 2]
+  await page.evaluate('document.activeElement?.blur()') // or the press would move the focus, and that hides it too
+  await page.mouse.move(x, y)
+  await expect(tip(page)).toHaveText('Chosen styles, in prompt order')
+  await page.mouse.down()
+  await expect(tip(page)).toHaveCount(0)
+  await page.mouse.up()
+
+  // The last style goes, the pointer still on the heading and the focus nowhere: it has no title any more.
+  await panel(page).getByRole('button', { name: /^Remove Knight, number 1/ }).dispatchEvent('click')
+  await expect(panel(page).getByRole('button', { name: /^Remove Knight/ })).toHaveCount(0)
+  await page.locator('header h1').hover()
+  await expect(head).toHaveCount(0)
+})
+
 test('the keys in a tooltip are told from words in brackets', () => {
   expect(splitKeys('Undo (Ctrl+Z)')).toEqual({ words: 'Undo', keys: ['Ctrl', 'Z'] })
   expect(splitKeys('Крупно (V)')).toEqual({ words: 'Крупно', keys: ['V'] })
@@ -164,8 +202,7 @@ test('interface size: only in the app’s window, kept, by keys too', async ({ p
   await expect(page.getByRole('radiogroup', { name: 'Interface size' })).toHaveCount(0)
 
   await page.addInitScript(`window.scaled = []; window.__TAURI__ = { core: { invoke: async (command, args) => { if (command === 'set_scale') window.scaled.push(args.percent); return null } } }`)
-  await page.reload()
-  await goTo(page, 'Settings')
+  await page.reload() // on Settings, as it was left
   const sizes = page.getByRole('radiogroup', { name: 'Interface size' })
   const asked = () => page.evaluate('window.scaled') as Promise<number[]>
   await expect(sizes.getByRole('radio', { name: '100%' })).toBeChecked()
@@ -176,8 +213,7 @@ test('interface size: only in the app’s window, kept, by keys too', async ({ p
   for (const key of ['Control+=', 'Control+=', 'Control+-']) await page.keyboard.press(key)
   await expect(sizes.getByRole('radio', { name: '125%' })).toBeChecked()
   expect(await asked()).toEqual([100, 125, 150, 125])
-  await page.reload()
-  await goTo(page, 'Settings')
+  await page.reload() // on Settings, as it was left
   await expect(sizes.getByRole('radio', { name: '125%' })).toBeChecked()
   expect(await asked()).toEqual([125])
   await page.keyboard.press('Control+0')

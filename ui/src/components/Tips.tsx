@@ -13,6 +13,8 @@ const REST_MS = 450
 const NEXT_MS = 300
 /** An element taller than this has its tooltip at the pointer, not under it. */
 const TALL = 96
+/** The title of a frame is its name, not a tooltip: it stays. */
+const TITLED = '[title]:not(iframe)'
 
 type Shown = { text: string; box: { left: number; right: number; top: number; bottom: number } }
 
@@ -85,10 +87,10 @@ export function Tips() {
       pointer.y = event.clientY
       const target = event.target as Element | null
       if (on && target && on.contains(target)) {
-        const inner = target.closest?.('[title]')
+        const inner = target.closest?.(TITLED)
         if (!inner || !on.contains(inner)) return
       }
-      const element = target?.closest?.('[title]') ?? null
+      const element = target?.closest?.(TITLED) ?? null
       if (element === on) return
       leave()
       if (!element || !element.getAttribute('title')?.trim()) return
