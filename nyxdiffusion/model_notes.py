@@ -84,7 +84,8 @@ def clean_change(given):
         for word in found:
             if isinstance(word, str) and word.strip() and word.strip()[:MOST_TRIGGER] not in words:
                 words.append(word.strip()[:MOST_TRIGGER])
-        made["triggers"] = words[:MOST_TRIGGERS] or None
+        # An empty list is a choice too: none of its words go in.
+        made["triggers"] = words[:MOST_TRIGGERS] if isinstance(given["triggers"], list) else None
     if "note" in given:
         text = given["note"] if isinstance(given["note"], str) else ""
         made["note"] = text.strip()[:MOST_NOTE] or None

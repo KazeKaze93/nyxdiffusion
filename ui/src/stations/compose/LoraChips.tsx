@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckSquare, ChevronDown, Square, X } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
@@ -21,7 +21,6 @@ const FIELD =
 
 /** One trigger word that can be ticked: it then goes into the words with its LoRA. */
 export function CheckChip({ word, on, onChange }: { word: string; on: boolean; onChange: (on: boolean) => void }) {
-  const Icon = on ? CheckSquare : Square
   return (
     <button
       type="button"
@@ -29,21 +28,31 @@ export function CheckChip({ word, on, onChange }: { word: string; on: boolean; o
       aria-checked={on}
       onClick={() => onChange(!on)}
       className={cn(
-        'flex h-[26px] max-w-full items-center gap-1.5 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-        on ? 'border-foreground/60 bg-secondary text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
+        'flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        on ? 'bg-foreground text-background' : 'bg-secondary text-muted-foreground hover:text-foreground',
       )}
     >
-      <Icon className="size-3.5 shrink-0" aria-hidden />
-      <span className="truncate">{word}</span>
+      {on && <Check className="size-3 shrink-0" aria-hidden />}
+      <span className="truncate" title={word}>{word}</span>
     </button>
   )
 }
 
 /** The trigger words of a LoRA as check chips; `ticked` the ones that go in. */
-export function TriggerChips({ words, ticked, onChange }: { words: string[]; ticked: string[]; onChange: (ticked: string[]) => void }) {
+export function TriggerChips({ words, ticked, onChange, all }: { words: string[]; ticked: string[]; onChange: (ticked: string[]) => void; all?: boolean }) {
   const has = (word: string) => ticked.some((entry) => entry.toLowerCase() === word.toLowerCase())
+  const every = words.every(has)
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center gap-1">
+      {all && words.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onChange(every ? [] : words)}
+          className="w-full rounded text-left text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          {every ? t('Select none') : t('Select all')}
+        </button>
+      )}
       {words.map((word) => (
         <CheckChip
           key={word}
