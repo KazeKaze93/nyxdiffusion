@@ -424,7 +424,7 @@ function Warping({ picture }: { picture: Picture }) {
         : moved ? '' : t('Drag the pins to where they go.')
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <CanvasFrame view={view} size={{ width, height }} compare={compare} hint={(!movie && hint) || undefined}>
+      <CanvasFrame view={view} size={{ width, height }} compare={compare} hint={(!movie && hint) || ''}>
         {shown && movie && (
           <div className="relative shrink-0" style={view.style}>
             <video key={movie} src={movie} aria-label={t('Pose video')} autoPlay loop muted playsInline className="h-full w-full rounded-sm object-contain" style={{ imageRendering: crisp(scale) }} />

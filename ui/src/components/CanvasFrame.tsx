@@ -47,7 +47,8 @@ export function CanvasFrame({
         {children}
         {view.moving && <div aria-hidden className="absolute inset-0 z-20 cursor-grab" />}
       </div>
-      {hint && <p role="note" className="shrink-0 border-t bg-background px-3 py-1.5 text-xs text-muted-foreground">{hint}</p>}
+      {/* One line whatever it says, and there while it is empty: the canvas over it never moves. */}
+      {hint !== undefined && <p role="note" title={typeof hint === 'string' ? hint : undefined} className="h-7 shrink-0 truncate border-t bg-background px-3 text-xs leading-7 text-muted-foreground">{hint}</p>}
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t bg-background px-2 py-1">
         {views}
         {compare && <CompareBar compare={compare} />}
@@ -79,7 +80,7 @@ function ZoomBar({ view, size }: { view: CanvasView; size?: { width: number; hei
         small
         label={t('Zoom level')}
         title={t('The wheel zooms. Drag with the middle button, or with Space held, to move the picture.')}
-        className="w-[72px] tabular-nums"
+        className="w-[88px] tabular-nums"
         disabled={off}
         value={off ? '' : String(percent)}
         options={options}

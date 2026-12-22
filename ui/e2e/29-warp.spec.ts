@@ -74,6 +74,8 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   await page.keyboard.press('Control+y')
   await expect(pins.locator('[data-pin]')).toHaveCount(2)
   await panel(page).getByRole('radio', { name: 'Bones' }).click()
+  // Another hint, or none, does not move the picture.
+  expect(await pins.boundingBox()).toEqual(box)
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5)
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5)
   await expect(pins.locator('[data-bone]')).toHaveCount(1)

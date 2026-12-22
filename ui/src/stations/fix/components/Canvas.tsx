@@ -416,7 +416,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
       view={canvas}
       size={session}
       compare={compare}
-      hint={judged ? undefined : hint(tool, tools.preset, marks)}
+      hint={judged ? '' : hint(tool, tools.preset, marks)}
       strip={strip}
       views={
         <>
