@@ -240,7 +240,9 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
   onSound: (id: string, sound: string) => void
   onLoop: (id: string, settings: LoopSettings) => Promise<void>
 }) {
-  const [showing, setShowing] = useState(film.finished || film.id)
+  // The version chosen here; with none chosen the full one, also when it is made while this is open.
+  const [picked, setShowing] = useState('')
+  const showing = picked || film.finished || film.id
   const [sounds, setSounds] = useState<Picture[]>([])
   const [sound, setSound] = useState('')
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
@@ -739,11 +741,13 @@ export function VideoStation() {
       setError((failed as Error).message)
     }
   }
-  const player = open && (
-    <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
+  // The film as it is now, not as it was when its window opened: its full version may come meanwhile.
+  const openNow = open && (allFilms.find((film) => film.id === open.id) ?? open)
+  const player = open && openNow && (
+    <Player key={open.id} film={openNow} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
       onCarry={canCarry ? (id) => { setOpen(null); setEditing(false); setAfter(id) } : undefined}
-      chain={chainOf(open.id, open, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
+      chain={chainOf(open.id, openNow, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
       onSmooth={(id, times, slow) => void smooth(id, times, slow)} />
   )
 
