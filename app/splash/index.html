@@ -67,6 +67,8 @@
               <p data-t>From ComfyUI it copies the ControlNet preprocessors' models, the text tool's models, the list of its other model folders, and the Style Grid's packs and pictures. From A1111, Forge or reForge it copies the Style Grid's packs and pictures. Nothing there is changed, and every choice here can be changed later from the tray icon, under Settings.</p>
             </details>
 
+            <label class="choice check" id="processor-field" hidden><input type="checkbox" id="processor" /> <span data-t>Run on the processor, without the graphics card</span></label>
+
             <dl class="facts">
               <div><dt data-t>Download</dt><dd id="download-size"></dd></div>
               <div><dt data-t>Installs into</dt><dd id="root"></dd></div>
@@ -102,7 +104,7 @@
           <li data-stage="resolve" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Finding the packages</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
           <li data-stage="download" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Downloading the packages</span><span class="count" id="download-count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
           <li data-stage="install" data-group="install"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Putting them in place</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
-          <li data-stage="gpu" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Waking the graphics card</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
+          <li data-stage="gpu" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Loading ComfyUI's core</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
           <li data-stage="models" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Finding your models</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
           <li data-stage="tools" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Loading the tools</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>
           <li data-stage="page" data-group="engine"><span class="sign" aria-hidden="true"></span><span class="name" data-t>Opening the page</span><span class="count"></span><span class="took"></span><span class="step-line"><i></i></span></li>

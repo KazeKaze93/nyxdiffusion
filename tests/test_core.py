@@ -2309,6 +2309,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(host.upscalers(), ["Lanczos", "Bicubic", "Nearest"])
         works = Works(host, self.folder)
         self.assertEqual(works.answer_options()[1]["host"], "comfyui")
+        self.assertIs(works.answer_options()[1]["processor"], False)
         self.assertEqual(works.answer_references()[1]["ways"], [])
 
     def test_a_host_names_the_values_a_request_starts_with(self):

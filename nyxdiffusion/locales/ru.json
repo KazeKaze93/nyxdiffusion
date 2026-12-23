@@ -319,7 +319,6 @@
   "Which file? Give its path in the repository.": "Какой файл? Укажите его путь в репозитории.",
   "Words, or owner/name": "Слова или owner/name",
   "The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.": "Видеопамять {0}: {1} ГБ. Картинки создаются медленно, а большие модели могут не поместиться.",
-  "NyxDiffusion needs an NVIDIA graphics card for now; this computer has {0}.": "Пока NyxDiffusion нужна видеокарта NVIDIA, а на этом компьютере: {0}.",
   " · {0} skipped: {1}.": " · пропущено {0}: {1}.",
   " · {0}% of the picture": " · {0}% картинки",
   " · about {0} left": " · осталось около {0}",
@@ -2523,7 +2522,6 @@
   "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D-модели {0} нужен {1} с именем {2} в папке {3}.",
   "There is no 3D model here: put one in the checkpoints or diffusion_models folder.": "Здесь нет 3D-модели. Поместите её в папку checkpoints или diffusion_models.",
   "No folder of models to run with. Choose it in Settings.": "Нет папки моделей для запуска. Выберите её в настройках.",
-  "NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.": "Пока NyxDiffusion нужна видеокарта NVIDIA, а на этом компьютере её, похоже, нет.",
   "or paste it, or click to open a file.": "или вставьте её, или нажмите, чтобы открыть файл.",
   "A problem": "Проблема",
   "Back to the log": "Назад к журналу",
@@ -2996,7 +2994,6 @@
   "Opening the page": "Открытие страницы",
   "Step {0} of {1}": "Шаг {0} из {1}",
   "Steps in a list": "Список шагов",
-  "Waking the graphics card": "Пробуждение видеокарты",
   "{0} From the add-on “{1}”.": "{0} Из дополнения «{1}».",
   "Steps of add-ons are run by the engine, and it is not running now.": "Шаги дополнений выполняет движок, а он сейчас не запущен.",
   "{0} · {1} {1|variant|variants}": "{0} · {1} {1|вариант|варианта|вариантов}",
@@ -5269,6 +5266,14 @@
   "Move the mouse across a picture in Results: from its first step at the left edge to the finished picture at the right.": "Ведите мышь по картинке в «Результатах»: у левого края первый шаг, у правого готовая картинка.",
   "The steps come from the model itself and do not slow the generation down. They are kept until the app is closed.": "Шаги берутся из самой модели и не замедляют генерацию. Хранятся, пока программа не закрыта.",
   "The steps of a picture are a JPEG and their count.": "Шаги картинки передаются как JPEG и их число.",
-  "Which picture to skip is given by its unit and place.": "Какую картинку пропустить, задают её unit и place."
+  "Which picture to skip is given by its unit and place.": "Какую картинку пропустить, задают её unit и place.",
+  "Run on the processor, without the graphics card": "Работать на процессоре, без видеокарты",
+  "Loading ComfyUI's core": "Загрузка ядра ComfyUI",
+  "NyxDiffusion can use only NVIDIA graphics cards for now; this computer has {0}.": "Пока NyxDiffusion умеет работать только с видеокартами NVIDIA, а на этом компьютере: {0}.",
+  "No NVIDIA graphics card was found.": "Видеокарта NVIDIA не найдена.",
+  "Pictures will be made on the processor: that takes minutes for each one. SD 1.5 models are the quickest.": "Картинки будут делаться на процессоре, по несколько минут каждая. Быстрее всего модели SD 1.5.",
+  "Everything is made on the processor, without a graphics card. A picture takes minutes.": "Всё делается на процессоре, без видеокарты. Одна картинка занимает минуты.",
+  "about 500 MB": "около 500 МБ",
+  "about 3–4 GB": "около 3–4 ГБ"
  }
 }

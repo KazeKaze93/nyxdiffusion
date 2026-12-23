@@ -81,8 +81,9 @@ fn tail(path: &Path, count: usize) -> Vec<String> {
 /// The report, without what happened: the page puts that first.
 pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[String]) -> String {
     let (settings, _) = crate::settings::load(&places.settings).unwrap_or_default().migrated();
-    let python = crate::python::OwnPython::new(&places.own_engine());
-    let python_state = match places.python_lock() {
+    let python = crate::python::OwnPython::new(&places.engine);
+    let processor = settings.on_processor(crate::python::has_nvidia());
+    let python_state = match places.python_lock(processor) {
         Some(lock) if python.is_ready(&lock) => "installed, at the app's lock",
         Some(_) if python.python().is_file() => "installed at another lock, or not finished",
         Some(_) => "not installed",
@@ -94,6 +95,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
          - NyxDiffusion {version}\n\
          - System: {system}\n\
          - Graphics card: {graphics}\n\
+         - Runs on: {device}\n\
          - Own Python {python_version}: {python_state}\n\
          - Models: {layout}\n\
          - Engine: {phase:?}{message}\n\n\
@@ -103,6 +105,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
          ```\n{shell}\n```\n",
         system = system(),
         graphics = graphics(),
+        device = if processor { "the processor" } else { "the graphics card" },
         python_version = crate::python::PYTHON_VERSION,
         layout = if settings.models.layout.is_empty() { "not chosen yet".to_string() } else { format!("{} layout", settings.models.layout) },
         phase = status.phase,

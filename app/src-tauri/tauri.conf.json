@@ -54,7 +54,8 @@
       "../uv/uv.exe": "uv/uv.exe",
       "../uv-licenses/": "uv/",
       "../ffmpeg/": "ffmpeg/",
-      "../python/python.lock": "python.lock"
+      "../python/python.lock": "python.lock",
+      "../python/python-cpu.lock": "python-cpu.lock"
     },
     "windows": {
       "nsis": {

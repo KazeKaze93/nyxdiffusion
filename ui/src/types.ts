@@ -591,6 +591,8 @@ export interface FixAddonTool {
 
 export interface Options {
   host: string
+  /** The models run on the processor, with no graphics card. */
+  processor?: boolean
   /** How the page is laid out; null: as it always is. */
   setup: Setup | null
   /** Which names ComfyUI has for a sampler or a schedule the A1111 family calls otherwise:
