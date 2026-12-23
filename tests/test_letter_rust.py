@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -708,6 +709,23 @@ class LetterTest(Both):
             self.assertEqual(self.raw("GET", "/letter/comic/" + path)[0], status, path)
         status, headers, body = self.raw("GET", "/letter/comic/export?project=Book&as=pdf")
         self.assertEqual((status, headers["content-type"], body[:5]), (200, "application/pdf", b"%PDF-"))
+        # Slices for reading by scrolling: one width for all, none higher than asked, nothing lost.
+        ask = "export?project=Book&as=slices&width=320&height=400"
+        status, headers, body = self.raw("GET", "/letter/comic/" + ask)
+        self.assertEqual((status, headers["content-type"]), (200, "application/zip"))
+        with zipfile.ZipFile(io.BytesIO(body)) as packed:
+            names = packed.namelist()
+            sizes = [Image.open(io.BytesIO(packed.read(name))).size for name in names]
+        self.assertEqual((names[0], str(len(names))), ("slice_001.jpg", headers["x-nyxd-slices"]))
+        self.assertEqual(set(width for width, _ in sizes), {320})
+        self.assertLessEqual(max(height for _, height in sizes), 400)
+        plain = sum(height for _, height in sizes)
+        status, headers, body = self.raw("GET", "/letter/comic/" + ask + "&space=50&colour=%23000000&format=png")
+        with zipfile.ZipFile(io.BytesIO(body)) as packed:
+            self.assertEqual(packed.namelist()[0], "slice_001.png")
+            self.assertEqual(sum(Image.open(io.BytesIO(packed.read(name))).size[1] for name in packed.namelist()), plain + 50 * 3)
+        for wrong in ("width=319", "width=x", "height=9000", "space=-1", "colour=red", "format=gif"):
+            self.assertEqual(self.raw("GET", "/letter/comic/export?project=Book&as=slices&" + wrong)[0], 400, wrong)
         # A picture for a panel, by its id.
         status, found = self.get("/letter/page/picture?id=" + kept[("Other", 1)])
         self.assertEqual((status, os.path.isfile(found["path"])), (200, True))

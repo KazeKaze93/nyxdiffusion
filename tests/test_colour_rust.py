@@ -1,6 +1,7 @@
 """Fix's Colour on the app's server (app/server/src/colour.rs, colour_preview and colour_keep in
 lib.rs): the engine asked once for its coloured copy (POST /worker/colour), the strength mixed
-on the server, the version kept with what was asked; every refusal (no model, the engine's own
+on the server, the version kept with what was asked; line art coloured by strokes and by the
+colours of a variant, with no engine; Retouch's routes beside it; every refusal (no model, the engine's own
 sentence, an engine that does not answer, a picture that is no picture, wrong settings)."""
 
 import base64
@@ -50,8 +51,18 @@ def setUpModule():
     see_through.putalpha(Image.fromarray(np.full((60, 90), 100, np.uint8)))
     clear = library.add(see_through, {"prompt": "a cut-out", "seed": 8}, "%032x" % 2)
     library.mark(clear["id"], {"picked": True})
+    # Line art: a box on white; a variant of it an edit model coloured, and one of another picture.
+    lines = np.full((60, 90, 3), 255, np.uint8)
+    lines[10:12, 10:80] = lines[48:50, 10:80] = lines[10:50, 10:12] = lines[10:50, 78:80] = 0
+    art = library.add(Image.fromarray(lines), {"prompt": "a box", "seed": 9}, "%032x" % 3)
+    library.mark(art["id"], {"picked": True})
+    painted = lines.copy()
+    painted[12:48, 12:78] = (200, 80, 40)
+    variant = library.add(Image.fromarray(painted), {"prompt": "a box"}, "%032x" % 3, kind="variant", parent=art["id"])
+    other = library.add(Image.fromarray(painted), {"prompt": "a box"}, "%032x" % 1, kind="variant", parent=record["id"])
     library.close()
-    BASE.update(root=root, folder=folder, styles=styles, ids={"main": record["id"], "clear": clear["id"]})
+    BASE.update(root=root, folder=folder, styles=styles,
+                ids={"main": record["id"], "clear": clear["id"], "art": art["id"], "variant": variant["id"], "other": other["id"]})
 
 
 def tearDownModule():
@@ -182,6 +193,65 @@ class ColourTest(unittest.TestCase):
             rgb = np.asarray(image.convert("RGB")).astype(np.int16)
         own, made = self.own("clear"), self.fake("clear")
         self.assertLessEqual(int(np.abs(rgb - np.round(own + (made - own) * 0.5)).max()), 1)
+
+    def test_strokes_colour_line_art_without_the_engine(self):
+        art = BASE["ids"]["art"]
+        stroke = {"points": [[0.5, 0.5]], "size": 0.05, "colour": "#ff0000"}
+        colour = {"way": "strokes", "strokes": [stroke], "gap": 8, "lines": 50}
+        status, image = self.preview(colour, "art")
+        self.assertEqual((status, image.size), (200, (90, 60)))
+        self.assertEqual([image.getpixel(at) for at in ((20, 20), (10, 30), (3, 3))], [(255, 0, 0), (0, 0, 0), (255, 255, 255)])
+        half = self.preview(dict(colour, strength=0.5), "art")[1]
+        self.assertEqual(half.getpixel((20, 20)), (255, 128, 128))
+        status, body = self.ask("/colour/keep", {"id": art, "source": art, "colour": colour})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["picture"]["params"]["colour"], {"from": art, "colour": {
+            "way": "strokes", "strokes": [{"points": [[0.5, 0.5]], "size": 0.05, "colour": "#ff0000"}], "gap": 8.0, "lines": 50.0, "strength": 1.0}})
+        self.assertEqual(self.asks(), [])
+        for more, why in (({"way": "flood"}, "Colorize works by model, strokes or picture."),
+                          ({"gap": 41}, "The gap closed is from 0 to 40."),
+                          ({"strokes": [dict(stroke, colour="red")]}, "A stroke's colour is #rrggbb, or none to leave its area as it is.")):
+            self.assertEqual(self.preview(dict(colour, **more), "art"), (400, {"error": why}))
+
+    def test_the_colours_of_a_variant_go_under_the_own_lines(self):
+        art, variant = BASE["ids"]["art"], BASE["ids"]["variant"]
+        colour = {"way": "picture", "variant": variant}
+        status, image = self.preview(colour, "art")
+        self.assertEqual(status, 200)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(image.getpixel((45, 30)), (200, 80, 40))), 2)
+        self.assertEqual(image.getpixel((10, 30)), (0, 0, 0))
+        status, body = self.ask("/colour/keep", {"id": art, "source": art, "colour": dict(colour, own_lines=False)})
+        self.assertEqual((status, body["picture"]["params"]["colour"]["colour"]), (200, {"way": "picture", "own_lines": False, "strength": 1.0}))
+        with Image.open(os.path.join(self.folder, "images", body["picture"]["id"] + ".png")) as kept:
+            self.assertEqual(kept.convert("RGB").getpixel((45, 30)), (200, 80, 40))
+        # A variant of another picture, one that is no variant, and none.
+        gone = (404, {"error": "That variant is no longer there. Make the variants again."})
+        for wrong in (BASE["ids"]["other"], art, "f" * 32, "../" + variant):
+            self.assertEqual(self.preview(dict(colour, variant=wrong), "art"), gone, wrong)
+        self.assertEqual(self.preview({"way": "picture"}, "art"), (400, gone[1]))
+        self.assertEqual(self.asks(), [])
+
+    def test_retouch(self):
+        clear = BASE["ids"]["clear"]
+        strokes = [{"points": [[0.5, 0.5]], "size": 0.1, "how": "spot"}, {"points": [[0.2, 0.2], [0.8, 0.2]], "size": 0.05, "how": "texture", "strength": 40}]
+        given = {"id": clear, "source": clear, "retouch": {"strokes": strokes, "detail": 6}}
+        status, body = self.ask("/retouch/preview", given)
+        self.assertEqual(status, 200)
+        with Image.open(io.BytesIO(body)) as image:
+            self.assertEqual((image.size, image.mode, image.getchannel("A").getextrema()), ((90, 60), "RGBA", (100, 100)))
+            shown = np.asarray(image).copy()
+        status, body = self.ask("/retouch/keep", given)
+        self.assertEqual(status, 200)
+        kept = body["picture"]
+        self.assertEqual((kept["params"]["fixed"], kept["params"]["retouch"]["from"], kept["params"]["retouch"]["retouch"]["detail"]), ("retouch", clear, 6.0))
+        self.assertEqual([one["strength"] for one in kept["params"]["retouch"]["retouch"]["strokes"]], [100.0, 40.0])
+        with Image.open(os.path.join(self.folder, "images", kept["id"] + ".png")) as image:
+            self.assertTrue((np.asarray(image) == shown).all())
+        for more, code, why in (({"retouch": {}}, 400, "Paint over what to retouch first."),
+                                ({"retouch": {"strokes": [dict(strokes[0], how="blur")]}}, 400, "A stroke is a spot, tone or texture."),
+                                ({"id": "f" * 32}, 404, "That picture is not in the library.")):
+            self.assertEqual(self.ask("/retouch/preview", dict(given, **more)), (code, {"error": why}))
+            self.assertEqual(self.ask("/retouch/keep", dict(given, **more)), (code, {"error": why}))
 
     def test_refusals(self):
         main = BASE["ids"]["main"]

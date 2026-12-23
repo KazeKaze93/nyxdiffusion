@@ -5,11 +5,16 @@
 //!
 //! The engine's answer for the last version and model asked for is kept in memory, so moving
 //! the strength does not ask the graphics card again.
+//!
+//! Two more ways (`way`), for line art, need no colouring model (lineart.rs): `strokes`, a few
+//! strokes of colour that fill the areas they are in; and `picture`, the colours of a variant
+//! an edit model made of this picture after another one, laid under the picture's own lines.
 
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value};
 
+use crate::lineart::Scribbles;
 use crate::pictures::Pixels;
 
 pub const STRENGTH: (f64, f64) = (0.0, 1.5);
@@ -28,6 +33,40 @@ pub struct Colour {
 impl Colour {
     pub fn wire(&self) -> Value {
         json!({"model": self.model, "strength": self.strength})
+    }
+}
+
+/// Where the colours come from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Way {
+    Model,
+    Strokes(Scribbles),
+    /// A variant of this picture, and whether the picture's own lines are drawn over it.
+    Picture { variant: String, lines: bool },
+}
+
+pub const NO_WAY: &str = "Colorize works by model, strokes or picture.";
+pub const NO_OWN_LINES: &str = "Keeping the lines is on or off.";
+pub const NO_VARIANT: &str = "That variant is no longer there. Make the variants again.";
+
+/// The way of the settings sent as `colour`; the model's when it is not said.
+pub fn way(given: Option<&Value>) -> Result<Way, &'static str> {
+    let Some(given) = given.and_then(Value::as_object) else { return Ok(Way::Model) };
+    match given.get("way") {
+        None | Some(Value::Null) => Ok(Way::Model),
+        Some(way) => match way.as_str() {
+            Some("model") => Ok(Way::Model),
+            Some("strokes") => Scribbles::clean(given).map(Way::Strokes),
+            Some("picture") => {
+                let lines = match given.get("own_lines") {
+                    None | Some(Value::Null) => true,
+                    Some(value) => value.as_bool().ok_or(NO_OWN_LINES)?,
+                };
+                let variant = given.get("variant").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or(NO_VARIANT)?;
+                Ok(Way::Picture { variant: variant.to_string(), lines })
+            }
+            _ => Err(NO_WAY),
+        },
     }
 }
 
@@ -103,6 +142,22 @@ mod tests {
         }
         assert_eq!(clean(Some(&json!({"model": null, "strength": null}))), Ok(Colour { model: String::new(), strength: 1.0 }));
         assert_eq!(Colour { model: "m".into(), strength: 0.5 }.wire(), json!({"model": "m", "strength": 0.5}));
+    }
+
+    #[test]
+    fn the_ways_are_cleaned() {
+        assert_eq!(way(None), Ok(Way::Model));
+        assert_eq!(way(Some(&json!({"strength": 1}))), Ok(Way::Model));
+        assert_eq!(way(Some(&json!({"way": "model"}))), Ok(Way::Model));
+        assert!(matches!(way(Some(&json!({"way": "strokes", "gap": 3}))), Ok(Way::Strokes(made)) if made.gap == 3.0));
+        assert_eq!(way(Some(&json!({"way": "strokes", "gap": 99}))), Err(crate::lineart::NO_GAP));
+        assert_eq!(way(Some(&json!({"way": "picture", "variant": "v1"}))), Ok(Way::Picture { variant: "v1".into(), lines: true }));
+        assert_eq!(way(Some(&json!({"way": "picture", "variant": "v1", "own_lines": false}))), Ok(Way::Picture { variant: "v1".into(), lines: false }));
+        assert_eq!(way(Some(&json!({"way": "picture", "variant": "v1", "own_lines": 1}))), Err(NO_OWN_LINES));
+        assert_eq!(way(Some(&json!({"way": "picture"}))), Err(NO_VARIANT));
+        for wrong in [json!("flood"), json!(3), json!(true)] {
+            assert_eq!(way(Some(&json!({"way": wrong}))), Err(NO_WAY));
+        }
     }
 
     #[test]

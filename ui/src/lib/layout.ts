@@ -13,7 +13,7 @@ export const SETUP_VERSION = 1
 
 export type PlaceName = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel'
 export type StationId = 'compose' | 'fix' | 'compare' | 'letter' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
-export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face'
+export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp' | 'pixel' | 'colour' | 'face' | 'retouch'
 
 /** The groups of the top bar: the path a picture goes through, the stations beside it, and the
  * views of what is kept, at the right. A station moves only inside its group. */
@@ -28,7 +28,7 @@ export const STATION_GROUP: Record<StationId, Group> = {
  * hand. A tool moves only inside its group. */
 export type ToolGroup = 'mend' | 'change' | 'hand' | 'move'
 export const TOOL_GROUP: Record<ToolId, ToolGroup> = {
-  anatomy: 'mend', text: 'mend', repaint: 'mend',
+  anatomy: 'mend', text: 'mend', repaint: 'mend', retouch: 'mend',
   extend: 'change', redraw: 'change', instruct: 'change', light: 'change', colour: 'change',
   adjust: 'hand', frame: 'hand', pixel: 'hand',
   motion: 'move', warp: 'move', face: 'move',
@@ -38,7 +38,7 @@ const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand', 'move']
 /** Every part of each place, in the usual order. */
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
-  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
+  fixTools: ['anatomy', 'text', 'repaint', 'retouch', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
   request: ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo'],

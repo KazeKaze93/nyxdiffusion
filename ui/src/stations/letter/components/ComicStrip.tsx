@@ -5,10 +5,11 @@ import { ArrowLeft, ArrowRight, ChevronDown, Copy, MoreHorizontal, Plus, Trash2 
 import { t } from '@/lib/i18n'
 import { useStore as useWorks } from '@/store'
 
-import { api } from '../api'
+import { api, type SliceSettings } from '../api'
 import { comicPages, folderName, pageChanged, useStore } from '../store'
 import type { ComicPageEntry } from '../types'
 import { Button } from './controls'
+import { SlicesDialog } from './SlicesDialog'
 
 /* The pages of the open comic in a row under the page: what a comic is made of, in its order.
  * Going to another page saves the open one first (store.ts), so nothing asks before a click. */
@@ -257,6 +258,7 @@ function download(blob: Blob, name: string) {
 /** The page as a finished picture, or the whole comic as one file. */
 export function ExportMenu() {
   const [open, setOpen] = useState(false)
+  const [slicing, setSlicing] = useState(false)
   const busy = useStore((state) => state.busy)
   const built = useStore((state) => state.slots.page !== null)
   const count = useStore((state) => comicPages(state).length)
@@ -288,8 +290,18 @@ export function ExportMenu() {
       download(await api.exportComic(project, as), `${project}.${as}`)
       useStore.setState({ status: t('The comic was exported: {0}', `${project}.${as}`), warning: false, error: null })
     })
+  const slices = (settings: SliceSettings) =>
+    run(async () => {
+      if (!(await useStore.getState().keepOpen())) return
+      const project = folderName(useStore.getState().page.project)
+      const { blob, count, through } = await api.exportSlices(project, settings)
+      download(blob, `${project}_slices.zip`)
+      const made = t('The comic was exported: {0} {0|slice|slices}.', count)
+      useStore.setState({ status: through ? `${made} ${t('{0} {0|cut goes|cuts go} through a drawing: there was no space between panels.', through)}` : made, warning: false, error: null })
+    })()
   const head = 'px-2 pb-0.5 pt-1.5 text-2xs text-muted-foreground'
   return (
+    <>
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
@@ -311,8 +323,11 @@ export function ExportMenu() {
           <MenuItem disabled={!count} onClick={whole('pdf')}>{t('PDF')}</MenuItem>
           <MenuItem disabled={!count} onClick={whole('cbz')}>{t('CBZ, for comic readers')}</MenuItem>
           <MenuItem disabled={!count} onClick={whole('zip')}>{t('PNG pages in a ZIP')}</MenuItem>
+          <MenuItem disabled={!count} onClick={() => { setOpen(false); setSlicing(true) }}>{t('Webtoon slices…')}</MenuItem>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    {slicing && <SlicesDialog onClose={() => setSlicing(false)} onExport={slices} />}
+    </>
   )
 }

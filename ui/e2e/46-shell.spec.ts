@@ -75,7 +75,7 @@ test('Fix: the tools in groups by task at the left, signs alone in a narrow wind
   await expect(palette(page)).toContainText('Fixing')
   await expect(palette(page)).toContainText('Transform')
   await expect(palette(page)).toContainText('Animation')
-  await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Inpaint', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Pixel art', 'Motion', 'Puppet warp', 'LivePortrait'])
+  await expect(palette(page).getByRole('button')).toHaveText(['Anatomy', 'Text', 'Inpaint', 'Retouch', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Pixel art', 'Motion', 'Puppet warp', 'LivePortrait'])
   await expect(palette(page).getByRole('button', { name: 'Anatomy', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await palette(page).getByRole('button', { name: 'Relight', exact: true }).click()
   await expect(page.locator('header')).toContainText('Fix')
@@ -410,7 +410,7 @@ test('Fix: a small picture fits the canvas up to four times its size, sharp, its
   await zoom.getByRole('button', { name: 'Fit' }).click()
 
   // Every other tool fits it the same way and says its size.
-  for (const tool of ['Text', 'Inpaint', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Motion', 'Puppet warp']) {
+  for (const tool of ['Text', 'Inpaint', 'Retouch', 'Outpaint', 'img2img', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Motion', 'Puppet warp']) {
     await palette(page).getByRole('button', { name: tool, exact: true }).click()
     await expect(page.locator('header').first()).toContainText(tool)
     await expect(page.getByText('256 × 256', { exact: true }).first(), tool).toBeVisible()

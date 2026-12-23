@@ -35,6 +35,7 @@ import { AdjustStation } from './stations/adjust/AdjustStation'
 import { FrameStation } from './stations/frame/FrameStation'
 import { MotionStation } from './stations/motion/MotionStation'
 import { WarpStation } from './stations/warp/WarpStation'
+import { RetouchStation } from './stations/retouch/RetouchStation'
 import { PixelStation } from './stations/pixel/PixelStation'
 import { ColourStation } from './stations/colour/ColourStation'
 import { FaceStation } from './stations/face/FaceStation'
@@ -130,7 +131,7 @@ export default function App() {
         {ready && station === 'fix' && <FixPalette />}
         {ready ? (
           station === 'fix' ? (
-            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : fixTool.startsWith('addon:') ? <AddonToolStation /> : <FixStation />
+            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'retouch' ? <RetouchStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : fixTool.startsWith('addon:') ? <AddonToolStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
           ) : station === 'compare' ? (
