@@ -962,6 +962,7 @@
  "Whether a difference on the other axis holds or was chance.",
  "Whether an option is worth its time on this model, and how strong to set it.",
  "Which model? Give its id or its link.",
+ "Which picture to skip is given by its unit and place.",
  "Which text encoder layer reads the prompt, counted from the last layer; 0 uses the model's default.",
  "Which version? Give its id.",
  "White lines on black: the edges of the drawn fingers, eyes and mouths, and of the picture around them.",

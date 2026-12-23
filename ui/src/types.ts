@@ -1096,8 +1096,8 @@ export interface Job {
   /** A card-pictures run's mean seconds per picture so far; 0 before the first. */
   each?: number
   cards?: CardRef[]
-  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why. */
-  notes?: { plain?: number; why?: string[]; file?: string; kind?: 'checkpoints' | 'loras' }
+  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `skipped`: its pictures left out while they were made. */
+  notes?: { plain?: number; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
 }

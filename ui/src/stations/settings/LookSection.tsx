@@ -6,8 +6,10 @@ import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
 import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
 import { chooseMotion, storedMotion, type Motion } from '@/lib/motion'
 import { canScale, chooseScale, SCALES, storedScale, watchScale } from '@/lib/scale'
+import { chooseLive, choosePath, storedLive, storedPath } from '@/lib/livePicture'
 import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, type Splash } from '@/lib/splash'
 import { Button } from '@/components/ui/button'
+import { SwitchField } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
@@ -227,6 +229,37 @@ const MOTIONS: [Motion, string][] = [
   ['none', t('Off')],
 ]
 
+/** The picture seen while it is made, and its steps run by the mouse afterwards (lib/livePicture.ts). */
+function LiveChoice() {
+  const [live, setLive] = useState(storedLive)
+  const [path, setPath] = useState(storedPath)
+  return (
+    <section data-setting="live" className="flex flex-col gap-2">
+      <Heading hint={t('The steps come from the model itself and do not slow the generation down. They are kept until the app is closed.')}>{t('Live preview')}</Heading>
+      <div className="flex max-w-md flex-col gap-2.5 px-2.5">
+        <SwitchField
+          label={t('Show each step on the tile')}
+          hint={t('The picture is seen from its first steps on, so a bad one can be skipped early.')}
+          checked={live}
+          onChange={(on) => {
+            setLive(on)
+            chooseLive(on)
+          }}
+        />
+        <SwitchField
+          label={t('Replay the steps under the mouse')}
+          hint={t('Move the mouse across a picture in Results: from its first step at the left edge to the finished picture at the right.')}
+          checked={path}
+          onChange={(on) => {
+            setPath(on)
+            choosePath(on)
+          }}
+        />
+      </div>
+    </section>
+  )
+}
+
 /** How much the page moves: panels opening, tiles lifting, the lines that run while work goes on. */
 function MotionChoice() {
   const [motion, setMotion] = useState<Motion>(storedMotion)
@@ -357,6 +390,7 @@ export function LookSection() {
       <ThemeChoice />
       <ScaleChoice />
       <MotionChoice />
+      <LiveChoice />
       <StartChoice />
     </div>
   )

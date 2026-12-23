@@ -71,6 +71,7 @@ pub mod qr;
 pub mod draw;
 pub mod pose;
 pub mod nprandom;
+pub mod paths;
 pub mod ziggurat;
 pub mod cv;
 pub mod grade;
@@ -219,6 +220,8 @@ struct Shared {
     model_index: Arc<models::ModelIndex>,
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
+    /// The steps of the pictures made since the start (paths.rs).
+    paths: Arc<paths::Paths>,
     tags: Arc<tags::TagList>,
     refresh: Arc<danbooru::Refresh>,
     downloads: Arc<downloads::Downloads>,
@@ -253,7 +256,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
+        line: Arc::new(jobs::Line::default()), paths: Arc::new(paths::Paths::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), exports: Arc::new(export::Exports::default()) };
     if shared.edits.watched() {
@@ -450,6 +453,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/relight/preview"), axum::routing::post(relight_preview))
         .route(&format!("{PREFIX}/relight/keep"), axum::routing::post(relight_keep))
         .route(&format!("{PREFIX}/relight/words"), axum::routing::post(relight_words))
+        .route(&format!("{PREFIX}/worker/live/{{id}}"), axum::routing::post(worker_live_keep).layer(axum::extract::DefaultBodyLimit::max(paths::MOST_ONE)))
+        .route(&format!("{PREFIX}/live/path/{{id}}"), get(live_path))
         .route(&format!("{PREFIX}/worker/relight/painted"), axum::routing::post(worker_relight_painted))
         .route(&format!("{PREFIX}/character/views"), get(character_views))
         .route(&format!("{PREFIX}/character/sheet"), axum::routing::post(character_sheet_make))
@@ -1932,6 +1937,35 @@ async fn worker_yield(State(shared): State<Shared>, headers: axum::http::HeaderM
         Some((job, stop)) => answered(200, json!({"job": job, "stop": stop})),
         None => answered(404, json!({"error": "There is no such job."})),
     }
+}
+
+/// POST /worker/live/{id}?count=: the steps of a picture just made, as one JPEG strip (paths.rs).
+async fn worker_live_keep(
+    State(shared): State<Shared>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    axum::extract::Query(asked): axum::extract::Query<std::collections::HashMap<String, String>>,
+    body: axum::body::Bytes,
+) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let count = asked.get("count").and_then(|count| count.parse::<usize>().ok()).unwrap_or(0);
+    if count == 0 || !body.starts_with(&[0xFF, 0xD8]) {
+        return error(StatusCode::BAD_REQUEST, "The steps of a picture are a JPEG and their count.");
+    }
+    shared.paths.keep(&id, count, body);
+    answered(200, json!({}))
+}
+
+/// GET /live/path/{id}: the steps a picture went through, {count, strip}: the frames side by
+/// side in one picture, the first on the left. `count` 0 when they are not kept (made before the
+/// app was started, or too long ago).
+async fn live_path(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    use base64::Engine;
+    let Some((strip, count)) = shared.paths.of(&id) else { return answered(200, json!({"count": 0, "strip": ""})) };
+    let strip = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(strip));
+    answered(200, json!({"count": count, "strip": strip}))
 }
 
 /// POST /worker/jobs/{id}/said {job: describe}: how a job ended, or what it holds now.

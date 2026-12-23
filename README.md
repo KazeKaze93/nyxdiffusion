@@ -148,6 +148,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - **A second model**: mixed into the first, or taking over the last steps as a refiner.
 - **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.2 klein); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
 - Clip skip, a VAE of your choice, Shift for Anima and Z-Image, v-pred for a checkpoint whose file does not say it.
+- While a picture is being made, its tile shows it at every step. `Skip this one` drops a bad one and the rest of the batch goes on. Hires fix and detailers mark the spot they are working on. Move the mouse across a finished picture to replay its steps; they are kept until the app closes. Both can be turned off in Settings, `Live preview`.
 - `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 - `Transparent background` (LayerDiffuse, SDXL only) needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` in a `layer_model` folder of the models.
 - `Seamless tile` makes textures that tile, or a 360° panorama to look round in (SD 1.5 and SDXL, not with Turbo).
