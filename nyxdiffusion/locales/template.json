@@ -5158,6 +5158,7 @@
   "Which LoRAs fit this checkpoint. A LoRA of another family is marked in the list.": "",
   "Which model? Give its id or its link.": "",
   "Which part of the picture is kept: drag it, or use the arrow keys": "",
+  "Which picture to skip is given by its unit and place.": "",
   "Which picture? Give its Openverse id.": "",
   "Which size? 1k or 2k.": "",
   "Which style": "",

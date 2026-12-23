@@ -5268,6 +5268,7 @@
   "The picture is seen from its first steps on, so a bad one can be skipped early.": "Картинку видно с первых шагов: неудачную можно сразу пропустить.",
   "Move the mouse across a picture in Results: from its first step at the left edge to the finished picture at the right.": "Ведите мышь по картинке в «Результатах»: у левого края первый шаг, у правого готовая картинка.",
   "The steps come from the model itself and do not slow the generation down. They are kept until the app is closed.": "Шаги берутся из самой модели и не замедляют генерацию. Хранятся, пока программа не закрыта.",
-  "The steps of a picture are a JPEG and their count.": "Шаги картинки передаются как JPEG и их число."
+  "The steps of a picture are a JPEG and their count.": "Шаги картинки передаются как JPEG и их число.",
+  "Which picture to skip is given by its unit and place.": "Какую картинку пропустить, задают её unit и place."
  }
 }

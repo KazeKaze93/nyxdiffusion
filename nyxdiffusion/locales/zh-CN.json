@@ -5268,6 +5268,7 @@
   "The picture is seen from its first steps on, so a bad one can be skipped early.": "从最初几步就能看到图片，不好的可以尽早跳过。",
   "Move the mouse across a picture in Results: from its first step at the left edge to the finished picture at the right.": "在“结果”中将鼠标横向移过图片：左边缘是第一步，右边是成品。",
   "The steps come from the model itself and do not slow the generation down. They are kept until the app is closed.": "步骤画面来自模型本身，不会拖慢生成。关闭应用前一直保留。",
-  "The steps of a picture are a JPEG and their count.": "图片的步骤以 JPEG 及其数量提交。"
+  "The steps of a picture are a JPEG and their count.": "图片的步骤以 JPEG 及其数量提交。",
+  "Which picture to skip is given by its unit and place.": "要跳过的图片由其 unit 和 place 指定。"
  }
 }
