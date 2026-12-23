@@ -1,6 +1,6 @@
 //! The graphics cards of this machine, by maker and memory: DXGI on Windows, /sys/class/drm on
 //! Linux, without starting a program; `nvidia-smi` only when neither says (ROADMAP section 12,
-//! item 4). The setup tells from it whether the own Python (torch for CUDA) can run here and
+//! item 4). The setup tells from it whether the engine runs on a card (torch for CUDA) or on the processor, and
 //! warns of a card with too little memory.
 
 use std::process::{Command, Stdio};
@@ -68,7 +68,7 @@ pub fn nvidia(cards: &[Card]) -> Option<&Card> {
     cards.iter().find(|card| card.maker == Maker::Nvidia)
 }
 
-/// What the setup says of the cards: whether the own Python can run (an NVIDIA card), the name
+/// What the setup says of the cards: whether the engine can run on one (an NVIDIA card), the name
 /// of that card (or of every card, with their memory, when there is none), and its memory in GB
 /// when it is under LOW_MEMORY.
 pub fn for_setup(cards: &[Card]) -> (bool, String, Option<u64>) {

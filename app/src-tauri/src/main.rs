@@ -150,8 +150,7 @@ struct SetupInfo {
     models: Vec<String>,
     old_data: Vec<String>,
     library_has_data: bool,
-    /// What installing the own Python downloads, and whether this machine can run it.
-    python_size: String,
+    /// Whether this machine has an NVIDIA card; without one the engine runs on the processor.
     nvidia: bool,
     /// The NVIDIA card the engine runs on, or the cards found when there is none.
     cards: String,
@@ -180,7 +179,6 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
         webui: detect::webui_folders(&places.code),
         old_data: detect::old_data(),
         library_has_data: detect::has_library(&places.library),
-        python_size: python::DOWNLOAD_SIZE.to_string(),
         nvidia,
         cards,
         small,
@@ -190,6 +188,9 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
 #[derive(Deserialize)]
 struct Setup {
     models_root: String,
+    /// Run on the processor though there is a card.
+    #[serde(default)]
+    processor: bool,
     /// ComfyUI installs and WebUIs to copy the Style Grid's packs and the tools' models from, once.
     copy_tools_from: Vec<String>,
     copy_from: String,
@@ -203,9 +204,6 @@ fn source_kind(folder: String) -> Option<&'static str> {
 
 #[tauri::command]
 async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
-    if !python::has_nvidia() {
-        return Err("NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.".into());
-    }
     let models_root = setup.models_root.trim().to_string();
     let Some(layout) = detect::model_layout(&PathBuf::from(&models_root)) else {
         return Err("Choose a model folder structured like Stability Matrix's shared models or ComfyUI's models folder.".into());
@@ -218,6 +216,7 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
     let (mut saved, _) = settings::load(&state.places.settings).unwrap_or_default().migrated();
     saved.models.layout = layout.into();
     saved.models.root = models_root;
+    saved.engine.device = if setup.processor { settings::PROCESSOR } else { settings::AUTO }.into();
     settings::save(&state.places.settings, &saved)?;
 
     let mut said = String::new();

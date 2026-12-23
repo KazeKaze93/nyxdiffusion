@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_PORT: u16 = 8190;
 pub const STABILITY_MATRIX: &str = "stability-matrix";
 pub const COMFYUI: &str = "comfyui";
+/// `engine.device`: the engine always runs on the processor. Anything else: on the NVIDIA card
+/// where there is one, on the processor where there is none.
+pub const PROCESSOR: &str = "processor";
+pub const AUTO: &str = "auto";
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
@@ -35,6 +39,8 @@ pub struct EngineSettings {
     /// The port the page is served on. The page keeps its own small settings per address, so a
     /// fixed port keeps them; a taken one is replaced by a free one for that run.
     pub port: u16,
+    /// What the engine runs on: "auto" or "processor".
+    pub device: String,
     /// Only read, from a settings file of a version that ran on a ComfyUI install: that install
     /// (see `migrated`). Never written.
     #[serde(skip_serializing)]
@@ -43,7 +49,7 @@ pub struct EngineSettings {
 
 impl Default for EngineSettings {
     fn default() -> Self {
-        EngineSettings { port: DEFAULT_PORT, comfyui: String::new() }
+        EngineSettings { port: DEFAULT_PORT, device: AUTO.into(), comfyui: String::new() }
     }
 }
 
@@ -58,6 +64,11 @@ pub struct ModelSettings {
 }
 
 impl Settings {
+    /// Whether the engine runs on the processor: asked for, or no NVIDIA card in this machine.
+    pub fn on_processor(&self, nvidia: bool) -> bool {
+        !nvidia || self.engine.device.trim().eq_ignore_ascii_case(PROCESSOR)
+    }
+
     /// Whether the models folder is set and there.
     pub fn has_models(&self) -> bool {
         (self.models.layout == STABILITY_MATRIX || self.models.layout == COMFYUI)
@@ -123,6 +134,19 @@ root = 'D:/Models'
         assert_eq!((kept.models.layout.as_str(), kept.models.root.as_str()), (STABILITY_MATRIX, "D:/Models"));
         assert!(install.is_some());
         assert_eq!(Settings::default().migrated().1, None);
+    }
+
+    #[test]
+    fn the_processor_when_asked_for_or_when_there_is_no_card() {
+        // A file from before the choice, and any word not known: the card where there is one.
+        for text in ["[engine]\nport = 8190\n", "", "[engine]\ndevice = 'auto'\n", "[engine]\ndevice = 'gpu?'\n"] {
+            let settings: Settings = toml::from_str(text).unwrap();
+            assert!(!settings.on_processor(true), "{text}");
+            assert!(settings.on_processor(false), "{text}");
+        }
+        let asked: Settings = toml::from_str("[engine]\ndevice = ' Processor'\n").unwrap();
+        assert!(asked.on_processor(true) && asked.on_processor(false));
+        assert!(toml::to_string_pretty(&Settings::default()).unwrap().contains("device = \"auto\""));
     }
 
     #[test]

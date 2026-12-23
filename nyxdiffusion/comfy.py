@@ -1005,6 +1005,12 @@ STYLE_GRID = ""
 class ComfyHost(Host):
     name = "comfyui"
 
+    def on_processor(self):
+        # type: () -> bool
+        import comfy.model_management as mm
+
+        return getattr(mm.get_torch_device(), "type", "") == "cpu"
+
     def __init__(self):
         self._turbo = None
         self._gguf = None           # type: Any  # nyxdiffusion.gguf_models.Gguf (gguf())
