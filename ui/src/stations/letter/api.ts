@@ -32,6 +32,15 @@ export interface NewSession {
   origin?: string
 }
 
+/** How a comic is cut for reading by scrolling (slices.rs). */
+export interface SliceSettings {
+  width: number
+  height: number
+  space: number
+  colour: string
+  format: 'jpeg' | 'png'
+}
+
 export const api = {
   options: () => fetch(`${BASE}/options`).then((response) => unwrap<Options>(response)),
 
@@ -100,6 +109,13 @@ export const api = {
   /** The whole comic as one file. */
   exportComic: (project: string, as: 'pdf' | 'cbz' | 'zip') =>
     fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=${as}`).then(async (response) => (response.ok ? response.blob() : unwrap<Blob>(response))),
+  /** The comic as slices in a ZIP, how many there are, and how many cuts went through a drawing. */
+  exportSlices: async (project: string, settings: SliceSettings) => {
+    const asked = new URLSearchParams({ project, as: 'slices', ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, String(value)])) })
+    const response = await fetch(`${BASE}/comic/export?${asked}`)
+    if (!response.ok) await unwrap(response)
+    return { blob: await response.blob(), count: Number(response.headers.get('x-nyxd-slices')), through: Number(response.headers.get('x-nyxd-through')) }
+  },
   loadPage: (project: string, number: number) => post<OpenedPage>('/page/load', { project, number }),
   /** The spec files of a folder on this machine, and their pages. */
   specs: (folder: string) =>

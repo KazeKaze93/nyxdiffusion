@@ -193,6 +193,19 @@ impl Comic {
         Some(pictures::jpeg(&pictures::thumbnail_with(&opened.rgb, THUMB, pictures::Filter::Lanczos), 85))
     }
 
+    /// The pages one under another, cut into slices for reading by scrolling (slices.rs).
+    pub fn slices(&self, asked: &crate::slices::Slices) -> Result<crate::slices::Made, Refused> {
+        let numbers = self.numbers();
+        if numbers.is_empty() {
+            return Err((404, "The comic has no pages yet."));
+        }
+        let pages = numbers.into_iter().map(|number| {
+            let opened = std::fs::read(self.picture(number)).ok().and_then(|data| pictures::open(&data));
+            opened.map(|opened| opened.rgb).ok_or("A page's picture could not be read. Save that page again.")
+        });
+        crate::slices::made(pages, asked).map_err(|why| (500, why))
+    }
+
     /// The whole comic as one file: "pdf", or its PNG pages in a "cbz" or a "zip".
     pub fn export(&self, format: &str) -> Result<Vec<u8>, Refused> {
         let files: Vec<PathBuf> = self.numbers().into_iter().map(|number| self.picture(number)).collect();

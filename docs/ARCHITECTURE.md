@@ -172,7 +172,11 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `export.rs` | Export: pictures of the library written out as PNG, JPEG or WebP, made smaller when asked, their generation settings kept or taken off, a watermark stamped on; one file, a `.zip`, or all into a folder |
 | `frame.rs` | Fix's Frame: a picture flipped, turned by quarter turns, straightened and cropped, and a crop fitted to a ratio around the subject. No model |
 | `pixel.rs` | Fix's pixel art: a picture made of large pixels and few colours. No model |
-| `colour.rs` | Fix's Colour: a black and white photo coloured by the engine's DDColor (`/worker/colour`), then mixed with the photo by the strength chosen |
+| `colour.rs` | Fix's Colour: a black and white photo coloured by the engine's DDColor (`/worker/colour`), then mixed with the photo by the strength chosen; or line art coloured by strokes or by a variant (`lineart.rs`) |
+| `lineart.rs` | Line art coloured by a few strokes: lines found, areas closed over small gaps, colours grown under the lines; a variant's colours under the drawing's own lines. No model |
+| `retouch.rs` | Fix's Retouch: tones and texture split (frequency separation), the brushes for spots, tones and texture. No model |
+| `strokes.rs` | Strokes sent by the page: checked, and laid on a picture |
+| `slices.rs` | A comic joined into one strip and cut into slices between panels |
 | `relight.rs` | Fix's Light: without a model, the picture's depth map read as a relief and its slopes lit; with a model, the words that tell an edit model the same light |
 | `warp.rs` | Fix's Warp: a puppet warp with no model, the part bent as rigidly as it can be over a triangle mesh, what it uncovers filled; poses of the pins make a looping film |
 | `motion.rs` | Fix's Motion: a looping film made from one still with no model, camera moves over the picture cut into layers by its depth map, or a plain pan and zoom |
