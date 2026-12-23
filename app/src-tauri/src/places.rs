@@ -35,6 +35,8 @@ fn plain(path: PathBuf) -> PathBuf {
 pub const UV: &str = if cfg!(windows) { "uv.exe" } else { "uv" };
 /// The lock of the own Python for this system: Windows and Linux each have their own.
 pub const PYTHON_LOCK: &str = if cfg!(windows) { "python.lock" } else { "python-linux.lock" };
+/// The same packages with torch for the processor alone.
+pub const PYTHON_CPU_LOCK: &str = if cfg!(windows) { "python-cpu.lock" } else { "python-cpu-linux.lock" };
 
 /// $XDG_DATA_HOME/NyxDiffusion, or ~/.local/share/NyxDiffusion when it is not set (or not an
 /// absolute path, which the XDG rules say to ignore).
@@ -120,9 +122,11 @@ impl Places {
             .find(|path| path.is_file())
     }
 
-    /// The lock of the own Python's packages (app/python/python.lock).
-    pub fn python_lock(&self) -> Option<PathBuf> {
-        [self.code.join(PYTHON_LOCK), self.code.join("app").join("python").join(PYTHON_LOCK)]
+    /// The lock of the own Python's packages (app/python): for the graphics card or for the
+    /// processor.
+    pub fn python_lock(&self, processor: bool) -> Option<PathBuf> {
+        let name = if processor { PYTHON_CPU_LOCK } else { PYTHON_LOCK };
+        [self.code.join(name), self.code.join("app").join("python").join(name)]
             .into_iter()
             .find(|path| path.is_file())
     }
@@ -155,6 +159,14 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_locks_are_in_the_repository_and_differ() {
+        let code = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        let texts: Vec<String> = [PYTHON_LOCK, PYTHON_CPU_LOCK].iter().map(|name| std::fs::read_to_string(code.join("app").join("python").join(name)).unwrap()).collect();
+        assert!(texts[0].contains("+cu") && !texts[0].contains("+cpu"));
+        assert!(texts[1].contains("+cpu") && !texts[1].contains("+cu1"));
+    }
 
     #[test]
     fn data_home_follows_xdg() {

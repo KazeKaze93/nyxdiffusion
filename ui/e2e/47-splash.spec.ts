@@ -33,7 +33,7 @@ async function withShell(page: Page, fake: Fake) {
           if (command === 'engine_lines') return lines
           if (command === 'engine_status') return fake.failed ? { phase: 'failed', message: fake.failed, lines } : { phase: 'starting', message: '', lines }
           if (command === 'setup_info') {
-            return { root: 'D:/Nyx', settings: { models: { root: 'D:/Models' } }, nvidia: true, python_size: '3 GB', cards: 'a card', small: 0, models: ['D:/Models'], comfyui: [], old_data: [], library_has_data: true, configured: !!fake.configured, ...fake.setup }
+            return { root: 'D:/Nyx', settings: { models: { root: 'D:/Models' } }, nvidia: true, cards: 'a card', small: 0, models: ['D:/Models'], comfyui: [], old_data: [], library_has_data: true, configured: !!fake.configured, ...fake.setup }
           }
           return undefined
         },
@@ -75,8 +75,8 @@ const steps = (page: Page) => page.locator('#stages li:not([hidden])')
 test('a start without an install shows the steps of the engine itself, read from its lines', async ({ page }) => {
   await withShell(page, { look: ['dark', 'system', 'list', 'spark'], configured: true, lines: ENGINE })
   await page.goto(SPLASH + '#start')
-  await expect(steps(page)).toHaveText(['Waking the graphics card', 'Finding your models', 'Loading the tools', 'Opening the page'])
-  await expect(page.locator('#stages li.done:not([hidden])')).toHaveText(['Waking the graphics card'])
+  await expect(steps(page)).toHaveText(["Loading ComfyUI's core", 'Finding your models', 'Loading the tools', 'Opening the page'])
+  await expect(page.locator('#stages li.done:not([hidden])')).toHaveText(["Loading ComfyUI's core"])
   await expect(page.locator('#stages li.now')).toHaveText('Finding your models')
   // The step at work has its line, and its share is not known: the spark runs to and fro on it.
   const line = page.locator('#stages li.now .step-line')
@@ -252,7 +252,7 @@ test('the first start: a picture beside the form, the own list for folders, the 
   await more.locator('summary').click()
   await expect(more.locator('p').first()).toBeVisible()
   // The facts: the download and where it goes; no warning without one to give.
-  await expect(page.locator('#download-size')).toHaveText('3 GB, once')
+  await expect(page.locator('#download-size')).toHaveText('about 3–4 GB, once')
   await expect(page.locator('#root')).toHaveText('D:/Nyx')
   await expect(page.locator('#python-hint')).toBeHidden()
   // One wide button, 44 px high, that saves what was chosen.
@@ -261,7 +261,7 @@ test('the first start: a picture beside the form, the own list for folders, the 
   await start.click()
   await expect.poll(async () => (await calls(page, 'save_setup')).length).toBe(1)
   const [[, saved]] = await calls(page, 'save_setup')
-  expect(saved).toEqual({ setup: { models_root: 'D:/ComfyUI/models', copy_tools_from: ['D:/reForge'], copy_from: '' } })
+  expect(saved).toEqual({ setup: { models_root: 'D:/ComfyUI/models', processor: false, copy_tools_from: ['D:/reForge'], copy_from: '' } })
 })
 
 // The first start shows one scene at two times of day: the night with the dark look, the morning with the light one.
@@ -286,6 +286,44 @@ test('the first start with nothing found: the list says so and does not open, an
   await expect(page.locator('#no-sources')).toBeVisible()
   await expect(page.locator('#python-hint')).toBeVisible()
   await expect(page.locator('#python-hint')).not.toHaveText('')
+})
+
+const setUp = async (page: Page) => {
+  await page.locator('#save').click()
+  return ((await calls(page, 'save_setup'))[0][1] as { setup: { processor: boolean; models_root: string } }).setup
+}
+
+test('without an NVIDIA card the setup says the processor does the work, and goes on', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system'], setup: { nvidia: false, cards: 'AMD Radeon RX 7800 XT, 16 GB', small: null } })
+  await page.goto(SPLASH + '#setup')
+  await expect(page.locator('#python-hint')).toContainText('this computer has AMD Radeon RX 7800 XT, 16 GB. Pictures will be made on the processor')
+  await expect(page.locator('#download-size')).toHaveText('about 500 MB, once')
+  // Nothing to choose; the choice stays automatic, so a card put in later is used.
+  await expect(page.locator('#processor-field')).toBeHidden()
+  expect(await setUp(page)).toMatchObject({ processor: false, models_root: 'D:/Models' })
+})
+
+test('with a card the processor can be chosen: the size and the warning follow the choice', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system'], setup: { cards: 'GeForce GTX 1050', small: 4 } })
+  await page.goto(SPLASH + '#setup')
+  const box = page.getByRole('checkbox', { name: 'Run on the processor, without the graphics card' })
+  await expect(box).not.toBeChecked()
+  await expect(page.locator('#download-size')).toHaveText('about 3–4 GB, once')
+  await expect(page.locator('#python-hint')).toContainText('The GeForce GTX 1050 has 4 GB')
+  await box.check()
+  await expect(page.locator('#download-size')).toHaveText('about 500 MB, once')
+  await expect(page.locator('#python-hint')).toHaveText(/^Pictures will be made on the processor/)
+  await box.uncheck()
+  await expect(page.locator('#python-hint')).not.toContainText('processor')
+  await box.check()
+  expect(await setUp(page)).toMatchObject({ processor: true })
+})
+
+test('the processor chosen before is still chosen when the setup is opened again', async ({ page }) => {
+  await withShell(page, { look: ['dark', 'system'], setup: { settings: { models: { root: 'D:/Models' }, engine: { device: 'processor' } } } })
+  await page.goto(SPLASH + '#setup')
+  await expect(page.locator('#processor')).toBeChecked()
+  expect(await setUp(page)).toMatchObject({ processor: true })
 })
 
 test('a failure is one card: its title, the cause in words, start again, and the details open until hidden', async ({ page }) => {

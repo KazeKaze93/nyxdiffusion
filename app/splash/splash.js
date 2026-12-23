@@ -236,19 +236,31 @@
     show('setup')
     $('root').textContent = info.root
     var saved = info.settings
-    $('download-size').textContent = T('{0}, once').replace('{0}', info.python_size)
-    var hint = info.nvidia
-      ? ''
-      : info.cards
-        ? T('NyxDiffusion needs an NVIDIA graphics card for now; this computer has {0}.').replace('{0}', info.cards)
-        : T('NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.')
-    if (info.nvidia && info.small) {
-      hint += ' ' + T('The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.')
-        .replace('{0}', info.cards).replace('{1}', String(info.small))
+    // Without an NVIDIA card the processor is the only way; with one it can be chosen (a card too
+    // old for the packages, or kept for something else).
+    $('processor-field').hidden = !info.nvidia
+    $('processor').checked = !!info.nvidia && saved.engine !== undefined && saved.engine.device === 'processor'
+    function onWhat() {
+      var processor = !info.nvidia || $('processor').checked
+      $('download-size').textContent = T('{0}, once').replace('{0}', processor ? T('about 500 MB') : T('about 3–4 GB'))
+      var hint = ''
+      if (!info.nvidia) {
+        hint = info.cards
+          ? T('NyxDiffusion can use only NVIDIA graphics cards for now; this computer has {0}.').replace('{0}', info.cards)
+          : T('No NVIDIA graphics card was found.')
+      }
+      if (processor) {
+        hint += ' ' + T('Pictures will be made on the processor: that takes minutes for each one. SD 1.5 models are the quickest.')
+      } else if (info.small) {
+        hint = T('The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.')
+          .replace('{0}', info.cards).replace('{1}', String(info.small))
+      }
+      hint = hint.trim()
+      $('python-hint').textContent = hint
+      $('python-hint').hidden = !hint
     }
-    hint = hint.trim()
-    $('python-hint').textContent = hint
-    $('python-hint').hidden = !hint
+    $('processor').onchange = onWhat
+    onWhat()
     fill($('models-root'), info.models, saved.models.root)
     $('sources').innerHTML = ''
     $('no-sources').hidden = false
@@ -281,6 +293,7 @@
     invoke('save_setup', {
       setup: {
         models_root: $('models-root').value || '',
+        processor: !$('processor-field').hidden && $('processor').checked,
         copy_tools_from: tools,
         copy_from: copy ? $('old-data').value : '',
       },

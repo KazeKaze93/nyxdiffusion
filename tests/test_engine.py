@@ -18,6 +18,46 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((args.core, args.port, args.listen, args.models_dir, args.styles, args.style_grid), ("C:/core", 8191, "127.0.0.1", "", "", ""))
         self.assertEqual(more, ["--lowvram"])
 
+    def test_the_processors_packages_are_the_cards_at_the_same_versions(self):
+        import re
+
+        folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "python")
+
+        def versions(name):
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                return dict(re.findall(r"^([A-Za-z0-9._-]+)==([^\s;]+)", handle.read(), re.M))
+
+        for card, processor in (("python.lock", "python-cpu.lock"), ("python-linux.lock", "python-cpu-linux.lock")):
+            one, other = versions(card), versions(processor)
+            self.assertGreater(len(other), 80)
+            self.assertEqual((other["torch"].split("+")[1], other["torchvision"].split("+")[1]), ("cpu", "cpu"))
+            self.assertNotIn("onnxruntime-gpu", other)
+            self.assertEqual(other["onnxruntime"], one["onnxruntime-gpu"])
+            for name, version in other.items():
+                if name != "onnxruntime":
+                    self.assertEqual(version.split("+")[0], one[name].split("+")[0], name)
+            with open(os.path.join(folder, processor), encoding="utf-8") as handle:
+                self.assertNotIn("whl/cu", handle.read())
+
+    def test_the_host_says_when_it_runs_on_the_processor(self):
+        kinds = []
+        package, management = types.ModuleType("comfy"), types.ModuleType("comfy.model_management")
+        management.get_torch_device = lambda: types.SimpleNamespace(type=kinds[-1])
+        package.model_management = management
+        kept = dict((name, sys.modules.get(name)) for name in ("comfy", "comfy.model_management"))
+        sys.modules.update({"comfy": package, "comfy.model_management": management})
+        try:
+            host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+            for kind, expected in (("cpu", True), ("cuda", False)):
+                kinds.append(kind)
+                self.assertIs(host.on_processor(), expected)
+        finally:
+            for name, module in kept.items():
+                if module is None:
+                    sys.modules.pop(name)
+                else:
+                    sys.modules[name] = module
+
     def test_search_path(self):
         # The core first, then the repository; the folder of engine.py itself is taken out,
         # its comfy.py would hide the core's comfy package.

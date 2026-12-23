@@ -74,10 +74,10 @@ It is meant for any model family the engine can put together, not for one kind o
 | | |
 |---|---|
 | System | Windows 10 or 11, 64-bit. On Linux the app can be built, untried; there is no macOS app |
-| Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD, Intel and the processor alone are not supported yet |
+| Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD and Intel cards are not supported yet. Without an NVIDIA card everything runs on the processor, slowly: on a 12-core Ryzen 9 9900X an SD 1.5 picture (512 × 512, 20 steps) takes about 50 seconds, an SDXL one (832 × 1216, 25 steps) about 6 minutes |
 | Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.2 klein and Qwen-Image 2.1, less with their `.gguf` files |
-| Driver | NVIDIA's 580 driver branch or newer |
-| Memory | 16 GB; 32 GB is better for the larger models |
+| Driver | NVIDIA's 580 driver branch or newer; none for the processor |
+| Memory | 16 GB; 32 GB is better for the larger models. On the processor SDXL took up to 34 GB and SD 1.5 up to 10 GB: with less memory than that, use SD 1.5 |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
 | Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
@@ -94,7 +94,7 @@ On the first start it shows one screen, a picture beside a short form (the night
 2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at first; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
 3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
-Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded; NVIDIA graphics cards only for now. A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
+Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
 
 Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, puts together a report of a problem for GitHub (sent by you, signed in there), restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
 

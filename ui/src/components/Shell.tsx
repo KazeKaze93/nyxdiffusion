@@ -194,6 +194,9 @@ export function TopBar() {
             >
               <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 truncate font-medium">{other ? other.name || t('no model here') : options.model || t('no model loaded')}</span>
+              {options.processor && (
+                <span className="shrink-0 rounded-sm border border-warning/50 bg-warning/10 px-1 text-2xs font-semibold" title={t('Everything is made on the processor, without a graphics card. A picture takes minutes.')}>CPU</span>
+              )}
               {!other && options.model && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />}
             </span>
           )}
