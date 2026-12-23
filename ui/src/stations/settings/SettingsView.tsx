@@ -515,6 +515,7 @@ export function SettingsView() {
     ['look', t('Theme'), `${t('Dark')} ${t('Light')}`, '[data-setting="theme"]'],
     ['look', t('Interface size'), '', '[data-setting="scale"]'],
     ['look', t('Interface animation'), '', '[data-setting="motion"]'],
+    ['look', t('Live preview'), t('Show each step on the tile'), '[data-setting="live"]'],
     ['look', t('Start screen'), '', '[data-setting="start"]'],
     ['sounds', t('Volume'), '', ''],
     ['fonts', t('Google Fonts'), '', ''],

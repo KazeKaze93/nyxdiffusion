@@ -5258,6 +5258,17 @@
   "Optional: colours the model gets wrong, such as hair under coloured light": "可选：模型容易弄错的颜色，例如彩色光照下的头发",
   "optional: silver hair, blue eyes": "可选：银发，蓝眼睛",
   "On: your own lines over the colours, for when the model moved or redrew them": "开启：在颜色上叠加您自己的线条，适用于模型移动或重画了线条时",
-  "An edit model colours the drawing after another picture, such as a finished picture of the same character.": "编辑模型会参照另一张图片（例如同一角色的成品图）为线稿上色。"
+  "An edit model colours the drawing after another picture, such as a finished picture of the same character.": "编辑模型会参照另一张图片（例如同一角色的成品图）为线稿上色。",
+  "Live preview": "实时预览",
+  "Show each step on the tile": "在图块上显示每一步",
+  "Replay the steps under the mouse": "用鼠标回放步骤",
+  "Skip this one": "跳过这张",
+  "Skip this picture. The rest of the batch goes on.": "跳过这张图片，本批其余图片继续生成。",
+  "Too late to skip it: this picture is already made.": "来不及跳过：这张图片已经生成。",
+  "The picture is seen from its first steps on, so a bad one can be skipped early.": "从最初几步就能看到图片，不好的可以尽早跳过。",
+  "Move the mouse across a picture in Results: from its first step at the left edge to the finished picture at the right.": "在“结果”中将鼠标横向移过图片：左边缘是第一步，右边是成品。",
+  "The steps come from the model itself and do not slow the generation down. They are kept until the app is closed.": "步骤画面来自模型本身，不会拖慢生成。关闭应用前一直保留。",
+  "The steps of a picture are a JPEG and their count.": "图片的步骤以 JPEG 及其数量提交。",
+  "Which picture to skip is given by its unit and place.": "要跳过的图片由其 unit 和 place 指定。"
  }
 }

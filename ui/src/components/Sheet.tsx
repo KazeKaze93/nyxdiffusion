@@ -2,12 +2,14 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type Key
 import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Maximize2, SlidersHorizontal, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
+import { LiveFinish, LiveTile, useRewind } from '@/components/LiveTile'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { active, DISABLED, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
 import { useClosing } from '@/lib/closing'
+import { lastFrame } from '@/lib/livePicture'
 import { arrive, seenEarly } from '@/lib/motion'
 import { GAP, fitTiles } from '@/lib/tiles'
 import { ModelPart } from '@/components/ModelPart'
@@ -773,6 +775,10 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
     else return false
     return true
   }
+  // The last frame it was seen as while it was made, under the file until that is there.
+  const [guess] = useState(() => lastFrame(picture.id))
+  const rewind = useRewind(picture.id, picture.rejected)
+  const under = [large && api.imageUrl(picture.id, 'thumb', picture.early), guess].filter(Boolean)
   // The newest `act`, for the keys pressed while the mouse is over the tile.
   const acts = useRef(act)
   acts.current = act
@@ -794,8 +800,14 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
   return (
     <div
       className="tile-box group relative"
-      onPointerMove={(event) => event.pointerType === 'mouse' && pointAt(event.currentTarget, acts, event.clientX, event.clientY)}
-      onPointerLeave={(event) => pointAway(event.currentTarget)}
+      onPointerMove={(event) => {
+        if (event.pointerType === 'mouse') pointAt(event.currentTarget, acts, event.clientX, event.clientY)
+        rewind.move(event)
+      }}
+      onPointerLeave={(event) => {
+        pointAway(event.currentTarget)
+        rewind.leave()
+      }}
     >
       <button
         type="button"
@@ -818,12 +830,14 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
           alt=""
           loading="lazy"
           // Arrives once in its kept place; the whole picture after the half-way one, softly.
-          onLoad={(event) => arrive(event.currentTarget, `${picture.id}${picture.early ? ':early' : ''}`, 'quick', picture.early ? 0 : seenEarly(picture.id) ? 0.85 : 0)}
+          // One seen while it was made takes the place of its last frame at once.
+          onLoad={(event) => arrive(event.currentTarget, `${picture.id}${picture.early ? ':early' : ''}`, 'quick', guess ? 1 : picture.early ? 0 : seenEarly(picture.id) ? 0.85 : 0)}
           className={cn('block w-full transition-opacity duration-instant', picture.rejected && 'opacity-35 saturate-[.3]')}
           // Large: the small picture stands in until the whole one is there.
-          style={{ aspectRatio: `${picture.width} / ${picture.height}`, ...(large ? { backgroundImage: `url("${api.imageUrl(picture.id, 'thumb', picture.early)}")`, backgroundSize: 'cover' } : {}) }}
+          style={{ aspectRatio: `${picture.width} / ${picture.height}`, ...(under.length ? { backgroundImage: under.map((url) => `url("${url}")`).join(', '), backgroundSize: 'cover' } : {}) }}
         />
       </button>
+      {rewind.shown}
       {/* The check of a picture made with regions; the corner buttons are at the top right. */}
       {/* Under the actions' bar while the tile is pointed at. */}
       <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2 group-focus-within:opacity-0 group-hover:opacity-0" />
@@ -851,7 +865,7 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
         </button>
       ) : (
         // The three quick actions on glass along the foot, each with its key.
-        <div className="absolute inset-x-2 bottom-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
+        <div data-acts className="absolute inset-x-2 bottom-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
           <button type="button" aria-label={t('Seed {0}: view large', seed)} title={t('View large (V)')} onClick={open} className={GLASS}>
             <Maximize2 className="size-3.5" aria-hidden />
             <span className="glass-label whitespace-nowrap">{t('Large')}</span>
@@ -874,6 +888,7 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
           </button>
         </div>
       )}
+      <LiveFinish id={picture.id} />
     </div>
   )
 }
@@ -988,15 +1003,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         ))}
         {Array.from({ length: coming }, (_, place) => {
           const number = sheet.pictures.length + place + 1
-          return (
-            <div
-              key={`coming-${number}`}
-              className="flex flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-input p-3 text-center text-xs tabular-nums text-muted-foreground"
-              style={{ aspectRatio: shape }}
-            >
-              {place === 0 && job ? <Making job={job} /> : number}
-            </div>
-          )
+          return <LiveTile key={`coming-${number}`} job={job} place={place} number={number} shape={shape} said={job && <Making job={job} />} />
         })}
       </div>
     </section>
