@@ -1007,8 +1007,10 @@ class ComfyHost(Host):
 
     def on_processor(self):
         # type: () -> bool
-        import comfy.model_management as mm
-
+        try:
+            import comfy.model_management as mm
+        except ImportError:  # no core: nothing runs anywhere
+            return False
         return getattr(mm.get_torch_device(), "type", "") == "cpu"
 
     def __init__(self):
