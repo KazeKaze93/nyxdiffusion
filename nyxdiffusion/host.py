@@ -36,6 +36,11 @@ class Host(object):
     # Told how the work looks while it is made (nyxdiffusion.live); the core puts its own here.
     live = Live()
 
+    def on_processor(self):
+        # type: () -> bool
+        """Whether the models run on the processor, with no graphics card: minutes a picture."""
+        return False
+
     def model(self):
         # type: () -> str
         """The checkpoint that is loaded now."""

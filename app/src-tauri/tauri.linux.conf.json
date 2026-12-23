@@ -6,8 +6,10 @@
     "resources": {
       "../uv/uv.exe": null,
       "../python/python.lock": null,
+      "../python/python-cpu.lock": null,
       "../uv/uv": "uv/uv",
-      "../python/python-linux.lock": "python-linux.lock"
+      "../python/python-linux.lock": "python-linux.lock",
+      "../python/python-cpu-linux.lock": "python-cpu-linux.lock"
     }
   }
 }

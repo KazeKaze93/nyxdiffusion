@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::detect;
 use crate::job::Job;
 use crate::places::Places;
-use crate::python::{OwnPython, DOWNLOAD_SIZE};
+use crate::python::{download_size, OwnPython};
 use crate::settings::{self, Settings};
 
 const KEPT_LINES: usize = 5000;
@@ -32,6 +32,10 @@ const STARTING_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const PAUSES: [u64; 3] = [2, 8, 30];
 /// A run at least this long counts the tries from the first again.
 const RAN_LONG: Duration = Duration::from_secs(10 * 60);
+/// The core's own arguments (after --) on the processor. PyTorch's attention takes a third less
+/// time there than the one the core picks without a card (SD 1.5: 1.8 s a step against 2.8);
+/// bfloat16 was no faster, and is very slow on processors without it.
+const ON_PROCESSOR: [&str; 2] = ["--cpu", "--use-pytorch-cross-attention"];
 /// The logs kept of the runs before this one: engine.1.log (the last) to engine.4.log.
 const OLD_LOGS: usize = 4;
 
@@ -315,13 +319,14 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         inner.job = job.clone();
     }
 
+    let processor = settings.on_processor(crate::python::has_nvidia());
     let python = {
-        let (Some(uv), Some(lock)) = (places.uv(), places.python_lock()) else {
+        let (Some(uv), Some(lock)) = (places.uv(), places.python_lock(processor)) else {
             return fail(&app, run, "uv or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.");
         };
         let own_python = OwnPython::new(&places.engine);
         if !own_python.is_ready(&lock) {
-            engine.set(run, Phase::Starting, &format!("Installing NyxDiffusion's own Python: once, {DOWNLOAD_SIZE}"));
+            engine.set(run, Phase::Starting, &format!("Installing NyxDiffusion's own Python: once, {}", download_size(processor)));
             places.note("python: installing the own Python");
             let say = |line: String| record(&engine.lines, &log, &app, line);
             let made = own_python.make(&uv, &lock, job.as_ref(), &say);
@@ -354,6 +359,9 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     command.arg("--styles").arg(places.styles()).arg("--style-grid").arg(places.tool_folders().style_grid);
     // The engine puts the core's files under Engine/comfy by itself.
     command.arg("--core").arg(&core);
+    if processor {
+        command.arg("--").args(ON_PROCESSOR);
+    }
     crate::python::clean_environment(&mut command);
     command
         .current_dir(&places.code)
@@ -373,7 +381,7 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     }
     crate::job::own_group(&mut command);
 
-    places.note(&format!("engine: {} with the models of {} on port {port}", python.display(), settings.models.root));
+    places.note(&format!("engine: {} on the {} with the models of {} on port {port}", python.display(), if processor { "processor" } else { "graphics card" }, settings.models.root));
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}")),

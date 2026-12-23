@@ -1,6 +1,7 @@
 //! NyxDiffusion's own Python, in Engine/python: made with the uv the app ships, from the lock
 //! the app ships (python.lock), on the first start that needs it, and again only when that lock
-//! changes. Every package is at the version of the lock, so a ComfyUI's node packs cannot
+//! changes: python-cpu.lock takes its place where the engine runs on the processor
+//! (Settings::on_processor), so a change of that makes the venv again. Every package is at the version of the lock, so a ComfyUI's node packs cannot
 //! change what the engine runs on.
 //!
 //! - interpreters/: the Python uv downloads (PYTHON_VERSION);
@@ -16,8 +17,19 @@ use std::sync::Arc;
 use crate::job::Job;
 
 pub const PYTHON_VERSION: &str = "3.12.12";
-/// What the first install downloads, said before it starts.
+/// What the first install downloads, said before it starts (the setup page, splash.js, says the
+/// same sizes in its own words).
 pub const DOWNLOAD_SIZE: &str = "about 3–4 GB";
+/// The same with torch for the processor alone.
+pub const DOWNLOAD_SIZE_CPU: &str = "about 500 MB";
+
+pub fn download_size(processor: bool) -> &'static str {
+    if processor {
+        DOWNLOAD_SIZE_CPU
+    } else {
+        DOWNLOAD_SIZE
+    }
+}
 
 /// Takes out of a command the variables a Python or a uv installed elsewhere may have left in
 /// the user's environment (PYTHONPATH, PYTHONHOME, UV_INDEX_URL, VIRTUAL_ENV, ...): with them the
@@ -135,8 +147,8 @@ impl OwnPython {
     }
 }
 
-/// Whether this machine has an NVIDIA graphics card (gpu.rs): the own Python carries torch for
-/// CUDA only.
+/// Whether this machine has an NVIDIA graphics card (gpu.rs). Without one the own Python is made
+/// with torch for the processor alone.
 pub fn has_nvidia() -> bool {
     crate::gpu::nvidia(&crate::gpu::cards()).is_some()
 }

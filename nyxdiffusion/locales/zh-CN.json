@@ -319,7 +319,6 @@
   "Which file? Give its path in the repository.": "哪个文件？请给出它在仓库中的路径。",
   "Words, or owner/name": "关键词或 owner/name",
   "The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.": "{0} 自带 {1} GB 显存：出图会较慢，大模型可能放不下。",
-  "NyxDiffusion needs an NVIDIA graphics card for now; this computer has {0}.": "NyxDiffusion 目前需要 NVIDIA 显卡，而这台电脑有：{0}。",
   " · {0} skipped: {1}.": " · 跳过 {0} 张：{1}。",
   " · {0}% of the picture": " · 占图片的 {0}%",
   " · about {0} left": " · 约剩 {0}",
@@ -2523,7 +2522,6 @@
   "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D 模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
   "There is no 3D model here: put one in the checkpoints or diffusion_models folder.": "这里没有 3D 模型：请放一个到 checkpoints 或 diffusion_models 文件夹。",
   "No folder of models to run with. Choose it in Settings.": "没有可用的模型文件夹。请在设置中选择。",
-  "NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.": "NyxDiffusion 目前需要 NVIDIA 显卡，而这台电脑似乎没有。",
   "or paste it, or click to open a file.": "或粘贴，或点击打开文件。",
   "A problem": "问题",
   "Back to the log": "返回日志",
@@ -2996,7 +2994,6 @@
   "Opening the page": "打开页面",
   "Step {0} of {1}": "第 {0} 步，共 {1} 步",
   "Steps in a list": "步骤列表",
-  "Waking the graphics card": "唤醒显卡",
   "{0} From the add-on “{1}”.": "{0} 来自附加组件「{1}」。",
   "Steps of add-ons are run by the engine, and it is not running now.": "附加组件的步骤由引擎执行，而引擎现在未在运行。",
   "{0} · {1} {1|variant|variants}": "{0} · {1} 个变体",
@@ -5269,6 +5266,14 @@
   "Move the mouse across a picture in Results: from its first step at the left edge to the finished picture at the right.": "在“结果”中将鼠标横向移过图片：左边缘是第一步，右边是成品。",
   "The steps come from the model itself and do not slow the generation down. They are kept until the app is closed.": "步骤画面来自模型本身，不会拖慢生成。关闭应用前一直保留。",
   "The steps of a picture are a JPEG and their count.": "图片的步骤以 JPEG 及其数量提交。",
-  "Which picture to skip is given by its unit and place.": "要跳过的图片由其 unit 和 place 指定。"
+  "Which picture to skip is given by its unit and place.": "要跳过的图片由其 unit 和 place 指定。",
+  "Run on the processor, without the graphics card": "使用处理器运行，不用显卡",
+  "Loading ComfyUI's core": "正在加载 ComfyUI 核心",
+  "NyxDiffusion can use only NVIDIA graphics cards for now; this computer has {0}.": "NyxDiffusion 目前只能使用 NVIDIA 显卡；这台电脑的显卡是 {0}。",
+  "No NVIDIA graphics card was found.": "未找到 NVIDIA 显卡。",
+  "Pictures will be made on the processor: that takes minutes for each one. SD 1.5 models are the quickest.": "图片将由处理器生成，每张需要几分钟。SD 1.5 模型最快。",
+  "Everything is made on the processor, without a graphics card. A picture takes minutes.": "所有内容都由处理器生成，不使用显卡。每张图片需要几分钟。",
+  "about 500 MB": "约 500 MB",
+  "about 3–4 GB": "约 3–4 GB"
  }
 }

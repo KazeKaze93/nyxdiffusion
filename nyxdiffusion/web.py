@@ -1873,6 +1873,8 @@ class Works(object):
         samplers, schedulers, upscalers = host.samplers(), host.schedulers(), host.upscalers()
         plan = self.detail_plan()
         return 200, {"names": names, "host": host.name,
+                     # Whether the models run on the processor: the page says so beside the model.
+                     "processor": host.on_processor(),
                      # How the page is laid out (setups.py): None for the usual layout.
                      "setup": self.setups.current(),
                      "video": self.video_options(),
