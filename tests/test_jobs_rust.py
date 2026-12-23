@@ -4,6 +4,7 @@ and through the server, and the page's view of the line (GET /jobs) must be the 
 Queue.state(), job by job: order, KEEP, cancelling waiting, running and paused jobs, yielding
 jobs letting others go first, failures, progress, the extras some kinds describe.
 """
+import socket
 import http.server
 import json
 import os
@@ -550,6 +551,17 @@ class JobsTest(unittest.TestCase):
             # A page of another site sees nothing and cancels nothing.
             for method, path in (("GET", "/jobs"), ("POST", "/jobs/cancel")):
                 self.assertEqual(side.ask(method, path, {} if method == "POST" else None, {"Origin": "http://evil.example"})[0], 403)
+            # Its answer arrives though the body comes after the headers: the server reads it first.
+            for wait, size in ((0.0, 2), (0.2, 2), (0.0, 60000)):
+                with socket.create_connection(("127.0.0.1", side.port), timeout=10) as line:
+                    line.sendall(("POST /nyxdiffusion/jobs/cancel HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: http://evil.example\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % (side.port, size)).encode())
+                    line.settimeout(wait or 10)
+                    if wait:
+                        with self.assertRaises(socket.timeout):
+                            line.recv(1)
+                        line.settimeout(10)
+                    line.sendall(b"x" * size)
+                    self.assertIn(b" 403 ", line.recv(200), (wait, size))
         finally:
             side.close()
 

@@ -150,6 +150,14 @@ fn is_loopback(host: &str) -> bool {
     matches!(name.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1")
 }
 
+/// The refusal of a foreign request, once what it was still sending has been read: closed in the
+/// middle of a body, Windows breaks the connection and the refusal never arrives. A long or slow
+/// body is not waited for.
+async fn turned_away(request: Request) -> Response {
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), axum::body::to_bytes(request.into_body(), 64 << 10)).await;
+    error(StatusCode::FORBIDDEN, "Only this computer's own page may use NyxDiffusion.")
+}
+
 /// Refuses a request that names another host, or that a page of another origin sends (Origin is
 /// sent by browsers with every cross-origin request and every POST). Images and the like, which
 /// a page may show but never read, carry no Origin and pass. A request with no Host at all comes
@@ -159,7 +167,7 @@ async fn guard(request: Request, next: axum::middleware::Next) -> Response {
     let host = headers.get(header::HOST).and_then(|value| value.to_str().ok());
     if let Some(host) = host {
         if !is_loopback(host) {
-            return error(StatusCode::FORBIDDEN, "Only this computer's own page may use NyxDiffusion.");
+            return turned_away(request).await;
         }
     }
     if let Some(origin) = headers.get(header::ORIGIN) {
@@ -168,7 +176,7 @@ async fn guard(request: Request, next: axum::middleware::Next) -> Response {
             _ => false,
         };
         if !same {
-            return error(StatusCode::FORBIDDEN, "Only this computer's own page may use NyxDiffusion.");
+            return turned_away(request).await;
         }
     }
     next.run(request).await
