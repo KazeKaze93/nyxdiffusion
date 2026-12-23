@@ -13,6 +13,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from .live import Frame, Live
+
 # The parts a model loaded in parts is made of, by the host's folder for each.
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
@@ -31,6 +33,8 @@ def inpaint_controlnet(names):
 
 class Host(object):
     name = "none"
+    # Told how the work looks while it is made (nyxdiffusion.live); the core puts its own here.
+    live = Live()
 
     def model(self):
         # type: () -> str
@@ -893,14 +897,34 @@ class FakeHost(Host):
         near = (settings or {}).get("near", 100)
         return gray.point(lambda value: min(255, int(value * near / 100.0))).convert("RGB")
 
+    # The steps a picture is shown in while it is made with a delay.
+    shown_steps = 4
+
+    def _drawn_live(self, picture):
+        """The delay in steps, each showing the picture less blurred than the last; cut short when
+        the picture is skipped."""
+        small = picture.resize((max(1, picture.width // 8), max(1, picture.height // 8)))
+        for step in range(self.shown_steps):
+            if self.live.dropped():
+                return
+            time.sleep(self.delay / float(self.shown_steps))
+            blurred = small.filter(ImageFilter.GaussianBlur((self.shown_steps - 1 - step) * 4))
+            self.live.step(step + 1, self.shown_steps, Frame(lambda blurred=blurred: [blurred]))
+
     def generate(self, request, count, on_image, stopped):
         self.interrupted = False
         strength = request.get("variation")
         for index in range(count):
             if stopped() or self.interrupted:
                 return
+            self.live.begin(1, interrupt=self.interrupt)
             if self.delay:
-                time.sleep(self.delay)
+                shown = dict(request)
+                shown["seed" if strength is None else "subseed"] = int(request["seed" if strength is None else "subseed"]) + index
+                self._drawn_live(self._drawn_for(shown))
+            if self.live.end():
+                self.interrupted = False
+                continue
             params = dict(request, model=request.get("model") or self.model())
             params.pop("early", None)
             if strength is None:

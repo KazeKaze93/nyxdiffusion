@@ -146,8 +146,8 @@ def grown(mask, pixels):
     return mask.filter(ImageFilter.MaxFilter(2 * int(pixels) + 1)) if pixels > 0 else mask
 
 
-def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
-    # type: (Image.Image, Dict[str, Any], Callable[..., Any], List[Dict[str, Any]], Callable[..., Any], Callable[[], bool]) -> Tuple[Image.Image, List[Dict[str, Any]]]
+def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_step=lambda name: None):
+    # type: (Image.Image, Dict[str, Any], Callable[..., Any], List[Dict[str, Any]], Callable[..., Any], Callable[[], bool], Callable[[str], None]) -> Tuple[Image.Image, List[Dict[str, Any]]]
     """Go over a picture step by step: (the picture, what was done as [{"name", "model",
     "found", "done"}]).
 
@@ -155,7 +155,8 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
     repaints every place it finds with the words and settings of the picture (`params`).
     A picture made with regions (params["regions"]) gives each place the words of the base and
     of the region the place lies in: two faces get the words of their own characters.
-    repaint is host.repaint. Ends early when stopped() says so."""
+    repaint is host.repaint. Ends early when stopped() says so. on_step(name) is told of each
+    step before it looks for its places."""
     from . import regions as regional
 
     given = params.get("regions") if isinstance(params.get("regions"), dict) else None
@@ -166,6 +167,7 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
     for step in steps:
         if stopped():
             break
+        on_step(step["name"])
         places = finder(image, step["model"], step["confidence"])
         # The places kept, when there are more than "top": the surest, or the largest.
         if step.get("by") == "area":

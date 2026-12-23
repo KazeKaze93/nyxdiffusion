@@ -25,7 +25,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import audio, batching, lora_blocks, lora_halves, merging, mesh, mixing, sampling, tiled, video
+from . import audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, sampling, tiled, video
 from .host import PART_KINDS, Host
 from .shared import tensors_of
 
@@ -3764,10 +3764,23 @@ class ComfyHost(Host):
             noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], int(seed) + 1), noise])
         steps = steps_for(request["steps"], float(denoise))
         shown = latent_preview.prepare_callback(model, steps)
+        # The guess of the clean picture at each step, for the page (nyxdiffusion.live). It never
+        # stands in the way of the pass: a family whose latent is not read so shows none.
+        look = {"format": model.get_model_object("latent_format") if self.live.wants() else None}
+        pictures = len(seeds) if seeds is not None else 1
 
         def callback(step, x0, x, total_steps):
             self._part = min(1.0, (step + 1) / float(max(1, total_steps)))
             self._steps = (step + 1, total_steps)
+            frame = None
+            if look["format"] is not None:
+                try:
+                    frame = live.of_latent(x0, look["format"], pictures)
+                except Exception:  # noqa: BLE001 - the picture is made whether or not it is shown
+                    logging.warning("[NyxDiffusion] The steps of this picture cannot be shown.", exc_info=True)
+                if frame is None:
+                    look["format"] = None
+            self.live.step(step + 1, total_steps, frame)
             shown(step, x0, x, total_steps)
 
         self._part = 0.0
@@ -4002,6 +4015,7 @@ class ComfyHost(Host):
         model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25)
         piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
         x0, y0, width, height = box
+        self.live.box(x0, y0, width, height, image.shape[1], image.shape[0])
         fit = (piece.shape[1], piece.shape[0])  # the piece's own size: a square, or a rectangle for a long area
         spot = mask > 127  # the spot itself, before a strength map takes the mask's place
         if levels is not None:
@@ -4505,18 +4519,19 @@ class ComfyHost(Host):
         # Several pictures at once where the request allows it (nyxdiffusion.batching); a pass
         # the card has no memory for is made again with half as many.
         at_once = 1 if batching.why_not(request) else batching.size(request)
-        index = 0
-        while index < count:
+        todo = list(range(count))
+        while todo:
             if stopped():
                 return
             batch = []
-            for number in range(index, min(count, index + at_once)):
+            for number in todo[:at_once]:
                 params = dict(request)
                 if variation is None:
                     params["seed"] = int(request["seed"]) + number
                 else:
                     params["subseed"] = int(request["subseed"]) + number
                 batch.append(params)
+            self.live.begin(len(batch), interrupt=self.interrupt)
             try:
                 made = self._on_queue(lambda batch=batch: self._made(request, batch[0], references, family, early=early,
                                                                      batch=batch if len(batch) > 1 else None), stopped)
@@ -4526,10 +4541,20 @@ class ComfyHost(Host):
                 at_once = max(1, (len(batch) + 1) // 2)
                 logging.warning("[NyxDiffusion] Not enough memory for %d pictures at once: going on with %d.", len(batch), at_once)
                 _free_memory()
+                # What was left out of the pass that did not fit stays left out.
+                left_out = self.live.end()
+                todo = [one for number, one in enumerate(todo) if number not in left_out]
                 continue
-            if made is None or stopped():
+            left_out = self.live.end()
+            if stopped() or (made is None and len(left_out) < len(batch)):
                 return  # a picture given up half-way is not a picture
+            todo = todo[len(batch):]
+            if made is None:
+                continue  # every picture of the pass was left out: on with the next
             for number, (params, picture) in enumerate(zip(batch, made[0])):
+                if number in left_out:
+                    continue
+                params["_place"] = number  # which of the pass it is, for its frames
                 params["model"] = made[1]
                 params.pop("early", None)
                 if len(batch) > 1:
@@ -4539,7 +4564,6 @@ class ComfyHost(Host):
                 if made[2] is not None:
                     params["_early"] = pack_state(state_of(made[2], number) if len(batch) > 1 else made[2])
                 on_image(picture, params, "")
-            index += len(batch)
 
     def can_stop_early(self):
         return True
@@ -4889,7 +4913,7 @@ class ComfyHost(Host):
             if guides:
                 positive, negative = self._controlled(positive, negative, vae, guides, width, height)
             # A tiled finish (how["tiles"]): the model goes over the picture in tiles of its own size.
-            tiles = tiled.Tiles() if how.get("tiles") else None
+            tiles = tiled.Tiles(on_tile=self.live.box) if how.get("tiles") else None
             if tiles is not None:
                 model = tiles.apply(model.clone())
             # Turbo, when asked for and built: the engine of the picture's sheet takes its finish

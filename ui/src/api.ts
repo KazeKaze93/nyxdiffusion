@@ -1,3 +1,4 @@
+import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
@@ -148,6 +149,11 @@ export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
+  /** How the picture being made looks; only {seq} when nothing changed since `seen`. */
+  live: (seen: number) => get<LiveWork | { seq: number }>(`/live?seen=${seen}`),
+  liveSkip: (unit: number, place: number) => post<{ skipped: boolean }>('/live/skip', { unit, place }),
+  /** The steps a picture went through, side by side in one picture. */
+  livePath: (id: string) => get<{ count: number; strip: string }>(`/live/path/${id}`),
   /** early: shown at half of its steps, where the host can (options.early). */
   sheet: (request: SheetRequest, early = false, turbo = false) => post<{ job: Job; sheet: string }>('/sheet', { request, early, turbo }),
   /** A sheet varied along one to three axes, every picture with the same seed; with `sheet` and
