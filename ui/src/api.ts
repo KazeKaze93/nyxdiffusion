@@ -423,6 +423,13 @@ export const api = {
     return response.blob()
   },
   pixelKeep: (id: string, source: string, pixel: unknown) => post<{ picture: Picture; tray: Picture[] }>('/pixel/keep', { id, source, pixel }),
+  /** The version `source` retouched by the strokes, a PNG. */
+  retouchPreview: async (id: string, source: string, retouch: unknown, signal?: AbortSignal) => {
+    const response = await fetch(`${BASE}/retouch/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, retouch }), signal })
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
+  retouchKeep: (id: string, source: string, retouch: unknown) => post<{ picture: Picture; tray: Picture[] }>('/retouch/keep', { id, source, retouch }),
   /** The version `source` coloured by a model and mixed by the strength, a PNG. */
   colourPreview: async (id: string, source: string, colour: unknown, signal?: AbortSignal) => {
     const response = await fetch(`${BASE}/colour/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, colour }), signal })

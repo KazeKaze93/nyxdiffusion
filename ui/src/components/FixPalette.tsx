@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { Brush, Clapperboard, Crop, Download, Droplet, Expand, Grid3x3, Hand, Layers, MessageSquareText, Palette, PanelLeftClose, PanelLeftOpen, Puzzle, Repeat2, ScanFace, Scissors, Shapes, SlidersHorizontal, Sparkles, Spline, Sun, Type, WandSparkles } from 'lucide-react'
+import { Bandage, Brush, Clapperboard, Crop, Download, Droplet, Expand, Grid3x3, Hand, Layers, MessageSquareText, Palette, PanelLeftClose, PanelLeftOpen, Puzzle, Repeat2, ScanFace, Scissors, Shapes, SlidersHorizontal, Sparkles, Spline, Sun, Type, WandSparkles } from 'lucide-react'
 
 import { useFaceMissing } from '@/components/KitInstall'
 import { Tooltip, TooltipProvider } from '@/components/ui/controls'
@@ -14,11 +14,12 @@ export const FIX_TOOLS: Record<ToolId, { label: string; hint: string; icon: Comp
   anatomy: { label: t('Anatomy'), hint: t('Fingers, limbs, eyes and teeth'), icon: Hand },
   text: { label: t('Text'), hint: t('New words in place of broken lettering'), icon: Type },
   repaint: { label: t('Inpaint'), hint: t('Redraw a painted spot by a prompt'), icon: Brush },
+  retouch: { label: t('Retouch'), hint: t('Spots, uneven tones and rough texture, by brush'), icon: Bandage },
   extend: { label: t('Outpaint'), hint: t('New margins on any side'), icon: Expand },
   redraw: { label: t('img2img'), hint: t('The whole picture again, by a prompt'), icon: Repeat2 },
   instruct: { label: t('Change'), hint: t('Say what to change in plain words'), icon: MessageSquareText },
   light: { label: t('Relight'), hint: t('New light from any side'), icon: Sun },
-  colour: { label: t('Colorize'), hint: t('Colour for a black-and-white photo'), icon: Palette },
+  colour: { label: t('Colorize'), hint: t('Colour for a black-and-white photo or line art'), icon: Palette },
   adjust: { label: t('Adjust'), hint: t('Tone, colour and sharpness'), icon: SlidersHorizontal },
   frame: { label: t('Crop'), hint: t('Crop, straighten, rotate and flip'), icon: Crop },
   pixel: { label: t('Pixel art'), hint: t('Large pixels and few colours'), icon: Grid3x3 },
@@ -76,7 +77,6 @@ export function FixPalette() {
   const addons = useStore((state) => state.options?.fixAddons) ?? NO_ADDONS
   // The tools that cannot work before their model is installed: a sign says so before they are opened.
   const waits: Partial<Record<FixTool, boolean>> = {
-    colour: useStore((state) => state.options?.colour_models?.length === 0),
     instruct: useStore((state) => state.options?.instruct?.models.length === 0),
     face: !!useFaceMissing(),
   }

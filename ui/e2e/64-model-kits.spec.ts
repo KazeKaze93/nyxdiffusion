@@ -122,6 +122,10 @@ test('Colour without its model: the picture stays, one button installs it, the t
   await expect(kit.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
   await expect(kit).toContainText('25 MB of 100 MB')
   await expect(kit.getByRole('button', { name: /^Download/ })).toHaveCount(0)
+  // The other ways need no such model.
+  await aside(page).getByRole('radio', { name: 'Strokes' }).click()
+  await expect(kit).toHaveCount(0)
+  await aside(page).getByRole('radio', { name: 'Auto' }).click()
 
   kits.arrive('colour')
   await expect(kit).toHaveCount(0)
@@ -209,7 +213,7 @@ test('the tools say which of them wait for a model; Change offers its own', asyn
   await fix(page, 'Change')
   await expect(aside(page).locator('[data-kit="edit"]')).toContainText('FLUX.2 klein 4B')
   await expect(tools(page).getByRole('img', { name: 'its model is not installed' })).toHaveCount(2)
-  await expect(tools(page).getByRole('button', { name: /^Colour/ }).getByRole('img', { name: 'its model is not installed' })).toHaveCount(0)
+  await expect(tools(page).getByRole('button', { name: /^Colorize/ }).getByRole('img', { name: 'its model is not installed' })).toHaveCount(0)
 })
 
 test('Settings, Optional models: every set, and one that is here', async ({ page }) => {

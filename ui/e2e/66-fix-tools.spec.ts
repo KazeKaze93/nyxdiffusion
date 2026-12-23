@@ -52,7 +52,7 @@ test('the settings have one width in every tool, pulled by the edge, by the keys
   await page.mouse.move(box.x - 99, box.y + 300, { steps: 4 })
   await page.mouse.up()
   expect(await width()).toBe(428)
-  for (const name of ['Anatomy', 'Text', 'Inpaint', 'Outpaint', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Pixel art', 'Motion', 'Puppet warp']) {
+  for (const name of ['Anatomy', 'Text', 'Inpaint', 'Retouch', 'Outpaint', 'Change', 'Relight', 'Colorize', 'Adjust', 'Crop', 'Pixel art', 'Motion', 'Puppet warp']) {
     await tool(page, name)
     await expect.poll(width, name).toBe(428)
   }
@@ -493,4 +493,122 @@ test('img2img says what of the picture’s making it does not use', async ({ pag
   })
   await opened(page, request, 660021, 'img2img')
   await expect(side(page).locator('[data-left-out]')).toHaveText('Not used here from how the picture was made: 2 regions, 1 reference image.')
+})
+
+/** A stroke over the picture, from and to in shares of it. */
+async function paint(page: Page, from: [number, number], to: [number, number]) {
+  const box = (await canvas(page).getByRole('application').boundingBox())!
+  await page.mouse.move(box.x + from[0] * box.width, box.y + from[1] * box.height)
+  await page.mouse.down()
+  await page.mouse.move(box.x + to[0] * box.width, box.y + to[1] * box.height, { steps: 6 })
+  await page.mouse.up()
+}
+const strokes = (page: Page) => canvas(page).locator('[data-stroke]')
+
+test('Retouch: strokes are painted, taken back, wiped one by one, and kept as a new version', async ({ page, request }) => {
+  await opened(page, request, 660101, 'Retouch')
+  await expect(top(page, 'Keep')).toBeDisabled()
+  const asked: { strokes: { how: string; size: number; strength: number }[]; detail: number }[] = []
+  page.on('request', (call) => { if (call.url().endsWith('/retouch/preview')) asked.push(call.postDataJSON().retouch) })
+  await paint(page, [0.3, 0.3], [0.5, 0.3])
+  await expect(page.getByRole('img', { name: 'The picture retouched' })).toBeVisible()
+  await side(page).getByRole('radio', { name: 'Tones' }).click()
+  await type(page, 'Strength', '35')
+  await paint(page, [0.3, 0.6], [0.6, 0.6])
+  await expect.poll(() => asked.at(-1)?.strokes.map(({ how, strength }) => [how, strength])).toEqual([['spot', 100], ['tone', 35]])
+  // Each brush has its own size.
+  expect(asked.at(-1)!.strokes[1].size).toBeGreaterThan(asked.at(-1)!.strokes[0].size)
+
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => asked.at(-1)?.strokes.length).toBe(1)
+  await page.keyboard.press('Control+y')
+  await expect.poll(() => asked.at(-1)?.strokes.length).toBe(2)
+
+  // The strokes are seen with the eraser in hand; a click takes one, beside them nothing.
+  await expect(strokes(page)).toHaveCount(0)
+  await side(page).getByRole('radio', { name: 'Eraser' }).click()
+  await expect(strokes(page)).toHaveCount(2)
+  await paint(page, [0.9, 0.9], [0.9, 0.9])
+  await expect(strokes(page)).toHaveCount(2)
+  await paint(page, [0.4, 0.3], [0.4, 0.3])
+  await expect(strokes(page)).toHaveCount(1)
+  await expect.poll(() => asked.at(-1)?.strokes.map(({ how }) => how)).toEqual(['tone'])
+
+  await expect(top(page, 'Keep')).toBeEnabled()
+  await top(page, 'Keep').click()
+  await expect(strokes(page)).toHaveCount(0)
+  await expect(top(page, 'Keep')).toBeDisabled()
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  expect(tray.some((entry: { params: { seed: number }; final?: string }) => entry.params.seed === 660101 && entry.final)).toBe(true)
+})
+
+test('Retouch: with every stroke cleared there is nothing to keep', async ({ page, request }) => {
+  await opened(page, request, 660102, 'Retouch')
+  const clear = side(page).getByRole('button', { name: 'Clear the strokes' })
+  await expect(clear).toBeDisabled()
+  await paint(page, [0.5, 0.5], [0.5, 0.5]) // one dot is a stroke
+  await expect(page.getByRole('img', { name: 'The picture retouched' })).toBeVisible()
+  await clear.click()
+  await expect(page.getByRole('img', { name: 'The picture retouched' })).toHaveCount(0)
+  await expect(top(page, 'Keep')).toBeDisabled()
+})
+
+test('Colorize by strokes: a colour, none, the eyes and the settings reach the server, and Keep', async ({ page, request }) => {
+  await opened(page, request, 660103, 'Colorize')
+  await side(page).getByRole('radio', { name: 'Strokes' }).click()
+  const asked: { way: string; strokes: { colour: string | null }[]; gap: number; lines: number }[] = []
+  page.on('request', (call) => { if (call.url().endsWith('/colour/preview')) asked.push(call.postDataJSON().colour) })
+  // An area left as it is alone colours nothing.
+  await side(page).getByRole('button', { name: 'No colour: leave the area as it is' }).click()
+  await paint(page, [0.2, 0.2], [0.3, 0.2])
+  await expect(strokes(page)).toHaveCount(1)
+  await expect(top(page, 'Keep')).toBeDisabled()
+  await side(page).getByRole('button', { name: '#4263c4' }).click()
+  await paint(page, [0.6, 0.6], [0.7, 0.6])
+  await expect(page.getByRole('img', { name: 'The picture coloured' })).toBeVisible()
+  await type(page, 'Close gaps', '20')
+  await expect.poll(() => asked.at(-1)).toMatchObject({ way: 'strokes', gap: 20, lines: 50, strokes: [{ colour: null }, { colour: '#4263c4' }] })
+  await side(page).getByRole('button', { name: 'Hide the strokes' }).click()
+  await expect(strokes(page)).toHaveCount(0)
+  await side(page).getByRole('button', { name: 'Show the strokes' }).click()
+  await expect(strokes(page)).toHaveCount(2)
+  await expect(top(page, 'Keep')).toBeEnabled()
+  await top(page, 'Keep').click()
+  await expect(strokes(page)).toHaveCount(0)
+})
+
+test('Colorize like a picture: another picture is chosen, variants are made, one is laid under the lines', async ({ page, request }) => {
+  const own = await opened(page, request, 660104, 'Colorize')
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a red door', count: 1, width: 512, height: 512, seed: 660105, cards: [], refs: [] } } })
+  await settled(request)
+  const other = (await sheets(request))[0].pictures[0].id as string
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: other, picked: true } })).ok()).toBe(true)
+  await page.reload()
+  await tool(page, 'Colorize')
+  await side(page).getByRole('radio', { name: 'Reference' }).click()
+  const run = side(page).getByRole('button', { name: 'Colour it' })
+  await expect(run).toBeDisabled()
+  const choose = async (seed: string) => {
+    await side(page).getByRole('button', { name: /^Choose/ }).click()
+    await page.getByRole('dialog', { name: 'Picture to follow' }).getByRole('button', { name: `Seed ${seed}` }).click()
+  }
+  // Its own picture is no reference.
+  await choose('660104')
+  await expect(side(page).getByText('Pick another picture: this is the one being coloured.')).toBeVisible()
+  await expect(run).toBeDisabled()
+  await choose('660105')
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await side(page).getByRole('textbox', { name: 'Colours in words' }).fill(' silver hair ')
+  await run.click()
+  const body = (await sent).postDataJSON()
+  expect(body).toMatchObject({ id: own, references: [other], count: 1 })
+  expect(body.words).toMatch(/^Color image 1 .* of image 1\. silver hair$/)
+  const laid = page.waitForRequest((call) => call.url().endsWith('/colour/preview'))
+  expect((await laid).postDataJSON().colour).toMatchObject({ way: 'picture', own_lines: false, strength: 1 })
+  await expect(page.getByRole('img', { name: 'The picture coloured' })).toBeVisible()
+  const next = page.waitForRequest((call) => call.url().endsWith('/colour/preview'))
+  await side(page).getByRole('switch', { name: 'Keep my lines' }).click()
+  expect((await next).postDataJSON().colour.own_lines).toBe(true)
+  await expect(top(page, 'Keep')).toBeEnabled()
 })

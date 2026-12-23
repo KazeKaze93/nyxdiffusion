@@ -59,7 +59,7 @@
 | **速度** | 步数过半就显示图片，其余在后台完成；同一大模型和尺寸的批次可用 Turbo（TensorRT）。 |
 | **参考图与 ControlNet** | 从参考图取姿势、人物或画风；最多四个 ControlNet 单元，每个都能看到模型所见。 |
 | **Regional Prompter** | 二到四个人物各有自己的提示词：分列、分行、2 × 2 网格、手绘蒙版，或按姿势里的人物分区。 |
-| **修复** | 十四个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
+| **修复** | 十五个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
 | **前后对比** | 图片的任一旧版本可与最新版并排，或放在同一条分割线下。 |
 | **文字** | 对话气泡、说明文字、拟声词和整页漫画，不需要模型（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)）。 |
 | **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan Animate 2、LTX-Video。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
@@ -297,11 +297,12 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 | **人体结构** | [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix) 的编辑器：标出手、肢体、眼睛或牙齿，摆好骨骼或 3D 手，由模型融合成多个变体。 |
 | **文本** | [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix) 的编辑器：单击图中一行文字，输入新的，由模型融入画面。 |
 | **Inpaint** | 涂抹一处并说明应该是什么；其余部分不变。 |
+| **修饰** | 用画笔修复斑点、不均色调和粗糙皮肤，无需模型：色调与纹理分开处理。 |
 | **Outpaint** | 任意一侧增加画面，每侧最多 1024 px，总边长最多 4096 px。 |
 | **img2img** | 按提示词重画整张图。约 0.4 保留原图而改变光线和色彩，约 0.75 重新绘制场景。 |
 | **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，也可以画出人物四个方向的设定图。 |
 | **重新打光** | 在球面上设置最多三个光源，或手绘光线，立即可见；再由编辑模型或 IC-Light 使其自然。 |
-| **上色** | 用 DDColor 给黑白照片上色。 |
+| **上色** | 用 DDColor 给黑白照片上色。线稿可用几笔颜色填充（无需模型），或由编辑模型参照另一张图片上色。 |
 | **调整** | 不用模型的色彩、影调和锐度，见[下文](#调整)。 |
 | **裁切** | 手动或按数值裁剪、拉直、旋转、翻转。 |
 | **像素画** | 大像素、少颜色，带老游戏机的调色板。 |

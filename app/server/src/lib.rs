@@ -36,8 +36,10 @@ pub mod fonts;
 pub mod posts;
 pub mod host;
 pub mod request;
+pub mod retouch;
 pub mod settings;
 pub mod library;
+pub mod lineart;
 pub mod lockfile;
 pub mod making;
 pub mod models;
@@ -79,7 +81,9 @@ pub mod py;
 pub mod recipes;
 pub mod references;
 pub mod setups;
+pub mod slices;
 pub mod sound_import;
+pub mod strokes;
 pub mod tags;
 pub mod themes;
 
@@ -429,6 +433,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
         .route(&format!("{PREFIX}/pixel/preview"), axum::routing::post(pixel_preview))
         .route(&format!("{PREFIX}/pixel/keep"), axum::routing::post(pixel_keep))
+        .route(&format!("{PREFIX}/retouch/preview"), axum::routing::post(retouch_preview))
+        .route(&format!("{PREFIX}/retouch/keep"), axum::routing::post(retouch_keep))
         .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
         .route(&format!("{PREFIX}/motion/eyes"), axum::routing::post(motion_eyes))
@@ -1082,12 +1088,34 @@ async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     }
 }
 
-/// The whole comic as a file to save (?project=, ?as=pdf, cbz or zip).
+/// The whole comic as a file to save (?project=, ?as=pdf, cbz, zip, or slices with their
+/// ?width=, height=, space=, colour=, format=: how many there are and how many cuts went through
+/// a drawing are in `x-nyxd-slices` and `x-nyxd-through`).
 async fn comic_export(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let mut asked = card_answers::query_of(pairs);
     let (project, format) = (asked.remove("project").unwrap_or_default(), asked.remove("as").unwrap_or_default());
     let comic = comics::Comic::new(&shared.config.data.join("letter"), &project);
     let wanted = format.clone();
+    if format == "slices" {
+        let settings = match slices::clean(|key| asked.get(key).cloned()) {
+            Ok(settings) => settings,
+            Err(why) => return answered(400, json!({"error": why})),
+        };
+        return match on_files(move || comic.slices(&settings)).await {
+            Ok(made) => (
+                [
+                    (header::CONTENT_TYPE, "application/zip".to_string()),
+                    (header::CACHE_CONTROL, "no-store".to_string()),
+                    (header::CONTENT_DISPOSITION, "attachment; filename=\"slices.zip\"".to_string()),
+                    (header::HeaderName::from_static("x-nyxd-slices"), made.count.to_string()),
+                    (header::HeaderName::from_static("x-nyxd-through"), made.through.to_string()),
+                ],
+                made.zip,
+            )
+                .into_response(),
+            Err((status, why)) => answered(status, json!({"error": why})),
+        };
+    }
     match on_files(move || comic.export(&wanted)).await {
         Ok(bytes) => {
             let kind = match format.as_str() {
@@ -3183,22 +3211,69 @@ async fn pixel_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     }
 }
 
-/// What Colour works on: the tray picture's record, the version, its picture, the settings.
-type ColourSource = (serde_json::Map<String, Value>, String, pictures::Opened, colour::Colour);
+/// What Colour works on: the tray picture's record, the version, its picture, the settings, where
+/// the colours come from, and the variant's picture when they come from one.
+struct ColourSource {
+    record: serde_json::Map<String, Value>,
+    source: String,
+    opened: pictures::Opened,
+    wanted: colour::Colour,
+    way: colour::Way,
+    variant: Option<pictures::Pixels>,
+}
 
 fn colour_source(library: &library::Library, given: &serde_json::Map<String, Value>) -> Result<Result<ColourSource, (u16, Value)>, library::Trouble> {
     let (record, source) = match adjust_target(library, given)? {
         Ok(found) => found,
         Err(refused) => return Ok(Err(refused)),
     };
-    let wanted = match colour::clean(given.get("colour")) {
-        Ok(wanted) => wanted,
+    let cleaned = colour::clean(given.get("colour")).and_then(|wanted| Ok((wanted, colour::way(given.get("colour"))?)));
+    let (wanted, way) = match cleaned {
+        Ok(cleaned) => cleaned,
         Err(why) => return Ok(Err((400, json!({"error": why})))),
     };
-    let gone = || Ok(Err((404, json!({"error": "That picture is not in the library."}))));
-    let Ok(data) = std::fs::read(library::picture_file(library.folder(), &source, false)) else { return gone() };
-    let Some(opened) = pictures::open(&data) else { return gone() };
-    Ok(Ok((record, source, opened, wanted)))
+    let read = |id: &str| std::fs::read(library::picture_file(library.folder(), id, false)).ok().and_then(|data| pictures::open(&data));
+    let Some(opened) = read(&source) else { return Ok(Err((404, json!({"error": "That picture is not in the library."})))) };
+    let variant = match &way {
+        colour::Way::Picture { variant, .. } => {
+            let own = library.record(variant)?.is_some_and(|made| {
+                made.get("kind").and_then(Value::as_str) == Some("variant") && made.get("parent").and_then(Value::as_str) == record.get("id").and_then(Value::as_str)
+            });
+            let Some(made) = own.then(|| read(variant)).flatten() else { return Ok(Err((404, json!({"error": colour::NO_VARIANT})))) };
+            Some(made.rgb)
+        }
+        _ => None,
+    };
+    Ok(Ok(ColourSource { record, source, opened, wanted, way, variant }))
+}
+
+/// The picture coloured the way asked, mixed by the strength; and the settings as they are kept.
+async fn coloured_as_asked(shared: &Shared, from: ColourSource) -> Result<(ColourSource, pictures::Pixels, Value), Response> {
+    let by_model = match from.way {
+        colour::Way::Model => Some(coloured_by_engine(shared, &from.source, &from.wanted.model, (from.opened.rgb.width, from.opened.rgb.height)).await?),
+        _ => None,
+    };
+    let made = tokio::task::spawn_blocking(move || {
+        let photo = &from.opened.rgb;
+        let (made, mut kept) = match (&from.way, by_model) {
+            (colour::Way::Strokes(asked), _) => {
+                let mut kept = asked.wire();
+                kept["way"] = json!("strokes");
+                (Arc::new(lineart::coloured(photo, asked)), kept)
+            }
+            (colour::Way::Picture { lines, .. }, _) => {
+                let variant = from.variant.as_ref().expect("a variant is read with its way");
+                let made = if *lines { lineart::lined(photo, variant) } else { lineart::sized(variant, photo) };
+                (Arc::new(made), json!({"way": "picture", "own_lines": lines}))
+            }
+            (colour::Way::Model, Some((made, by))) => (made, json!({"model": by})),
+            (colour::Way::Model, None) => unreachable!("the engine was asked"),
+        };
+        kept["strength"] = json!(from.wanted.strength);
+        let rgb = colour::mixed(photo, &made, from.wanted.strength);
+        (from, rgb, kept)
+    });
+    made.await.map_err(|_| answered(500, json!({"error": "The preview could not be made."})))
 }
 
 static COLOUR_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -3233,17 +3308,16 @@ async fn coloured_by_engine(shared: &Shared, source: &str, model: &str, size: (u
 /// strength, as a PNG.
 async fn colour_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
-    let found = ask_library(&shared, move |library, _| colour_source(library, &given)).await;
-    let (_, source, opened, wanted) = match found {
+    let from = match ask_library(&shared, move |library, _| colour_source(library, &given)).await {
         Ok(Ok(found)) => found,
         Ok(Err((status, answer))) => return answered(status, answer),
         Err(response) => return response,
     };
-    let made = match coloured_by_engine(&shared, &source, &wanted.model, (opened.rgb.width, opened.rgb.height)).await {
-        Ok((made, _)) => made,
+    let (from, rgb, _) = match coloured_as_asked(&shared, from).await {
+        Ok(made) => made,
         Err(response) => return response,
     };
-    let png = tokio::task::spawn_blocking(move || pictures::png(&pixel::joined(colour::mixed(&opened.rgb, &made, wanted.strength), opened.alpha), &[])).await;
+    let png = tokio::task::spawn_blocking(move || pictures::png(&pixel::joined(rgb, from.opened.alpha), &[])).await;
     match png {
         Ok(bytes) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
         Err(_) => answered(500, json!({"error": "The preview could not be made."})),
@@ -3254,28 +3328,83 @@ async fn colour_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
 /// of the tray picture `id`.
 async fn colour_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
-    let found = ask_library(&shared, move |library, _| colour_source(library, &given)).await;
-    let (record, source, opened, wanted) = match found {
+    let from = match ask_library(&shared, move |library, _| colour_source(library, &given)).await {
         Ok(Ok(found)) => found,
         Ok(Err((status, answer))) => return answered(status, answer),
         Err(response) => return response,
     };
-    let (made, by) = match coloured_by_engine(&shared, &source, &wanted.model, (opened.rgb.width, opened.rgb.height)).await {
+    let (from, rgb, kept) = match coloured_as_asked(&shared, from).await {
         Ok(made) => made,
         Err(response) => return response,
     };
     let answer = ask_library(&shared, move |library, packs| {
-        let Some(version) = library.record(&source)? else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
-        let rgb = colour::mixed(&opened.rgb, &made, wanted.strength);
-        let text = opened.texts.get("parameters").unwrap_or("").to_string();
-        let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
-        params.insert("fixed".into(), json!("colour"));
-        params.insert("colour".into(), json!({"from": source, "colour": colour::Colour { model: by, ..wanted }.wire()}));
-        let sheet = importing::text_or_empty(record.get("sheet"));
-        let parent = importing::text_or_empty(record.get("id"));
-        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
-        let made = library.add(&library::Made { rgb, alpha: opened.alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
-        Ok((200, json!({"picture": made, "tray": library.tray()?})))
+        kept_version(library, &packs, &from.record, &from.source, library::Made { rgb, alpha: from.opened.alpha }, from.opened.texts.get("parameters").unwrap_or(""), "colour", json!({"from": from.source, "colour": kept}))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// A picture a tool of Fix made of the version `source`, kept as a new version of the tray
+/// picture `record`: what the tool was told goes under its own name in the params.
+#[allow(clippy::too_many_arguments)]
+fn kept_version(library: &library::Library, packs: &cards::Places, record: &serde_json::Map<String, Value>, source: &str, made: library::Made, infotext: &str, tool: &str, told: Value) -> Result<(u16, Value), library::Trouble> {
+    let Some(version) = library.record(source)? else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+    let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
+    params.insert("fixed".into(), json!(tool));
+    params.insert(tool.into(), told);
+    let sheet = importing::text_or_empty(record.get("sheet"));
+    let parent = importing::text_or_empty(record.get("id"));
+    let keep = library::Keep { sheet: &sheet, infotext, kind: "final", parent: &parent, made_from: source };
+    let made = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
+    Ok((200, json!({"picture": made, "tray": library.tray()?})))
+}
+
+/// What Retouch works on: the tray picture's record, the version, its picture, the strokes.
+type RetouchSource = (serde_json::Map<String, Value>, String, pictures::Opened, retouch::Retouch);
+
+fn retouch_source(library: &library::Library, given: &serde_json::Map<String, Value>) -> Result<Result<RetouchSource, (u16, Value)>, library::Trouble> {
+    let (record, source) = match adjust_target(library, given)? {
+        Ok(found) => found,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let wanted = match retouch::clean(given.get("retouch")) {
+        Ok(wanted) if wanted.strokes.is_empty() => return Ok(Err((400, json!({"error": retouch::NOTHING})))),
+        Ok(wanted) => wanted,
+        Err(why) => return Ok(Err((400, json!({"error": why})))),
+    };
+    let data = std::fs::read(library::picture_file(library.folder(), &source, false)).ok();
+    match data.and_then(|data| pictures::open(&data)) {
+        Some(opened) => Ok(Ok((record, source, opened, wanted))),
+        None => Ok(Err((404, json!({"error": "That picture is not in the library."})))),
+    }
+}
+
+/// POST /retouch/preview {id, source, retouch}: the version `source` retouched, a PNG.
+async fn retouch_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (_, _, opened, wanted) = match ask_library(&shared, move |library, _| retouch_source(library, &given)).await {
+        Ok(Ok(found)) => found,
+        Ok(Err((status, answer))) => return answered(status, answer),
+        Err(response) => return response,
+    };
+    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::apply(&opened.rgb, &wanted), opened.alpha), &[])).await;
+    ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
+}
+
+/// POST /retouch/keep {id, source, retouch}: the version `source` retouched, kept as a new
+/// version of the tray picture `id`.
+async fn retouch_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, packs| {
+        let (record, source, opened, wanted) = match retouch_source(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(refused),
+        };
+        let rgb = retouch::apply(&opened.rgb, &wanted);
+        kept_version(library, &packs, &record, &source, library::Made { rgb, alpha: opened.alpha }, opened.texts.get("parameters").unwrap_or(""), "retouch", json!({"from": source, "retouch": wanted.wire()}))
     })
     .await;
     match answer {

@@ -57,7 +57,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Speed** | Pictures shown at half of their steps and carried on in the background; Turbo (TensorRT) for a series with one checkpoint and size. |
 | **Reference images and ControlNet** | A picture followed for its pose, its character or its style, and up to four ControlNet units, each showing what the model sees. |
 | **Regional Prompter** | Two to four characters with prompts of their own: columns, rows, a 2 × 2 grid, a painted mask, or one region per figure of a pose. |
-| **Fix** | Fourteen tools for a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), inpaint, outpaint, img2img, changes said in plain words, relighting, colorizing, LivePortrait, colour and tone, crop, motion, puppet warp and pixel art. Or the picture opened in Photoshop, Krita or GIMP, each save coming back as a new version. |
+| **Fix** | Fifteen tools for a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), inpaint, retouch, outpaint, img2img, changes said in plain words, relighting, colorizing, LivePortrait, colour and tone, crop, motion, puppet warp and pixel art. Or the picture opened in Photoshop, Krita or GIMP, each save coming back as a new version. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Letter** | Speech bubbles, captions, sound effects and whole comic pages, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)). |
 | **Video** | Text to video, image to video, first and last frame, keyframes, a picture that speaks, motion taken from another video: MiniMax H3, Wan 2.1 and 2.2, Wan Animate 2, LTX-Video. Upscaling, frame interpolation, loops, an editor, Wallpaper Engine export. |
@@ -295,11 +295,12 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Anatomy** | The editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): mark a hand, a limb, an eye or teeth, pose a bone or a 3D hand, and the model blends it in as several variants. |
 | **Text** | The editor of [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix): click a line of text in the picture, type the new one, and the model blends the letters in. |
 | **Inpaint** | Paint over a spot and say what should be there; nothing outside it changes. |
+| **Retouch** | Spots, blotches and rough skin mended by brush with no model: tones and texture are treated apart. |
 | **Outpaint** | New margins on any side, up to 1024 px each and 4096 px in all. |
 | **img2img** | The whole picture redrawn by a prompt. About 0.4 keeps it with new light and colours, about 0.75 draws the scene anew. |
 | **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, and a character sheet drawn from four sides. |
 | **Relight** | Up to three lights set on a sphere, or light painted by hand, shown at once; an edit model or IC-Light then makes it believable. |
-| **Colorize** | Colour for a black and white photo by DDColor. |
+| **Colorize** | Colour for a black and white photo by DDColor. Line art coloured by a few strokes, with no model, or after another picture by an edit model. |
 | **Adjust** | Colour, tone and sharpness with no model, see [below](#adjust). |
 | **Crop** | Crop by hand or by numbers, straighten, turn, flip. |
 | **Pixel art** | Large pixels and few colours, with old consoles' palettes. |
