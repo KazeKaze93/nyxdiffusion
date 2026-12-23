@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Download, RefreshCw, SquareDashed, ZoomIn } from 'lucide-react'
 
 import { CardMark, useCardMarks } from '@/components/CardMark'
+import { LiveTile } from '@/components/LiveTile'
 import { active } from '@/components/Shell'
 import { Tile } from '@/components/Sheet'
 import { axisNamed, headingOf, lasting, paceOf, plotName } from '@/lib/axes'
@@ -68,9 +69,10 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
   const picked = sheet.pictures.filter((picture) => picture.picked).length
   const rejected = sheet.pictures.filter((picture) => picture.rejected).length
   const total = columns.length * rows.length * tables.length
-  // The first cell with no picture yet is the one being made: cells are made row by row.
+  // The first cell with no picture yet is the one being made: cells are made row by row. Those
+  // skipped on the way stay without one.
   const lacking = tables.flatMap((_, z) => rows.flatMap((__, y) => columns.flatMap((___, x) => (place(x, y, z) ? [] : [[x, y, z]]))))
-  const next = job?.state === 'running' ? lacking[0] : undefined
+  const next = job?.state === 'running' ? lacking[job.notes?.skipped ?? 0] : undefined
   const seedOfPlot = names.xname === 'Seed' || names.yname === 'Seed' || names.zname === 'Seed' ? undefined : first?.params.seed
 
   // Whole plot: the largest tile with which every row and column is in view, never under the floor.
@@ -220,13 +222,14 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
                     >
                       {picture ? (
                         <Tile picture={picture} sheet={sheet} large={linked.on} onApply={picture.params.matrix?.set ? () => applyPlace(picture) : undefined} />
+                      ) : here ? (
+                        <LiveTile job={job} place={0} shape={`${width} / ${height}`} said={t('being made')} />
                       ) : (
                         <div
                           className="flex items-center justify-center rounded-panel border border-dashed border-input text-center text-xs tabular-nums text-muted-foreground"
                           style={{ aspectRatio: `${width} / ${height}` }}
                           title={job || preview ? undefined : t('Not made or abandoned')}
                         >
-                          {here ? t('being made') : ''}
                         </div>
                       )}
                     </div>

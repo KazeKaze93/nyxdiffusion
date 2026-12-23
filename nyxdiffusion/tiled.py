@@ -69,8 +69,11 @@ def _sliced(value, top, left, height, width, full):
 class Tiles(object):
     """The wrapper. tile and overlap in pixels; the latent is in cells of FACTOR pixels."""
 
-    def __init__(self, tile=TILE, overlap=OVERLAP):
-        # type: (int, int) -> None
+    def __init__(self, tile=TILE, overlap=OVERLAP, on_tile=None):
+        # type: (int, int, Optional[Callable[..., None]]) -> None
+        """on_tile(left, top, width, height, of_width, of_height): told of each tile as the model
+        goes to it, in cells of the latent."""
+        self.on_tile = on_tile
         self.tile = max(FACTOR * 8, int(tile)) // FACTOR
         self.overlap = max(0, min(int(overlap), int(tile) // 2)) // FACTOR
         self.calls = {"model": 0, "tiles": 0}
@@ -107,6 +110,8 @@ class Tiles(object):
         out = None
         total = torch.zeros((1, 1, height, width), device=x.device, dtype=torch.float32)
         for top, left, tile_h, tile_w in found:
+            if self.on_tile is not None:
+                self.on_tile(left, top, tile_w, tile_h, width, height)
             piece = x[:, :, top:top + tile_h, left:left + tile_w]
             given = dict((key, _sliced(value, top, left, tile_h, tile_w, (height, width))) for key, value in c.items())
             made = model(piece, timestep, **given)

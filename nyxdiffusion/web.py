@@ -31,6 +31,7 @@ from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from . import jobs as jobs_module
 from .jobs import Job, ServerQueue, make_queue
+from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
@@ -408,6 +409,8 @@ class Works(object):
         self.downloads = civitai.Downloads(self.civitai, host.model_folders, refreshed=host.refresh_models)
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
+        # How the picture being made looks, for the page's tile (live.py).
+        self.live = host.live = Live()
         self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps)
         # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
         # engine on its own keeps them itself.
@@ -1315,6 +1318,14 @@ class Works(object):
 
     def _run(self, job):
         # type: (Job) -> None
+        self.live.open(job.id, lambda: len(job.pictures), job.kind in ("sheet", "like", "matrix", "finish"))
+        try:
+            self._run_kind(job)
+        finally:
+            self.live.close()
+
+    def _run_kind(self, job):
+        # type: (Job) -> None
         if job.kind == "finish":
             return self._run_finish(job)
         if job.kind == "repaint":
@@ -1369,7 +1380,7 @@ class Works(object):
         early = []  # type: List[str]
 
         def on_image(image, params, infotext):
-            state = params.get("_early")
+            state, place = params.get("_early"), params.get("_place", 0)
             # What starts with _ was for the host only (the reference pictures themselves).
             params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
             params.pop("early", None)
@@ -1381,6 +1392,7 @@ class Works(object):
             if state is not None:
                 self.library.keep_early(record["id"], state)
                 early.append(record["id"])
+            self._keep_path(record["id"], place)
             job.pictures.append(record["id"])
             job.done += 1
 
@@ -1392,6 +1404,19 @@ class Works(object):
             self._go_on_later(early)
             self._prepare_later([picture_id for picture_id in job.pictures if picture_id not in early])
             self._turbo_later(request)
+
+    def _keep_path(self, picture_id, place):
+        # type: (str, int) -> None
+        """The steps of a picture just made, to the app's server, which keeps them until the app
+        closes. The engine on its own has nowhere to put them; the picture never waits on it."""
+        if not isinstance(self.queue, ServerQueue):
+            return
+        try:
+            strip, count = self.live.path(place)
+            if count:
+                self.queue.hand("/worker/live/%s?count=%d" % (picture_id, count), strip, timeout=10.0)
+        except Exception:  # noqa: BLE001 - only the way there is lost
+            traceback.print_exc()
 
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
@@ -1765,61 +1790,78 @@ class Works(object):
             if record is None or image is None:
                 job.done += 1  # deleted since it was asked for: nothing to finish
                 continue
-            given = record["params"]
-            # What was not set by hand follows the picture's checkpoint's own defaults.
-            how = self.finish_for(asked, given.get("model"))
-            if how.get("pose"):
-                poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
-                # Pose guides too, each as it was in the request: its card, reader, model,
-                # weight, steps, mode, settings and mask. Guides of other kinds are not used
-                # again, as character and style references are not.
-                guides = [unit for unit in given.get("controls") or [] if unit.get("type") == "pose"]
-                given = self._with_references(dict(given, refs=poses, controls=guides))
-            if how.get("enlarge_only"):
-                out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
-            else:
-                if how.get("tiles"):
-                    why = tiled.conflict(given)
-                    if why:
-                        # Never refused, never skipped: this one is finished the plain way, the
-                        # others of the run go on in tiles, and its record says why.
-                        how = dict(how, tiles=False, tiles_not=why)
-                        job.notes["plain"] = int(job.notes.get("plain", 0)) + 1
-                        reasons = job.notes.setdefault("why", [])
-                        if why not in reasons:
-                            reasons.append(why)
-                given = dict(given, turbo=True) if job.request.get("turbo") else dict((key, value) for key, value in given.items() if key != "turbo")
-                out, infotext = self.host.finish(image, given, how)
-                if job.request.get("turbo") and not how.get("tiles"):
-                    finished.append(dict((key, value) for key, value in given.items() if not key.startswith("_")))
-            if job.stop:
-                return  # given up half-way: not kept
-            params = dict(record["params"], finish=how)
-            if how.get("detail"):
-                try:
-                    # With turbo the repaints of detailing run on the sheet's engine too.
-                    sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
-                    out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
-                                                         stopped=lambda: job.stop)
-                except Exception as error:
-                    # The finished picture is not lost to a detector that failed: it is kept
-                    # as it is, and the job says what went wrong.
-                    self.library.add(out, dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
-                                     parent=picture_id, kind="final", made_from=picture_id)
-                    self.library.mark(picture_id, {"station": "fix"})
-                    raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
-                if job.stop:
+            self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
+            try:
+                self._finish_one(job, picture_id, record, image, asked, finished)
+            except Exception:
+                # Left out while it ran: its pass was stopped, which the host says as an error.
+                if not self.live.end():
+                    raise
+            finally:
+                self.live.end()
+
+    def _finish_one(self, job, picture_id, record, image, asked, finished):
+        # type: (Job, str, Dict[str, Any], Image.Image, Dict[str, Any], List[Dict[str, Any]]) -> None
+        """One picture of a finish. Nothing is kept of one given up or left out (live.py)."""
+        given = record["params"]
+        # What was not set by hand follows the picture's checkpoint's own defaults.
+        how = self.finish_for(asked, given.get("model"))
+        if how.get("pose"):
+            poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
+            # Pose guides too, each as it was in the request: its card, reader, model,
+            # weight, steps, mode, settings and mask. Guides of other kinds are not used
+            # again, as character and style references are not.
+            guides = [unit for unit in given.get("controls") or [] if unit.get("type") == "pose"]
+            given = self._with_references(dict(given, refs=poses, controls=guides))
+        if how.get("enlarge_only"):
+            out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
+        else:
+            if how.get("tiles"):
+                why = tiled.conflict(given)
+                if why:
+                    # Never refused, never skipped: this one is finished the plain way, the
+                    # others of the run go on in tiles, and its record says why.
+                    how = dict(how, tiles=False, tiles_not=why)
+                    job.notes["plain"] = int(job.notes.get("plain", 0)) + 1
+                    reasons = job.notes.setdefault("why", [])
+                    if why not in reasons:
+                        reasons.append(why)
+            given = dict(given, turbo=True) if job.request.get("turbo") else dict((key, value) for key, value in given.items() if key != "turbo")
+            self.live.stage("hires")
+            out, infotext = self.host.finish(image, given, how)
+            if job.request.get("turbo") and not how.get("tiles"):
+                finished.append(dict((key, value) for key, value in given.items() if not key.startswith("_")))
+        if job.stop or self.live.dropped():
+            return  # given up half-way: not kept
+        params = dict(record["params"], finish=how)
+        if how.get("detail"):
+            try:
+                # With turbo the repaints of detailing run on the sheet's engine too.
+                sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
+                out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
+                                                     stopped=lambda: job.stop or bool(self.live.dropped()),
+                                                     on_step=lambda name: self.live.stage("detail", name))
+            except Exception as error:
+                if self.live.dropped():
                     return
-            # A picture made with a transparent background stays so: its alpha, enlarged.
-            alpha = self.library.alpha(picture_id)
-            if alpha is not None:
-                out = out.convert("RGB")
-                out.putalpha(alpha.resize(out.size, Image.LANCZOS))
-            final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
-            # A finished picture goes on to the next station.
-            self.library.mark(picture_id, {"station": "fix"})
-            job.pictures.append(final["id"])
-            job.done += 1
+                # The finished picture is not lost to a detector that failed: it is kept
+                # as it is, and the job says what went wrong.
+                self.library.add(out, dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
+                                 parent=picture_id, kind="final", made_from=picture_id)
+                self.library.mark(picture_id, {"station": "fix"})
+                raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
+        if job.stop or self.live.end():
+            return
+        # A picture made with a transparent background stays so: its alpha, enlarged.
+        alpha = self.library.alpha(picture_id)
+        if alpha is not None:
+            out = out.convert("RGB")
+            out.putalpha(alpha.resize(out.size, Image.LANCZOS))
+        final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
+        # A finished picture goes on to the next station.
+        self.library.mark(picture_id, {"station": "fix"})
+        job.pictures.append(final["id"])
+        job.done += 1
 
     # ------------------------------------------------------------ answers
 
@@ -3206,6 +3248,28 @@ class Works(object):
         # The checkpoint the host has loaded goes along: a job may have changed it. In the app the
         # server answers /jobs (app/server/src/jobs.rs) from its line and answer_worker_live.
         return 200, {"jobs": self.queue.state(), "model": self.host.model()}
+
+    def answer_live(self, query=None):
+        """How the picture being made looks now (live.py); only {"seq"} when nothing changed since
+        the `seen` one."""
+        try:
+            seen = int((query or {}).get("seen", -1))
+        except (TypeError, ValueError):
+            seen = -1
+        return 200, self.live.told(seen)
+
+    def answer_live_skip(self, body):
+        """Leave out one picture being made and go on with the rest of its job: `unit` and `place`
+        as /live gave them. {"skipped": false} when it was too late."""
+        unit, place = body.get("unit"), body.get("place")
+        if type(unit) is not int or type(place) is not int:
+            return 400, {"error": "Which picture to skip is given by its unit and place."}
+        job = self.queue.get(self.live.skip(unit, place))
+        if job is None:
+            return 200, {"skipped": False}
+        job.total = max(0, job.total - 1)
+        job.notes["skipped"] = int(job.notes.get("skipped", 0)) + 1
+        return 200, {"skipped": True}
 
     def answer_worker_live(self, _body=None):
         """For the app's server: the jobs this engine runs now, as they are, and the loaded checkpoint."""
@@ -5044,6 +5108,8 @@ def routes(works, tools):
         # The job line is the app's server's (app/server/src/jobs.rs, tests/test_jobs_rust.py):
         # it asks here what the jobs being run have made, and tells a cancelled one to stop.
         ("GET", "/worker/jobs/live", "json", works.answer_worker_live),
+        ("GET", "/live", "json", works.answer_live),
+        ("POST", "/live/skip", "json", works.answer_live_skip),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
