@@ -374,6 +374,16 @@ mod tests {
             let (own, wanted) = (i32::from(made.data[(y * W + x) * 3]), 200 + shade(x));
             assert!((own - wanted).abs() <= 16, "{x} {y}: {own}, not {wanted}");
         }
+        // The shade runs through it as if nothing had been there, on both sides.
+        for x in [69, 84] {
+            let (mean, wanted) = (square(&made, x, 56).0, 200.0 - (x as f64 + 3.5 - 80.0));
+            assert!((mean - wanted).abs() < 1.5, "{x}: {mean}, not {wanted}");
+        }
+        // Hairs wherever it could take from: they stay where they are.
+        let picture = skin(|x, y| if (x as f32 - 80.0).hypot(y as f32 - 60.0) < 13.0 { [0; 3] } else if x % 9 == 0 { [-90; 3] } else { [0; 3] });
+        let made = apply(&picture, &asked(vec![painted(How::Spot, &[[80.0, 60.0]], 9.0, 1.0)]));
+        let darkest = (74..86).flat_map(|x| (56..64).map(move |y| (y * W + x) * 3)).map(|at| made.data[at]).min();
+        assert!(darkest > Some(150), "{darkest:?}");
     }
 
     #[test]
