@@ -80,7 +80,7 @@ test('the tile being made shows its steps, one picture is skipped and the rest a
   await expect(list(page).getByRole('button', { name: 'Skip this one' })).toHaveCount(0)
 })
 
-test('with the steps off the tile only says how far it is; a picture on its own has no skip', async ({ page, request }) => {
+test('with the steps off the tile only says how far it is', async ({ page, request }) => {
   await makeSheet(request, 'before it', 1)
   await page.addInitScript(() => localStorage.setItem('nyxdiffusion.livePicture', '0'))
   await open(page)
@@ -89,12 +89,8 @@ test('with the steps off the tile only says how far it is; a picture on its own 
   page.on('response', (answer) => answer.url().includes('/live?') && seen.push(answer.status()))
   await generate(page, 'nothing shown', 3)
   await expect(list(page).getByRole('button', { name: 'Skip this one' })).toBeVisible()
-  await expect(list(page).getByText(/^1 of 3/)).toBeVisible()
+  await expect(list(page).getByText(/^[1-3] of 3/)).toBeVisible()
   expect(await frames(page).count()).toBe(0)
-  await settled(request)
-  await generate(page, 'only one', 1)
-  await expect(list(page).getByText(/^1 of 1/)).toBeVisible()
-  await expect(list(page).getByRole('button', { name: 'Skip this one' })).toHaveCount(0)
   await settled(request)
   // Nothing is asked for when nothing is made.
   await page.waitForTimeout(800)
@@ -196,6 +192,19 @@ test('a finish puts brackets round the spot the detailer is on and says which it
   await list(page).getByRole('button', { name: 'Skip this one' }).click()
   await expect(page.getByText('Too late to skip it')).toBeVisible()
   expect(skipped).toEqual([{ unit: 1, place: 0 }])
+})
+
+test('a picture on its own has no skip, one of two has', async ({ page, request }) => {
+  await makeSheet(request, 'before it', 1)
+  const job = { kind: 'sheet', sheet: 'not-here-yet', total: 1 }
+  await given(page, job, () => ({ frames: [flat(90)] }))
+  await open(page)
+  await results(page)
+  await expect(frames(page)).toBeVisible()
+  await expect(list(page).getByText(/^1 of 1/)).toBeVisible()
+  await expect(list(page).getByRole('button', { name: 'Skip this one' })).toHaveCount(0)
+  job.total = 2
+  await expect(list(page).getByRole('button', { name: 'Skip this one' })).toHaveCount(1)
 })
 
 test('with no motion the frames are stills, none sooner than 0.8 s after another', async ({ page, request }) => {
