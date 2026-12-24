@@ -86,7 +86,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 ## Install
 
-NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.49.1) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`).
+NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`).
 
 On the first start it shows one screen, a picture beside a short form (the night picture with the dark look, the same scene in the morning with the light one), each choice filled in with what it finds on the machine:
 

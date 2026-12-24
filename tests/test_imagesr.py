@@ -1,5 +1,5 @@
 """Kandinsky ImageSR 2.0 (nyxdiffusion.imagesr): the file told by its header, the factor and the
-timestep, the tiles and their blending, and the transformer built from a state dict."""
+timestep, the tiles and their blending, and the core's transformer asked for one step a tile."""
 
 import os
 import sys
@@ -41,10 +41,7 @@ class ToldTest(unittest.TestCase):
         # Every calibrated timestep has a table.
         for values in imagesr.CREATIVITY.values():
             for value in values:
-                self.assertEqual(imagesr.BAKED[imagesr.row_of(value)], value)
-        self.assertEqual((imagesr.row_of(0.005), imagesr.row_of(0.38)), (0, 25))
-        with self.assertRaises(ValueError):
-            imagesr.row_of(0.5)
+                self.assertIn(value, imagesr.BAKED)
 
     def test_where_the_tiles_start(self):
         self.assertEqual(imagesr.positions(200, 256, 192), [0])
@@ -119,49 +116,6 @@ class TilesTest(unittest.TestCase):
         self.assertEqual(out.getpixel((64, 64))[0], expected)
 
 
-@unittest.skipIf(torch is None or not hasattr(torch.nn, "RMSNorm"), "torch with RMSNorm is not installed")
-class ModelTest(unittest.TestCase):
-    def state(self, blocks=2, width=64, head=16):
-        torch.manual_seed(0)
-        model = imagesr._model_class()(width=width, inner=128, head=head, blocks=blocks, time=32)
-        for parameter in model.parameters():
-            torch.nn.init.normal_(parameter, std=0.05)
-        for name, buffer in model.named_buffers():
-            buffer.copy_(torch.randn_like(buffer.float()).to(buffer.dtype) * 0.05)
-        return model, {key: value.clone() for key, value in model.state_dict().items()}
-
-    def test_built_from_its_state_with_the_sizes_read_from_it(self):
-        model, state = self.state()
-        built = imagesr.build(state)
-        self.assertEqual((len(built.visual_transformer_blocks), built.axes), (2, (4, 6, 6)))
-        latent = torch.randn(1, 1, 8, 12, 16)
-        row = torch.tensor([3])
-        with torch.no_grad():
-            first, second = model(latent, row), built(latent, row)
-        self.assertEqual(tuple(second.shape), (1, 1, 8, 12, 16))
-        self.assertTrue(torch.allclose(first, second))
-        # Another timestep's row answers otherwise.
-        with torch.no_grad():
-            self.assertFalse(torch.allclose(second, built(latent, torch.tensor([4]))))
-        # What the empty text gave each block (its bias table) counts, for that row alone.
-        with torch.no_grad():
-            built.visual_transformer_blocks[1].xattn_bias_table[3] += 1.0
-            self.assertFalse(torch.allclose(second, built(latent, row)))
-            self.assertTrue(torch.allclose(model(latent, torch.tensor([5])), built(latent, torch.tensor([5]))))
-        with self.assertRaises(RuntimeError):
-            imagesr.build(dict(state, **{"visual_embeddings.in_layer.weight": torch.zeros(64, 60)}))
-
-    def test_its_positions_reach_each_axis(self):
-        model, _ = self.state()
-        rope = model.rope((1, 1, 4, 6), "cpu")
-        self.assertEqual(tuple(rope.shape), (1, 1, 4, 6, 1, 8, 2, 2))
-        # Position 0 of every axis turns nothing; along the height only the height's part turns.
-        self.assertTrue(torch.allclose(rope[0, 0, 0, 0, 0, :, 0, 0], torch.ones(8)))
-        moved = rope[0, 0, 1, 0, 0, :, 0, 0]
-        self.assertTrue(torch.allclose(moved[:2], torch.ones(2)) and torch.allclose(moved[5:], torch.ones(3)))
-        self.assertFalse(torch.allclose(moved[2:5], torch.ones(3)))
-
-
 class ListedTest(unittest.TestCase):
     """The ComfyUI host offers the file as an upscaler when FLUX.1's VAE is there too."""
 
@@ -194,6 +148,69 @@ class ListedTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             comfy._imagesr_enlarged(None, 8, 8, "k-sr.safetensors")
         self.assertIn("FLUX.1's VAE", str(raised.exception))
+
+    @unittest.skipIf(torch is None, "torch is not installed")
+    def test_enlarged_by_the_cores_model_in_one_step(self):
+        import types
+
+        from PIL import Image
+
+        from nyxdiffusion import comfy
+
+        seen = {"loads": [], "steps": []}
+
+        def sample_custom(model, noise, cfg, sampler, sigmas, positive, negative, latent, disable_pbar=False):
+            seen["steps"].append((model, float(noise.abs().max()), cfg, sampler, [round(float(one), 4) for one in sigmas], positive))
+            # The core works on 5 dimensions for some models; half of the latent is taken off.
+            return (latent * 0.5).unsqueeze(2)
+
+        class VAE:
+            def encode(self, pixels):
+                return pixels[..., :1].movedim(-1, 1).repeat(1, 16, 1, 1) / imagesr.SCALE
+
+            def decode(self, latent):
+                return latent[:, :3].movedim(1, -1)[None] * imagesr.SCALE
+
+        class VAELoader:
+            def load_vae(self, name):
+                seen["loads"].append(name)
+                return (VAE(),)
+
+        def module(name, **what):
+            made = types.ModuleType(name)
+            for key, value in what.items():
+                setattr(made, key, value)
+            return made
+
+        sample = module("comfy.sample", sample_custom=sample_custom)
+        samplers = module("comfy.samplers", sampler_object=lambda name: "sampler " + name)
+        sd = module("comfy.sd", load_diffusion_model=lambda path: seen["loads"].append(path) or "model of " + path)
+        fakes = {"comfy": module("comfy", sample=sample, samplers=samplers, sd=sd), "comfy.sample": sample, "comfy.samplers": samplers,
+                 "comfy.sd": sd, "nodes": module("nodes", VAELoader=VAELoader),
+                 "folder_paths": module("folder_paths", get_full_path=lambda kind, name: "%s/%s" % (kind, name))}
+        saved = {name: sys.modules.get(name) for name in fakes}
+        sys.modules.update(fakes)
+        real_files = comfy._files
+        comfy._files = lambda kind: ["ae.safetensors"] if kind == "vae" else []
+
+        def back():
+            comfy._files = real_files
+            comfy._IMAGESR.clear()
+            for name, one in saved.items():
+                sys.modules.pop(name, None) if one is None else sys.modules.__setitem__(name, one)
+
+        self.addCleanup(back)
+        comfy._IMAGESR.clear()
+        image = Image.new("RGB", (64, 64), (200, 200, 200))
+        out = comfy._imagesr_enlarged(image, 128, 128, "sr.safetensors")
+        self.assertEqual((out.size, out.getpixel((64, 64))), ((128, 128), (100, 100, 100)))
+        self.assertEqual(seen["steps"], [("model of diffusion_models/sr.safetensors", 0.0, 1.0, "sampler euler", [0.15, 0.0], [[None, {}]])])
+        # Kept for the next picture; another file is read anew.
+        comfy._imagesr_enlarged(image, 256, 256, "sr.safetensors")
+        self.assertEqual(seen["loads"], ["diffusion_models/sr.safetensors", "ae.safetensors"])
+        self.assertEqual(seen["steps"][-1][4], [0.244, 0.0])
+        comfy._imagesr_enlarged(image, 128, 128, "other.safetensors")
+        self.assertEqual(seen["loads"][2:], ["diffusion_models/other.safetensors", "ae.safetensors"])
 
 
 if __name__ == "__main__":
