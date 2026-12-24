@@ -319,7 +319,8 @@ def kit_folders_of(host, data_dir):
     # type: (Any, str) -> Dict[str, List[str]]
     """The folders the optional tools read their models from, the one to download into first, for
     the server's installer of them (app/server/src/kits.rs): the host's own kinds, the ones beside
-    its model folders (LaMa, SAM, the tagger) and the text tool's own."""
+    its model folders (LaMa, SAM, the tagger), the text tool's own, and the checkpoints' for the
+    models offered to one who has none."""
     from .host import KIT_KINDS
     from .tools.textfix import neural
 
@@ -331,6 +332,7 @@ def kit_folders_of(host, data_dir):
     made["textfix"] = [neural.model_dir()]
     made.update(part_folders_of(host))
     listed = model_folders_of(host)
+    made["checkpoints"] = listed.get("checkpoints") or []
     for kind, reader in (("inpaint", fill), ("sams", segment), ("taggers", tagger)):
         made[kind] = reader.folders_of(listed, data_dir)
         # Several names beside each model folder: the one that is there goes before the usual name,

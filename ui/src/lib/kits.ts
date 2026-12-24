@@ -15,6 +15,17 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   erase: { title: t('Remove objects cleanly'), about: t('Fills the spot from its surroundings before the model’s pass.') },
   tags: { title: t('Read tags off a picture'), about: t('Booru tags of a picture for the prompt, and the check of regions.') },
   transparent: { title: t('Generate on a transparent background'), about: t('For SDXL checkpoints: pictures without a background from the start.') },
+  anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
+  photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
+  light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },
+}
+
+/** The models offered while there is none, in this order (Compose, Starters). */
+export const STARTERS = ['anime', 'photo', 'edit', 'light'] as const satisfies readonly KitId[]
+export type StarterId = (typeof STARTERS)[number]
+/** What a set is for as a model to start with, where a tool names it otherwise. */
+export const STARTER_WORDS: Partial<Record<KitId, { title: string; about: string }>> = {
+  edit: { title: t('Fast, and edits pictures'), about: t('Makes a picture in a few steps from plain words, and changes finished ones the same way.') },
 }
 
 export interface KitState {

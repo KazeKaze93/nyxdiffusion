@@ -5272,6 +5272,23 @@
   "Pictures will be made on the processor: that takes minutes for each one. SD 1.5 models are the quickest.": "图片将由处理器生成，每张需要几分钟。SD 1.5 模型最快。",
   "Everything is made on the processor, without a graphics card. A picture takes minutes.": "所有内容都由处理器生成，不使用显卡。每张图片需要几分钟。",
   "about 500 MB": "约 500 MB",
-  "about 3–4 GB": "约 3–4 GB"
+  "about 3–4 GB": "约 3–4 GB",
+  "A few to start with. More are in Catalog.": "先从这几个开始，更多模型在 模型库 中。",
+  "Already have models? Choose their folder in the settings of the tray icon.": "已经有模型？请在托盘图标的设置中选择它们所在的文件夹。",
+  "Anime": "动漫",
+  "Choose a model to start with": "选择第一个模型",
+  "Drawn characters and scenes. Takes booru tags.": "手绘风格的人物和场景。使用 booru 标签。",
+  "Fast, and edits pictures": "速度快，还能修改图片",
+  "Find it in Catalog": "在 模型库 中查找",
+  "For weaker video cards": "适合较弱的显卡",
+  "licence on its page": "许可证见模型页面",
+  "Lifelike pictures from a description in plain words.": "用普通语言描述即可生成逼真的图片。",
+  "Makes a picture in a few steps from plain words, and changes finished ones the same way.": "用普通语言描述，几步即可生成图片，也能以同样方式修改已有图片。",
+  "Models to make pictures with": "用于生成图片的模型",
+  "Photos and any scene": "照片和各种场景",
+  "Pictures are made by a model, and there is none here yet. Download one of these: its settings are filled in by themselves.": "图片由模型生成，而这里还没有模型。下载其中一个，设置会自动填好。",
+  "The smallest download. Draws and paints in many styles, at a smaller size.": "下载量最小。可画多种风格，但图片尺寸较小。",
+  "Want another one?": "想要别的模型？",
+  "Write a prompt on the right and press Generate.": "在右侧写下提示词，然后点击“生成”。"
  }
 }
