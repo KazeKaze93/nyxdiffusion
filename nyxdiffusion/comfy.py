@@ -528,38 +528,34 @@ _IMAGESR = {}  # type: Dict[str, Any]
 
 def _imagesr_enlarged(image, width, height, name):
     """The picture enlarged by Kandinsky ImageSR 2.0 to width × height: by 2 or 4 in tiles, then
-    resized to the size asked for. The transformer runs in bfloat16, under ComfyUI's memory
-    management as any model does."""
+    resized to the size asked for. The transformer is the core's own (KandinskyImageSR): one
+    Euler step from the tile's latent, no noise and no words."""
     from . import imagesr
 
     vae_name = part_named(_files("vae"), imagesr.VAE_WORDS)
     if vae_name is None:
         raise RuntimeError("Kandinsky ImageSR needs FLUX.1's VAE, ae.safetensors, in the vae folder.")
-    import comfy.model_management as mm
-    import comfy.model_patcher
-    import comfy.utils
+    import comfy.sample
+    import comfy.samplers
+    import comfy.sd
     import folder_paths
     import nodes
     import torch
 
     if _IMAGESR.get("name") != name:
         _IMAGESR.clear()
-        model = imagesr.build(comfy.utils.load_torch_file(folder_paths.get_full_path("diffusion_models", name)))
-        _IMAGESR.update(name=name, patcher=comfy.model_patcher.ModelPatcher(model, load_device=mm.get_torch_device(),
-                                                                             offload_device=mm.unet_offload_device()))
+        _IMAGESR.update(name=name, patcher=comfy.sd.load_diffusion_model(folder_paths.get_full_path("diffusion_models", name)))
     if _IMAGESR.get("vae_name") != vae_name:
         _IMAGESR.update(vae_name=vae_name, vae=nodes.VAELoader().load_vae(vae_name)[0])
     patcher, vae = _IMAGESR["patcher"], _IMAGESR["vae"]
-    device = patcher.load_device
-    cuda = getattr(device, "type", "") == "cuda"
 
     def flow(latent, t):
-        mm.load_models_gpu([patcher], force_full_load=True)
-        row = torch.tensor([imagesr.row_of(t)], device=device)
-        tile = latent.permute(0, 2, 3, 1).unsqueeze(1).to(device=device, dtype=torch.bfloat16)
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=cuda):
-            answer = patcher.model(tile, row)
-        return answer.squeeze(1).permute(0, 3, 1, 2)
+        # The sampler gives the corrected latent back, on the VAE's scale: the flow is what it took off.
+        start = latent / imagesr.SCALE
+        words = [[None, {}]]
+        done = comfy.sample.sample_custom(patcher, torch.zeros_like(start), 1.0, comfy.samplers.sampler_object("euler"),
+                                          torch.tensor([t, 0.0]), words, words, start, disable_pbar=True)
+        return (latent - done.reshape(latent.shape).to(latent) * imagesr.SCALE) / t
 
     def encode(pixels):
         return vae.encode(pixels.movedim(1, -1))
