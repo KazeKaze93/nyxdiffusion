@@ -5272,6 +5272,23 @@
   "Pictures will be made on the processor: that takes minutes for each one. SD 1.5 models are the quickest.": "Картинки будут делаться на процессоре, по несколько минут каждая. Быстрее всего модели SD 1.5.",
   "Everything is made on the processor, without a graphics card. A picture takes minutes.": "Всё делается на процессоре, без видеокарты. Одна картинка занимает минуты.",
   "about 500 MB": "около 500 МБ",
-  "about 3–4 GB": "около 3–4 ГБ"
+  "about 3–4 GB": "около 3–4 ГБ",
+  "A few to start with. More are in Catalog.": "Несколько для начала. Остальные есть в Каталог.",
+  "Already have models? Choose their folder in the settings of the tray icon.": "Модели уже есть? Укажите их папку в настройках у значка в трее.",
+  "Anime": "Аниме",
+  "Choose a model to start with": "Выберите первую модель",
+  "Drawn characters and scenes. Takes booru tags.": "Рисованные персонажи и сцены. Понимает теги booru.",
+  "Fast, and edits pictures": "Быстрая, ещё и правит картинки",
+  "Find it in Catalog": "Найти в Каталог",
+  "For weaker video cards": "Для слабых видеокарт",
+  "licence on its page": "лицензия на странице модели",
+  "Lifelike pictures from a description in plain words.": "Реалистичные картинки по описанию обычными словами.",
+  "Makes a picture in a few steps from plain words, and changes finished ones the same way.": "Делает картинку за несколько шагов по описанию обычными словами и так же меняет готовые.",
+  "Models to make pictures with": "Модели для генерации",
+  "Photos and any scene": "Фото и любые сцены",
+  "Pictures are made by a model, and there is none here yet. Download one of these: its settings are filled in by themselves.": "Картинки рисует модель, а здесь пока нет ни одной. Скачайте любую из этих, настройки подставятся сами.",
+  "The smallest download. Draws and paints in many styles, at a smaller size.": "Самая маленькая. Рисует в разных стилях, но картинки меньше размером.",
+  "Want another one?": "Нужна другая?",
+  "Write a prompt on the right and press Generate.": "Напишите промпт справа и нажмите «Генерировать»."
  }
 }
