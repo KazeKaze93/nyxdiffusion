@@ -149,20 +149,15 @@
   "license": "Apache-2.0",
   "files": [
    {
-    "repo": "Comfy-Org/flux2-klein-4B",
-    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
-    "path": "split_files/diffusion_models/flux-2-klein-4b.safetensors",
-    "folder": "diffusion_models",
-    "size": 7751105712,
-    "sha256": "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"
-   },
-   {
-    "repo": "Comfy-Org/flux2-klein-4B",
-    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
-    "path": "split_files/text_encoders/qwen_3_4b.safetensors",
+    "repo": "Comfy-Org/z_image_turbo",
+    "rev": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+    "path": "split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors",
     "folder": "text_encoders",
-    "size": 8044982048,
-    "sha256": "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a"
+    "size": 5631994051,
+    "sha256": "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15",
+    "also": [
+     8044982048
+    ]
    },
    {
     "repo": "Comfy-Org/flux2-klein-4B",
@@ -171,6 +166,14 @@
     "folder": "vae",
     "size": 336211292,
     "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+   },
+   {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "path": "split_files/diffusion_models/flux-2-klein-4b.safetensors",
+    "folder": "diffusion_models",
+    "size": 7751105712,
+    "sha256": "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"
    }
   ]
  },
@@ -305,6 +308,70 @@
     "folder": "layer_model",
     "size": 208266320,
     "sha256": "59dc8feefe40d26b6cb7186aed7af70c60d94ac4f9db8ebe7f121a01ba27a2fc"
+   }
+  ]
+ },
+ {
+  "id": "anime",
+  "name": "Animagine XL 4.0",
+  "license": "OpenRAIL++",
+  "files": [
+   {
+    "repo": "cagliostrolab/animagine-xl-4.0",
+    "rev": "2b7c1b397761bf5bd3cc42e5b39ec99314a75a96",
+    "path": "animagine-xl-4.0-opt.safetensors",
+    "folder": "checkpoints",
+    "size": 6938350040,
+    "sha256": "6327eca98bfb6538dd7a4edce22484a1bbc57a8cff6b11d075d40da1afb847ac"
+   }
+  ]
+ },
+ {
+  "id": "photo",
+  "name": "Z-Image Turbo",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "Comfy-Org/z_image_turbo",
+    "rev": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+    "path": "split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors",
+    "folder": "text_encoders",
+    "size": 5631994051,
+    "sha256": "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15",
+    "also": [
+     8044982048
+    ]
+   },
+   {
+    "repo": "Comfy-Org/z_image_turbo",
+    "rev": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+    "path": "split_files/vae/ae.safetensors",
+    "folder": "vae",
+    "size": 335304388,
+    "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+   },
+   {
+    "repo": "Comfy-Org/z_image_turbo",
+    "rev": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+    "path": "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 6201001296,
+    "sha256": "be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635"
+   }
+  ]
+ },
+ {
+  "id": "light",
+  "name": "DreamShaper 8",
+  "license": "other",
+  "files": [
+   {
+    "repo": "Lykon/DreamShaper",
+    "rev": "228d79cb20811466f5c5710aa91f05dabd0b8a14",
+    "path": "DreamShaper_8_pruned.safetensors",
+    "folder": "checkpoints",
+    "size": 2132625894,
+    "sha256": "879db523c30d3b9017143d56705015e15a2cb5628762c11d086fed9538abd7fd"
    }
   ]
  }
