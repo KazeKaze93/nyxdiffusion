@@ -86,8 +86,11 @@ test('no model: four are offered with a picture, the size and the licence; one t
   await card(page, 'anime').getByRole('button', { name: 'Download and install · 6.0 GB' }).click()
   await expect(card(page, 'anime').getByRole('progressbar')).toBeVisible()
   expect(state.asked).toEqual(['anime'])
+  // The shelf of checkpoints and its count are read anew.
+  const shelf = page.waitForRequest((asked) => asked.url().includes('/nyxdiffusion/models?') && asked.url().includes('checkpoints'))
   state.come('anime.safetensors', 'anime.safetensors')
   await expect(offer(page)).toHaveCount(0)
+  await shelf
 })
 
 test('a model whose encoder is still coming does not end the offer, also after a reload', async ({ page }) => {
