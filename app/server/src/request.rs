@@ -836,7 +836,7 @@ pub fn clean_finish(given: &Value, facts: &Value) -> Value {
     let names = facts.get("upscalers");
     let upscaler = match given.get("upscaler") {
         Some(Value::String(_)) if own.contains(&"upscaler") && within(names, given.get("upscaler")) => given["upscaler"].clone(),
-        _ => list(names).first().cloned().unwrap_or(json!("")),
+        _ => facts.get("upscaler").cloned().unwrap_or(json!("")),
     };
     how.insert("upscaler".into(), upscaler);
     how.insert("own".into(), json!(own));

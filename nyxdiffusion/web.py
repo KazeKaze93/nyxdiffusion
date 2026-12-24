@@ -54,6 +54,9 @@ DEFAULTS = {
     # The VAE file the picture is made with in place of the checkpoint's own; "": its own.
     "vae": "",
 }
+# The size of a picture for the checkpoints made for a smaller one than DEFAULTS', by the base
+# their file says: at SDXL's they draw a second body.
+SMALL_SIZES = {"SD 1.5": {"width": 512, "height": 768}, "SD 2": {"width": 768, "height": 768}}
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
     "count": (1, 64), "clipSkip": (0, 12),
@@ -553,7 +556,7 @@ class Works(object):
                 how[key] = round(max(low, min(high, float(value))), 3)
         names = self.host.upscalers()
         wanted = given.get("upscaler") if "upscaler" in own else None
-        how["upscaler"] = wanted if isinstance(wanted, str) and wanted in names else (names[0] if names else "")
+        how["upscaler"] = wanted if isinstance(wanted, str) and wanted in names else self.host.usual_upscaler()
         how["own"] = own
         # Detailing is on unless it was turned off, and off where there is nothing to do it with.
         # The picture's pose reference followed in finishing too, as the host's hires option
@@ -1257,7 +1260,7 @@ class Works(object):
         facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "loraAliases": dict(self.host.lora_aliases()),
                  "vaes": list(self.host.vaes()),
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
-                 "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
+                 "upscaler": self.host.usual_upscaler(), "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
                  "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED),
                  # The ways for a model the host does not list (asked by name all the same): the
@@ -1288,8 +1291,27 @@ class Works(object):
             return {}
 
     def settings(self):
-        """The request of the last sheet, cleaned: what the form starts with."""
-        return self.clean(self._saved())
+        """The request of the last sheet, cleaned: what the form starts with. Before the first
+        sheet, the values the model the host starts with is made for."""
+        saved = self._saved()
+        if "steps" not in saved:
+            saved = dict(self.usual_values(self.host.model()), **saved)
+        return self.clean(saved)
+
+    def usual_sizes(self):
+        # type: () -> Dict[str, Dict[str, int]]
+        """The size of a picture for the checkpoints made for one smaller than SDXL's, under the
+        name the host gives each."""
+        return dict((name, dict(SMALL_SIZES[entry["base"]])) for name, (entry, _) in self._checkpoints_by_name().items()
+                    if entry.get("base") in SMALL_SIZES)
+
+    def usual_values(self, model):
+        # type: (str) -> Dict[str, Any]
+        """What of a request a model is made for, where that is not DEFAULTS."""
+        family = self.host.model_defaults().get(model)
+        if family:
+            return dict((key, value) for key, value in family.items() if key != "family")
+        return self.usual_sizes().get(model, {})
 
     def finish_settings(self):
         """How the last pictures were finished, cleaned."""
@@ -1896,6 +1918,8 @@ class Works(object):
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
                      "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),
+                     # The size for the checkpoints made for smaller pictures than SDXL's.
+                     "usualSizes": self.usual_sizes(),
                      # The shift of the flow families that take one, and whether a checkpoint's prediction can be set.
                      "sampledAs": host.sample_settings(),
                      # The sampling options, their settings and limits (sampling_table).
