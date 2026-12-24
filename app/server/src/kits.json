@@ -165,7 +165,10 @@
     "path": "split_files/vae/flux2-vae.safetensors",
     "folder": "vae",
     "size": 336211292,
-    "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+    "also": [
+     336213556
+    ]
    },
    {
     "repo": "Comfy-Org/flux2-klein-4B",
