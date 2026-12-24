@@ -135,6 +135,10 @@ class Host(object):
     def upscalers(self):
         return list(self.spec["upscalers"])
 
+    def usual_upscaler(self):
+        # The last, so that a server that takes the first of the list is found out.
+        return self.spec["upscalers"][-1] if self.spec["upscalers"] else ""
+
     def defaults(self):
         return dict(self.spec["defaults"])
 
