@@ -115,6 +115,12 @@ class Host(object):
         """What a picture can be enlarged with before it is finished."""
         return []
 
+    def usual_upscaler(self):
+        # type: () -> str
+        """The one of upscalers() a picture is enlarged with until another is chosen."""
+        names = self.upscalers()
+        return names[0] if names else ""
+
     def vaes(self):
         # type: () -> List[str]
         """The VAE files a request can use in place of the checkpoint's own."""

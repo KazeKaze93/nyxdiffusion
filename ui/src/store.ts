@@ -1668,7 +1668,15 @@ ${one.name}`, one])) } }))
       void readStations()
       try {
         const options = await api.options()
-        set({ options: { ...options, model: get().options?.model ?? options.model } })
+        const { options: before, request, finish } = get()
+        set({ options: { ...options, model: before?.model || options.model } })
+        // The first model came while the page was open: the form takes the values it is made for.
+        if (before && !before.model && options.model && request && !request.model) {
+          const { steps, cfg, sampler, scheduler, width, height } = options.settings
+          set({ request: { ...request, steps, cfg, sampler, scheduler, width, height } })
+          void get().loadReferences()
+        }
+        if (finish && options.finishBase && !finish.own?.includes('upscaler')) set({ finish: { ...finish, upscaler: options.finishBase.upscaler } })
       } catch (error) {
         fail(error)
       }
@@ -2110,6 +2118,13 @@ ${one.name}`, one])) } }))
         const { steps, cfg, sampler, scheduler, width, height } = options.defaults
         values = { steps, cfg, sampler, scheduler, width, height }
         source = t('The usual settings')
+      }
+      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back.
+      const small = options.usualSizes?.[next]
+      if (!family && (small || options.usualSizes?.[was])) {
+        const { width, height } = small ?? options.defaults
+        if (width !== options.usualSizes?.[was]?.width || height !== options.usualSizes?.[was]?.height) values = { ...values, width, height }
+        source ||= t('The usual settings')
       }
       const own = options.checkpointDefaults?.[next]
       const mine = own ? ownFormValues(own, options) : {}

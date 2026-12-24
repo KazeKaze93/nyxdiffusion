@@ -61,7 +61,7 @@ class EngineSideTest(unittest.TestCase):
 
     def test_what_they_hold(self):
         facts = self.works.host_facts()
-        self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "loraAliases", "vaes", "samplers", "schedulers", "upscalers", "defaults", "batches",
+        self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "loraAliases", "vaes", "samplers", "schedulers", "upscalers", "upscaler", "defaults", "batches",
                                                 "transparent", "merges", "detail", "detectors", "controls", "references", "sampling",
                                                 "samplingOptions", "modelFolders", "partFolders", "kitFolders", "rev", "unlistedReferences"]))
         # The parts' folders always name each kind, empty where the host has none.

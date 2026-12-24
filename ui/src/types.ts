@@ -603,6 +603,8 @@ export interface Options {
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
   modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number }>
+  /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
+  usualSizes?: Record<string, { width: number; height: number }>
   /** The families whose shift a request can set, with the model's own, and whether a checkpoint's prediction can be set. */
   sampledAs?: { shifts: Record<string, number>; prediction: boolean }
   /** A checkpoint's own settings from its note, under the host's name for it. */

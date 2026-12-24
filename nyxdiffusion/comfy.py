@@ -113,6 +113,8 @@ ANIMA_DEPTH = 28
 # google/siglip2-base-patch16-512, in clip_vision or where the adapter's own node keeps it.
 ANIMA_READER = "siglip2-base-patch16-512"
 PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
+# An upscale model's file up to this many bytes is a quick one: ESRGAN's are 67 MB, DAT's 140.
+LIGHT_UPSCALER = 100 * 1000 * 1000
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
 
@@ -124,6 +126,16 @@ def _files(kind):
         return list(folder_paths.get_filename_list(kind))
     except Exception:
         return []
+
+
+def _heavy_upscaler(name):
+    # type: (str) -> bool
+    """Whether an upscale model is a large, slow one, by the size of its file."""
+    try:
+        import folder_paths
+        return os.path.getsize(folder_paths.get_full_path("upscale_models", name) or "") > LIGHT_UPSCALER
+    except Exception:
+        return True
 
 
 def _node_mappings():
@@ -1641,6 +1653,14 @@ class ComfyHost(Host):
 
     def upscalers(self):
         return PIXEL_UPSCALERS + _imagesr_files() + sorted(_files("upscale_models"), key=str.lower)
+
+    def usual_upscaler(self):
+        """An upscale model where one is on disk, plain resampling where none is: a small file
+        first (ESRGAN and the like take a second, the transformers many), never one that only
+        cleans a picture at its own size (1x by its name)."""
+        names = [name for name in sorted(_files("upscale_models"), key=str.lower)
+                 if not re.match(r"1x(?![0-9])", os.path.basename(name).lower())]
+        return min(names, key=_heavy_upscaler) if names else PIXEL_UPSCALERS[0]
 
     def style_files(self):
         """The packs of the copy of the ComfyUI Style Grid's folder (STYLE_GRID): its own packs and
