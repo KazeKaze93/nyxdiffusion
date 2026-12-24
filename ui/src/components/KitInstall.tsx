@@ -5,7 +5,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { shortSize } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, kitMissing, kitState } from '@/lib/kits'
+import { KIT_WORDS, STARTER_WORDS, kitMissing, kitState } from '@/lib/kits'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -103,8 +103,9 @@ function ByHand({ kit }: { kit: Kit }) {
   )
 }
 
-/** The installer of one set. `bare`: without its heading, inside a section that has one. */
-export function KitInstall({ id, bare = false, className }: { id: KitId; bare?: boolean; className?: string }) {
+/** The installer of one set. `bare`: without its heading, inside a section that has one. `starter`:
+ * offered to one who has no model yet: the one button, without the folders and the files by hand. */
+export function KitInstall({ id, bare = false, starter = false, className }: { id: KitId; bare?: boolean; starter?: boolean; className?: string }) {
   const kit = useKit(id)
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
@@ -118,7 +119,7 @@ export function KitInstall({ id, bare = false, className }: { id: KitId; bare?: 
       </div>
     ) : null
   }
-  const words = KIT_WORDS[id]
+  const words = (starter && STARTER_WORDS[id]) || KIT_WORDS[id]
   const now = kitState(kit, downloads)
   const busy = now.state === 'running' || now.state === 'waiting'
   const share = Math.min(1, now.done / kit.size)
@@ -147,7 +148,10 @@ export function KitInstall({ id, bare = false, className }: { id: KitId; bare?: 
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{shortSize(kit.size)}</span> · {t('licence {0}', kit.license)}
+        <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{shortSize(kit.size)}</span> ·{' '}
+        {kit.license === 'other' ? (
+          <a href={kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('licence on its page')}</a>
+        ) : t('licence {0}', kit.license)}
       </p>
       {now.state === 'ready' ? (
         <p className="flex items-center gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
@@ -166,13 +170,15 @@ export function KitInstall({ id, bare = false, className }: { id: KitId; bare?: 
           <Button disabled={asking} onClick={() => void install()}>
             <Download aria-hidden /> {wrong ? t('Try again') : t('Download and install · {0}', kitMissing(kit))}
           </Button>
-          <Button variant="outline" onClick={() => void api.openKitFolder(id).catch((error: Error) => setProblem(error.message))}>
-            <FolderOpen aria-hidden /> {t('Open folder')}
-          </Button>
+          {!starter && (
+            <Button variant="outline" onClick={() => void api.openKitFolder(id).catch((error: Error) => setProblem(error.message))}>
+              <FolderOpen aria-hidden /> {t('Open folder')}
+            </Button>
+          )}
         </div>
       )}
       {wrong && !busy && <p role="alert" className="text-xs text-destructive">{wrong}</p>}
-      {now.state !== 'ready' && <ByHand kit={kit} />}
+      {now.state !== 'ready' && !starter && <ByHand kit={kit} />}
     </section>
   )
 }

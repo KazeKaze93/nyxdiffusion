@@ -185,7 +185,7 @@ class KitsTest(CivitaiRig):
 
 
 class FoldersTest(unittest.TestCase):
-    ALL = sorted(list(KIT_KINDS) + ["diffusion_models", "text_encoders", "vae", "inpaint", "sams", "taggers", "textfix"])
+    ALL = sorted(list(KIT_KINDS) + ["checkpoints", "diffusion_models", "text_encoders", "vae", "inpaint", "sams", "taggers", "textfix"])
 
     def test_every_kind_is_named_whatever_the_host_says(self):
         class Fails(FakeHost):

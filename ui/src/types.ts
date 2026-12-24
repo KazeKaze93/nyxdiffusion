@@ -1233,7 +1233,7 @@ export interface CivitaiDownload {
 }
 
 /** The sets of models of the optional tools (app/server/src/kits.json). */
-export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent'
+export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export interface Kit {

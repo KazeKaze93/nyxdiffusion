@@ -1,12 +1,13 @@
 //! The models the optional tools need (DDColor for Fix's colouring, LivePortrait, SAM, the text
-//! detectors and the rest), fetched by one button: GET /kits lists them with what is here,
+//! detectors and the rest) and the few offered to one who has no model yet, fetched by one button: GET /kits lists them with what is here,
 //! POST /kits/install {"id"} puts the files that are missing into the download line
 //! (downloads.rs), POST /kits/folder {"id"} opens the folder they go to.
 //!
 //! kits.json names every file: its repository on Hugging Face at a fixed revision, its folder (a
 //! kind of the host's facts, "kitFolders", and a folder of its own in it), its size and sha256.
 //! Only models whose licence lets anyone download them stand there. A file counts as here by its
-//! name, or, a large one, by its size under another name. NYXD_KITS names another list (tests).
+//! name, or, a large one, by its size under another name; so does a file of a size in `also`,
+//! another precision of the same model. NYXD_KITS names another list (tests).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,6 +36,9 @@ pub struct KitFile {
     size: u64,
     #[serde(default)]
     sha256: String,
+    /// The sizes of other files that do as well: the same model in another precision.
+    #[serde(default)]
+    also: Vec<u64>,
     /// Its name on disk, where it is not the repository's.
     #[serde(default)]
     name: Option<String>,
@@ -72,7 +76,8 @@ impl KitFile {
         if self.size < TELLING {
             return None;
         }
-        folders.iter().find_map(|folder| same_size(folder, self.size))
+        let sizes: Vec<u64> = std::iter::once(self.size).chain(self.also.iter().copied()).collect();
+        folders.iter().find_map(|folder| same_size(folder, &sizes))
     }
 
     fn url(&self) -> String {
@@ -81,8 +86,8 @@ impl KitFile {
     }
 }
 
-/// A file of just this size under a folder: the same model, kept under another name.
-fn same_size(folder: &Path, size: u64) -> Option<PathBuf> {
+/// A file of just one of these sizes under a folder: the same model, kept under another name.
+fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
     let mut left = vec![(folder.to_path_buf(), 0)];
     let mut seen = 0;
     while let Some((here, depth)) = left.pop() {
@@ -98,7 +103,7 @@ fn same_size(folder: &Path, size: u64) -> Option<PathBuf> {
                 if depth < DEPTH {
                     left.push((path, depth + 1));
                 }
-            } else if about.len() == size && path.extension().is_none_or(|ending| ending != "part") {
+            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") {
                 return Some(path);
             }
         }
@@ -206,6 +211,7 @@ mod tests {
                 assert!(hf::id_ok(&file.repo), "{}", file.repo);
                 assert!(file.rev.len() == 40 && file.rev.bytes().all(|byte| byte.is_ascii_hexdigit()), "{}: a fixed revision", file.path);
                 assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
+                assert!(file.also.iter().all(|size| *size >= TELLING && *size != file.size), "{}", file.path);
                 assert_eq!(crate::downloads::safe_name(file.name()), file.name(), "a name a disk takes");
                 // Every file that is run or loaded is held to its sha256; only small lists and settings go by size.
                 assert!(file.sha256.len() == 64 || (file.sha256.is_empty() && file.size < TELLING), "{}", file.path);
@@ -220,7 +226,7 @@ mod tests {
         std::fs::create_dir_all(second.join("mine").join("deep")).unwrap();
         let facts = json!({"kitFolders": {"colorization": [first.to_string_lossy(), second.to_string_lossy(), ""]}});
         let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), path: "x/model.pth".into(), folder: folder.into(),
-                                                       size, sha256: String::new(), name: None };
+                                                       size, sha256: String::new(), also: Vec::new(), name: None };
         let large = file(TELLING, "colorization");
         assert_eq!(large.found(&facts), None, "the first folder is not even there");
         // Under another name, in a folder of the second place; what is still coming does not count.
@@ -229,6 +235,13 @@ mod tests {
         let mine = second.join("mine").join("deep").join("other.pth");
         std::fs::write(&mine, vec![0u8; TELLING as usize]).unwrap();
         assert_eq!(large.found(&facts), Some(mine));
+        // Another precision of it does as well; one of neither size does not.
+        std::fs::remove_file(second.join("mine").join("deep").join("other.pth")).unwrap();
+        let full = second.join("full.pth");
+        std::fs::write(&full, vec![0u8; TELLING as usize + 1]).unwrap();
+        assert_eq!(large.found(&facts), None);
+        let either = KitFile { also: vec![TELLING + 1], ..large.clone() };
+        assert_eq!(either.found(&facts), Some(full));
         // A small one goes by its name and size alone, in its own folder.
         let small = file(3, "colorization/own");
         std::fs::write(second.join("other.txt"), b"abc").unwrap();

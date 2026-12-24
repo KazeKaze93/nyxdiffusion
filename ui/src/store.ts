@@ -969,6 +969,7 @@ ${one.name}`, one])) } }))
         if (arrived.some((job) => job.kind === 'kit')) {
           await get().readKits()
           await get().reloadOptions()
+          void get().readModels('checkpoints', true).catch(() => undefined)
         }
         if (arrived.some((job) => job.kind !== 'kit') && before.length) {
           const listed = arrived.map((job) => job.kind).filter((kind): kind is ModelKind => kind === 'checkpoints' || kind === 'loras' || kind === 'embeddings')

@@ -33,6 +33,7 @@ import { ChosenReferences, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
+import { Starters, useStarting } from './Starters'
 import { t } from '@/lib/i18n'
 import { arranged } from '@/lib/layout'
 
@@ -753,6 +754,7 @@ export function ComposeStation() {
   const run = useCardRun()
   // A search with results offers to make their pictures, in a chip after the count.
   const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && source !== PRESETS && !shelfKind(source)
+  const starting = useStarting()
   // One pack shown: its pictures can be made from here too, not only from its menu in the list.
   const onePack = source !== '' && source !== REFERENCES && source !== FAVOURITES && source !== PRESETS && !shelfKind(source) && found.total > 0
   const stamp = useStore((state) => state.cardPictureStamp)
@@ -1227,10 +1229,13 @@ export function ComposeStation() {
           <ReferenceGrid />
         ) : source === PRESETS ? (
           <PresetList />
+        ) : starting ? (
+          <Starters />
         ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
-            <p className="text-foreground">{t('No style packs found.')}</p>
+            <p className="text-foreground">{t('Write a prompt on the right and press Generate.')}</p>
             <p className="mt-2">
+              {t('No style packs found.')}{' '}
               {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the engine\'s own')}{' '}
               <code>{t('styles.csv')}</code>{t(', and open this station again. The text on the right works without them.')}</p>
           </div>
