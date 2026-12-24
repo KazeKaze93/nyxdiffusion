@@ -7,7 +7,7 @@
 //! kind of the host's facts, "kitFolders", and a folder of its own in it), its size and sha256.
 //! Only models whose licence lets anyone download them stand there. A file counts as here by its
 //! name, or, a large one, by its size under another name; so does a file of a size in `also`,
-//! another precision of the same model. NYXD_KITS names another list (tests).
+//! another precision or another published build of the same model. NYXD_KITS names another list (tests).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
