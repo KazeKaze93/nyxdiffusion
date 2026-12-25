@@ -424,6 +424,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/kits"), get(kits_list))
         .route(&format!("{PREFIX}/kits/install"), axum::routing::post(kits_install))
         .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
+        .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
+        .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_remove)))
+        .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_mend)))
         .route(&format!("{PREFIX}/civitai/post/preview"), axum::routing::post(civitai_post_preview))
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
@@ -1680,6 +1683,17 @@ async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Err(response) => return response,
     };
     let (status, answer) = kits::answer_install(&shared.downloads, &facts, &object_of(&body));
+    answered(status, answer)
+}
+
+/// What is done with the files of one set: compared, deleted (kits.rs).
+async fn kits_files(State(shared): State<Shared>, body: axum::body::Bytes, answer: fn(&Value, &serde_json::Map<String, Value>) -> (u16, Value)) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || answer(&facts, &given)).await;
     answered(status, answer)
 }
 

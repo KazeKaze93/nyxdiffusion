@@ -6,8 +6,9 @@ import { ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, kitState } from '@/lib/kits'
+import { KIT_WORDS, STARTERS, kitState } from '@/lib/kits'
 import { cn } from '@/lib/utils'
+import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 import { useStore } from '@/store'
 import type { Kit, KitId } from '@/types'
 
@@ -17,14 +18,16 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags'] },
   { title: t('Animation'), ids: ['face'] },
   { title: t('Generation'), ids: ['control', 'transparent'] },
-  { title: t('Models to make pictures with'), note: t('A few to start with. More are in Catalog.'), ids: ['anime', 'photo', 'light'] },
 ]
 type Which = 'all' | 'installed' | 'available' | 'coming'
 
-/** Settings, Optional models: every set a tool can use, what is here and what is not; under them
- * the models to make pictures with that a first start offers. */
+/** Those to make pictures with stand in the Catalog, Where to start, not among the tools' own. */
+const ELSEWHERE: KitId[] = STARTERS.filter((id) => !GROUPS.some((group) => group.ids.includes(id)))
+
+/** Settings, Optional models: every set a tool can use, what is here and what is not. */
 export function ModelsSection() {
-  const kits = useStore((state) => state.kits)
+  const all = useStore((state) => state.kits)
+  const kits = useMemo(() => all?.filter((kit) => !ELSEWHERE.includes(kit.id)) ?? null, [all])
   const free = useStore((state) => state.kitsFree)
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
@@ -70,7 +73,10 @@ export function ModelsSection() {
           )}
         </div>
       </div>
-      <p className="py-3 text-xs text-muted-foreground">{t('Some tools need a model of their own. Install the ones you want; the tool works at once, without a restart.')}</p>
+      <p className="py-3 text-xs text-muted-foreground">{t('Some tools need a model of their own. Install the ones you want; the tool works at once, without a restart.')}{' '}
+        {t('Models to make pictures with:')}{' '}
+        <button type="button" className={QUIET_LINK} onClick={() => useStore.getState().openCatalog('start')}>{t('Catalog › Where to start')}</button>
+      </p>
       {!kits && failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
       {kits && !groups.length && <p role="status" className="text-sm text-muted-foreground">{t('Nothing matches.')}</p>}
       <div className="flex flex-col gap-6">

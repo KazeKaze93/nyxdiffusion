@@ -1,6 +1,6 @@
 import type { CivitaiItem, CivitaiPicture, ModelEntry, ModelKind, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
-import { sameLine } from '@/lib/loras'
+import { FIT_WORDS, sameLine } from '@/lib/loras'
 
 /* The Civitai station's own reckoning: the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
@@ -49,7 +49,8 @@ export interface Filters {
 
 /** What the station's filters start from: the loaded checkpoint's line chooses the bases. */
 export function defaultFilters(line: string, base: string): Filters {
-  const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : !line && base === 'SDXL' ? ['SDXL 1.0'] : []
+  // A family nobody has named: all of the architecture, for which of them fits is not known.
+  const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : line === 'SDXL' ? ['SDXL 1.0'] : !line && base === 'SDXL' ? [...BASES] : base === 'SD 1.5' ? ['SD 1.5'] : []
   return { kinds: ['LoRAs'], bases, sort: 'Highest Rated', period: 'AllTime', adult: true, author: '', tag: '', hideInstalled: false }
 }
 
@@ -142,11 +143,12 @@ function baseHere(name: string): { base: string; line: string } | null {
   return null
 }
 
-/** Whether a LoRA or an embedding is for another base than the loaded checkpoint, as far as both are known. */
-export function forAnother(item: Pick<CivitaiItem, 'kind' | 'baseModel'>, loaded: { base: string; line: string }): boolean {
+/** Why a LoRA or an embedding is for another base than the loaded checkpoint, as far as both are known; '' when it is not. */
+export function forAnother(item: Pick<CivitaiItem, 'kind' | 'baseModel'>, loaded: { base: string; line: string }): string {
   const own = item.kind === 'checkpoints' || !item.kind ? null : baseHere(item.baseModel ?? '')
-  if (!own || !loaded.base) return false
-  return own.base !== loaded.base || (item.kind === 'loras' && !!own.line && !!loaded.line && !sameLine(own.line, loaded.line))
+  if (!own || !loaded.base) return ''
+  if (own.base !== loaded.base) return FIT_WORDS.no
+  return item.kind === 'loras' && !!own.line && !!loaded.line && !sameLine(own.line, loaded.line) ? FIT_WORDS.architecture : ''
 }
 
 /** Civitai's levels over 2 are for adults. */

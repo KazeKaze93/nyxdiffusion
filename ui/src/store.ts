@@ -131,6 +131,8 @@ interface State {
   kitsFree: number | null
   kitsError: string
   readKits: () => Promise<void>
+  /** Bytes of the video card's memory, said with the sets; 0: not known. */
+  cardMemory: number
   /** Whether the dialog of a draft post on Civitai is open. */
   draftOpen: boolean
   setDraftOpen: (open: boolean) => void
@@ -142,6 +144,9 @@ interface State {
   setCollageOpen: (open: boolean) => void
   /** Asks the Civitai station to open its key's popover: counts up on each ask. */
   keyAsked: number
+  /** The tab, and the purpose of its search, the Catalog was asked to open with; null once it has. */
+  catalogAsked: { tab: 'start' | 'huggingface'; purpose: string } | null
+  openCatalog: (tab: 'start' | 'huggingface', purpose?: string) => void
   askKey: () => void
   /** A model Compose's shelf opens on, selected (a finished download's `Show on the shelf`). */
   shelfAsk: { kind: ModelKind; file: string } | null
@@ -1072,10 +1077,11 @@ ${one.name}`, one])) } }))
     kits: null,
     kitsFree: null,
     kitsError: '',
+    cardMemory: 0,
     readKits: async () => {
       try {
-        const { kits, free } = await api.kits()
-        set({ kits, kitsFree: free ?? null, kitsError: '' })
+        const { kits, free, memory } = await api.kits()
+        set({ kits, kitsFree: free ?? null, cardMemory: memory ?? 0, kitsError: '' })
       } catch (error) {
         set({ kitsError: (error as Error).message })
       }
@@ -1134,6 +1140,8 @@ ${one.name}`, one])) } }))
     shelfAsk: null,
     showOnShelf: (kind, file) => set({ shelfAsk: { kind, file }, station: 'compose', error: '', notice: '' }),
     keyAsked: 0,
+    catalogAsked: null,
+    openCatalog: (tab, purpose = '') => set({ catalogAsked: { tab, purpose }, station: 'civitai', error: '', notice: '' }),
     askKey: () => set({ keyAsked: get().keyAsked + 1, draftOpen: false, station: 'civitai' }),
 
     useExample: (settings) => {

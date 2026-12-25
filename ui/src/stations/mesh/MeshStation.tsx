@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { Box, X } from 'lucide-react'
 import { api } from '@/api'
+import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
@@ -127,6 +128,10 @@ export function MeshStation() {
   useEffect(() => {
     if (modelName) setStationModel('mesh', modelName)
   }, [modelName, setStationModel])
+  // Opened with no model here, the form is filled once the first one comes.
+  useEffect(() => {
+    if (shapes?.models.length) setFormState((was) => was ?? startForm(shapes))
+  }, [shapes])
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -147,7 +152,8 @@ export function MeshStation() {
       <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         <div className="max-w-md space-y-2">
           <Box className="mx-auto size-6" aria-hidden />
-          <p>{t('There is no 3D model here. Put one in the checkpoints folder and open this station again.')}</p>
+          <p>{t('There is no 3D model here. Put one in the checkpoints folder.')}</p>
+          <NoModel purpose="image-to-3d" folder="checkpoints" className="justify-center py-1" />
           <p>{t('Made here: Hunyuan 3D 2.1, the shape of an object from one picture of it.')}</p>
         </div>
       </main>

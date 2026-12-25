@@ -96,7 +96,7 @@ class KitsTest(CivitaiRig):
         kit = self.kit("colour")
         self.assertEqual((kit["name"], kit["license"], kit["size"], kit["missing"], kit["ready"]),
                          ("Colours", "MIT", len(LARGE) + len(SMALL), len(LARGE) + len(SMALL), False))
-        self.assertEqual(kit["files"][0], {"name": "colours.pth", "size": len(LARGE), "here": False, "folder": self.colours, "path": "",
+        self.assertEqual(kit["files"][0], {"name": "colours.pth", "size": len(LARGE), "here": False, "folder": self.colours, "own": False, "users": [], "path": "",
                                            "page": "https://huggingface.co/maker/look/blob/%s/in/big file.pth" % REV})
         self.assertEqual(kit["files"][1]["folder"], os.path.join(self.sams(), "one"))
         self.assertEqual(Stand.seen, [], "the list asks nobody")
@@ -171,11 +171,64 @@ class KitsTest(CivitaiRig):
 
     def test_what_is_refused(self):
         for wrong in ("", "nothing", 5, None, "../colour"):
-            for path in ("/kits/install", "/kits/folder"):
+            for path in ("/kits/install", "/kits/folder", "/kits/check", "/kits/remove", "/kits/mend"):
                 self.assertEqual(self.ask("POST", path, {"id": wrong}), (404, {"error": "There is no such set of models."}), (path, wrong))
         # One file has no folder on this host: nothing is fetched at all.
         self.assertEqual(self.ask("POST", "/kits/install", {"id": "edit"}), (400, {"error": "The engine has no folder for x.json."}))
         self.assertEqual(Stand.seen, [])
+
+    def checked(self, kit):
+        status, answer = self.ask("POST", "/kits/check", {"id": kit})
+        self.assertEqual(status, 200, answer)
+        return dict((file["name"], file["state"]) for file in answer["files"])
+
+    def test_a_file_spoilt_on_disk_is_found_and_fetched_anew(self):
+        self.script()
+        self.ask("POST", "/kits/install", {"id": "colour"})
+        self.ended()
+        self.assertEqual(self.checked("colour"), {"colours.pth": "whole", "config.json": "whole"})
+        self.assertEqual(self.ask("POST", "/kits/mend", {"id": "colour"}), (200, {"deleted": 0, "bytes": 0}))
+        path = os.path.join(self.colours, "colours.pth")
+        with open(path, "r+b") as handle:
+            handle.seek(5000)
+            handle.write(b"spoilt")
+        self.assertTrue(self.kit("colour")["ready"], "by its size it looks whole")
+        self.assertEqual(self.checked("colour"), {"colours.pth": "broken", "config.json": "whole"})
+        self.assertEqual(self.ask("POST", "/kits/mend", {"id": "colour"}), (200, {"deleted": 1, "bytes": len(LARGE)}))
+        self.assertEqual([job["file"] for job in self.ask("POST", "/kits/install", {"id": "colour"})[1]["jobs"]], ["colours.pth"])
+        self.ended()
+        self.assertEqual(self.checked("colour"), {"colours.pth": "whole", "config.json": "whole"})
+
+    def test_a_model_of_the_persons_own_is_never_deleted(self):
+        self.script()
+        os.makedirs(self.colours)
+        mine = os.path.join(self.colours, "mine.pth")
+        with open(mine, "wb") as handle:
+            handle.write(LARGE[::-1])  # another model of the very same size
+        kit = self.kit("colour")
+        self.assertEqual((kit["files"][0]["here"], kit["files"][0]["own"]), (True, True))
+        self.assertEqual(self.checked("colour"), {"colours.pth": "own"})
+        self.assertEqual(self.ask("POST", "/kits/mend", {"id": "colour"}), (200, {"deleted": 0, "bytes": 0}))
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [mine]})[0], 409)
+        self.assertTrue(os.path.isfile(mine))
+
+    def test_a_set_is_deleted_but_not_what_another_one_uses(self):
+        self.script()
+        for kit in ("colour", "face"):
+            self.ask("POST", "/kits/install", {"id": kit})
+            self.ended()
+        big, shared = self.kit("colour")["files"]
+        self.assertEqual((big["users"], shared["users"]), ([], ["face"]))
+        for paths in ([], [big["path"], shared["path"]], [shared["path"]], [os.environ["NYXD_KITS"]], "x", None):
+            self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": paths})[0], 409, paths)
+        self.assertTrue(os.path.isfile(big["path"]) and os.path.isfile(shared["path"]))
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [big["path"]]}), (200, {"deleted": 1, "bytes": len(LARGE)}))
+        self.assertFalse(os.path.exists(big["path"]))
+        self.assertTrue(self.kit("face")["ready"])
+        # The first set is not whole any more: the file is the second one's alone, and goes with it.
+        face = self.kit("face")
+        self.assertEqual([file["users"] for file in face["files"]], [[], []])
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "face", "paths": [file["path"] for file in face["files"]]})[0], 200)
 
     def test_its_folder_is_made_and_opened(self):
         self.assertFalse(os.path.isdir(self.colours))

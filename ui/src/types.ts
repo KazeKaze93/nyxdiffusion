@@ -1294,6 +1294,18 @@ export interface CivitaiDownload {
 export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
+export interface KitFile {
+  name: string
+  size: number
+  here: boolean
+  folder: string
+  path: string
+  page: string
+  /** Under a name of the person's own; the other whole sets that use it. Neither is deleted with the set. */
+  own?: boolean
+  users?: KitId[]
+}
+
 export interface Kit {
   id: KitId
   name: string
@@ -1302,7 +1314,9 @@ export interface Kit {
   missing: number
   ready: boolean
   /** `folder` is where a download goes, `path` where the file is; `page` its page on Hugging Face. */
-  files: { name: string; size: number; here: boolean; folder: string; path: string; page: string }[]
+  files: KitFile[]
+  /** Gigabytes of video memory it asks for; 0: not known. */
+  memory?: number
 }
 
 /** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */

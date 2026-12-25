@@ -215,7 +215,7 @@ fn start_over(file: &mut std::fs::File) -> std::io::Result<()> {
 }
 
 /// The sha256 of what a file holds so far, and its length.
-fn hashed(path: &Path) -> std::io::Result<(Sha256, u64)> {
+pub(crate) fn hashed(path: &Path) -> std::io::Result<(Sha256, u64)> {
     use std::io::Read;
     let mut digest = Sha256::new();
     let mut file = std::fs::File::open(path)?;

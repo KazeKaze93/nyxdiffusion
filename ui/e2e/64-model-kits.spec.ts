@@ -319,3 +319,81 @@ test('[UI-009] the list of sets is one of short rows: none has the main button, 
   await expect(colour).toContainText('Installed')
   await expect(colour.getByRole('button', { name: /^Download/ })).toHaveCount(0)
 })
+
+test('[KITS-001] a set that is here: checked, a broken file fetched anew, deleted without what is shared or your own', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  kits.sets = [kitOf('face', 'LivePortrait', [file('one.safetensors', 60 * MB, 'D:\\models\\liveportrait'), file('face.pt', 40 * MB, 'D:\\models\\bbox'), file('own.pt', 10 * MB, 'D:\\models\\bbox')]), ...kits.sets.filter((kit) => kit.id !== 'face')]
+  const [one, shared, own] = kits.set('face').files
+  for (const each of [one, shared, own]) Object.assign(each, { here: true, path: `${each.folder}\\${each.name}` })
+  Object.assign(shared, { users: ['masks'] })
+  Object.assign(own, { own: true })
+  let state = 'broken'
+  await page.route('**/nyxdiffusion/kits/check', (route) => route.fulfill({ json: { files: [{ name: one.name, state }, { name: shared.name, state: 'whole' }] } }))
+  await page.route('**/nyxdiffusion/kits/mend', (route) => {
+    one.here = false
+    return route.fulfill({ json: { deleted: 1, bytes: one.size } })
+  })
+  let sent: unknown = null
+  let refuse = true
+  await page.route('**/nyxdiffusion/kits/remove', (route) => {
+    sent = route.request().postDataJSON()
+    if (refuse) return route.fulfill({ status: 409, json: { error: 'A program may be using it.' } })
+    one.here = false
+    return route.fulfill({ json: { deleted: 1, bytes: one.size } })
+  })
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const row = page.locator('main [data-kit="face"]')
+  await row.getByRole('button', { name: 'Files and folder' }).click()
+  await row.getByRole('button', { name: 'Check the files' }).click()
+  await expect(row.getByRole('alert')).toContainText('Broken: one.safetensors')
+  await row.getByRole('button', { name: 'Download again' }).click()
+  await expect.poll(() => kits.asked).toContain('install face')
+  one.here = true
+  state = 'whole'
+  kits.jobs = []
+  await page.reload()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  await row.getByRole('button', { name: 'Files and folder' }).click()
+  await row.getByRole('button', { name: 'Check the files' }).click()
+  await expect(row.getByRole('status')).toHaveText('All files are whole.')
+
+  await row.getByRole('button', { name: 'Delete…' }).click()
+  const ask = row.getByRole('group', { name: 'Delete the files of LivePortrait?' })
+  await expect(ask).toContainText(one.path)
+  await expect(ask).toContainText('also used by: Masks by a click')
+  await expect(ask).toContainText('a file of your own')
+  expect(sent).toBeNull()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  expect(sent).toBeNull()
+  await row.getByRole('button', { name: 'Delete…' }).click()
+  await ask.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(row.getByRole('alert')).toHaveText('A program may be using it.')
+  expect(sent).toEqual({ id: 'face', paths: [one.path] })
+  refuse = false
+  await row.getByRole('button', { name: 'Delete…' }).click()
+  await ask.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(row.getByRole('button', { name: /^Download/ })).toBeVisible()
+})
+
+test('[KITS-002] what a set asks of the video card, beside what the card has', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  let memory = 8 * 1024 ** 3
+  await page.route('**/nyxdiffusion/kits', (route) => route.fulfill({ json: { kits: kits.shown().map((kit) => ({ ...kit, memory: kit.id === 'edit' ? 12 : 0 })), free: null, memory } }))
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const row = page.locator('main [data-kit="edit"]')
+  await expect(row).toContainText('Needs about 12 GB of video memory, this card has 8: it may be slow or fail.')
+  await expect(page.locator('main [data-kit="colour"]')).not.toContainText('video memory')
+  // A card of 12 GB says a little less; one nobody knows is not blamed.
+  for (const other of [11.9 * 1024 ** 3, 0]) {
+    memory = Math.round(other)
+    await page.reload()
+    await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+    await expect(row).toContainText('Needs about 12 GB of video memory.')
+  }
+})

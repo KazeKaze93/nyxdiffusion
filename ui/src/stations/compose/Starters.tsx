@@ -36,6 +36,20 @@ export function useStarting(): boolean {
   return models.every((name) => parts.includes(baseName(name)))
 }
 
+/** The models to start with, each with a picture made by it and its installer. */
+export function StarterCards() {
+  return (
+    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+      {STARTERS.map((id) => (
+        <article key={id} data-starter={id} className="flex flex-col overflow-hidden rounded-lg border bg-card">
+          <img src={PICTURES[id]} alt="" className="aspect-[2/1] w-full object-cover object-[50%_20%]" />
+          <KitInstall id={id} starter className="flex-1 p-3.5" />
+        </article>
+      ))}
+    </div>
+  )
+}
+
 /** In place of the styles while there is no model: a few that work at once, each by one button. */
 export function Starters() {
   return (
@@ -47,14 +61,7 @@ export function Starters() {
             {t('Pictures are made by a model, and there is none here yet. Download one of these: its settings are filled in by themselves.')}
           </p>
         </div>
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-          {STARTERS.map((id) => (
-            <article key={id} data-starter={id} className="flex flex-col overflow-hidden rounded-lg border bg-card">
-              <img src={PICTURES[id]} alt="" className="aspect-[2/1] w-full object-cover object-[50%_20%]" />
-              <KitInstall id={id} starter className="flex-1 p-3.5" />
-            </article>
-          ))}
-        </div>
+        <StarterCards />
         <div className="flex flex-col gap-1 text-sm text-muted-foreground">
           <p>
             {t('Want another one?')}{' '}

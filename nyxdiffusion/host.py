@@ -104,6 +104,16 @@ class Host(object):
         need not be there yet."""
         return {}
 
+    def card_memory(self):
+        # type: () -> int
+        """The bytes of the graphics card's memory, for what a model asks of it; 0: not known."""
+        try:
+            import comfy.model_management as memory
+            device = memory.get_torch_device()
+            return 0 if getattr(device, "type", "") == "cpu" else int(memory.get_total_memory(device))
+        except Exception:
+            return 0
+
     def make_room(self, size):
         # type: (int) -> None
         """Free this many bytes on the graphics card for a model of NyxDiffusion's own (the

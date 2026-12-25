@@ -3,7 +3,7 @@ import { Check, ChevronDown, X } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
-import { firstWeight, otherBase, madeFor, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
+import { FIT_WORDS, firstWeight, fitOf, madeFor, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { GOING_ON, modelOf, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
@@ -81,7 +81,7 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
     options!.loras.some((one) => one.toLowerCase() === name) || Object.keys(options!.loraAliases ?? {}).some((alias) => alias.toLowerCase() === name)
   if (options && !known(chip.name.toLowerCase())) return t('Not in the engine\'s LoRA folders.')
   const other = entry ? otherBase(entry, madeFor(options, model, checkpoints ?? [])) : ''
-  return other ? t('It is {0}, not for the checkpoint in use.', other) : ''
+  return other && entry ? `${t('It is {0}, not for the checkpoint in use.', other)} ${FIT_WORDS[fitOf(entry, madeFor(options, model, checkpoints ?? [])) || 'no']}` : ''
 }
 
 function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {

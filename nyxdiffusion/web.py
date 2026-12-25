@@ -1293,7 +1293,7 @@ class Works(object):
                  "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
                  "modelFolders": model_folders_of(self.host), "partFolders": part_folders_of(self.host),
-                 "kitFolders": kit_folders_of(self.host, self.folder),
+                 "kitFolders": kit_folders_of(self.host, self.folder), "cardMemory": int(self.host.card_memory()),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
