@@ -3,6 +3,8 @@ import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   EngineAbout,
+  TransferLook,
+  TransferPart,
   StoragePart,
   StorageState,
   Kit,
@@ -710,6 +712,10 @@ export const api = {
   keepBatches: (batches: number) => post<{ keep: number }>('/storage/keep', { batches }),
   clearCache: () => post<{ freed: number }>('/storage/clear', {}),
   openStorage: (id: StoragePart['id'] | 'diffusion_models') => post<Record<string, never>>('/storage/open', { id }),
+  transfer: () => get<{ found: string[]; connected: string[] }>('/transfer'),
+  transferLook: (folder: string) => post<TransferLook>('/transfer/look', { folder }),
+  transferTake: (folder: string, parts: TransferPart[]) => post<Partial<Record<TransferPart, number>> & { leftOut: number }>('/transfer/take', { folder, parts }),
+  transferDisconnect: (folder: string) => post<Record<string, never>>('/transfer/disconnect', { folder }),
   kits: () => get<{ kits: Kit[]; free: number | null; memory?: number }>('/kits'),
   installKit: (id: KitId) => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id }),
   checkKit: (id: KitId) => post<{ files: { name: string; state: 'whole' | 'broken' | 'own' }[] }>('/kits/check', { id }),

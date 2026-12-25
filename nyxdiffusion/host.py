@@ -104,6 +104,11 @@ class Host(object):
         need not be there yet."""
         return {}
 
+    def connect_folders(self, folders):
+        # type: (Dict[str, List[str]]) -> None
+        """Folders of models of another program, by kind, read beside the host's own from now on;
+        those connected before and not named any more are let go."""
+
     def card_memory(self):
         # type: () -> int
         """The bytes of the graphics card's memory, for what a model asks of it; 0: not known."""

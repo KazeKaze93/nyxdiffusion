@@ -1,0 +1,89 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { goTo, open } from './helpers'
+
+// What a WebUI has, brought over: the page's side. The files themselves: tests/test_transfer_rust.py.
+
+const WEBUI = 'D:\\webui\\forge'
+const look = (more: object = {}) => ({
+  folder: WEBUI,
+  packs: { all: 3, new: 2, other: ['styles_a.csv'] },
+  previews: { all: 40, new: 40 },
+  presets: { all: 0, new: 0 },
+  favourites: { all: 5, new: 0 },
+  models: { all: 7, new: 7, folders: [`${WEBUI}\\models\\Lora`] },
+  settings: { sampler: 'Euler', scheduler: 'A schedule nobody has', steps: 31, cfg: 5.5, width: 640, height: 960 },
+  ...more,
+})
+
+const section = async (page: Page) => {
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Transfer from WebUI' }).click()
+}
+const row = (page: Page, part: string) => page.locator(`main [data-transfer="${part}"]`)
+
+test('[MOVE-001] what is new is brought over, what is here is not offered, a second time finds nothing', async ({ page }) => {
+  let done = false
+  let connected: string[] = []
+  const asked: unknown[] = []
+  await page.route('**/nyxdiffusion/transfer', (route) => route.fulfill({ json: { found: [WEBUI], connected } }))
+  await page.route('**/nyxdiffusion/transfer/look', (route) => route.fulfill({ json: done ? look({ packs: { all: 3, new: 0, other: [] }, models: { all: 7, new: 0, folders: [] } }) : look() }))
+  await page.route('**/nyxdiffusion/transfer/take', (route) => {
+    asked.push(route.request().postDataJSON())
+    done = true
+    connected = [WEBUI]
+    return route.fulfill({ json: { packs: 2, models: 7, leftOut: 1 } })
+  })
+  await page.route('**/nyxdiffusion/transfer/disconnect', (route) => {
+    asked.push(route.request().postDataJSON())
+    connected = []
+    return route.fulfill({ json: {} })
+  })
+  await section(page)
+  // The only one found is looked into at once; nothing is brought over by that.
+  await expect(row(page, 'packs')).toContainText('2 new of 3')
+  await expect(row(page, 'packs')).toContainText('styles_a.csv')
+  await expect(row(page, 'presets')).toContainText('none there')
+  await expect(row(page, 'presets').getByRole('checkbox')).toBeDisabled()
+  await expect(row(page, 'favourites')).toContainText('all 5 are here')
+  expect(asked).toEqual([])
+  await row(page, 'previews').getByRole('checkbox').click()
+  await page.getByRole('button', { name: 'Bring over' }).click()
+  await expect(page.locator('main').getByRole('status')).toHaveText('Brought over: styles: 2, models: 7. Left out: 1 style that no pack here holds.')
+  expect(asked).toEqual([{ folder: WEBUI, parts: ['packs', 'models'] }])
+  await expect(row(page, 'packs')).toContainText('all 3 are here')
+  await expect(page.getByRole('button', { name: 'Bring over' })).toBeDisabled() // the previews are left unticked
+
+  await page.getByRole('region', { name: 'Connected model folders' }).getByRole('button', { name: 'Disconnect' }).click()
+  await expect(page.getByRole('region', { name: 'Connected model folders' })).toHaveCount(0)
+  expect(asked.at(-1)).toEqual({ folder: WEBUI })
+})
+
+test('[MOVE-002] the settings go into Generate only when asked, without what the engine does not know, and back', async ({ page }) => {
+  await page.route('**/nyxdiffusion/transfer', (route) => route.fulfill({ json: { found: [WEBUI, 'D:\\other'], connected: [] } }))
+  await page.route('**/nyxdiffusion/transfer/look', (route) => route.fulfill({ json: look() }))
+  await section(page)
+  // Of several one is chosen.
+  await expect(row(page, 'packs')).toHaveCount(0)
+  await page.getByRole('group', { name: 'Found on this computer' }).getByRole('button', { name: 'forge' }).click()
+  const theirs = page.getByRole('region', { name: 'Generation settings there' })
+  await expect(theirs).toContainText('640 × 960 · 31 steps · CFG 5.5 · Euler')
+  await expect(theirs).not.toContainText('nobody')
+  await theirs.getByRole('button', { name: 'Put into Generate' }).click()
+  await expect(theirs.getByRole('button', { name: 'Put into Generate' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(theirs.getByRole('button', { name: 'Put into Generate' })).toBeEnabled()
+  await theirs.getByRole('button', { name: 'Put into Generate' }).click()
+  await goTo(page, 'Generate')
+  await expect(page.getByText('640 × 960 · 31 steps · CFG 5.5 · Euler').first()).toBeVisible()
+})
+
+test('[MOVE-003] a folder that is no WebUI is said so by the server itself', async ({ page }) => {
+  await page.route('**/nyxdiffusion/transfer', (route) => route.fulfill({ json: { found: [], connected: [] } }))
+  await section(page)
+  await page.getByRole('textbox', { name: 'Folder of the WebUI' }).fill('D:\\nowhere at all')
+  await page.getByRole('button', { name: 'Look inside' }).click()
+  await expect(page.locator('main').getByRole('alert')).toContainText('This is not the folder of a WebUI')
+  await expect(page.getByRole('button', { name: 'Bring over' })).toHaveCount(0)
+})

@@ -88,6 +88,7 @@ pub mod sound_import;
 pub mod storage;
 pub mod strokes;
 pub mod tags;
+pub mod transfer;
 pub mod themes;
 
 use std::path::PathBuf;
@@ -218,6 +219,8 @@ struct Shared {
     card_pictures: Arc<card_pictures::CardPictures>,
     /// Held while card-favourites.json is read and written.
     favourites: Arc<std::sync::Mutex<()>>,
+    /// Held while model-folders.json is read and written (transfer.rs).
+    folders: Arc<std::sync::Mutex<()>>,
     /// Held while card-presets.json is read and written.
     presets: Arc<std::sync::Mutex<()>>,
     /// One writer of the own styles and the packs taken in at a time.
@@ -258,7 +261,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, host, settings, card_pictures,
-        favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
+        favourites: Arc::new(std::sync::Mutex::new(())), folders: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
@@ -422,6 +425,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/hf/model"), get(hf_model))
         .route(&format!("{PREFIX}/hf/download"), axum::routing::post(hf_download))
         .route(&format!("{PREFIX}/kits"), get(kits_list))
+        .route(&format!("{PREFIX}/transfer"), get(transfer_found))
+        .route(&format!("{PREFIX}/transfer/look"), axum::routing::post(|state, body| transfer_files(state, body, false)))
+        .route(&format!("{PREFIX}/transfer/take"), axum::routing::post(|state, body| transfer_files(state, body, true)))
+        .route(&format!("{PREFIX}/transfer/disconnect"), axum::routing::post(transfer_disconnect))
         .route(&format!("{PREFIX}/kits/install"), axum::routing::post(kits_install))
         .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
         .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
@@ -1666,6 +1673,42 @@ async fn storage_open(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         return answered(404, json!({"error": "No such folder."}));
     };
     opened(on_files(move || std::fs::create_dir_all(&folder).and_then(|()| open_folder(&folder))).await)
+}
+
+/// The WebUIs on this machine, to bring styles and models over from (transfer.rs).
+async fn transfer_found(State(shared): State<Shared>) -> Response {
+    answered(200, on_files(move || transfer::answer_found(&shared.config.data)).await)
+}
+
+async fn transfer_files(State(shared): State<Shared>, body: axum::body::Bytes, take: bool) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    let host = shared.host.clone();
+    let (status, answer) = on_files(move || {
+        let (cards, places) = (&shared.library.cards, shared.packs());
+        if take {
+            let locks = transfer::Locks { presets: &shared.presets, favourites: &shared.favourites, folders: &shared.folders };
+            transfer::answer_take(cards, &places, &locks, &facts, &given)
+        } else {
+            transfer::answer_look(cards, &places, &facts, &given)
+        }
+    })
+    .await;
+    if take {
+        host.forget().await; // the folders of models connected now
+    }
+    answered(status, answer)
+}
+
+async fn transfer_disconnect(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let host = shared.host.clone();
+    let (status, answer) = on_files(move || transfer::answer_disconnect(&shared.config.data, &shared.folders, &given)).await;
+    host.forget().await;
+    answered(status, answer)
 }
 
 /// The optional tools' models: what is here, one set fetched, its folder opened (kits.rs).

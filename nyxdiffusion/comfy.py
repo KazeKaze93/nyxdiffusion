@@ -1474,6 +1474,26 @@ class ComfyHost(Host):
     def loras(self):
         return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)
 
+    def connect_folders(self, folders):
+        try:
+            import folder_paths
+        except ImportError:
+            return
+        wanted = set((kind, folder) for kind, listed in folders.items() for folder in listed if os.path.isdir(folder))
+        before = getattr(self, "_connected", set())
+        for kind, folder in before - wanted:
+            listed = folder_paths.folder_names_and_paths.get(kind, ([],))[0]
+            if folder in listed:
+                listed.remove(folder)
+            # The core's kept list does not notice a folder that is gone.
+            getattr(folder_paths, "filename_list_cache", {}).pop(kind, None)
+        self._connected = before & wanted
+        for kind, folder in sorted(wanted - before):
+            # One the core reads anyway is not taken for a connected one: it is never let go.
+            if folder not in folder_paths.folder_names_and_paths.get(kind, ([],))[0]:
+                folder_paths.add_model_folder_path(kind, folder)
+                self._connected.add((kind, folder))
+
     def model_folders(self):
         """ComfyUI's own folders for each kind, extra_model_paths.yaml's included."""
         try:
