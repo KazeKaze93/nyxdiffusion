@@ -177,6 +177,31 @@ class ApartTest(unittest.TestCase):
             os.remove(os.path.join(packages, "two.zip.part"))
             self.assertEqual(audio.folder_of(family, ["nowhere", folder]), folder)
 
+    def test_a_kit_brings_what_each_engine_of_audio_cpp_looks_for(self):
+        """[AUDIO-016] Its weights in the folder it looks into, and the library for each system; the languages
+        and the voices of each agree."""
+        import json
+
+        from nyxdiffusion import speech_cpp
+
+        with io.open(os.path.join(ROOT, "app", "server", "src", "kits.json"), encoding="utf-8") as handle:
+            kits = [kit for kit in json.load(handle) if any(one["folder"].startswith("speech") for one in kit["files"])]
+        brought = {}
+        for kit in kits:
+            for one in kit["files"]:
+                brought.setdefault("%s/%s" % (one["folder"], one["path"].split("/")[-1]), set()).add(kit["id"])
+        with_library = {kit["id"] for kit in kits
+                        if {one.get("os") for one in kit["files"] if one["folder"] == "speech/audiocpp"} >= {"windows", "linux", "macos"}}
+        for family, parts in list(speech_cpp.FAMILIES.items()) + [("hearing", speech_cpp.HEARING)]:
+            for name in parts["apart"]:
+                kit = brought.get("speech/%s/%s" % (parts["within"], name))
+                self.assertTrue(kit, "%s: no kit brings %s" % (family, name))
+                self.assertTrue(kit & with_library, family)
+            self.assertLessEqual(set(parts["tongues"].values()), set(parts["languages"]), family)
+            self.assertEqual(len(parts["voices"]), len(set(parts["voices"])), family)
+            if parts.get("words"):
+                self.assertTrue(parts["hears"], family)
+
 
 OWN = ("librosa", "torchaudio", "num2words", "numbers_ru", "sound", "engine_audiocpp")
 

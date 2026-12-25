@@ -31,6 +31,12 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-vibevoice': { title: t('Say a text aloud: English and Chinese'), about: t('The voice of a recording in English and Chinese.') },
   'speech-dots': { title: t('Say a text aloud: 48 kHz'), about: t('Sound at 48 kHz, in the voice of a recording or one the model picks. For cards with 12 GB and more.') },
   'speech-indextts': { title: t('Say a text aloud: 5 languages, one voice'), about: t('The voice of a recording in English, Chinese, Japanese, Spanish and Arabic. Large companies need a licence of their own from bilibili.') },
+  'speech-higgs': { title: t('Say a text aloud: 17 languages, one voice'), about: t('The voice of a recording speaks 17 languages, Russian among them, cleanly and with the right stress. Not for commercial use.') },
+  'speech-fish': { title: t('Say a text aloud: 44.1 kHz, 13 languages'), about: t('The voice of a recording at 44.1 kHz. For cards with 12 GB and more. Not for commercial use.') },
+  'speech-kitten-full': { title: t('Say a text aloud: 92 characters or your voice'), about: t('Announcers, storytellers, children, grandmothers in 8 languages, 7 of them Russian, or the voice of a recording. Companies earning over a million dollars a year need a licence of their own.') },
+  'speech-voxtral': { title: t('Say a text aloud: 20 ready voices'), about: t('English, German, Spanish, French, Italian, Portuguese, Dutch, Hindi and Arabic. Reads numbers and dates well. Not for commercial use.') },
+  'speech-moss': { title: t('Say a text aloud: 17 languages, a free licence'), about: t('The voice of a recording speaks 17 languages at 48 kHz, Russian among them; without a recording the model picks a voice. For cards with 16 GB and more.') },
+  'speech-breeze': { title: t('Say a text aloud: a described or recorded voice'), about: t('English and Chinese, in a voice described in words or that of a recording. Not for commercial use.') },
   'speech-words': { title: t('Subtitles from speech'), about: t('Writes down what is said in a video or a sound, with the time of each word. 30 languages. For Video › Edit video and for voice samples.') },
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
@@ -41,7 +47,8 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
 /** The speech engines, in the order they are offered. */
 export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', 'speech-qwen', 'speech-qwen-sample',
   'speech-kitten', 'speech-gigaedge', 'speech-kokoro', 'speech-pocket', 'speech-ming', 'speech-zonos',
-  'speech-cosyvoice', 'speech-chatterbox', 'speech-vibevoice', 'speech-dots', 'speech-indextts'] as const satisfies readonly KitId[]
+  'speech-cosyvoice', 'speech-chatterbox', 'speech-vibevoice', 'speech-dots', 'speech-indextts',
+  'speech-moss', 'speech-higgs', 'speech-kitten-full', 'speech-voxtral', 'speech-fish', 'speech-breeze'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'edit', 'light'] as const satisfies readonly KitId[]

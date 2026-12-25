@@ -314,6 +314,18 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(self.said(works, model="PocketTTS", speaker="paul")["params"]["speaker"], "paul")
         self.assertNotIn("speaker", self.said(works, model="PocketTTS", speaker="paul", sample=first["id"])["params"])
 
+    def test_a_voice_in_use_is_not_thrown_away_with_the_old_drafts(self):
+        """[AUDIO-017] Twelve sheets later the sample was gone and the next text was refused."""
+        from nyxdiffusion.library import KEEP_SHEETS
+
+        works = self.works(FakeHost())
+        first, other = self.said(works), self.said(works)
+        for _ in range(KEEP_SHEETS + 1):
+            self.said(works, sample=first["id"])
+        self.assertIsNotNone(works.library.sound_path(first["id"]))
+        self.assertIsNone(works.library.sound_path(other["id"]))
+        self.assertNotIn(first["id"], [one for sheet in works.answer_sounds()[1]["sheets"] for one in sheet["deletes"]])
+
     def test_a_language_is_guessed_by_the_text(self):
         """[AUDIO-009] By letters, short words and the letters only some languages have; else the usual one."""
         from nyxdiffusion.speech_language import language_of, written

@@ -1,7 +1,8 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 
+import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { useStore as useWorks } from '@/store'
 
@@ -14,8 +15,6 @@ import { SlicesDialog } from './SlicesDialog'
 /* The pages of the open comic in a row under the page: what a comic is made of, in its order.
  * Going to another page saves the open one first (store.ts), so nothing asks before a click. */
 
-/** What a page dragged along the strip carries: its number. */
-const PAGE_DRAG = 'application/x-nyxdiffusion-comic-page'
 const MENU = 'z-50 flex min-w-44 flex-col rounded-panel border bg-popover p-1 text-foreground shadow-elevation-3 outline-none'
 const TILE = 'h-[72px] shrink-0 overflow-hidden rounded border outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
@@ -36,51 +35,26 @@ export function MenuItem({ icon, children, onClick, disabled, danger, title }: {
 }
 
 /** A saved page: a click opens it, a drag moves it, its menu does the rest. */
-function PageTile({ entry, index, count, open, changed }: { entry: ComicPageEntry; index: number; count: number; open: boolean; changed: boolean }) {
+function PageTile({ entry, index, count, open, changed, ordering }: { entry: ComicPageEntry; index: number; count: number; open: boolean; changed: boolean; ordering: Ordering }) {
   const [menu, setMenu] = useState(false)
-  // On which side of this page a dragged one would go.
-  const [side, setSide] = useState<'before' | 'after' | null>(null)
   const size = useStore((state) => state.page.size)
   const { openComicPage, duplicatePage, movePage, deletePage } = useStore.getState()
-  const place = (event: DragEvent) => {
-    const box = event.currentTarget.getBoundingClientRect()
-    return event.clientX < box.left + box.width / 2 ? 'before' : 'after'
-  }
   const act = (work: () => void) => () => {
     setMenu(false)
     work()
   }
   return (
     <div
-      className="group relative shrink-0"
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes(PAGE_DRAG)) return
-        event.preventDefault()
-        setSide(place(event))
-      }}
-      onDragLeave={() => setSide(null)}
-      onDrop={(event) => {
-        const number = Number(event.dataTransfer.getData(PAGE_DRAG))
-        if (!number) return
-        event.preventDefault()
-        event.stopPropagation()
-        const after = place(event) === 'after'
-        setSide(null)
-        const from = comicPages(useStore.getState()).findIndex((page) => page.number === number)
-        const to = index + (after ? 1 : 0)
-        void movePage(number, from < to ? to - 1 : to)
-      }}
+      {...ordering.item(index)}
+      className={`group relative shrink-0 ${ordering.dragged === index ? 'opacity-40' : ''}`}
     >
-      {side && <span className={`pointer-events-none absolute inset-y-0 w-0.5 bg-cl-accent ${side === 'before' ? '-left-[5px]' : '-right-[5px]'}`} />}
+      <InsertLine side={ordering.side(index)} axis="x" gap={6} />
       <button
         type="button"
-        draggable
+        {...ordering.handle(index, t('Page {0}', index + 1))}
+        onKeyDown={ordering.keys(index, count)}
         aria-current={open ? 'page' : undefined}
         aria-label={open && changed ? t('Page {0}, changed since it was saved', index + 1) : t('Page {0}', index + 1)}
-        onDragStart={(event) => {
-          event.dataTransfer.setData(PAGE_DRAG, String(entry.number))
-          event.dataTransfer.effectAllowed = 'move'
-        }}
         onClick={() => !open && void openComicPage(entry.number)}
         onContextMenu={(event) => {
           event.preventDefault()
@@ -191,7 +165,14 @@ export function ComicStrip() {
   const changed = useStore(pageChanged)
   const deletedFrom = useStore((state) => state.deletedFrom)
   const built = useStore((state) => state.slots.page !== null)
-  const { loadComics, newPage, savePage, restorePage } = useStore.getState()
+  const { loadComics, newPage, savePage, restorePage, movePage } = useStore.getState()
+  const ordering = useOrdering({
+    axis: 'x',
+    onMove: (from, to) => {
+      const page = comicPages(useStore.getState())[from]
+      if (page) void movePage(page.number, to)
+    },
+  })
   useEffect(() => {
     void useStore.getState().loadComics()
     // A page moved or deleted: the pictures of pages in the tray name them by number.
@@ -215,9 +196,9 @@ export function ComicStrip() {
           )}
         </span>
       </div>
-      <div className="scroll-thin flex min-w-0 flex-1 items-start gap-2 overflow-x-auto p-1">
+      <div {...ordering.list} className="scroll-thin flex min-w-0 flex-1 items-start gap-2 overflow-x-auto p-1">
         {pages.map((entry, index) => (
-          <PageTile key={entry.number} entry={entry} index={index} count={pages.length} open={saved && savedAs?.number === entry.number} changed={changed} />
+          <PageTile key={entry.number} entry={entry} index={index} count={pages.length} open={saved && savedAs?.number === entry.number} changed={changed} ordering={ordering} />
         ))}
         {/* The open page while it is not in the comic: here it would go. */}
         {!saved && built && (

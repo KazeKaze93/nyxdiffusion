@@ -64,6 +64,11 @@ function guideOfKind(guide: Guide, type: string, controls: NonNullable<Options['
   }
 }
 
+/** The guide turned to what a ready pose was taken as: the picture is what the model sees already. */
+export function guideOfPose(guide: Guide, as: 'pose' | 'depth', controls: NonNullable<Options['controls']>, base: string): Guide {
+  return controls.types[as] ? { ...(guide.type === as ? guide : guideOfKind(guide, as, controls, base)), preprocessor: NONE } : guide
+}
+
 /** The names of the model families that take no guides, as the page says them. */
 const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein') }
 

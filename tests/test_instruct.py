@@ -166,6 +166,51 @@ class InstructRouteTest(unittest.TestCase):
                          (400, {"error": "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}))
         self.assertEqual(bare.answer_jobs()[1]["jobs"][-1]["kind"], "sheet")  # nothing was asked for
 
+    def test_the_person_in_the_clothes_of_one_picture_and_the_pose_of_another(self):
+        # [CHANGE-003] A pass for each, the pose first; the picture of the pose itself is never shown to the model.
+        host = Asked(relights=["iclight_sd15_fc.safetensors"])
+        host.poses = [{"people": [{"pose_keypoints_2d": [value for number in range(18) for value in
+                                                     (0.3 + 0.02 * number, 0.12 if number in (0, 14, 15, 16, 17) else 0.2 + 0.03 * number, 1.0)]}],
+                       "canvas_width": 256, "canvas_height": 320}]
+        works, picture = self.works(host)
+        record = works.library.get(picture["id"])
+        coat = works.library.add(Image.new("RGB", (256, 320), (10, 10, 200)), {"prompt": "a coat"}, record["sheet"], "")["id"]
+        runner = works.library.add(Image.new("RGB", (300, 200), (10, 200, 10)), {"prompt": "a runner"}, record["sheet"], "")["id"]
+        shown = []
+        edit = host.edit
+
+        def seen(image, words, how, references=None):
+            shown.append((words, [(one.size, len(one.getcolors(1 << 20)), one.getpixel((0, 0))) for one in references or []]))
+            return edit(image, words, how, references)
+
+        host.edit = seen
+        asked = {"id": picture["id"], "words": "without the hat", "count": 1, "seed": 9}
+        job = self.done(works, works.answer_instruct(dict(asked, outfit={"clothes": coat, "pose": runner})))
+        self.assertEqual([words.split(":")[0] for words, _ in shown],
+                         ["Change the pose of the person in image 1 to match the pose in image 2. Keep the character, clothes, art style and background.",
+                          "Change only the clothes of the person in image 1"])
+        self.assertTrue(shown[1][0].endswith(" without the hat") and "hat" not in shown[0][0])
+        size, colours, corner = shown[0][1][0]
+        self.assertEqual((size, corner), ((256, 320), (0, 0, 0)))
+        self.assertGreater(colours, 10)
+        # The clothes from the chin of their wearer down, not with the head: the hair and the face came along with it.
+        self.assertEqual([(size[0], size[1], corner) for size, _, corner in shown[1][1]], [(256, 264, (10, 10, 200))])
+        self.assertEqual(works.library.get(job["pictures"][0])["params"]["instruct"]["outfit"], {"clothes": coat, "pose": runner})
+        # A ready pose, with no words; the pose alone is one pass.
+        del shown[:]
+        card = works.answer_pose_save({"figures": [{"body": [[0.3 + 0.02 * n, 0.1 + 0.04 * n] for n in range(18)]}], "width": 256, "height": 320})[1]["card"]["id"]
+        self.done(works, works.answer_instruct({"id": picture["id"], "count": 1, "outfit": {"pose_ref": card}}))
+        self.assertEqual(len(shown), 1)
+        # Nobody in the picture: said, not drawn as it comes.
+        host.poses = [{"people": [], "canvas_width": 256, "canvas_height": 320}]
+        works.answer_instruct(dict(asked, outfit={"pose": runner}))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["state"], "No person was found" in job["error"]), ("failed", True))
+        for given, status in (({}, 400), ({"clothes": "gone"}, 404), ({"pose_ref": "gone"}, 404), ({"clothes": picture["id"]}, 400)):
+            self.assertEqual(works.answer_instruct(dict(asked, outfit=given))[0], status, given)
+        self.assertEqual(works.answer_instruct(dict(asked, outfit={"clothes": coat}, model="iclight_sd15_fc.safetensors"))[0], 400)
+
     def test_other_pictures_are_read_beside_the_picture(self):
         host = Asked(relights=["iclight_sd15_fc.safetensors"])
         works, picture = self.works(host)

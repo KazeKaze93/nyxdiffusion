@@ -32,6 +32,8 @@
     document.documentElement.lang = answer.code || 'en'
     Object.keys(words).forEach(function (english) {
       if (!/\{\d+\}/.test(english)) return
+      // "{0} of {1}" is a count drawn here, not a sentence somebody sends: it would fit any error with an "of" in it.
+      if (english.replace(/\{\d+\}/g, '').replace(/[^A-Za-z]/g, '').length < 10) return
       var order = []
       english.replace(/\{(\d+)\}/g, function (all, number) {
         order.push(Number(number))

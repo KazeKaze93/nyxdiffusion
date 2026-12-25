@@ -51,7 +51,7 @@ test('a part is dragged to its place inside its group only; the preview follows'
   const preview = page.getByRole('complementary', { name: 'Preview' })
   const order = () => preview.locator('[data-preview]').evaluateAll((all) => all.map((one) => one.getAttribute('data-preview')))
   const handle = (id: string) => row(page, id).locator('[draggable]')
-  await handle('video').dragTo(row(page, 'compare'))
+  await handle('video').dragTo(row(page, 'compare'), { targetPosition: { x: 60, y: 4 } })
   await expect.poll(async () => (await order()).slice(2, 5)).toEqual(['video', 'compare', 'letter'])
   await expect(rail(page).locator('[data-group="beside"] button').first()).toHaveText('Video')
   // Not into another group, and the path has no handle.

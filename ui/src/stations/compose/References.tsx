@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ImagePlus, Images, QrCode, Search, X } from 'lucide-react'
+import { ArrowLeft, ImagePlus, Images, PersonStanding, QrCode, Search, X } from 'lucide-react'
 
 import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
@@ -12,6 +12,7 @@ import type { RefKind } from '@/types'
 
 import { OpenverseDialog, Attribution } from './OpenverseDialog'
 import { PoseEditor } from './PoseEditor'
+import { PoseShelf, type PoseAs } from './PoseShelf'
 import { t } from '@/lib/i18n'
 import { BlockHead } from './PanelBlock'
 
@@ -82,9 +83,18 @@ function QrButton({ open, onClick, className }: { open: boolean; onClick: () => 
   )
 }
 
+function PosesButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title={t('Standing, walking, sitting and more, seen from any side, as a skeleton or a map of depth')} className={cn(SMALL_OUTLINE, 'h-8')}>
+      <PersonStanding className="size-3.5" aria-hidden />
+      {t('Ready poses')}</button>
+  )
+}
+
 /** The picture of a ControlNet, or its mask, chosen over the middle of Generate. */
-export function PickForGuide({ title, about, onPick, onBack }: { title: string; about: string; onPick: (id: string) => void; onBack: () => void }) {
+export function PickForGuide({ title, about, poses, onPick, onBack }: { title: string; about: string; /** Whether a ready pose may be it. */ poses: boolean; /** `as`: what a ready pose was taken as. */ onPick: (id: string, as?: PoseAs) => void; onBack: () => void }) {
   const [qr, setQr] = useState(false)
+  const [posing, setPosing] = useState(false)
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
       <div className="flex shrink-0 items-center gap-3">
@@ -95,7 +105,8 @@ export function PickForGuide({ title, about, onPick, onBack }: { title: string; 
       </div>
       <p className="shrink-0 text-xs leading-snug text-muted-foreground">{about}</p>
       {qr && <QrForm onMade={onPick} onClose={() => setQr(false)} />}
-      <PictureSources wide takes="card" onPick={onPick} beside={<QrButton open={qr} onClick={() => setQr(!qr)} />} />
+      <PictureSources wide takes="card" onPick={onPick} beside={<>{poses && <PosesButton onClick={() => setPosing(true)} />}<QrButton open={qr} onClick={() => setQr(!qr)} /></>} />
+      {posing && <PoseShelf onClose={() => setPosing(false)} onMade={onPick} />}
     </div>
   )
 }
@@ -113,6 +124,7 @@ export function ReferenceGrid() {
   const file = useRef<HTMLInputElement>(null)
   const [finding, setFinding] = useState(false)
   const [qr, setQr] = useState(false)
+  const [posing, setPosing] = useState(false)
   // What is brought here is kept as a card; it goes into the request by a click, as any other.
   const { takeFiles, takePicture } = usePictureIntake('card', () => undefined)
   usePastedPictures((files) => void takeFiles(files))
@@ -169,6 +181,7 @@ export function ReferenceGrid() {
           <button type="button" onClick={() => setFinding(true)} className={cn(SMALL_OUTLINE, 'h-8')}>
             <Search className="size-3.5" aria-hidden />
             {t('Find on Openverse')}</button>
+          <PosesButton onClick={() => setPosing(true)} />
           <QrButton open={qr} onClick={() => setQr(!qr)} />
         </div>
       </div>
@@ -203,6 +216,7 @@ export function ReferenceGrid() {
           )
         })}
       </div>
+      {posing && <PoseShelf onClose={() => setPosing(false)} onMade={() => undefined} />}
       <OpenverseDialog open={finding} onClose={() => setFinding(false)} />
       <p className="mt-4 max-w-xl text-2xs leading-snug text-muted-foreground">
         {t('A reference image is a picture the model follows: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any result large and press “Use as a reference”. Three at most are used at a time.')}</p>

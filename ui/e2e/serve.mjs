@@ -18,7 +18,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..', '..')
 const port = process.env.NYXD_E2E_PORT ?? '7871'
 // Another port, another folder: parts of the tests can run side by side.
-const run = join(here, port === '7871' ? '.run' : `.run-${port}`)
+// NYXD_E2E_RUN: a folder of one's own, to try a long path or one with other letters.
+const run = process.env.NYXD_E2E_RUN ?? join(here, port === '7871' ? '.run' : `.run-${port}`)
 const enginePort = String(Number(port) + 1)
 
 // The app's server, built (a moment when it is built already).

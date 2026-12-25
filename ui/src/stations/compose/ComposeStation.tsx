@@ -30,7 +30,7 @@ import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } fr
 import { addPacks, deleteOwn, OWN_PACK, StyleDialog, type StyleAsk } from './OwnStyle'
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
 import { FinalPrompt } from './FinalPrompt'
-import { GuideEditor, GuidesBlock, newGuide } from './Guides'
+import { GuideEditor, GuidesBlock, newGuide, guideOfPose } from './Guides'
 import { BlockOpen } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, PickForGuide, ReferenceGrid } from './References'
@@ -38,6 +38,8 @@ import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
 import { Starters, useStarting } from './Starters'
+import { reordered } from '@/lib/order'
+import { InsertLine, useOrdering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { arranged } from '@/lib/layout'
 
@@ -894,18 +896,20 @@ export function ComposeStation() {
   }, [guideView, guideCount])
 
   /** A card chosen in the picker: a new guide on it, or the card or mask of the open one. */
-  const picked = (id: string) => {
+  const picked = (id: string, as?: 'pose' | 'depth') => {
     if (guideView.mode !== 'pick') return
     const { addGuide, setGuide, options } = useStore.getState()
     // The picture of a ControlNet deleted in the picker takes the ControlNet with it: the one
     // chosen next is a new one, and its settings open, as they would have.
     if (guideView.what === 'new' || !useStore.getState().request?.controls?.[guideView.index]) {
       const made = options?.controls ? newGuide(id, options.controls, baseOfState(useStore.getState())) : null
-      const index = made ? addGuide(made) : -1
+      const index = made ? addGuide(as ? guideOfPose(made, as, options!.controls!, baseOfState(useStore.getState())) : made) : -1
       setGuideView(index >= 0 ? { mode: 'edit', index } : { mode: 'none' })
       return
     }
-    setGuide(guideView.index, guideView.what === 'card' ? { ref: id } : { mask: id })
+    const guide = useStore.getState().request!.controls![guideView.index]
+    setGuide(guideView.index, guideView.what === 'mask' ? { mask: id }
+      : as && options?.controls ? { ...guideOfPose(guide, as, options.controls, baseOfState(useStore.getState())), ref: id } : { ref: id })
     setGuideView({ mode: 'edit', index: guideView.index })
   }
 
@@ -1145,9 +1149,8 @@ export function ComposeStation() {
   // The chips' marks: the pictures of the chosen cards and of the cards in parts.
   const markOf = useCardMarks([...cards, ...(request?.regions?.cards?.flat() ?? [])])
 
-  // The chip of a chosen style being dragged, and the one it is over.
-  const [dragged, setDragged] = useState<number | null>(null)
-  const [over, setOver] = useState<number | null>(null)
+  // A chosen style put in the place of another: the order is that of the prompt.
+  const ordering = useOrdering({ axis: 'x', ready: cards.length > 1, onMove: (from, to) => setRequest({ cards: [...reordered(cards, from, to)] }) })
   const noModel = useStore((state) => !!state.options && !state.options.models.length)
   const tipo = useStore((state) => !!state.options?.tipo?.length)
   if (!request) return null
@@ -1156,13 +1159,6 @@ export function ComposeStation() {
   const ready = !!prompt.trim() || cards.length > 0 || !!composed?.prompt.trim()
   /** Why Generate cannot be pressed, '' when it can. */
   const why = blocked || (noModel ? t('No model is installed to make pictures with.') : ready ? '' : t('Write a prompt or choose a style to generate.'))
-  /** A chosen style put in the place of another: the order is that of the prompt. */
-  const moveCard = (from: number, to: number) => {
-    if (from === to || to < 0 || to >= cards.length) return
-    const next = [...cards]
-    next.splice(to, 0, ...next.splice(from, 1))
-    setRequest({ cards: next })
-  }
   /** The place of each chosen card in the prompt, by pack and name. */
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
   // The parts each card is in, by pack and name: its badges on the tile.
@@ -1424,6 +1420,7 @@ export function ComposeStation() {
                 ? t('ControlNet acts only where this picture is white.')
                 : t('The new picture repeats the pose, lines or depth of this one. Add a file or click a picture below: it is connected at once.')
             }
+            poses={guideView.what !== 'mask'}
             onPick={picked}
             onBack={() => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index })}
           />
@@ -1624,7 +1621,7 @@ export function ComposeStation() {
                     )}
                   </BlockOpen>
                   {(cards.length > 0 || tokens.length > 0) && (
-                    <ul className="flex flex-wrap gap-1">
+                    <ul {...ordering.list} className="flex flex-wrap gap-1">
                       {tokens.map((token) => (
                         <li key={token.text} className="max-w-full">
                           <button
@@ -1647,36 +1644,15 @@ export function ComposeStation() {
                         return (
                           <li
                             key={keyOf(card)}
-                            className={cn('max-w-full rounded-[13px]', dragged === index && 'opacity-40', dragged !== null && dragged !== index && over === index && 'ring-2 ring-chosen')}
-                            onDragOver={(event) => {
-                              if (dragged === null) return
-                              event.preventDefault()
-                              event.dataTransfer.dropEffect = 'move'
-                              setOver(index)
-                            }}
-                            onDrop={(event) => {
-                              if (dragged === null) return
-                              event.preventDefault()
-                              moveCard(dragged, index)
-                              setDragged(null)
-                            }}
+                            className={cn('relative max-w-full rounded-[13px]', ordering.dragged === index && 'opacity-40')}
+                            {...ordering.item(index)}
                           >
+                            <InsertLine side={ordering.side(index)} axis="x" gap={4} />
                             <button
                               type="button"
                               data-style-chip
-                              draggable={cards.length > 1}
-                              onDragStart={(event) => {
-                                event.dataTransfer.effectAllowed = 'move'
-                                event.dataTransfer.setData('text/plain', known?.title ?? card.name)
-                                setDragged(index)
-                                setOver(null)
-                              }}
-                              onDragEnd={() => setDragged(null)}
-                              onKeyDown={(event) => {
-                                if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
-                                event.preventDefault()
-                                moveCard(index, index + (event.key === 'ArrowLeft' ? -1 : 1))
-                              }}
+                              {...ordering.handle(index, known?.title ?? card.name)}
+                              onKeyDown={ordering.keys(index, cards.length)}
                               aria-label={t('Remove {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
                               title={
                                 t('{0} · {1}. Click to remove.', categoryName(known?.category ?? ''), packName(card.source)) +

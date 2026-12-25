@@ -242,6 +242,8 @@ The preprocessors are NyxDiffusion's copies of those of `comfyui_controlnet_aux`
 
 `Region prompt strength` and `Region isolation` keep the regions apart. `Styles go to` above the styles says which region a clicked style goes into. A `<lora:…>` in a region's prompt works in that region only, on SDXL. Regions go with a Pose reference, not with a Character or Style one. With a tagger on disk each picture is checked, and says when one region took another's look.
 
+**Ready poses.** `Ready poses`, beside the pictures for a reference or a ControlNet, has two dozen figures: standing, walking, running, sitting, kneeling, lying and more. Turn one to any side, look at it from above or below, mirror it, and take it as a skeleton or as a map of depth, in the shape of your frame. They are reckoned on the spot, no pictures are downloaded.
+
 **A pose set by hand.** `Set the pose by hand` on a Pose reference lays its skeleton over the picture: drag joints and bones, mirror a figure, add up to four, and `Keep this pose`. It needs only the `openpose` ControlNet and is not offered with Anima, which follows outlines.
 
 ## The tray and the large view
@@ -301,7 +303,7 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Retouch** | Spots, blotches and rough skin mended by brush with no model: tones and texture are treated apart. |
 | **Outpaint** | New margins on any side, up to 1024 px each and 4096 px in all. |
 | **img2img** | The whole picture redrawn by a prompt. About 0.4 keeps it with new light and colours, about 0.75 draws the scene anew. |
-| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, and a character sheet drawn from four sides. |
+| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, the person can be put into the clothes of one picture and the pose of another, and a character sheet is drawn: four sides, the clothes laid out, the main colours. |
 | **Relight** | Up to three lights set on a sphere, or light painted by hand, shown at once; an edit model or IC-Light then makes it believable. |
 | **Colorize** | Colour for a black and white photo by DDColor. Line art coloured by a few strokes, with no model, or after another picture by an edit model. |
 | **Adjust** | Colour, tone and sharpness with no model, see [below](#adjust). |
@@ -406,9 +408,11 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 | MOSS-SoundEffect v2 | one file in `speech`, 4 GB; downloaded the same way | nothing | sounds from words in English or Chinese, 1 to 30 seconds, 48 kHz; 50 steps |
 | KittenTTS 2 Mini, GigaEdge, Kokoro 82M, PocketTTS | one file in `speech`, 0.3 to 1 GB; downloaded the same way | nothing | speech, 24 kHz, in ready voices: 16 languages, Russian, 7 languages, English |
 | Ming 3.0 TTS, Zonos 3 Mini, CosyVoice 3, Chatterbox, VibeVoice 1.5B, dots.tts, IndexTTS 2.5 | one to three files in `speech`, 1.2 to 3.5 GB; downloaded the same way | nothing | speech in the voice of a sample; Ming also in a voice told in words, dots.tts also in one it picks; IndexTTS under a licence of bilibili's own |
+| MOSS-TTS-Local v1.5 | one file in `speech`, 7.5 GB; downloaded the same way | nothing | speech in 17 languages, Russian among them, 48 kHz, in the voice of a sample or one it picks itself |
+| Higgs Audio v3, Fish Audio S2 Pro, Kitten TTS 2, Voxtral TTS, Breeze TTS 2 | one file in `speech`, 3.3 to 6.3 GB; downloaded the same way | nothing | speech in the voice of a sample, Russian among the languages of the first three; Kitten also in 92 ready voices, Voxtral only in its 20, Breeze also in a voice told in words. The weights are not for commercial use, but for Kitten's, free below a million dollars a year |
 
 - `Speech` says a text aloud. VoxCPM2 speaks 30 languages: in a voice you describe (`an old man, warm and slow`), in the voice of a recording (`Voice sample`, its first 30 seconds), or in one the model picks for the seed. A long text is said in pieces in one voice. A phrase the model cannot finish is said again by itself, and named if it still did not end. Supertonic 3 speaks 31 languages, without Chinese, in ready voices, and leaves the graphics card alone. OmniVoice takes a voice picked by sex, age, pitch and accent, or that of a sample of 30 seconds at most, whose words it must be told (`Write down what is said` does it, with the same download as the subtitles); Qwen3-TTS copies a sample closer with its words. The words of a sample said here are known already.
-- OmniVoice, Qwen3-TTS and the engines of the last two rows run in a process of their own, with their packages from their own folder; it ends when the card is needed for something else. The last two rows run on [audio.cpp](https://github.com/0xShug0/audio.cpp), 40 MB, downloaded with the first of them: on any card with Vulkan, on Apple's with Metal.
+- OmniVoice, Qwen3-TTS and the engines of the last three rows run in a process of their own, with their packages from their own folder; it ends when the card is needed for something else. The last three rows run on [audio.cpp](https://github.com/0xShug0/audio.cpp), 40 MB, downloaded with the first of them: on any card with Vulkan, on Apple's with Metal.
 - `Speaks` under the text names the languages an engine is offered for: those that were heard to come out well. A text in letters it does not read is refused with a word about it. `Language` is there for the engines that want it named; `By the text` guesses it.
 - Say what it should sound like and, for a song, its words; then the duration and the seed, and for ACE-Step the tempo, the beats per bar, the key and the language.
 - Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most.

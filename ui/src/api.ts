@@ -2,6 +2,7 @@ import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
+import type { Outfit } from '@/types'
 import type {
   EngineAbout,
   TransferLook,
@@ -247,12 +248,12 @@ export const api = {
   fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: number }) =>
     post<{ job: Job }>('/fix/addon', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[]; each?: string[] }) =>
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[]; each?: string[]; outfit?: Outfit }) =>
     post<{ job: Job }>('/fix/instruct', body),
   /** The views of a character sheet, each with the words Change tells an edit model for it. */
   characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),
-  /** These views (Change's variants) laid side by side as a character sheet, a picture of its own, picked; the tray as it is then. */
-  characterSheet: (ids: string[]) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids }),
+  /** These views (Change's variants) laid side by side as a character sheet (with `palette` its colours under them), a picture of its own, picked; the tray as it is then. */
+  characterSheet: (ids: string[], palette: boolean) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids, palette }),
   /** Mark a card a favourite, or take the mark off. */
   presets: () => get<{ presets: CardPreset[] }>('/cards/presets'),
   savePreset: (body: { name: string; note: string; cards: CardRef[]; replace: boolean }) => post<{ name: string; count: number }>('/cards/presets/save', body),

@@ -115,9 +115,9 @@ test('references: one place to drop a picture, which is kept and not read for it
   // Kept at once: the page's own reading of a dropped picture does not open, its cover is not left on.
   await expect(page.getByText('Drop here to add it to the results')).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  // With pictures the zone is a line over them.
+  // With pictures the zone is low over them: its words and a line of buttons.
   await expect(page.getByRole('button', { name: /^dropped.*: press to use it$/ }).first()).toBeVisible()
-  expect((await zone.locator('xpath=..').boundingBox())!.height).toBeLessThan(80)
+  expect((await zone.locator('xpath=..').boundingBox())!.height).toBeLessThan(100)
   // Not a picture: not a reference.
   await drop('notes.txt', 'text/plain')
   await page.waitForTimeout(300)

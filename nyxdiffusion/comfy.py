@@ -1069,6 +1069,7 @@ class ComfyHost(Host):
         self._gguf = None           # type: Any  # nyxdiffusion.gguf_models.Gguf (gguf())
         self._turbo_wanted = False  # the switch as the last request sent it (want_turbo)  # nyxdiffusion.turbo.Turbo, set by the engine (use_turbo)
         self._turn = threading.RLock()  # what keeps passes one at a time (_here)
+        self._background_lock = threading.Lock()  # figure_mask's, called beside the queue
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
@@ -1237,6 +1238,11 @@ class ComfyHost(Host):
             with self._lock:
                 self._loaded = loaded
         return loaded[1:]
+
+    def plain_pose(self, model):
+        # FLUX.2 Klein copies thin lines onto the person. Qwen-Image-Edit was taught on them, and
+        # takes the colours of thick ones into the whole picture.
+        return self.family(model) == "flux2klein"
 
     def edit(self, image, words, how, references=None):
         """The picture changed as the words say: the edit model reads it as its reference
@@ -1655,12 +1661,17 @@ class ComfyHost(Host):
         return sorted(_files("background_removal"), key=str.lower)
 
     def figure_mask(self, image, model):
+        """BiRefNet, moved to the graphics card and back by hand as DDColor is, not by ComfyUI's model
+        management (BackgroundRemovalModel.encode_image): this is answered beside the queue, and with
+        a generation at work the management of both at once broke its reading of the weights."""
         if model not in self.background_models():
             return None
         import folder_paths
         import numpy as np
         import torch
         import comfy.bg_removal_model
+        import comfy.clip_model
+        import comfy.model_management as mm
         from PIL import Image
 
         path = folder_paths.get_full_path("background_removal", model)
@@ -1669,12 +1680,26 @@ class ComfyHost(Host):
             loaded = comfy.bg_removal_model.load(path)
             if loaded is None:
                 raise RuntimeError("%s is not a background removal model ComfyUI can read." % model)
-            self._background = kept = (path, loaded)
+            net = loaded.model
+            for name, weight in list(net.named_parameters()) + list(net.named_buffers()):
+                weight.data = weight.data.clone()    # not a window into the file
+            self._background = kept = (path, net, loaded.dtype)
         pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
         # The models are trained at 1024 square, the HR ones at 2048; their names say which.
         side = 2048 if "_hr" in model.lower() else 1024
-        with torch.no_grad():
-            mask = kept[1].encode_image(pixels, image_size=side)[0]
+        device = mm.get_torch_device()
+        with self._background_lock:
+            mm.free_memory(3 << 30, device)
+            net = kept[1].to(device)
+            try:
+                with torch.no_grad():
+                    seen = comfy.clip_model.clip_preprocess(pixels.to(device), size=side, mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225],
+                                                            crop=False).to(kept[2])
+                    mask = torch.nn.functional.interpolate(net(pixel_values=seen).float(), size=pixels.shape[1:3], mode="bicubic",
+                                                           antialias=False).sigmoid()[0, 0]
+            finally:
+                kept[1].to("cpu")
+                mm.soft_empty_cache()
         plane = (mask.clamp(0, 1).float().cpu().numpy() * 255.0).round().astype(np.uint8)
         return Image.fromarray(plane, "L")
 
@@ -4617,6 +4642,9 @@ class ComfyHost(Host):
                     given[key] = tensor
                 elif key == "resolution":
                     given[key] = int(resolution or min(picture.size))
+                elif key == "scale_stick_for_xinsr_cn":
+                    # Bones as wide as the ControlNets of SDXL learnt from (pose_edit.stick).
+                    given[key] = "enable" if (resolution or min(picture.size)) > 768 else "disable"
                 elif isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
                     given[key] = spec[1]["default"]
                 elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
