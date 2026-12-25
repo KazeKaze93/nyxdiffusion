@@ -25,7 +25,7 @@ test('a film enlarged three times, beside the film on its sheet', async ({ page,
   await open(page)
   await goTo(page, 'Video')
   await page.locator(`[data-film="${film.id}"]`).click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   const scale = player.getByRole('combobox', { name: 'How many times larger' })
   await expect(scale).toHaveText('×2')
   await scale.click()
@@ -37,7 +37,7 @@ test('a film enlarged three times, beside the film on its sheet', async ({ page,
   await player.getByRole('button', { name: 'Enlarge video' }).click()
   expect((await asking).postDataJSON()).toEqual({ id: film.id, scale: 3 })
   expect((await answered).ok()).toBe(true)
-  await expect(player).toHaveCount(0)
+  await expect(player).toBeVisible() // the panel stays
   await settled(request)
 
   const after = await films()
@@ -59,7 +59,7 @@ test('no upscaler, no enlarging', async ({ page }) => {
   await open(page)
   await goTo(page, 'Video')
   await page.locator('[data-film]').first().click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('button', { name: 'Send this frame to Fix' })).toBeVisible()
   await expect(player.getByRole('button', { name: 'Enlarge video' })).toHaveCount(0)
   await expect(player.getByRole('combobox', { name: 'How many times larger' })).toHaveCount(0)
@@ -82,7 +82,7 @@ test('a film made smoother, then slowed, each beside the film on its sheet', asy
   await open(page)
   await goTo(page, 'Video')
   await page.locator(`[data-film="${film.id}"]`).click()
-  let player = page.getByRole('dialog')
+  let player = page.getByRole('complementary', { name: 'Chosen video' })
   const times = player.getByRole('combobox', { name: 'How many times as many frames' })
   await expect(times).toHaveText('×2')
   await times.click()
@@ -93,7 +93,7 @@ test('a film made smoother, then slowed, each beside the film on its sheet', asy
   await player.getByRole('button', { name: 'Make it smoother' }).click()
   expect((await asking).postDataJSON()).toEqual({ id: film.id, times: 3, slow: false })
   expect((await answered).ok()).toBe(true)
-  await expect(player).toHaveCount(0)
+  await expect(player).toBeVisible() // the panel stays
   await settled(request)
   let after = await films()
   expect(after).toHaveLength(2)
@@ -103,11 +103,11 @@ test('a film made smoother, then slowed, each beside the film on its sheet', asy
   await expect(page.locator(`[data-film="${smooth.id}"]`)).toContainText('smoother ×3')
 
   await page.locator(`[data-film="${film.id}"]`).click()
-  player = page.getByRole('dialog')
+  player = page.getByRole('complementary', { name: 'Chosen video' })
   asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video/smooth'))
   answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video/smooth'))
   await player.getByRole('button', { name: 'Slow motion' }).click()
-  expect((await asking).postDataJSON()).toEqual({ id: film.id, times: 2, slow: true })
+  expect((await asking).postDataJSON()).toEqual({ id: film.id, times: 3, slow: true }) // as it was left
   expect((await answered).ok()).toBe(true)
   await settled(request)
   after = await films()
@@ -115,7 +115,7 @@ test('a film made smoother, then slowed, each beside the film on its sheet', asy
   expect(slow.video.fps).toBe(film.video.fps)
   // The fake film says 39 frames but has 6: slowed, it plays longer than made smoother.
   expect(slow.video.seconds).toBeGreaterThan(smooth.video.seconds * 1.5)
-  await expect(page.locator(`[data-film="${slow.id}"]`)).toContainText('slowed ×2')
+  await expect(page.locator(`[data-film="${slow.id}"]`)).toContainText('slowed ×3')
 })
 
 test('no model to put frames between frames, no such buttons', async ({ page }) => {
@@ -127,7 +127,7 @@ test('no model to put frames between frames, no such buttons', async ({ page }) 
   await open(page)
   await goTo(page, 'Video')
   await page.locator('[data-film]').first().click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('button', { name: 'Send this frame to Fix' })).toBeVisible()
   await expect(player.getByRole('button', { name: 'Make it smoother' })).toHaveCount(0)
   await expect(player.getByRole('button', { name: 'Slow motion' })).toHaveCount(0)

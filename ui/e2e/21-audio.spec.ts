@@ -25,7 +25,16 @@ test('a sheet of songs is made with their words and kept apart from pictures', a
   await make.click()
   await settled(request)
   await expect(sounds(page)).toHaveCount(2)
-  await expect(sounds(page).first().locator('audio')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/sound$/)
+  // One player for all: starting the second stops the first.
+  const audio = page.locator('main audio')
+  await sounds(page).first().getByRole('button', { name: 'Play' }).click()
+  await expect(audio).toHaveAttribute('src', new RegExp(`/library/${await sounds(page).first().getAttribute('data-sound')}/sound$`))
+  await sounds(page).nth(1).getByRole('button', { name: 'Play' }).click()
+  await expect(audio).toHaveAttribute('src', new RegExp(`/library/${await sounds(page).nth(1).getAttribute('data-sound')}/sound$`))
+  await expect(sounds(page).nth(1)).toHaveAttribute('aria-current', 'true')
+  await expect(sounds(page).first()).not.toHaveAttribute('aria-current', 'true')
+  // Over: it can be played again.
+  await expect(sounds(page).nth(1).getByRole('button', { name: 'Play' })).toBeVisible()
   const { sheets } = await (await request.get('/nyxdiffusion/sounds')).json()
   const asked = sheets[0].pictures[0].params
   expect([asked.lyrics, asked.key, asked.family]).toEqual(['[verse]\nla la', 'E minor', 'ace_step15'])
@@ -77,7 +86,7 @@ test('a sound is put on a film', async ({ page, request }) => {
   await form.getByRole('button', { name: /^Generate \d+ videos?$/ }).click()
   await settled(request)
   await page.locator('[data-film]').first().click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('combobox', { name: 'Video sound' })).toBeVisible()
   const was = await player.locator('video').getAttribute('src')
   await player.getByRole('button', { name: 'Use this sound' }).click()
@@ -87,4 +96,49 @@ test('a sound is put on a film', async ({ page, request }) => {
   type Film = { params: { sound_of?: string }; video: { sound: boolean } }
   const made = (sheets as { pictures: Film[] }[]).flatMap((sheet) => sheet.pictures).find((film) => film.params.sound_of)!
   expect(made.video.sound).toBe(true)
+})
+
+/** A second of nothing, then a tone for as long: what the wave has to show. */
+function wav(seconds: number) {
+  const rate = 8000
+  const data = Buffer.alloc(rate * seconds * 2)
+  for (let at = 0; at < rate * seconds; at += 1) data.writeInt16LE(at < (rate * seconds) / 2 ? 0 : Math.round(20000 * Math.sin(at / 3)), at * 2)
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16)
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28)
+  head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40)
+  return Buffer.concat([head, data])
+}
+
+test('[AUDIO-001] the wave is the sound, a click on it goes there, the keys move it, the volume is kept', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Audio')
+  await page.getByLabel('A sound file').setInputFiles({ name: 'half a tone.wav', mimeType: 'audio/wav', buffer: wav(12) })
+  const row = page.getByRole('listitem', { name: 'Sound half a tone.wav' })
+  await expect(row).toContainText('0:12')
+  // Silent in its first half, loud in its second.
+  const path = await row.getByRole('slider').locator('svg path').first().getAttribute('d')
+  const half = path!.split('M').slice(1).map((bar) => Number(bar.match(/v([\d.]+)/)![1]))
+  expect(Math.max(...half.slice(0, 100))).toBeLessThan(5)
+  expect(Math.min(...half.slice(120, 215))).toBeGreaterThan(50)
+
+  const place = row.getByRole('slider', { name: 'Place in the sound' })
+  const box = (await place.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(row.getByRole('button', { name: 'Pause' })).toBeVisible()
+  await row.getByRole('button', { name: 'Pause' }).click()
+  const at = Number(await place.getAttribute('aria-valuenow'))
+  expect(at).toBeGreaterThanOrEqual(6)
+  expect(at).toBeLessThan(9)
+  await place.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(async () => Number(await place.getAttribute('aria-valuenow'))).toBeLessThan(at)
+
+  await page.getByRole('slider', { name: 'Volume' }).focus()
+  await page.keyboard.press('Home')
+  expect(await page.locator('main audio').evaluate((one: HTMLAudioElement) => one.volume)).toBe(0)
+  await page.reload()
+  await goTo(page, 'Audio')
+  await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-valuenow', '0')
+  expect(await page.locator('main audio').evaluate((one: HTMLAudioElement) => one.volume)).toBe(0)
 })

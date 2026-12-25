@@ -11,7 +11,8 @@ import { Field, Select, SliderField, Textarea } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
-import type { AudioOptions, Picture, Sheet } from '@/types'
+import type { AudioOptions, Sheet } from '@/types'
+import { SoundBatch, useSoundPlayer, Volume } from './SoundTable'
 
 const FORM_KEY = 'nyxdiffusion.audio.form'
 
@@ -48,37 +49,6 @@ function startForm(sound: AudioOptions): Form {
 /** The file types a sound is taken from: any sound, and films for their sound. */
 export const SOUND_FILES = 'audio/*,video/*,.flac,.ogg,.opus,.m4a,.wav,.mp3,.mkv,.webm'
 
-/** The name a sound goes by: the file it came from, or its seed. */
-export function soundName(sound: Picture) {
-  const imported = sound.params.imported
-  return imported ? String(imported) : `${t('seed')} ${sound.params.seed ?? ''}`
-}
-
-/** One sound of a sheet: its waveform, the browser's own player, and the file. */
-function SoundRow({ sound }: { sound: Picture }) {
-  const about = sound.audio
-  const imported = sound.params.imported ? String(sound.params.imported) : ''
-  return (
-    <div data-sound={sound.id} className="flex flex-col gap-1.5 rounded-md border bg-card p-2">
-      <img src={api.imageUrl(sound.id, 'thumb')} alt="" className="h-16 w-full rounded-[4px] object-fill" />
-      <div className="flex items-center gap-2">
-        <audio controls preload="none" src={api.soundUrl(sound.id)} aria-label={imported ? t('Sound {0}', imported) : t('Sound of seed {0}', String(sound.params.seed ?? ''))}
-          className="h-8 min-w-0 flex-1" />
-        <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-          <span className="inline-block max-w-40 truncate align-bottom">{soundName(sound)}</span> · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
-        </span>
-        <a
-          href={api.soundUrl(sound.id)}
-          download={imported ? `${imported.replace(/\.[^.]*$/, '')}.flac` : `sound-${sound.params.seed ?? ''}.flac`}
-          className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-        >
-          {t('Save the file')}
-        </a>
-      </div>
-    </div>
-  )
-}
-
 export function AudioStation() {
   const sound = useStore((state) => state.options?.audio)
   const jobs = useStore((state) => state.jobs)
@@ -90,6 +60,7 @@ export function AudioStation() {
   const [error, setError] = useState('')
   const [taking, setTaking] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const player = useSoundPlayer()
   const modelName = form?.model ?? ''
   useEffect(() => {
     if (modelName) setStationModel('audio', modelName)
@@ -162,9 +133,6 @@ export function AudioStation() {
   return (
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t('The sound to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
-        <Field label={t('Model')}>
-          <Select label={t('Model')} value={model.name} options={sound.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
-        </Field>
         <Field
           label={family.lyrics ? t('Style') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
@@ -196,7 +164,7 @@ export function AudioStation() {
           <>
             <SliderField label={t('Beats per minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
               onChange={(bpm) => setForm({ bpm })} />
-            <div className="grid grid-cols-[1.5fr_1fr_1fr] gap-2">
+            <div className="grid grid-cols-[1.5fr_1fr_1fr] items-end gap-2">
               <Field label={t('Key')}>
                 <Select label={t('Key')} value={form.key} options={sound.keys} onValueChange={(key) => setForm({ key })} />
               </Field>
@@ -209,6 +177,9 @@ export function AudioStation() {
             </div>
           </>
         )}
+        <Field label={t('Model')}>
+          <Select label={t('Model')} value={model.name} options={sound.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+        </Field>
         <Field label={t('Seed')} hint={t('Empty: a new one each time. Each sound of a batch takes the next one.')}>
           <SeedField value={form.seed} last={lastSeedOf(sheets)} onChange={(seed) => setForm({ seed })} />
         </Field>
@@ -220,36 +191,27 @@ export function AudioStation() {
         </Button>
         </div>
       </aside>
-      <main aria-label={t('Sounds')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
-        <div className="mb-3 flex justify-end">
+      <main aria-label={t('Sounds')} className="scroll-thin min-w-0 flex-1 overflow-y-auto pb-4">
+        <div className="sticky top-0 z-10 flex min-h-11 items-center gap-3 border-b bg-background px-4 py-1">
+          {now ? (
+            <div role="status" className="flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums">
+              <span className="min-w-0 truncate">{jobLine(now, jobs)}</span>
+              <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
+            </div>
+          ) : <span className="flex-1" />}
+          {sheets.length > 0 && <Volume player={player} />}
           <input ref={file} type="file" accept={SOUND_FILES} hidden aria-label={t('A sound file')} onChange={(event) => void takeIn(event.target.files?.[0])} />
-          <Button variant="outline" size="sm" disabled={taking} onClick={() => file.current?.click()}>
+          <Button variant="ghost" size="sm" disabled={taking} onClick={() => file.current?.click()}>
             <FileAudio aria-hidden />
             {taking ? t('Adding the sound…') : t('Add a sound file')}
           </Button>
         </div>
-        {now && (
-          <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
-            <span className="flex-1">{jobLine(now, jobs)}</span>
-            <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
-          </div>
-        )}
         {sheets.length === 0 ? (
           <EmptyState icon={AudioLines} title={t('No sounds yet')}>{t('The sounds you make come here, newest first.')}</EmptyState>
         ) : (
-          <div className="flex flex-col gap-6">
-            {sheets.map((sheet) => (
-              <section key={sheet.id} aria-label={t('Batch of sounds')} className="flex flex-col gap-2">
-                <p className="line-clamp-1 text-xs text-muted-foreground">{sheet.pictures[0]?.params.prompt}</p>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-3">
-                  {sheet.pictures.map((one) => (
-                    <SoundRow key={one.id} sound={one} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
+          sheets.map((sheet, index) => <SoundBatch key={sheet.id} sheet={sheet} newest={index === 0} player={player} />)
         )}
+        <audio ref={player.element} hidden />
       </main>
     </div>
   )

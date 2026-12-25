@@ -134,6 +134,6 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   // In the Video station: said to be made by Warp, with no Finish and no loop to make.
   await goTo(page, 'Video')
   await expect(page.getByText('Made from a still by Puppet warp, a tool of Fix')).toBeVisible()
-  await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
+  await page.locator('[data-film]').first().click()
+  await expect(page.getByRole('complementary', { name: 'Chosen video' }).getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
 })

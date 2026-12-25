@@ -92,8 +92,8 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   // In the Video station: said to be made from a still, played, and with nothing to finish.
   await goTo(page, 'Video')
   await expect(page.getByText('Made from a still by Motion, a tool of Fix')).toBeVisible()
-  await page.getByRole('main', { name: 'Videos' }).getByRole('button').first().click()
-  const player = page.getByRole('dialog')
+  await page.locator('[data-film]').first().click()
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.locator('video')).toHaveAttribute('src', new RegExp(`/library/${film.id}/video$`))
   await expect(player.getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
 

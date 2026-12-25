@@ -29,16 +29,18 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
 
   // Shown with its sound and finished: the same seed again, with all the steps.
   await films(page).first().click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.locator('video')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/video$/)
+  const askedMake = page.waitForResponse((answer) => /\/nyxdiffusion\/video/.test(answer.url()) && answer.request().method() === 'POST')
   await player.getByRole('button', { name: 'Make in full', exact: true }).click()
-  await expect(player).toHaveCount(0)
+  await askedMake
+  await expect(player).toBeVisible() // the panel stays
   await settled(request)
   await expect(films(page).first()).toContainText('finished')
   await films(page).first().click()
-  await expect(player.getByRole('button', { name: 'Full steps', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await player.getByRole('button', { name: 'Draft', exact: true }).click()
-  await expect(player.getByRole('button', { name: 'Draft', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(player.getByRole('radio', { name: 'Full steps', exact: true })).toBeChecked()
+  await player.getByRole('radio', { name: 'Draft', exact: true }).click()
+  await expect(player.getByRole('radio', { name: 'Draft', exact: true })).toBeChecked()
 
   // A frame taken out: a picture of its own, in work, open in Fix.
   const before = (await (await request.get('/nyxdiffusion/library')).json()).tray.length
@@ -64,7 +66,7 @@ test('a film made into a seamless loop, and saved as a GIF', async ({ page, requ
   await goTo(page, 'Video')
   const before = await films(page).count()
   await films(page).last().click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   const maker = player.getByRole('region', { name: 'Make a loop' })
   await expect(maker.getByRole('radio', { name: 'Blend' })).toHaveAttribute('aria-checked', 'true')
   await expect(maker.getByRole('switch', { name: 'Find the best end' })).toBeChecked()
@@ -99,11 +101,10 @@ test('a film made into a seamless loop, and saved as a GIF', async ({ page, requ
   expect(gif.subarray(0, 6).toString('latin1')).toBe('GIF89a')
 
   // The choice is kept for next time.
-  await player.getByRole('button', { name: 'Close' }).click()
   await page.reload()
   await goTo(page, 'Video')
   await films(page).first().click()
-  await expect(page.getByRole('dialog').getByRole('region', { name: 'Make a loop' }).getByRole('radio', { name: 'Back and forth' }))
+  await expect(page.getByRole('complementary', { name: 'Chosen video' }).getByRole('region', { name: 'Make a loop' }).getByRole('radio', { name: 'Back and forth' }))
     .toHaveAttribute('aria-checked', 'true')
 })
 

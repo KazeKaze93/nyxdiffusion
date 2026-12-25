@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
-import { Film, Scissors, Volume2, X } from 'lucide-react'
+import { ArrowRight, Download, Expand, Film, Gauge, Link2, Maximize2, Pencil, Scissors, Volume2, Waves, X } from 'lucide-react'
 import { api } from '@/api'
 import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
@@ -126,14 +126,17 @@ export function chainOf(id: string, film: Picture, films: Picture[]): { id: stri
 }
 
 /** One film on a sheet: its first frame, playing without sound while the pointer is on it. */
-function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
+function FilmTile({ film, chosen, onOpen, onLarge }: { film: Picture; chosen: boolean; onOpen: () => void; onLarge: () => void }) {
   const player = useRef<HTMLVideoElement>(null)
   const about = film.video
   return (
     <button
       type="button"
       data-film={film.id}
+      aria-pressed={chosen}
+      title={t('Double-click to see it large')}
       onClick={onOpen}
+      onDoubleClick={onLarge}
       onMouseEnter={() => void player.current?.play().catch(() => undefined)}
       onMouseLeave={() => {
         const element = player.current
@@ -143,7 +146,8 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
         }
       }}
       aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
-      className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      className={cn('group relative overflow-hidden rounded-md border bg-muted outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+        chosen ? 'border-chosen ring-2 ring-chosen' : 'hover:border-foreground/40')}
       style={{ aspectRatio: `${film.width} / ${film.height}`, maxWidth: Math.round((420 * (film.width || 1)) / (film.height || 1)) }}
     >
       <video
@@ -207,16 +211,16 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
     }
   }
   return (
-    <section aria-label={t('Make a loop')} className="flex flex-wrap items-end gap-4 border-t pt-3">
+    <section aria-label={t('Make a loop')} className="flex flex-col gap-2 border-t pt-3">
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">{t('Loop')}</span>
-        <ToggleGroup value={settings.how} onValueChange={(how) => setSettings({ how })}
+        <h3 className="text-xs font-semibold">{t('Loop')}</h3>
+        <ToggleGroup columns={2} value={settings.how} onValueChange={(how) => setSettings({ how })}
           items={[{ value: 'blend', label: t('Blend'), hint: t('The end blends into the start where the video loops best') },
             { value: 'bounce', label: t('Back and forth'), hint: t('Video played forward, then backward') }]} />
       </div>
       {settings.how === 'blend' && (
         <>
-          <div className="w-48">
+          <div>
             <SliderField label={t('Blend')} value={settings.blend} min={0.2} max={2} step={0.1} format={(value) => `${value.toFixed(1)} s`}
               onChange={(blend) => setSettings({ blend: Math.round(blend * 10) / 10 })} />
           </div>
@@ -233,8 +237,16 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
   )
 }
 
-function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain, onEnlarge, onSmooth }: {
+/** A row of the panel: what can be done with the film, or a file of it to save. */
+const ROW = 'flex min-h-8 w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
+
+/** The film chosen, at the right of the videos: played with its sound, and all that can be done with it. */
+function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain, onEnlarge, onSmooth }: {
   film: Picture
+  /** Chosen by a click: it plays at once, and in a small window the panel is there. The newest one only waits. */
+  asked: boolean
+  large: boolean
+  onLarge: (large: boolean) => void
   onClose: () => void
   /** Enlarge the film shown by a video upscaler, `scale` times. */
   onEnlarge: (id: string, scale: number) => void
@@ -283,145 +295,146 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
     element.pause()
     element.currentTime = Math.max(0, Math.min(element.duration || 0, element.currentTime + frames / fps))
   }
+  const title = film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))
+  const about = film.video
+  const saves: { label: string; href: string; name: string; hint?: string }[] = [
+    { label: t('Save the file'), href: api.videoUrl(showing), name: `film-${film.params.seed ?? ''}.mp4` },
+    { label: t('Save as GIF'), href: api.gifUrl(showing), name: `film-${film.params.seed ?? ''}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
+    { label: t('Save as WebM'), href: api.webmUrl(showing), name: `film-${film.params.seed ?? ''}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
+    { label: t('Save as a wallpaper'), href: api.wallpaperUrl(showing), name: `wallpaper-${film.params.seed ?? ''}.zip`, hint: t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.') },
+  ]
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
-        <Dialog.Content
-          aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-md font-bold">{film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
-            {film.finished && (
-              <div role="group" aria-label={t('Which version')} className="flex gap-1">
-                {[
-                  [film.id, t('Draft')],
-                  [film.finished, t('Full steps')],
-                ].map(([id, label]) => (
-                  <Button key={id} size="sm" variant={showing === id ? 'secondary' : 'ghost'} aria-pressed={showing === id} onClick={() => setShowing(id)}>
-                    {label}
-                  </Button>
-                ))}
-              </div>
-            )}
-            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-              <X className="size-4" aria-hidden />
-            </Dialog.Close>
+    <aside aria-label={t('Chosen video')}
+      className={cn('scroll-thin w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-20 max-xl:shadow-elevation-3 min-[1500px]:w-80',
+        asked ? 'flex' : 'hidden xl:flex')}>
+      <div className="flex items-center gap-1">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+        <button type="button" aria-label={t('Close')} title={t('Close')} onClick={onClose}
+          className="rounded p-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring xl:hidden">
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
+      <video
+        key={showing}
+        ref={player}
+        src={api.videoUrl(showing)}
+        poster={api.imageUrl(showing, 'full')}
+        controls
+        autoPlay={asked}
+        preload="metadata"
+        loop
+        playsInline
+        className="max-h-[42vh] w-full shrink-0 rounded-md bg-black object-contain"
+        style={{ aspectRatio: `${film.width || 16} / ${film.height || 9}` }}
+      />
+      <div className="flex gap-1.5">
+        <Button size="sm" variant="outline" className="flex-1" onClick={() => step(-1)} title={t('One frame back')}>
+          {t('◀ Frame')}
+        </Button>
+        <Button size="sm" variant="outline" className="flex-1" onClick={() => step(1)} title={t('One frame on')}>
+          {t('Frame ▶')}
+        </Button>
+        <Button size="sm" variant="outline" aria-label={t('See it large')} title={t('See it large')} onClick={() => { player.current?.pause(); onLarge(true) }}>
+          <Maximize2 />
+        </Button>
+      </div>
+      {film.finished && (
+        <ToggleGroup label={t('Which version')} columns={2} value={showing === film.finished ? film.finished : film.id} onValueChange={setShowing}
+          items={[{ value: film.id, label: t('Draft') }, { value: film.finished, label: t('Full steps') }]} />
+      )}
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs [&>dd]:text-right [&>dd]:tabular-nums [&>dt]:text-muted-foreground">
+        {about && <><dt>{t('Duration')}</dt><dd>{t('{0} s', about.seconds.toFixed(1))}</dd></>}
+        <dt>{t('Resolution')}</dt><dd>{film.width} × {film.height}</dd>
+        {about && <><dt>{t('Sound')}</dt><dd>{about.sound ? t('yes') : t('no')}</dd></>}
+      </dl>
+      {film.params.prompt && <p className="line-clamp-3 text-xs text-muted-foreground" title={film.params.prompt}>{film.params.prompt}</p>}
+      {!film.finished && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
+        <Button size="sm" variant="outline" className="w-full" onClick={() => onFinish(film.id)}
+          title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
+          {t('Make in full')}
+        </Button>
+      )}
+      <div className="flex flex-col border-t pt-2">
+        <button type="button" className={ROW} onClick={() => onFrame(showing, player.current?.currentTime ?? 0)}
+          title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
+          <Pencil aria-hidden />{t('Send this frame to Fix')}
+        </button>
+        {onCarry && (
+          <button type="button" className={ROW} onClick={() => onCarry(showing)}
+            title={t('A new video starting from this one\'s last frame, so the two play continuously')}>
+            <ArrowRight aria-hidden />{t('Carry on from its end')}
+          </button>
+        )}
+        {chain > 1 && (
+          <button type="button" className={ROW} onClick={() => onChain(showing)}
+            title={t('This video and the {0} it continues, joined into one video', chain - 1)}>
+            <Link2 aria-hidden />{t('Join with preceding videos')}
+          </button>
+        )}
+        {upscalers.length > 0 && steps.length > 0 && (
+          <div className="flex items-center gap-1">
+            <button type="button" className={ROW} onClick={() => onEnlarge(showing, scale)}
+              title={t('A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next', upscalers[0])}>
+              <Expand aria-hidden />{t('Enlarge video')}
+            </button>
+            <Select label={t('How many times larger')} value={String(scale)} options={steps.map(String)}
+              renderOption={(value) => `×${value}`} className="h-7 w-16 shrink-0 text-xs" onValueChange={(value) => setScale(Number(value))} />
           </div>
-          <video
-            key={showing}
-            ref={player}
-            src={api.videoUrl(showing)}
-            poster={api.imageUrl(showing, 'full')}
-            controls
-            autoPlay
-            loop
-            playsInline
-            className="max-h-[70vh] min-h-0 w-full rounded-md bg-black object-contain"
-          />
-          <p className="line-clamp-2 text-xs text-muted-foreground">{film.params.prompt}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="outline" onClick={() => step(-1)} title={t('One frame back')}>
-              {t('◀ Frame')}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => step(1)} title={t('One frame on')}>
-              {t('Frame ▶')}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => onFrame(showing, player.current?.currentTime ?? 0)}
-              title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
-              {t('Send this frame to Fix')}
-            </Button>
-            {onCarry && (
-              <Button size="sm" variant="outline" onClick={() => onCarry(showing)}
-                title={t('A new video starting from this one\'s last frame, so the two play continuously')}>
-                {t('Carry on from its end')}
-              </Button>
-            )}
-            {upscalers.length > 0 && steps.length > 0 && (
-              <>
-                <Select label={t('How many times larger')} value={String(scale)} options={steps.map(String)}
-                  renderOption={(value) => `×${value}`} className="h-7 w-20 text-xs" onValueChange={(value) => setScale(Number(value))} />
-                <Button size="sm" variant="outline" onClick={() => onEnlarge(showing, scale)}
-                  title={t('A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next', upscalers[0])}>
-                  {t('Enlarge video')}
-                </Button>
-              </>
-            )}
-            {smoothers.length > 0 && smoothSteps.length > 0 && (
-              <>
-                <Select label={t('How many times as many frames')} value={String(times)} options={smoothSteps.map(String)}
-                  renderOption={(value) => `×${value}`} className="h-7 w-20 text-xs" onValueChange={(value) => setTimes(Number(value))} />
-                <Button size="sm" variant="outline" onClick={() => onSmooth(showing, times, false)}
-                  title={t('A new video, the same length but smoother: {0} adds frames between the original frames', smoothers[0])}>
-                  {t('Make it smoother')}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onSmooth(showing, times, true)}
-                  title={t('A new slow-motion video without sound: {0} adds frames to keep it smooth at the selected speed', smoothers[0])}>
-                  {t('Slow motion')}
-                </Button>
-              </>
-            )}
-            {chain > 1 && (
-              <Button size="sm" variant="outline" onClick={() => onChain(showing)}
-                title={t('This video and the {0} it continues, joined into one video', chain - 1)}>
-                {t('Join with preceding videos')}
-              </Button>
-            )}
-            {sounds.length > 0 && (
-              <>
-                <Select label={t('Video sound')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
-                  className="h-7 w-56 text-xs" onValueChange={setSound} />
-                <Button size="sm" variant="outline" disabled={!sound} onClick={() => onSound(showing, sound)}
-                  title={t('A new video beside this one with the same frames and sound from Audio')}>
-                  {t('Use this sound')}
-                </Button>
-              </>
-            )}
-            <span className="flex-1" />
-            {!film.finished && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
-              <Button size="sm" onClick={() => onFinish(film.id)}
-                title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
-                {t('Make in full')}
-              </Button>
-            )}
-            <a
-              href={api.videoUrl(showing)}
-              download={`film-${film.params.seed ?? ''}.mp4`}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-            >
-              {t('Save the file')}
-            </a>
-            <a
-              href={api.wallpaperUrl(showing)}
-              download={`wallpaper-${film.params.seed ?? ''}.zip`}
-              title={t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.')}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-            >
-              {t('Save as a wallpaper')}
-            </a>
-            <SceneWallpaper id={showing} seed={film.params.seed} />
-            <a
-              href={api.gifUrl(showing)}
-              download={`film-${film.params.seed ?? ''}.gif`}
-              title={t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview')}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-            >
-              {t('Save as GIF')}
-            </a>
-            <a
-              href={api.webmUrl(showing)}
-              download={`film-${film.params.seed ?? ''}.webm`}
-              title={t('VP9 with Opus audio: smaller files for the web')}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-            >
-              {t('Save as WebM')}
-            </a>
+        )}
+        {smoothers.length > 0 && smoothSteps.length > 0 && (
+          <>
+            <div className="flex items-center gap-1">
+              <button type="button" className={ROW} onClick={() => onSmooth(showing, times, false)}
+                title={t('A new video, the same length but smoother: {0} adds frames between the original frames', smoothers[0])}>
+                <Waves aria-hidden />{t('Make it smoother')}
+              </button>
+              <Select label={t('How many times as many frames')} value={String(times)} options={smoothSteps.map(String)}
+                renderOption={(value) => `×${value}`} className="h-7 w-16 shrink-0 text-xs" onValueChange={(value) => setTimes(Number(value))} />
+            </div>
+            <button type="button" className={ROW} onClick={() => onSmooth(showing, times, true)}
+              title={t('A new slow-motion video without sound: {0} adds frames to keep it smooth at the selected speed', smoothers[0])}>
+              <Gauge aria-hidden />{t('Slow motion')} ×{times}
+            </button>
+          </>
+        )}
+      </div>
+      {sounds.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-t pt-3">
+          <h3 className="text-xs font-semibold">{t('Video sound')}</h3>
+          <div className="flex gap-1.5">
+            <Select label={t('Video sound')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
+              className="h-7 min-w-0 flex-1 text-xs" onValueChange={setSound} />
           </div>
-          {!film.params.motion && !film.params.loop && !film.params.warp_loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <Button size="sm" variant="outline" disabled={!sound} onClick={() => onSound(showing, sound)}
+            title={t('A new video beside this one with the same frames and sound from Audio')}>
+            {t('Use this sound')}
+          </Button>
+        </div>
+      )}
+      {!film.params.motion && !film.params.loop && !film.params.warp_loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
+      <div className="flex flex-col border-t pt-2">
+        {saves.map(({ label, href, name, hint }) => (
+          <a key={label} href={href} download={name} title={hint} className={ROW}>
+            <Download aria-hidden />{label}
+          </a>
+        ))}
+        <SceneWallpaper id={showing} seed={film.params.seed} />
+      </div>
+      <Dialog.Root open={large} onOpenChange={onLarge}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.85)]" />
+          <Dialog.Content aria-describedby={undefined} className="fixed inset-4 z-50 flex flex-col gap-2 outline-none">
+            <div className="flex items-center gap-2">
+              <Dialog.Title className="flex-1 text-md font-bold">{title}</Dialog.Title>
+              <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                <X className="size-5" aria-hidden />
+              </Dialog.Close>
+            </div>
+            <video src={api.videoUrl(showing)} poster={api.imageUrl(showing, 'full')} controls autoPlay loop playsInline className="min-h-0 flex-1 rounded-md bg-black object-contain" />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </aside>
   )
 }
 
@@ -450,8 +463,9 @@ function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
       disabled={busy}
       onClick={() => void save()}
       title={t('The first frame is cut into depth layers that move with the mouse. Unpack the zip into Wallpaper Engine\'s projects\\myprojects folder; it appears among your wallpapers.')}
-      className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground"
+      className={ROW}
     >
+      <Download aria-hidden />
       {busy ? t('Making the scene…') : t('Save as a scene wallpaper')}
     </button>
   )
@@ -515,7 +529,9 @@ export function VideoStation() {
   const [crops, setCrops] = useState<Record<string, Crop>>({})
   const [form, setFormState] = useState<Form | null>(() => (video?.models.length ? startForm(video) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
+  /** The film chosen by a click; none: the newest one is in the panel. */
   const [open, setOpen] = useState<Picture | null>(null)
+  const [large, setLarge] = useState(false)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   // The batches of films through keyframes asked for here: their stretches are joined once all are made.
@@ -565,20 +581,14 @@ export function VideoStation() {
     }
   }, [sheets, join])
 
+  const allFilms = sheets.flatMap((sheet) => sheet.pictures)
+  // The film as it is now, not as it was when it was chosen: its full version may come meanwhile.
+  const inPanel = open ? allFilms.find((film) => film.id === open.id) ?? open : allFilms[0]
   const filmJobs = jobs.filter((job) => (job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth' || job.kind === 'portrait') && (job.state === 'waiting' || job.state === 'running'))
   const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
   const films = (stage?: React.ReactNode) => (
     <div className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
       {stage}
-      {sheets.length > 0 && (
-        <div className="flex justify-end px-4 pt-3">
-          <Button size="sm" variant="outline" onClick={() => setEditing(true)}
-            title={t('Put videos on a timeline: trim them, change speed, join them, add music and titles, and make one video')}>
-            <Scissors />
-            {t('Edit video')}
-          </Button>
-        </div>
-      )}
     <main aria-label={t('Videos')} className="min-w-0 p-4">
       {now && (
         <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
@@ -604,11 +614,18 @@ export function VideoStation() {
                     {t('Join the clips')}
                   </Button>
                 )}
+                {index === 0 && (
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(true)}
+                    title={t('Put videos on a timeline: trim them, change speed, join them, add music and titles, and make one video')}>
+                    <Scissors />
+                    {t('Edit video')}
+                  </Button>
+                )}
               </div>
-              {/* The newest batch fills the width: one video stands large. */}
-              <div className={cn('grid gap-3', index ? 'grid-cols-[repeat(auto-fill,minmax(280px,1fr))]' : 'grid-cols-[repeat(auto-fit,minmax(280px,min(100%,640px)))]')}>
+              {/* The newest batch stands large, two in a row; the older ones are smaller. */}
+              <div className={cn('grid gap-3', index ? 'grid-cols-[repeat(auto-fill,minmax(180px,1fr))]' : sheet.pictures.length > 1 ? 'grid-cols-[repeat(auto-fit,minmax(max(240px,calc(50%_-_6px)),1fr))]' : 'grid-cols-[minmax(0,640px)]')}>
                 {sheet.pictures.map((film) => (
-                  <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
+                  <FilmTile key={film.id} film={film} chosen={film.id === inPanel?.id} onOpen={() => setOpen(film)} onLarge={() => { setOpen(film); setLarge(true) }} />
                 ))}
               </div>
             </section>
@@ -622,7 +639,6 @@ export function VideoStation() {
     <FilmEditor films={sheets.flatMap((sheet) => sheet.pictures)} onMade={load} onClose={() => setEditing(false)} />
   ) : films(stage)
   const finish = async (id: string) => {
-    setOpen(null)
     try {
       await api.finishVideo(id)
       watchJobs()
@@ -646,13 +662,11 @@ export function VideoStation() {
   }
   const frame = async (id: string, at: number) => {
     try {
-      setOpen(null)
       await takeFrame(id, at)
     } catch (failed) {
       setError((failed as Error).message)
     }
   }
-  const allFilms = sheets.flatMap((sheet) => sheet.pictures)
   // The voices a picture may speak: the Audio station's sounds and the films with their sound.
   const [heard, setHeard] = useState<Picture[]>([])
   const talks = !!(chosenModelOf(video, form?.model) && video?.families[chosenModelOf(video, form?.model)!.family]?.talk)
@@ -698,7 +712,6 @@ export function VideoStation() {
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
   const enlarge = async (id: string, scale: number) => {
-    setOpen(null)
     try {
       await api.enlargeVideo(id, scale)
       watchJobs()
@@ -707,7 +720,6 @@ export function VideoStation() {
     }
   }
   const smooth = async (id: string, times: number, slow: boolean) => {
-    setOpen(null)
     try {
       await api.smoothVideo(id, times, slow)
       watchJobs()
@@ -716,29 +728,26 @@ export function VideoStation() {
     }
   }
   const joinChain = async (id: string) => {
-    if (!open) return
-    setOpen(null)
+    if (!inPanel) return
     try {
-      await api.editFilm(joinClips(chainOf(id, open, allFilms)))
+      await api.editFilm(joinClips(chainOf(id, inPanel, allFilms)))
       load()
     } catch (failed) {
       setError((failed as Error).message)
     }
   }
-  // The film as it is now, not as it was when its window opened: its full version may come meanwhile.
-  const openNow = open && (allFilms.find((film) => film.id === open.id) ?? open)
-  const player = open && openNow && (
-    <Player key={open.id} film={openNow} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
+  const player = inPanel && !editing && (
+    <ChosenFilm key={inPanel.id} film={inPanel} asked={!!open} large={large} onLarge={setLarge} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
-      onCarry={canCarry ? (id) => { setOpen(null); setEditing(false); setAfter(id) } : undefined}
-      chain={chainOf(open.id, openNow, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
+      onCarry={canCarry ? setAfter : undefined}
+      chain={chainOf(inPanel.id, inPanel, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
       onSmooth={(id, times, slow) => void smooth(id, times, slow)} />
   )
 
   if (!video || !form || video.models.length === 0) {
     // No model to make films with: the films kept (those Motion made from a still) are still here.
     return (
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <aside aria-label={t('Video to make')} className="flex w-80 shrink-0 flex-col gap-2 border-r bg-background p-4 text-sm text-muted-foreground">
           <Film className="size-6" aria-hidden />
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it.')}</p>
@@ -828,11 +837,8 @@ export function VideoStation() {
     />
   )
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1">
       <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
-        <Field label={t('Model')}>
-          <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
-        </Field>
         <Field label={t('Prompt')} hint={t('The scene, what moves and how, and the camera.')}>
           <WordsField className={TEXTAREA}
             aria-label={t('Prompt')}
@@ -885,6 +891,9 @@ export function VideoStation() {
             )}
           </>
         )}
+        <Field label={t('Model')}>
+          <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+        </Field>
         <Field label={t('Resolution')}>
           <Select label={t('Resolution')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
             renderOption={sizeLabel} onValueChange={(key) => setForm({ size: key })} />
