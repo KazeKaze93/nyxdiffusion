@@ -3,7 +3,7 @@ import { Popover } from 'radix-ui'
 import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Shuffle, Star } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, FOCUS, QUIET_LINK } from '@/components/ui/button'
 import { NumberStepper } from '@/components/ui/number'
 import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
@@ -1403,7 +1403,7 @@ export function ComposeStation() {
                     {cards.length > 0 ? (
                       <button
                         type="button"
-                        className="rounded outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+                        className={cn('rounded underline-offset-2 hover:text-foreground hover:underline', FOCUS)}
                         onClick={() => setRequest({ cards: [] })}
                       >
                         {t('Remove all styles')}
@@ -1550,7 +1550,7 @@ export function ComposeStation() {
                     disabled={!request.prompt.trim()}
                     onClick={() => void useStore.getState().writeOut()}
                     title={t('TIPO adds tags or continues your sentences. Each press generates new text; Undo restores the previous text.')}
-                    className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground disabled:hover:no-underline"
+                    className={cn(QUIET_LINK, '-mt-2 self-start rounded')}
                   >
                     {t('Write it out')}</button>
                 )}

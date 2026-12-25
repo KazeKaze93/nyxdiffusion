@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ImagePlus, Images, QrCode, Search } from 'lucide-react'
+import { ArrowLeft, ImagePlus, Images, QrCode, Search, X } from 'lucide-react'
 
-import { SMALL_OUTLINE } from '@/components/ui/button'
+import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, Slider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
@@ -269,9 +269,9 @@ export function ChosenReferences() {
                   aria-label={t('Remove {0}', card?.name || t('the reference picture'))}
                   title={t('Stop using')}
                   onClick={() => toggleRef(pick.id)}
-                  className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+                  className={ICON_GHOST}
                 >
-                  ×
+                  <X aria-hidden />
                 </button>
               </div>
               <label className="flex items-center gap-2 text-2xs text-muted-foreground">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star, X } from 'lucide-react'
 
-import { SMALL_OUTLINE } from '@/components/ui/button'
+import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
@@ -352,7 +352,7 @@ function Detail({
           type="button"
           aria-label={t('Close the details')}
           onClick={onClose}
-          className="-mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          className={cn(ICON_GHOST, '-mt-0.5 size-6')}
         >
           <X className="size-3.5" aria-hidden />
         </button>

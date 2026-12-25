@@ -7,7 +7,7 @@ import { BatchMenu } from '@/components/BatchMenu'
 import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { active, DISABLED, jobLine } from '@/components/Shell'
-import { Button, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import { EmptyState } from '@/components/ui/empty'
@@ -582,7 +582,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
             aria-label={t('Close the settings')}
             title={t('Back to the prompt (Esc)')}
             onClick={onClose}
-            className="ml-auto flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            className={cn(ICON_GHOST, 'ml-auto')}
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -634,7 +634,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
           {hidden > 0 && (
             <button
               type="button"
-              className="mt-2 self-start text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline"
+              className={cn(QUIET_LINK, 'mt-2 self-start')}
               onClick={() => setFormAll(!all)}
             >
               {all ? t('Hide the fields hidden in Settings') : t('Show the {0} {0|field|fields} hidden in Settings', hidden)}

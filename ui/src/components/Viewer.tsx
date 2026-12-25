@@ -1,4 +1,4 @@
-import { SMALL_OUTLINE } from '@/components/ui/button'
+import { FOCUS, SMALL_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { Cutout } from '@/components/Cutout'
 import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
@@ -494,7 +494,7 @@ function CardPictureAction({ id, cards, menu = false, onDone }: { id: string; ca
 const STEP =
   'absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-overlay/40 hover:text-on-overlay focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground disabled:hover:bg-transparent'
 
-const CHIP = 'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+const CHIP = cn(SMALL_GHOST, 'px-2 font-normal')
 
 /** A picture large, over the whole page. The wheel zooms, a drag moves, the arrows step through
  * the sheet. C keeps the picture on the left and the arrows then bring others beside it.
@@ -838,13 +838,13 @@ export function Viewer() {
             onClick={pick}
             aria-pressed={current.picked}
             title={current.picked ? t('Picked · press to take back') : t('Pick')}
-            className={cn(CHIP, current.picked && 'bg-chosen font-semibold text-chosen-foreground hover:bg-chosen/90')}
+            className={cn(CHIP, 'aria-pressed:bg-chosen aria-pressed:font-semibold aria-pressed:text-chosen-foreground [&[aria-pressed=true]:not(:disabled)_svg]:text-chosen-foreground')}
           >
             {current.picked && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
             {current.picked ? t('Picked') : t('Pick')}
             <Key>P</Key>
           </button>
-          <button type="button" onClick={reject} aria-pressed={current.rejected} className={cn(CHIP, current.rejected && 'bg-chosen-soft')}>
+          <button type="button" onClick={reject} aria-pressed={current.rejected} className={CHIP}>
             <X className="size-3.5" aria-hidden />
             {current.rejected ? t('Rejected') : t('Reject')}
             <Key>X</Key>
@@ -872,7 +872,7 @@ export function Viewer() {
           onClick={toggleBefore}
           aria-pressed={!!before}
           title={before ? t('Remove the previous version') : t('Put the version before beside it')}
-          className={cn(CHIP, before && 'bg-chosen-soft')}
+          className={CHIP}
         >
           <History className="size-3.5" aria-hidden />
           {t('Before')}
@@ -1023,8 +1023,9 @@ export function Viewer() {
                         title={item === 'split' && !fits ? t('Split needs two pictures of the same size: this one was extended') : undefined}
                         onClick={() => !on && switchMode()}
                         className={cn(
-                          'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground',
-                          on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
+                          'flex h-6 items-center rounded-[4px] px-2 text-xs disabled:cursor-not-allowed disabled:text-disabled-foreground',
+                          FOCUS,
+                          on ? 'bg-selected font-semibold text-selected-foreground' : 'text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground',
                         )}
                       >
                         {item === 'split' ? t('Split') : t('Side by side')}

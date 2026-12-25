@@ -107,8 +107,12 @@ function ReasonButton({ reason, onClick, className, ...props }: React.ComponentP
 /** The small outlined button as a class, for a button that carries more than a label (a file's
  * label, a trigger, a cell of a grid). */
 const SMALL_OUTLINE = buttonVariants({ variant: 'outline', size: 'sm' })
+/** The same without a frame, for a dense bar. */
+const SMALL_GHOST = buttonVariants({ variant: 'ghost', size: 'sm' })
+/** An icon of a toolbar or at the end of a row, quiet until pointed at. */
+const ICON_GHOST = cn(buttonVariants({ variant: 'ghost', size: 'icon-sm' }), 'text-muted-foreground')
 
 /** A quiet word in a line of text that does something small. */
 const QUIET_LINK = cn('text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:pointer-events-none disabled:text-disabled-foreground', FOCUS)
 
-export { Button, QUIET_LINK, ReasonButton, SMALL_OUTLINE }
+export { Button, ICON_GHOST, QUIET_LINK, ReasonButton, SMALL_GHOST, SMALL_OUTLINE }
