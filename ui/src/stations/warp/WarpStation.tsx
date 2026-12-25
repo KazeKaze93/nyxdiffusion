@@ -19,7 +19,7 @@ import type { Picture } from '@/types'
 
 import { filmSize } from '../motion/MotionStation'
 
-/* Warp, a tool of Fix (ROADMAP 6c): a puppet warp with no model. The part that moves is painted or
+/* Warp, a tool of Fix: a puppet warp with no model. The part that moves is painted or
  * lassoed (the rest stays as it is), pins are put on it and dragged; the server bends the part as
  * rigidly as it can and fills what it uncovers from around it (warp.rs). Bones join two pins: the
  * part along a bone keeps its length, and dragging one end turns it round the other. Keep makes a

@@ -529,7 +529,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
-- Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过（[ROADMAP](docs/ROADMAP.md)，第 6 波）；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
+- Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题
 
@@ -556,7 +556,6 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | [docs/API.md](docs/API.md) | 页面的 HTTP 路由 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 构建页面和应用、不用应用运行页面、测试、约定 |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | 参考图的完整说明：文件、文件夹，以及每种方式试下来的效果 |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | 逐项列出已完成和接下来要做的事，以及试过的内容：分区、模型、模型库、ControlNet、采样选项、修图工具、照片编辑 |
 | [SOURCES.md](SOURCES.md) | 哪些内容复制自哪个仓库的哪个提交 |
 
 ## 许可证

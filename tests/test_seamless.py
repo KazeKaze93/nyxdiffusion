@@ -1,4 +1,4 @@
-"""A picture that tiles (ROADMAP 369): the request's "seamless", and the engine's convolutions
+"""A picture that tiles: the request's "seamless", and the engine's convolutions
 wrapping round the picture's edges while it is drawn (nyxdiffusion.comfy.Seamless)."""
 import os
 import shutil

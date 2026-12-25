@@ -1,4 +1,5 @@
 import { FlipHorizontal2, FlipVertical2, Link2, Link2Off, RotateCcw, RotateCw, ScanSearch, ArrowLeftRight } from 'lucide-react'
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
@@ -16,15 +17,13 @@ import type { Picture } from '@/types'
 
 import { baseSize, centred, changesNothing, cropBox, dragged, framedSize, LEAST, NEUTRAL, refitted, typed, WHOLE, type Crop, type Frame, type Handle } from './geometry'
 
-/* Frame, a tool of Fix (ROADMAP 6c, iteration 26): flip, turn, straighten and crop, no model.
+/* Frame, a tool of Fix: flip, turn, straighten and crop, no model.
  * The page draws the frame itself; Keep makes it at full size on the server (frame.rs) as a
  * new version. "Fit the subject" asks the server for a crop of the ratio on the subject. */
 
 /** The most pixels a side of the framed picture is drawn with. */
 const MOST_DRAWN = 4096
 
-const QUIET =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const COMIC_PAGE = t('A comic page is framed panel by panel: frame its pictures, then open the page again.')
 
 /** The ratios offered: null is free; 'original' is the picture's own. A shape and the same shape
@@ -327,16 +326,16 @@ function Framing({ picture }: { picture: Picture }) {
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Rotate and flip')}</h3>
           <div className="grid grid-cols-2 gap-1.5 [&>button]:gap-1 [&>button]:px-1 [&>button]:tracking-tight">
-            <button type="button" className={QUIET} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 3) % 4) as Frame['turns'] })}>
+            <button type="button" className={SMALL_OUTLINE} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 3) % 4) as Frame['turns'] })}>
               <RotateCcw className="size-3.5" aria-hidden />
               {t('Rotate left')}</button>
-            <button type="button" className={QUIET} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 1) % 4) as Frame['turns'] })}>
+            <button type="button" className={SMALL_OUTLINE} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 1) % 4) as Frame['turns'] })}>
               <RotateCw className="size-3.5" aria-hidden />
               {t('Rotate right')}</button>
-            <button type="button" aria-pressed={frame.flip_x} className={cn(QUIET, frame.flip_x && 'bg-accent font-semibold')} title={t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')} onClick={() => change({ ...frame, flip_x: !frame.flip_x })}>
+            <button type="button" aria-pressed={frame.flip_x} className={cn(SMALL_OUTLINE, frame.flip_x && 'border-chosen bg-chosen-soft')} title={t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')} onClick={() => change({ ...frame, flip_x: !frame.flip_x })}>
               <FlipHorizontal2 className="size-3.5" aria-hidden />
               {t('Flip horizontally')}</button>
-            <button type="button" aria-pressed={frame.flip_y} className={cn(QUIET, frame.flip_y && 'bg-accent font-semibold')} onClick={() => change({ ...frame, flip_y: !frame.flip_y })}>
+            <button type="button" aria-pressed={frame.flip_y} className={cn(SMALL_OUTLINE, frame.flip_y && 'border-chosen bg-chosen-soft')} onClick={() => change({ ...frame, flip_y: !frame.flip_y })}>
               <FlipVertical2 className="size-3.5" aria-hidden />
               {t('Flip vertically')}</button>
           </div>
@@ -387,7 +386,7 @@ function Framing({ picture }: { picture: Picture }) {
                       onClick={() => chooseRatio(entry.id)}
                       className={cn(
                         'h-7 min-w-0 flex-auto rounded-md border px-0.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                        ratioId === entry.id ? 'border-chosen bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground',
+                        ratioId === entry.id ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
                       )}
                     >
                       {entry.label}</button>
@@ -396,7 +395,7 @@ function Framing({ picture }: { picture: Picture }) {
               </div>
             ))}
           </div>
-          <button type="button" className={cn(QUIET, 'self-start')} disabled={!chosen.turned} title={t('The same shape on its side')} onClick={() => chosen.turned && chooseRatio(chosen.turned)}>
+          <button type="button" className={cn(SMALL_OUTLINE, 'self-start')} disabled={!chosen.turned} title={t('The same shape on its side')} onClick={() => chosen.turned && chooseRatio(chosen.turned)}>
             <ArrowLeftRight className="size-3.5" aria-hidden />
             {t('Swap width and height')}</button>
           {pixels && base && (
@@ -404,7 +403,7 @@ function Framing({ picture }: { picture: Picture }) {
               <div className="flex items-center gap-1.5">
                 <NumberField label={t('W')} hint={t('Width of the crop, px')} value={pixels.width} min={Math.min(LEAST, base.width)} max={base.width} onChange={(width) => typeIn({ width })} />
                 <button type="button" aria-label={t('Keep the ratio')} aria-pressed={ratio !== null} title={t('Keep the ratio')} onClick={lock}
-                  className={cn('flex size-8 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', ratio !== null ? 'bg-accent' : 'text-muted-foreground')}>
+                  className={cn('flex size-8 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', ratio !== null ? 'bg-chosen-soft text-chosen-text' : 'text-muted-foreground')}>
                   {ratio !== null ? <Link2 className="size-3.5" aria-hidden /> : <Link2Off className="size-3.5" aria-hidden />}
                 </button>
                 <NumberField label={t('H')} hint={t('Height of the crop, px')} value={pixels.height} min={Math.min(LEAST, base.height)} max={base.height} onChange={(height) => typeIn({ height })} />
@@ -417,7 +416,7 @@ function Framing({ picture }: { picture: Picture }) {
             </div>
           )}
           <div className="flex items-center gap-2">
-            <button type="button" className={QUIET} disabled={fitting || !base} onClick={() => void fit()}>
+            <button type="button" className={SMALL_OUTLINE} disabled={fitting || !base} onClick={() => void fit()}>
               <ScanSearch className="size-3.5" aria-hidden />
               {fitting ? t('Finding the subject…') : t('Fit the subject')}</button>
             {!changesNothing({ ...NEUTRAL, crop: frame.crop }) && (

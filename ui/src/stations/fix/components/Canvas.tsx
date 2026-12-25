@@ -427,7 +427,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
               aria-pressed={marked}
               title={t('Show the marks over the variant')}
               onClick={() => setMarked(!marked)}
-              className={cn('flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', marked ? 'bg-accent' : 'text-muted-foreground')}
+              className={cn('flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', marked ? 'bg-chosen-soft' : 'text-muted-foreground')}
             >
               {t('Show marks')}
             </button>

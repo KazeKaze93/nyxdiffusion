@@ -10,8 +10,8 @@ test('an empty library opens on Compose', async ({ page }) => {
   await open(page)
   await expect(current(page)).toHaveText('Generate')
   await expect(page.locator('footer')).toContainText('Tray0')
-  // One picture unless asked for more (remark 12).
-  await expect(page.locator('aside input[type=number]').last()).toHaveValue('1')
+  // One picture unless asked for more.
+  await expect(page.locator('aside [role=spinbutton]').last()).toHaveValue('1')
 })
 
 test('a request is put together from cards, cleared and brought back', async ({ page }) => {
@@ -43,7 +43,7 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   await page.locator('aside').getByLabel('Prompt', { exact: true }).fill('a knight on a hill')
   await unfold(page, 'Negative prompt')
   await page.locator('aside').getByLabel('Negative prompt', { exact: true }).fill('blurry')
-  await page.locator('aside input[type=number]').fill('4')
+  await page.locator('aside [role=spinbutton]').fill('4')
   await page.getByRole('button', { name: /^Generate 4$/ }).click()
   await onResults(page)
   const tiles = page.getByRole('button', { name: /: press to pick$/ })

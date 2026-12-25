@@ -6,7 +6,7 @@ import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -89,8 +89,6 @@ async function colourAt(url: string, x: number, y: number): Promise<string | nul
   return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('')}`
 }
 
-const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** A stroke as it is drawn: a line round at its ends, or a dot. */
 const Line = ({ stroke, paint }: { stroke: Stroke; paint: string }) =>
@@ -529,13 +527,13 @@ export function RepaintStation() {
                   onClick={() => setDonor(card.id)}
                   className={cn(
                     'aspect-square overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                    donor === card.id && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
+                    donor === card.id && 'ring-2 ring-chosen ring-offset-2 ring-offset-card',
                   )}
                 >
                   <img src={api.referenceUrl(card.id, 'thumb')} alt="" className="size-full object-cover" />
                 </button>
               ))}
-              <button type="button" onClick={() => upload.current?.click()} className={cn(QUIET, 'aspect-square px-1 text-2xs')}>
+              <button type="button" onClick={() => upload.current?.click()} className={cn(SMALL_OUTLINE, 'aspect-square px-1 text-2xs')}>
                 {t('Add…')}</button>
             </div>
             <input
@@ -635,7 +633,7 @@ export function RepaintStation() {
                   onClick={() => choose(entry)}
                   className={cn(
                     'size-[26px] shrink-0 rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                    hand === 'colour' && entry === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
+                    hand === 'colour' && entry === colour && 'ring-2 ring-chosen ring-offset-2 ring-offset-card',
                   )}
                   style={{ background: entry }}
                 />
@@ -647,11 +645,11 @@ export function RepaintStation() {
                 aria-pressed={dropper}
                 disabled={!size}
                 onClick={() => setDropper(!dropper)}
-                className={cn(QUIET, 'flex size-[26px] items-center justify-center', dropper && 'bg-secondary text-foreground')}
+                className={cn(SMALL_OUTLINE, 'flex size-[26px] items-center justify-center', dropper && 'border-chosen bg-chosen-soft text-foreground')}
               >
                 <Pipette className="size-3.5" aria-hidden />
               </button>
-              <button type="button" onClick={() => other.current?.click()} className={cn(QUIET, 'h-[26px] px-2')}>
+              <button type="button" onClick={() => other.current?.click()} className={cn(SMALL_OUTLINE, 'h-[26px] px-2')}>
                 {t('Another colour…')}</button>
               <input
                 ref={other}
@@ -666,12 +664,12 @@ export function RepaintStation() {
           )}
           <SwitchField label={t('Show the mask')} checked={maskSeen} onChange={setMaskSeen} disabled={!marked} />
           <div className="grid grid-cols-3 gap-1.5">
-            <button type="button" disabled={!marked || running || masking} onClick={() => void invert()} title={t('Redraw everything but what is marked')} className={QUIET}>
+            <button type="button" disabled={!marked || running || masking} onClick={() => void invert()} title={t('Redraw everything but what is marked')} className={SMALL_OUTLINE}>
               {t('Invert')}</button>
-            <button type="button" disabled={!history.canUndo || running} onClick={history.undo} aria-label={hand === 'click' ? t('Undo click') : t('Undo stroke')} title={`${hand === 'click' ? t('Undo click') : t('Undo stroke')} (Ctrl+Z)`} className={QUIET}>
+            <button type="button" disabled={!history.canUndo || running} onClick={history.undo} aria-label={hand === 'click' ? t('Undo click') : t('Undo stroke')} title={`${hand === 'click' ? t('Undo click') : t('Undo stroke')} (Ctrl+Z)`} className={SMALL_OUTLINE}>
               {t('Undo')}
             </button>
-            <button type="button" disabled={(!strokes.length && !mask && !points.length) || running} onClick={clear} className={QUIET}>
+            <button type="button" disabled={(!strokes.length && !mask && !points.length) || running} onClick={clear} className={SMALL_OUTLINE}>
               {t('Clear')}</button>
           </div>
         </section>
@@ -689,7 +687,7 @@ export function RepaintStation() {
                     void askMask({ find: what })
                   }}
                   title={FIND_HINTS[what]}
-                  className={cn(QUIET, 'px-1')}
+                  className={cn(SMALL_OUTLINE, 'px-1')}
                 >
                   {FIND_NAMES[what]}
                 </button>

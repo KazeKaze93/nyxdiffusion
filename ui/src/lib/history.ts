@@ -73,12 +73,16 @@ export function useHistory<T>(value: T, set: (value: T) => void, { of = '', rest
       forgetRef.current()
     }
     window.addEventListener('keydown', typed, true)
+    // Pasted from a menu: no key goes down. Before the change: a render between the change and
+    // its handler would put the field's old value back.
+    window.addEventListener('beforeinput', typed, true)
     window.addEventListener('pointerdown', press, true)
     window.addEventListener('pointerup', lift, true)
     window.addEventListener('pointercancel', lift, true)
     return () => {
       window.clearTimeout(timer.current)
       window.removeEventListener('keydown', typed, true)
+      window.removeEventListener('beforeinput', typed, true)
       window.removeEventListener('pointerdown', press, true)
       window.removeEventListener('pointerup', lift, true)
       window.removeEventListener('pointercancel', lift, true)

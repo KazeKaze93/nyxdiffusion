@@ -13,7 +13,7 @@ import type { CatalogFont } from '@/types'
 
 import { CHIP, chipLook } from '../civitai/CivitaiStation'
 
-/* Fonts for text put on a picture (ROADMAP 3a): Google's collection, as Fontsource lists it,
+/* Fonts for text put on a picture: Google's collection, as Fontsource lists it,
  * each family fetched whole with its licence into the data folder's fonts, where Letter and the
  * text tool find it. */
 

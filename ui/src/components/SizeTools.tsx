@@ -46,7 +46,7 @@ export function SizeTools() {
         aria-pressed={!!held}
         aria-label={t('Lock the aspect ratio')}
         title={t('Lock the aspect ratio: change one side and the other follows')}
-        className={cn(TOOL, held ? 'bg-accent text-foreground' : 'text-muted-foreground')}
+        className={cn(TOOL, held ? 'bg-chosen-soft text-chosen-text' : 'text-muted-foreground')}
         onClick={() => useStore.setState({ heldSize: held ? null : hold(now) })}
       >
         {held ? <Lock className="size-4" aria-hidden /> : <LockOpen className="size-4" aria-hidden />}

@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { choose, goTo, open, settled, sheets } from './helpers'
 
-// The X/Y/Z plot (remarks 25, 26): three axes, a field for each kind of value, the plot shown
+// The X/Y/Z plot: three axes, a field for each kind of value, the plot shown
 // before it is made, and what a made one gives back to the form.
 
 const aside = (page: Page) => page.locator('aside').first()
@@ -192,7 +192,7 @@ test('a picture’s place is applied to the form, with Undo; its seed only when 
   await made.getByRole('cell').nth(1).getByRole('button', { name: /apply its settings/ }).click()
   await expect(page.getByText('Applied: CFG 7.5, Text: rain.')).toBeVisible()
   await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue('a lighthouse at dusk, rain')
-  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('-1')
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('')
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
   await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue('a lighthouse at dusk')
   // By the key as well.
@@ -207,8 +207,8 @@ test('a picture’s place is applied to the form, with Undo; its seed only when 
   await made.getByRole('button', { name: `seed ${seed}`, exact: true }).click()
   await expect(page.getByLabel('Seed', { exact: true })).toHaveValue(seed)
   await page.getByRole('button', { name: 'Random seed' }).click()
-  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('-1')
-  await page.getByRole('button', { name: 'Reuse the last seed' }).click()
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('')
+  await page.getByRole('button', { name: 'Seed of the last picture' }).click()
   await expect(page.getByLabel('Seed', { exact: true })).toHaveValue(seed)
 })
 

@@ -1,4 +1,4 @@
-//! A Wallpaper Engine scene wallpaper made from a picture and its depth map (ROADMAP 6c): a zip
+//! A Wallpaper Engine scene wallpaper made from a picture and its depth map: a zip
 //! holding one folder laid out as Wallpaper Engine's own editor lays out a scene before it is
 //! published, so Wallpaper Engine opens it as it is: `project.json` (type "scene"), `scene.json`
 //! with one image layer per depth band and camera parallax on, and for each layer

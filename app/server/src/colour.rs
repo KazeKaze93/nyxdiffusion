@@ -1,4 +1,4 @@
-//! Fix's Colour (ROADMAP 369, colouring old photos): a black and white photo coloured by the
+//! Fix's Colour (old photos): a black and white photo coloured by the
 //! engine's DDColor (nyxdiffusion/colour.py, POST /worker/colour), then mixed with the photo by
 //! the strength chosen here: 0 leaves it as it was, 1 is the model's colours, up to 1.5 pushes
 //! them further. The photo's alpha is kept.

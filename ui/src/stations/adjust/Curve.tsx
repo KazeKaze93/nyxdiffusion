@@ -9,7 +9,7 @@ import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 import { LINK } from './controls'
 
-/* The tone curve of one channel (handoff 18 §4.4): a click adds a point (16 at most), a drag
+/* The tone curve of one channel: a click adds a point (16 at most), a drag
  * moves it, a double-click removes it (never the two ends). Drawn as the core works it out: a
  * monotone cubic through the points (scipy's PCHIP). */
 

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 
 import { t } from '@/lib/i18n'
 
-/* A 360° panorama looked round in (ROADMAP 369): the picture, twice as wide as high and joined at
+/* A 360° panorama looked round in: the picture, twice as wide as high and joined at
  * its sides (Compose's `360° panorama`), laid inside a sphere with the camera at its middle. Drag
  * to look round, the wheel to come closer; it turns slowly by itself until touched. Esc or Close
  * ends it. */

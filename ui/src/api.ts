@@ -258,7 +258,7 @@ export const api = {
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
-  /** What a picture file says of how it was made; nothing is written (handoff 28). */
+  /** What a picture file says of how it was made; nothing is written. */
   readPicture: (file: Blob, name: string) =>
     fetch(`${BASE}/picture/read?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<FileRead>(response)),
   /** A picture from outside into the library without touching the form: a sheet of one, or into `sheet`. */
@@ -267,7 +267,7 @@ export const api = {
       unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
     ),
   /** Keep what the Fix station made of a picked picture. */
-  /** `from`: the version the tool was opened on (handoff 25). */
+  /** `from`: the version the tool was opened on. */
   keep: (session: string, id: string, tool: FixTool, from: string) =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from }),
   versions: (id: string) => get<{ draft: string; versions: Version[] }>(`/picture/versions?id=${encodeURIComponent(id)}`),
@@ -459,7 +459,7 @@ export const api = {
   lookDelete: (name: string) => post<{ looks: Look[]; deleted: Look }>('/adjust/looks/delete', { name }),
   lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
   adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
-  /** A look on every picture of a folder on the host's machine (handoff 24): one new sheet. */
+  /** A look on every picture of a folder on the host's machine: one new sheet. */
   adjustFolder: async (folder: string, look: { name: string; stack: unknown }) => {
     const response = await fetch(`${BASE}/adjust/folder`, {
       method: 'POST',
@@ -504,7 +504,7 @@ export const api = {
   referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
   deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),
   referenceUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/reference/${id}/${size}`,
-  /** Regions made from the figures of a Pose reference (handoff 17 §2.3): the map at a quarter
+  /** Regions made from the figures of a Pose reference: the map at a quarter
    * of the frame, how many parts, the bones at half the frame (PNG, base64) and maybe a note. */
   regionsFromPose: (ref: string, width: number, height: number) =>
     post<{ map: string; figures: number; skeleton: string; note?: string }>('/regions/from-pose', { ref, width, height }),

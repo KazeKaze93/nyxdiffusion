@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { choose, current, goTo, open } from './helpers'
 
-// The Merge station (critique 2026-12-22, items 1–7): three tabs, the shares as a bar, results on
+// The Merge station: three tabs, the shares as a bar, results on
 // one seed beside the form, and what the file will be before it is written. The fake engine cannot
 // merge: it is made to say it can, and the recipe is taken off a request once it has been read.
 
@@ -41,7 +41,7 @@ async function merging(page: Page, about: Record<string, unknown> = {}) {
   await open(page)
   // Each comparison is one picture of each, however many Generate makes.
   await goTo(page, 'Generate')
-  await page.locator('aside input[type=number]').first().fill('3')
+  await page.locator('aside [role=spinbutton]').first().fill('3')
   await goTo(page, 'Merge')
   await page.getByRole('region', { name: 'Comparison on one seed' }).getByLabel('Prompt').fill('a quiet harbour')
   return { sent, saved }

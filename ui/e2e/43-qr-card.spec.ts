@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { goTo, open } from './helpers'
 
-// ROADMAP 369: a QR code made into a reference card for a QR guide; the server refuses empty and
+// a QR code made into a reference card for a QR guide; the server refuses empty and
 // over-long text.
 test('A QR code: typed, made into a card, refused when empty or too long', async ({ page, request }) => {
   const empty = await request.post('/nyxdiffusion/references/qr', { data: { text: '   ' } })

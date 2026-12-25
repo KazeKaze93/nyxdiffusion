@@ -1,4 +1,4 @@
-//! HDRIs from Poly Haven to light and look at models in the 3D station (ROADMAP 3a): their list
+//! HDRIs from Poly Haven to light and look at models in the 3D station: their list
 //! to choose from, an HDRI's .hdr at 1k or 2k into the data folder's hdri/ through the download
 //! line (downloads.rs), the ones fetched, and their files for the viewer. GET /hdri/catalog,
 //! POST /hdri/download, GET /hdri/list, GET /hdri/file.

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { choose, goTo, makeSheet, notice, open, results, settled, station } from './helpers'
 
-// Handoff 15a: Letter beside the path, regions on Compose, and the check's mark. The fake host
+// Letter beside the path, regions on Compose, and the check's mark. The fake host
 // has no tagger, so the check is put into the library's answer by the test itself.
 test.describe.configure({ mode: 'serial' })
 

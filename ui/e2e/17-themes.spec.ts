@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { accentTokens, contrast, hslOf, type Hsl } from '../src/lib/accent'
 import { goTo, open } from './helpers'
 
 const dark = (page: Page) => page.evaluate(`document.documentElement.classList.contains('dark')`) as Promise<boolean>
@@ -67,4 +68,46 @@ test('a theme of one’s own changes the focus, what is chosen and the main acti
   await goTo(page, 'Generate')
   await page.locator('aside').last().getByLabel('Prompt', { exact: true }).fill('a harbour')
   await expect(page.locator('aside').last().getByRole('button', { name: /^Generate/ }).last()).toHaveCSS('background-color', 'rgb(235, 71, 235)')
+})
+
+test('an accent out of any colour can be read on both bases, and keeps its hue', () => {
+  const read = (value: string): Hsl => {
+    const [h, s, l] = value.split(' ').map(parseFloat)
+    return { h, s, l }
+  }
+  const ground = { dark: read('224 12% 14%'), light: read('220 18% 94%') }
+  for (const hex of ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#8a2be2', '#000000', '#ffffff', '#808080', '#123456', '#fefe01', '#10a0a0']) {
+    for (const base of ['dark', 'light'] as const) {
+      const made = accentTokens(hex, base)!
+      const [chosen, words, on, soft] = ['chosen', 'chosen-text', 'chosen-foreground', 'chosen-soft'].map((name) => read(made[name]))
+      const where = `${hex} on ${base}`
+      expect(contrast(chosen, ground[base]), `${where}: seen`).toBeGreaterThanOrEqual(3)
+      expect(contrast(words, ground[base]), `${where}: words`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(words, soft), `${where}: words on the soft fill`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(chosen, on), `${where}: the tick`).toBeGreaterThanOrEqual(4.5)
+      expect(chosen.h, where).toBe(Math.round(hslOf(hex)!.h) % 360)
+    }
+  }
+  for (const wrong of ['', 'red', '#fff', '#gggggg', '#1234567']) expect(accentTokens(wrong, 'dark'), wrong).toBeNull()
+})
+
+test('a kept accent goes over a theme; the logo and the main button stay', async ({ page }) => {
+  const theme = { id: 'berry', from: '', sounds: [], name: 'Berry', base: 'dark', tokens: { primary: '300 80% 60%', chosen: '120 60% 50%' } }
+  await page.route('**/nyxdiffusion/themes', (route) => route.fulfill({ json: { themes: [theme], folder: 'D:/Data/themes' } }))
+  await open(page)
+  const moon = () => page.locator('.fill-brand').first().evaluate(`(one) => getComputedStyle(one).fill`)
+  const logo = await moon()
+  await page.evaluate(`localStorage.setItem('nyxdiffusion.accent', '#8a2be2')`)
+  await page.reload()
+  expect(await variable(page, '--chosen')).toBe(accentTokens('#8a2be2', 'dark')!.chosen)
+  expect(await variable(page, '--primary')).toBe('25 100% 55%')
+
+  await goTo(page, 'Settings')
+  await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /^Berry/ }).click()
+  expect(await variable(page, '--primary')).toBe('300 80% 60%')
+  expect(await variable(page, '--chosen')).toBe(accentTokens('#8a2be2', 'dark')!.chosen)
+  await page.evaluate(`localStorage.setItem('nyxdiffusion.accent', 'rubbish')`)
+  await page.reload()
+  expect(await variable(page, '--chosen'), 'an accent that is no colour is as none').toBe('120 60% 50%')
+  expect(await moon(), 'the moon of the logo').toBe(logo)
 })

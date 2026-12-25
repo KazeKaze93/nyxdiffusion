@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { choose, goTo, notice, open, settled, unfold } from './helpers'
 
-// Handoff 15b: the models shelf, LoRA chips, the model part of the form and the LoRA axis. The
+// The models shelf, LoRA chips, the model part of the form and the LoRA axis. The
 // fake host is given a folder of header-only models by serve.mjs: checkpoints fake-a and fake-b
 // (SDXL), LoRAs detail_slider (NoobAI), characters/knight_girl (Illustrious), styles/pony_look
 // (Pony), styles/old_ink (SD 1.5), and the embedding soft_negative.
@@ -279,7 +279,7 @@ test('the page’s own lists: the shelf sorted, a checkpoint’s line chosen and
   await expect(line).toHaveText(/^(Not set|From its files)/)
 })
 
-test('the family of a checkpoint: known ones, plain SDXL, or a name of one’s own (remark 3b)', async ({ page }) => {
+test('the family of a checkpoint: known ones, plain SDXL, or a name of one’s own', async ({ page }) => {
   await compose(page)
   await shelfOf(page, 'Checkpoints')
   await tile(page, 'fake-b').click()

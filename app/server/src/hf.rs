@@ -1,4 +1,4 @@
-//! Hugging Face Hub as a second source of models beside Civitai (ROADMAP 3a): searching, a
+//! Hugging Face Hub as a second source of models beside Civitai: searching, a
 //! repository's model files, and downloads into the host's folder for the kind the user picks,
 //! through the same line as Civitai's (downloads.rs). GET/POST /hf/key, GET /hf/search,
 //! GET /hf/model, POST /hf/download. Asked only when the page asks.

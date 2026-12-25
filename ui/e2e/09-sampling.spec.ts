@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { choose, goTo, notice, open, settled } from './helpers'
 
-// Handoff 15c: the sampling options section of the request form, what blocks it, the hint strip
+// The sampling options section of the request form, what blocks it, the hint strip
 // and the sampling axis of Compare. The fake host lists every option but skip-layer guidance
 // (that one is ComfyUI's own), as an SDXL host does.
 test.describe.configure({ mode: 'serial' })

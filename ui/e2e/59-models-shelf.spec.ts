@@ -226,7 +226,7 @@ test('a model for another base keeps a readable name and says what it is for', a
   expect(await old.evaluate((element) => Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity))).toBe(1)
 })
 
-test('remark 10: a tile names its model in words, and nothing under it is cut', async ({ page }) => {
+test('a tile names its model in words, and nothing under it is cut', async ({ page }) => {
   expect(modelTitle('Heirloom_ember_illu-000012')).toBe('Heirloom ember illu')
   expect(modelTitle('Character_-_Twin_from_Atomic')).toBe('Character - Twin from Atomic')
   expect(modelTitle('brigitta-illu-nvwls-v1')).toBe('brigitta-illu-nvwls-v1')

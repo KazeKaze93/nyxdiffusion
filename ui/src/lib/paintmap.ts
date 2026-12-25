@@ -1,7 +1,7 @@
 import { MOST_PARTS, paintedShares } from '@/lib/regions'
 import type { Regions } from '@/types'
 
-/* A painted map of regions (handoff 17 §2.1, §3.3): one byte per pixel, each its part's number
+/* A painted map of regions: one byte per pixel, each its part's number
  * (1 to 4), 0 for ground no part covers. The page keeps it at a quarter of the request's size
  * and sends it as a grayscale PNG in base64, the mode the server reads (regions.read_map). The
  * browser's canvas writes colour PNGs only, so the PNG is written and read here. */

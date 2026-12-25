@@ -2,7 +2,7 @@ import type { CivitaiItem, CivitaiPicture, ModelEntry, ModelKind, Options, Sheet
 import { t } from '@/lib/i18n'
 import { sameLine } from '@/lib/loras'
 
-/* The Civitai station's own reckoning (handoff 15d): the filters as Civitai takes them, the
+/* The Civitai station's own reckoning: the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
 
 export type Kind = 'Checkpoints' | 'LoRAs' | 'Embeddings'
@@ -239,7 +239,7 @@ export function settingsRows(settings: CivitaiPicture['settings']): { label: str
   return rows
 }
 
-/** Whether a Civitai picture is a video (handoff 15d question 5). */
+/** Whether a Civitai picture is a video. */
 export const isVideo = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url)
 
 /** Tiles show 160 px, the model page's examples 128 px: twice that for sharp screens. */

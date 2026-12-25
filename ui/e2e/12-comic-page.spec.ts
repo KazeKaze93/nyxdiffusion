@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, makeSheet, open, settled, sheets } from './helpers'
 
-// Handoff 16: a comic page made from the tray, opened in Letter, kept so that it opens again as a page.
+// A comic page made from the tray, opened in Letter, kept so that it opens again as a page.
 test.describe.configure({ mode: 'serial' })
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Make a comic page' })
@@ -105,7 +105,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await thumb.hover()
   const panel = page.locator('[data-tray-panel]')
   await expect(panel.getByRole('button', { name: 'Open the page' })).toBeVisible()
-  // Its line names it as a comic page, with no seed (handoff 17 §7).
+  // Its line names it as a comic page, with no seed.
   await expect(panel.locator('p').first()).toHaveText(/ · comic page$/)
   await expect(panel.locator('p').first()).not.toContainText('seed')
   await expect(panel.getByRole('button', { name: 'Remove from tray' })).toBeVisible()

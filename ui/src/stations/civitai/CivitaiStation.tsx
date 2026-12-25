@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardE
 import { Popover } from 'radix-ui'
 import { Download, EyeOff, ImageOff, Search, Star, X } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, SwitchField } from '@/components/ui/controls'
 import {
@@ -35,16 +36,16 @@ import { ModelPage } from './ModelPage'
 import { t } from '@/lib/i18n'
 import { useHoverClip } from './HoverClip'
 
-/* The Civitai tab of the Catalog (handoff 15d §3): the filters and the key on the left, the
+/* The Civitai tab of the Catalog: the filters and the key on the left, the
  * results in the middle, the model page on the right once a model is chosen. */
 
 export const CHIP =
   'flex h-[26px] shrink-0 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-export const chipLook = (on: boolean) => (on ? 'border-foreground/60 bg-secondary text-foreground' : 'border-input text-muted-foreground hover:text-foreground')
+export const chipLook = (on: boolean) => (on ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input text-muted-foreground hover:text-foreground')
 export const QUIET_LINK =
   'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 export const BORDERED =
-  'flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  cn(SMALL_OUTLINE, 'w-full')
 const LINE = 'h-px shrink-0 bg-border'
 
 /** The models of the index, all three kinds, for the tags on the results. */

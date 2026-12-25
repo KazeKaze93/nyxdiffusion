@@ -69,7 +69,7 @@ JOINT_KEY = "nyxdiffusion_negpip_joint"       # transformer_options: Z-Image's (
 # "<|im_end|>\n<|im_start|>assistant\n", kept in its conditioning.
 ZIMAGE_HEAD, ZIMAGE_TAIL = 3, 5
 # How far a weight of -1 goes on each, measured so that -1 takes the tag away and does not yet
-# give its opposite (docs/ROADMAP.md).
+# give its opposite.
 GAIN = {"anima": 1.0, "zimage": 3.0}
 CHUNK = 75
 COMMA_BACKTRACK = 20

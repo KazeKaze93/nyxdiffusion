@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { open, results, settled, sheets } from './helpers'
 
-// ROADMAP 369: a 360° panorama looked round in from the large view. Only a panorama offers it;
+// a 360° panorama looked round in from the large view. Only a panorama offers it;
 // dragging turns the view, the wheel comes closer, Esc closes it before the large view.
 test('A panorama is looked round in; other pictures do not offer it', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()

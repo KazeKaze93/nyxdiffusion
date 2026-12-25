@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// Handoff 14: Extend in Fix. A 896 x 1152 picture: each side up to 448 in one go.
+// Extend in Fix. A 896 x 1152 picture: each side up to 448 in one go.
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside')

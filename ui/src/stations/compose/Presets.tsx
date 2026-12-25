@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CardRef } from '@/types'
 
-/* Presets of cards (remark 38), as in Style Grid: a named set of chosen cards, put into the
+/* Presets of cards, as in Style Grid: a named set of chosen cards, put into the
  * request in one click; no model or settings (that is a recipe). Kept by the server
  * (card-presets.json); a card is (pack, name). Style Grid's presets.json can be read in. */
 

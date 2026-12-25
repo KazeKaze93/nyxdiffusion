@@ -38,9 +38,10 @@ function useHold(act: () => void) {
   return { onPointerDown: start, onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop }
 }
 
-/** The one field for a number: − and + at its sides, typing in the middle. Enter or leaving the
- * field takes what was typed, Esc gives the old value back; ↑ and ↓ step, with Shift by ten. The
- * wheel does nothing, so that scrolling a panel never changes a setting. */
+/** The one field for a number: − and + at its sides, typing in the middle. A number within its
+ * ends counts as it is typed; Enter or leaving the field brings any other to the nearest end, Esc
+ * gives the old value back; ↑ and ↓ step, with Shift by ten. The wheel does nothing, so that
+ * scrolling a panel never changes a setting. */
 export function NumberStepper({
   value,
   onChange,
@@ -53,9 +54,17 @@ export function NumberStepper({
   disabled,
   title,
   id,
+  whole,
+  inside,
+  placeholder,
+  start,
+  onClear,
+  onFocus,
+  onBlur,
   className,
 }: {
-  value: number
+  /** undefined: nothing set, the placeholder says what is used then. */
+  value: number | undefined
   onChange: (value: number) => void
   /** Its name for screen readers; the words beside it are the caller's. */
   label: string
@@ -67,17 +76,31 @@ export function NumberStepper({
   disabled?: boolean
   title?: string
   id?: string
+  /** No fractions: what is typed is rounded. */
+  whole?: boolean
+  /** Its name stands in the field, in place of − and +: where four of them share a line. */
+  inside?: boolean
+  placeholder?: string
+  /** With nothing set, the first step goes from here. */
+  start?: number
+  /** Emptied: nothing set again. Without it an emptied field takes its last value back. */
+  onClear?: () => void
+  onFocus?: () => void
+  onBlur?: () => void
   className?: string
 }) {
   const [text, setText] = React.useState<string | null>(null)
-  const now = React.useRef(value)
-  now.current = value
+  const from = value ?? start ?? (Number.isFinite(min) ? min : 0)
+  const now = React.useRef(from)
+  now.current = from
+  /** The value before the typing, for Esc. */
+  const before = React.useRef(value)
   const go = (by: number) => {
     // From what is typed, when something is: the button never throws typing away.
     const typed = text === null ? null : readNumber(text)
     const next = stepFrom(typed ?? now.current, by, step, min, max)
     setText(null)
-    if (next === now.current) return
+    if (next === now.current && value !== undefined) return
     now.current = next
     onChange(next)
   }
@@ -85,17 +108,36 @@ export function NumberStepper({
     if (text === null) return
     const typed = readNumber(text)
     setText(null)
-    if (typed === null) return
-    const next = keepIn(typed, min, max)
+    if (typed === null) {
+      if (!text.trim()) onClear?.()
+      return
+    }
+    const next = keepIn(whole ? Math.round(typed) : typed, min, max)
     if (next !== value) onChange(next)
+  }
+  const type = (next: string) => {
+    if (text === null) before.current = value
+    setText(next)
+    const typed = readNumber(next)
+    if (typed !== null && typed >= min && typed <= max && !(whole && !Number.isInteger(typed)) && typed !== value) onChange(typed)
+  }
+  const undo = () => {
+    setText(null)
+    if (before.current === value) return
+    if (before.current === undefined) onClear?.()
+    else onChange(before.current)
   }
   const less = useHold(() => go(-1))
   const more = useHold(() => go(1))
   return (
     <span data-slot="number" title={title} className={cn(BOX, small ? 'h-7 text-xs' : 'h-8 text-sm', disabled && BOX_OFF, className)}>
-      <button type="button" tabIndex={-1} aria-label={t('{0}: less', label)} disabled={disabled || value <= min} className={SIDE} {...less}>
-        <Minus aria-hidden />
-      </button>
+      {inside ? (
+        <span aria-hidden className={cn('flex shrink-0 items-center pl-2 text-xs', !disabled && 'text-muted-foreground')}>{label}</span>
+      ) : (
+        <button type="button" tabIndex={-1} aria-label={t('{0}: less', label)} disabled={disabled || (value !== undefined && value <= min)} className={SIDE} {...less}>
+          <Minus aria-hidden />
+        </button>
+      )}
       <input
         id={id}
         role="spinbutton"
@@ -105,12 +147,19 @@ export function NumberStepper({
         aria-valuenow={value}
         aria-valuemin={Number.isFinite(min) ? min : undefined}
         aria-valuemax={Number.isFinite(max) ? max : undefined}
-        aria-valuetext={unit ? `${showNumber(value)} ${unit}` : undefined}
+        aria-valuetext={unit && value !== undefined ? `${showNumber(value)} ${unit}` : undefined}
+        placeholder={placeholder}
         disabled={disabled}
-        value={text ?? showNumber(value)}
-        onFocus={(event) => event.target.select()}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={take}
+        value={text ?? (value === undefined ? '' : showNumber(value))}
+        onFocus={(event) => {
+          event.target.select()
+          onFocus?.()
+        }}
+        onChange={(event) => type(event.target.value)}
+        onBlur={() => {
+          take()
+          onBlur?.()
+        }}
         onKeyDown={(event) => {
           const by = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0
           if (by) {
@@ -119,18 +168,23 @@ export function NumberStepper({
           } else if (event.key === 'Enter') take()
           else if (event.key === 'Escape' && text !== null) {
             event.stopPropagation()
-            setText(null)
+            undo()
           }
         }}
-        className={TEXT}
+        className={cn(TEXT, 'placeholder:text-faint', inside && 'px-2 text-right')}
       />
       {unit && <span aria-hidden className={cn('flex items-center pr-1 text-xs', !disabled && 'text-muted-foreground')}>{unit}</span>}
-      <button type="button" tabIndex={-1} aria-label={t('{0}: more', label)} disabled={disabled || value >= max} className={SIDE} {...more}>
-        <Plus aria-hidden />
-      </button>
+      {!inside && (
+        <button type="button" tabIndex={-1} aria-label={t('{0}: more', label)} disabled={disabled || (value !== undefined && value >= max)} className={SIDE} {...more}>
+          <Plus aria-hidden />
+        </button>
+      )}
     </span>
   )
 }
+
+/** The largest seed the server takes (request.rs). */
+const MOST_SEED = 2 ** 32 - 1
 
 /** The seed: −1 is a random one and is said so; beside it a new random seed for each picture
  * and the seed of the last one. */
@@ -140,10 +194,15 @@ export function SeedField({
   last,
   small,
   disabled,
+  id,
+  least = -1,
   className,
 }: {
   value: number
   onChange: (value: number) => void
+  id?: string
+  /** 0 where the seed must be a number: no random one. */
+  least?: -1 | 0
   /** The seed of the last picture, when there is one. */
   last?: number
   small?: boolean
@@ -151,16 +210,24 @@ export function SeedField({
   className?: string
 }) {
   const [text, setText] = React.useState<string | null>(null)
+  const before = React.useRef(value)
   const take = () => {
     if (text === null) return
     const typed = readNumber(text)
     setText(null)
-    const next = !text.trim() ? -1 : typed === null ? value : keepIn(Math.trunc(typed), -1, Number.MAX_SAFE_INTEGER)
+    const next = !text.trim() ? least : typed === null ? value : keepIn(Math.trunc(typed), least, MOST_SEED)
     if (next !== value) onChange(next)
+  }
+  const type = (next: string) => {
+    if (text === null) before.current = value
+    setText(next)
+    const typed = readNumber(next)
+    if (typed !== null && Number.isInteger(typed) && typed >= least && typed <= MOST_SEED && typed !== value) onChange(typed)
   }
   return (
     <span data-slot="seed" className={cn(BOX, small ? 'h-7 text-xs' : 'h-8 text-sm', disabled && BOX_OFF, className)}>
       <input
+        id={id}
         inputMode="numeric"
         autoComplete="off"
         aria-label={t('Seed')}
@@ -168,30 +235,31 @@ export function SeedField({
         disabled={disabled}
         value={text ?? (value < 0 ? '' : String(value))}
         onFocus={(event) => event.target.select()}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => type(event.target.value)}
         onBlur={take}
         onKeyDown={(event) => {
           if (event.key === 'Enter') take()
           else if (event.key === 'Escape' && text !== null) {
             event.stopPropagation()
             setText(null)
+            if (before.current !== value) onChange(before.current)
           }
         }}
         className={cn(TEXT, 'px-2.5 text-left')}
       />
-      <button type="button" aria-label={t('Random seed')} title={t('Random seed')} disabled={disabled || value < 0} onClick={() => onChange(-1)} className={SIDE}>
+      {least < 0 && <button type="button" aria-label={t('Random seed')} title={t('Random seed')} disabled={disabled || value < 0} onClick={() => onChange(-1)} className={SIDE}>
         <Dices aria-hidden />
-      </button>
-      <button
+      </button>}
+      {last !== undefined && <button
         type="button"
         aria-label={t('Seed of the last picture')}
-        title={last === undefined ? t('No picture made yet') : t('Seed of the last picture: {0}', last)}
-        disabled={disabled || last === undefined || last === value}
-        onClick={() => last !== undefined && onChange(last)}
+        title={t('Seed of the last picture: {0}', last)}
+        disabled={disabled || last === value}
+        onClick={() => onChange(last)}
         className={SIDE}
       >
         <RotateCcw aria-hidden />
-      </button>
+      </button>}
     </span>
   )
 }

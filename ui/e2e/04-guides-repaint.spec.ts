@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { choose, goTo, makeSheet, notice, open, results, settled, sheets } from './helpers'
 
-// Handoff 12: guides (ControlNet units) on Compose, `Keep the pose` in finishing, and Repaint's
+// Guides (ControlNet units) on Compose, `Keep the pose` in finishing, and Repaint's
 // two brushes and switches. The fake host offers two kinds of guide: depth (a reader with one
 // setting, two modes) and pose (one mode); it has no inpainting model.
 test.describe.configure({ mode: 'serial' })

@@ -10,7 +10,7 @@ import type { LoraChip, ModelEntry } from '@/types'
 import { t } from '@/lib/i18n'
 import { AddButton, BlockHead } from './PanelBlock'
 
-/* The LoRAs of the request as chips (handoff 15b §4): the block in the request panel, each
+/* The LoRAs of the request as chips: the block in the request panel, each
  * chip with its popover, and the trigger words as check chips (used by the shelf's detail
  * column too). */
 

@@ -275,7 +275,7 @@ INSTRUCT_LIMITS = {"count": (1, 64)}
 # drawn over, and how many tries.
 EXTEND = {"strength": 1.0, "count": 1}
 EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 64)}
-# The most variants an add-on tool makes at once, as for every tool (remark 23).
+# The most variants an add-on tool makes at once, as for every tool.
 ADDON_TOOL_MOST = 64
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25

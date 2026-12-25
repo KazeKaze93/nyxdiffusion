@@ -1,4 +1,4 @@
-"""The versions of a picture (nyxdiffusion/library.py, handoff 25): what each was made from."""
+"""The versions of a picture (nyxdiffusion/library.py): what each was made from."""
 import os
 import shutil
 import sys

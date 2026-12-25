@@ -28,7 +28,7 @@ export function VariantStrip({ source, job, asked, shown, onShow, hint }: {
   if (asked <= 0 || !fixing) return null
   return (
     <div role="group" aria-label={t('Variants made')} className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-      <button type="button" aria-pressed={shown === null} onClick={() => onShow(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={hint ?? t('The picture as it is')}>
+      <button type="button" aria-pressed={shown === null} onClick={() => onShow(null)} className={cn(THUMB, shown === null && 'ring-2 ring-chosen')} title={hint ?? t('The picture as it is')}>
         <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
         <span className={LABEL}>{t('Picture')}</span>
       </button>
@@ -39,7 +39,7 @@ export function VariantStrip({ source, job, asked, shown, onShow, hint }: {
           aria-label={t('Variant {0}', index + 1)}
           aria-pressed={shown === id}
           onClick={() => onShow(id)}
-          className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}
+          className={cn(THUMB, shown === id && 'ring-2 ring-chosen')}
         >
           <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
           <span className={LABEL}>{index + 1}</span>
