@@ -4429,7 +4429,7 @@ class Works(object):
         figure = outfit.largest(figures)
         if figure is None:
             raise RuntimeError("No person was found in the picture the pose is taken from. Take another picture, or a ready pose.")
-        return pose_edit.draw([figure], width, height)
+        return outfit.stick_figure(figure, width, height)
 
     def _without_head(self, image):
         """A picture of clothes from the chin of its wearer down (outfit.below_the_head); as it is

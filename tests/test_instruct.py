@@ -187,7 +187,8 @@ class InstructRouteTest(unittest.TestCase):
         asked = {"id": picture["id"], "words": "without the hat", "count": 1, "seed": 9}
         job = self.done(works, works.answer_instruct(dict(asked, outfit={"clothes": coat, "pose": runner})))
         self.assertEqual([words.split(":")[0] for words, _ in shown],
-                         ["Change only the pose of the person in image 1", "Change only the clothes of the person in image 1"])
+                         ["Change the pose of the person in image 1 to match the pose in image 2. Keep the character, clothes, art style and background.",
+                          "Change only the clothes of the person in image 1"])
         self.assertTrue(shown[1][0].endswith(" without the hat") and "hat" not in shown[0][0])
         size, colours, corner = shown[0][1][0]
         self.assertEqual((size, corner), ((256, 320), (0, 0, 0)))

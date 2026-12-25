@@ -7,8 +7,8 @@ The words are in English, never translated: they are told to a model."""
 
 from typing import Any, Dict, List, Optional
 
-POSE = ("Change only the pose of the person in image 1: they take the pose drawn as coloured lines in image 2, an OpenPose map of the head, "
-        "arms and legs. The lines themselves are not drawn. The face, eyes, hairstyle, hair colour, clothes and the background stay those of image 1.")
+# Short on purpose: told more of the stick figure, FLUX.2 Klein draws it into the picture, or a second person beside the first.
+POSE = "Change the pose of the person in image 1 to match the pose in image 2. Keep the character, clothes, art style and background."
 CLOTHES = ("Change only the clothes of the person in image 1: dress them in the clothes and shoes from image 2. The face, eyes, hairstyle and "
            "hair colour, the pose and the background of image 1 stay exactly as they are.")
 
@@ -29,6 +29,37 @@ def passes(outfit, more):
     if made and more.strip():
         made[-1]["words"] += " " + more.strip()
     return made
+
+
+def stick_figure(figure, width, height):
+    # type: (Dict[str, Any], int, int) -> Any
+    """The pose as an edit model is shown it: arms, legs and trunk as OpenPose draws them, the head an
+    oval. Without the fingers and the points of a face, whose thin lines it copies onto the person."""
+    from PIL import Image, ImageDraw
+
+    from . import pose_edit
+
+    picture = Image.new("RGB", (width, height))
+    canvas = ImageDraw.Draw(picture)
+    thick = max(4, max(width, height) // 76)
+    body = [None if point is None else (point[0] * width, point[1] * height) for point in figure["body"]]
+    for (first, second), colour in zip(pose_edit.LIMBS, pose_edit.COLOURS):
+        a, b = body[first - 1], body[second - 1]
+        if a is None or b is None or first - 1 in HEAD or second - 1 in HEAD:
+            continue
+        canvas.line([a, b], fill=colour, width=thick * 2)
+        for x, y in (a, b):
+            canvas.ellipse([x - thick, y - thick, x + thick, y + thick], fill=colour)
+    head, neck = [body[number] for number in HEAD if body[number] is not None], body[NECK]
+    if head:
+        x, y = sum(point[0] for point in head) / len(head), sum(point[1] for point in head) / len(head)
+        # As large as the way to the neck tells, within what a head can be in this frame.
+        away = 0.055 * height if neck is None else 0.62 * ((x - neck[0]) ** 2 + (y - neck[1]) ** 2) ** 0.5
+        tall = min(max(away, 0.02 * height), 0.16 * height)
+        if neck is not None:
+            canvas.line([neck, (x, y)], fill=pose_edit.COLOURS[12], width=thick * 2)
+        canvas.ellipse([x - tall * 0.8, y - tall, x + tall * 0.8, y + tall], fill=(0, 0, 255))
+    return picture
 
 
 def below_the_head(figure):
