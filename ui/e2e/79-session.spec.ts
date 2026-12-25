@@ -124,7 +124,7 @@ test('restored: each field only where it can still be used', () => {
   expect(back({ model: '', mix: { model: 'b.safetensors', ratio: 0.5 } }).request.mix).toEqual({ model: 'b.safetensors', ratio: 0.5 })
   expect(back({ model: '', mix: { model: 'q.safetensors', ratio: 0.5 } }).missing).toEqual(['q.safetensors'])
   // LoRAs by name in any case; a style once, however often it is gone.
-  expect(back({ loras: [{ name: 'detail', weight: null, text: '', triggers: [] }] }).request.loras).toHaveLength(1)
+  expect(back({ loras: [{ name: 'DETAIL', weight: null, text: '', triggers: [] }] }).request.loras).toHaveLength(1)
   expect(back({ cards: [{ source: 's', name: 'GONE' }, { source: 't', name: 'GONE' }, { source: 's', name: 'OK' }] })).toMatchObject({ request: { cards: [{ source: 's', name: 'OK' }] }, missing: ['GONE'] })
   // ControlNet: as many as may be, a gone mask leaves the unit, a gone picture or model does not.
   const unit = { type: 'pose', model: 'p', ref: 'r1', weight: 1, start: 0, end: 1 }
