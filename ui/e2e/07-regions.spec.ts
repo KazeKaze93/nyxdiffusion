@@ -94,7 +94,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await expect(page.locator('[data-tile]').first()).toBeVisible()
   await expect(panel(page)).toContainText('Regional Prompter2/4')
 
-  // A reload brings them back from the last sheet, the editor closed.
+  // A reload brings them back with the rest of the form, the editor closed.
   await page.reload()
   await goTo(page, 'Generate')
   await expect(panel(page)).toContainText('Regional Prompter2/4')
@@ -119,6 +119,7 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
   expect((await request.post('/nyxdiffusion/references/add?name=someone.png', { data: card })).ok()).toBe(true)
   await open(page)
   await goTo(page, 'Generate')
+  await splitFrame(page)
   await expect(panel(page)).toContainText('Regional Prompter2/4')
   await page.getByRole('button', { name: /^Reference images/ }).click()
   await page.getByRole('button', { name: 'someone: press to use it' }).click()

@@ -331,7 +331,7 @@ class SkipTest(unittest.TestCase):
         with mock.patch("traceback.print_exc"):
             self.works.answer_finish({"ids": [picture], "how": {"scale": 1.0, "denoise": 0.3}})
             job = self.finished()
-        self.assertEqual((job["state"], job["error"]), ("failed", "RuntimeError: no memory"))
+        self.assertEqual((job["state"], job["error"]), ("failed", "no memory"))
 
 
 class PassesTest(unittest.TestCase):

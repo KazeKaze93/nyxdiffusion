@@ -30,6 +30,15 @@ WORKER_KEY_HEADER = "x-nyxd-worker-key"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def worded(error):
+    # type: (BaseException) -> str
+    """What the page is told of an error. A RuntimeError is raised here with a sentence for a person:
+    that sentence alone, as the page translates it by its words. Any other kind is named, as its
+    text alone often says little (KeyError: 'model'), and so is one with no text."""
+    said = str(error)
+    return said if type(error) is RuntimeError and said else "%s: %s" % (type(error).__name__, said)
+
+
 class Job(object):
     def __init__(self, kind, request, total):
         # type: (str, Dict[str, Any], int) -> None
@@ -185,7 +194,7 @@ class Queue(object):
             job.state = "cancelled" if job.stop and job.done < job.total else "done"
         except Exception as error:  # a failed job must not take the queue down with it
             traceback.print_exc()
-            job.error = "%s: %s" % (type(error).__name__, error)
+            job.error = worded(error)
             job.state = "failed"
 
     def _work(self):
@@ -349,7 +358,7 @@ class ServerQueue(object):
             job.state = "cancelled" if job.stop and job.done < job.total else "done"
         except Exception as error:  # a failed job must not take the queue down with it
             traceback.print_exc()
-            job.error = "%s: %s" % (type(error).__name__, error)
+            job.error = worded(error)
             job.state = "failed"
         with self._lock:
             if job in self._held:

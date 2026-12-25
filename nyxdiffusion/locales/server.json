@@ -712,6 +712,7 @@
  "The colours of the other picture could not be read.",
  "The colours the picture's tones become, from its darkest on the left to its lightest on the right. Click a colour to change it.",
  "The ComfyUI-GGUF download has no __init__.py.",
+ "The ControlNet model {0} is made for {1}, and the checkpoint is {2}. Choose a ControlNet model for {3}.",
  "The ControlNet model {0} is not in ComfyUI's controlnet folders.",
  "The current step could not be detected, so a LoRA's weight over the steps cannot be set.",
  "The darkest tone in the part.",

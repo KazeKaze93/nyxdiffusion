@@ -287,6 +287,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
   const sampling = useStore((state) => state.request?.sampling)
   const fields = useStore((state) => state.options?.descriptions?.fields)
   const prompt = useStore((state) => state.request?.prompt ?? '')
+  const overResults = useStore((state) => state.middle === 'results')
   const { setRegions, setRequest } = useStore.getState()
   const [area, box] = useBox<HTMLDivElement>(!!regions)
   const frame = useRef<HTMLDivElement>(null)
@@ -401,7 +402,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
         <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
           <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
             <ArrowLeft className="size-3.5" aria-hidden />
-            {t('Back to the styles')}</button>
+            {overResults ? t('Back to the results') : t('Back to the styles')}</button>
           <span className="shrink-0 text-sm font-bold">{t('Regional Prompter')}</span>
         </div>
         <div className="m-auto flex max-w-md flex-col items-center gap-3 p-8 text-center text-sm">
@@ -656,7 +657,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
       <div className="flex min-h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
-          {t('Back to the styles')}</button>
+          {overResults ? t('Back to the results') : t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">{t('Regional Prompter · {0} {0|region|regions}', count)}</span>
         <span className="min-w-0 text-xs leading-snug text-muted-foreground">
           {t('Main prompt: how many people, the place, what they do together. Region: the looks and pose of one.')}</span>

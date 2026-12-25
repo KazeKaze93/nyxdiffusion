@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -163,6 +164,53 @@ class RoutesTest(unittest.TestCase):
 
     def test_units_do_not_go_with_a_second_checkpoint(self):
         self.assertIn("ControlNet", switch_conflict({"switch": {"model": "fake-b", "at": 0.5}, "controls": [{"type": "depth"}]}))
+
+
+class BaseTest(unittest.TestCase):
+    """[CN-010] The base a ControlNet file is made for, read from its header, and said before a pass."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def file(self, name, tensors):
+        import json
+        import struct
+        header = json.dumps(dict((key, {"dtype": "F16", "shape": shape, "data_offsets": [0, 0]}) for key, shape in tensors.items())).encode("utf-8")
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as out:
+            out.write(struct.pack("<Q", len(header)) + header)
+        return path
+
+    def test_each_base_by_the_width_of_its_words(self):
+        from nyxdiffusion.model_index import control_base
+        block = "input_blocks.4.1.transformer_blocks.0.attn2.to_k."
+        for name, tensors, base in (("one", {"control_model." + block + "weight": [320, 768]}, "SD 1.5"), ("two", {block + "weight": [320, 1024]}, "SD 2"),
+                                    ("xl", {"down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_k.weight": [640, 2048]}, "SDXL"),
+                                    ("control-lora", {block + "up": [640, 256], block + "down": [256, 2048]}, "SDXL"),
+                                    ("flux", {"double_blocks.0.img_attn.qkv.weight": [9216, 3072]}, ""), ("odd", {block + "weight": [320, 999]}, "")):
+            self.assertEqual(control_base(self.file(name + ".safetensors", tensors)), base, name)
+        self.assertEqual(control_base(os.path.join(self.folder, "none.safetensors")), "")
+        self.assertEqual(control_base(self.file("old.pth", {block + "weight": [320, 768]})), "")
+
+    def test_another_base_is_refused_in_words_before_the_model_is_read(self):
+        import torch
+        from nyxdiffusion import comfy
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._checkpoint = "xl.safetensors"
+        host.family = lambda name: ""
+        host.control_bases = lambda: {"sub/pose15.safetensors": "SD 1.5"}
+        words = [[torch.zeros(1, 77, 2048), {}]]
+        unit = {"model": "sub/pose15.safetensors", "mode": "balanced"}
+        with unittest.mock.patch.dict(sys.modules, {"nodes": unittest.mock.MagicMock()}):
+            with self.assertRaisesRegex(RuntimeError, r"pose15\.safetensors is made for SD 1\.5, and the checkpoint is SDXL"):
+                host._controlled(words, words, None, [unit], 64, 64)
+            self.assertEqual(host._controlled(words, words, None, [], 64, 64), (words, words))
+
+    def test_the_options_carry_them(self):
+        works = Works(FakeHost(), self.folder)
+        self.addCleanup(works.close) if hasattr(works, "close") else None
+        self.assertEqual(works.answer_options()[1]["controls"]["bases"], {"fake-union": "SDXL"})
 
 
 class PoseFinderTest(unittest.TestCase):

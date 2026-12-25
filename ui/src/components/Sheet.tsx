@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, SlidersHorizontal, Undo2, Wand2, X } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, SlidersHorizontal, TriangleAlert, Undo2, Wand2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
@@ -22,10 +22,11 @@ import { HintScope, HintNote, ListDetail, useHintTarget, useInHintScope, type Hi
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { cardTitle } from '@/lib/tokens'
+import { ControlChip } from '@/components/ControlMark'
 import { pointAt, pointAway } from '@/lib/pointedKeys'
 import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
-import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, resetHidden, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
 import { alongside } from '@/lib/sizes'
@@ -456,7 +457,7 @@ function VaeField() {
 const KEYS: [string, string][] = [
   [t('Click or Space'), t('picks a picture, or puts it back')],
   ['X', t('rejects it or undoes the rejection')],
-  [t('V or a double-click'), t('opens it large')],
+  [t('V or a double-click'), t('opens it large; V again closes it')],
   ['F', t('sends it to Fix')],
   ['M', t('makes more like it')],
   [t('Right button'), t('everything that can be done with it')],
@@ -650,6 +651,14 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
 
 /** The names of the hidden fields the line of settings can say are in use. */
 const HIDDEN_NAMES = (): Record<string, string> => ({
+  vae: 'VAE',
+  transparent: t('Transparent background'),
+  scheduler: t('Schedule type'),
+  seed: t('Seed'),
+  shift: t('Shift'),
+  prediction: t('Prediction'),
+  clipSkip: t('Clip skip'),
+  sampling: t('Sampling options'),
   batch: t('Batch size'),
   early: t('Show pictures at halfway'),
   turbo: t('Turbo (TensorRT)'),
@@ -672,10 +681,13 @@ function BatchHistory() {
   const count = useStore((state) => state.sheets.length)
   const cleared = useStore((state) => state.sheets.filter((sheet) => state.clearedSheets.includes(sheet.id)).length)
   const going = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? (state.sheets[state.sheets.length - 1].deletable ?? 0) : 0))
+  const oldest = useStore((state) => state.sheets[state.sheets.length - 1])
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
   if (!count) return null
+  // The very drafts the next batch deletes, so that what is worth keeping is seen in time.
+  const leaving = going > 0 ? oldest.pictures.filter((picture) => oldest.deletes?.includes(picture.id)) : []
   // Results show the newest batches; where more are kept, the count says nothing of a limit.
   const limited = keep > 0 && keep <= SHOWN_BATCHES
   const said = `${limited ? t('Batch history · {0}/{1}', count, keep) : t('Batch history · {0}', count)}${going > 0 ? ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}` : ''}`
@@ -684,6 +696,7 @@ function BatchHistory() {
       <button
         type="button"
         aria-label={said}
+        title={said}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className={cn(
@@ -697,7 +710,17 @@ function BatchHistory() {
           <History className="size-3.5 shrink-0" aria-hidden />
           {limited ? `${count}/${keep}` : count}
         </span>
-        <span className="nx-roomy">{said}</span>
+        {/* The full sentence is the name of the button and the first line of what it opens: here it
+            is short, so that the bar stays one line. */}
+        <span className="nx-roomy">
+          {limited ? t('Batch history · {0}/{1}', count, keep) : t('Batch history · {0}', count)}
+          {going > 0 && (
+            <span className="ml-1.5 inline-flex items-center gap-0.5 align-text-bottom">
+              <TriangleAlert className="size-3.5" aria-hidden />
+              {going}
+            </span>
+          )}
+        </span>
       </button>
       {open && (
         <div role="dialog" aria-label={t('Batch history')} className="absolute right-0 top-full z-30 mt-1 w-[320px] rounded-lg border bg-card p-3 text-xs leading-snug text-muted-foreground shadow-lg">
@@ -706,6 +729,33 @@ function BatchHistory() {
             : keep > 0
               ? t('Results show the {0} newest batches, the older ones are in Library. The drafts of the {1} newest are kept.', SHOWN_BATCHES, keep)
               : t('Results show the {0} newest batches, the older ones are in Library. No draft is deleted by itself.', SHOWN_BATCHES)}
+          {leaving.length > 0 && (
+            <div data-leaving className="mt-3 flex flex-col gap-2">
+              <span className="text-warning">{t('The next generation deletes {0} {0|draft|drafts}:', leaving.length)}</span>
+              <ul className="scroll-thin grid max-h-44 grid-cols-5 gap-1.5 overflow-y-auto p-0.5">
+                {leaving.map((picture, index) => (
+                  <li key={picture.id}>
+                    <button
+                      type="button"
+                      aria-label={t('Seed {0}: view large', String(picture.params.seed ?? ''))}
+                      onClick={() => useStore.getState().view({ ids: leaving.map((one) => one.id), index, beside: null })}
+                      className="block w-full overflow-hidden rounded bg-muted outline-none hover:ring-2 hover:ring-input focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <img src={api.imageUrl(picture.id, 'thumb')} alt="" className="aspect-square w-full object-cover" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                title={t('Picks them: they stand in the tray and are not deleted')}
+                onClick={() => void Promise.all(leaving.map((picture) => useStore.getState().mark(picture.id, { picked: true })))}
+              >
+                {t('Keep them')}</Button>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -734,12 +784,23 @@ function BatchHistory() {
   )
 }
 
-/** The bar over the results: the job at work with its Cancel, the size of the tiles, the keys. */
+/** Cancel of the job at work, beside Generate: where it was asked for, whatever the middle shows. */
+export function CancelJob() {
+  const jobs = useStore((state) => state.jobs)
+  const job = active(jobs)[0]
+  if (!job) return null
+  return (
+    <Button variant="outline" className="h-9 shrink-0" title={t('Stops: {0}', jobLine(job, jobs))} onClick={() => void useStore.getState().cancel(job.id)}>
+      {t('Cancel')}</Button>
+  )
+}
+
+/** The bar over the results: how far the job at work is, the size of the tiles, the keys. */
 export function ResultsBar() {
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
   const shown = useShownSheets()
-  const { cancel, clearResults, setTileSize } = useStore.getState()
+  const { clearResults, setTileSize } = useStore.getState()
   const [keys, setKeys] = useState(false)
   const keysInside = useRef<HTMLDivElement>(null)
   useClosing(keys, () => setKeys(false), keysInside)
@@ -748,14 +809,11 @@ export function ResultsBar() {
   return (
     <>
       {job && (
-        <span className="flex min-w-0 items-center gap-2 text-xs tabular-nums">
-          <span className="min-w-0 truncate text-foreground" title={jobLine(job, jobs)}>
+        // It takes only the room that is left: nothing beside it moves when a job starts or ends.
+        <span className="min-w-8 flex-1 basis-0 truncate text-right text-xs tabular-nums text-foreground" title={jobLine(job, jobs)}>
             {/* A batch says how far it is on its own tile: here only its share, for when it is scrolled away. */}
             {onTiles(job) ? `${Math.round(job.progress * 100)}%` : jobLine(job, jobs)}
             {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} {t('waiting')}</span>}
-          </span>
-          <Button variant="outline" size="sm" className="shrink-0" onClick={() => void cancel(job.id)}>
-            {t('Cancel')}</Button>
         </span>
       )}
       {shown.length > 0 && (
@@ -798,18 +856,24 @@ export function HiddenInUse({ onOpen }: { onOpen: () => void }) {
   const inUse = useStore(hiddenInUse)
   if (!inUse) return null
   const ids = inUse.split(',')
+  const named = ids.map((id) => HIDDEN_NAMES()[id] ?? id).join(', ')
   return (
+    <div className="flex min-w-0 items-center gap-2">
     <button
       type="button"
-      title={t('Hidden in Settings: {0}. Open to view these fields.', ids.map((id) => HIDDEN_NAMES()[id] ?? id).join(', '))}
+      title={t('Hidden in Settings: {0}. Open to view these fields.', named)}
       onClick={() => {
         useStore.getState().setFormAll(true)
         onOpen()
       }}
-      className="h-6 shrink-0 self-start rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      aria-label={t('{0} hidden {0|setting|settings} in use', ids.length)}
+      className="h-6 min-w-0 truncate rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
-      {t('{0} hidden {0|setting|settings} in use', ids.length)}
+      {t('Hidden, in use: {0}', named)}
     </button>
+      <button type="button" onClick={resetHidden} title={t('Put these fields back to their usual values')} className={cn(QUIET_LINK, 'shrink-0 rounded')}>
+        {t('Reset')}</button>
+    </div>
   )
 }
 
@@ -827,9 +891,11 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
   const { mark, moreLike, sendTo, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
   const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
-  const act = (key: string) => {
+  const act = (key: string, held = false) => {
     if (key === 'x') void mark(picture.id, { rejected: !picture.rejected })
-    else if (key === 'v') open()
+    else if (key === 'v') {
+      if (!held) open()
+    }
     else if (key === 'm') void moreLike(picture.id)
     else if (key === 'f') void sendTo(picture.id, 'fix')
     else if (key === 'a' && onApply) onApply()
@@ -845,7 +911,7 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
   const onKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
     const key = keyOf(event)
-    if (act(key)) return event.preventDefault()
+    if (act(key, event.repeat)) return event.preventDefault()
     if (key === 'arrowright' || key === 'arrowleft') {
       // The tiles of every sheet, in the order they are on the page.
       const tiles = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tile]'))
@@ -895,7 +961,12 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
       </button>
       {/* The check of a picture made with regions; the corner buttons are at the top right. */}
       {/* Under the actions' bar while the tile is pointed at. */}
-      <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2 group-focus-within:opacity-0 group-hover:opacity-0" />
+      {!picture.early && (
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-start gap-1 group-focus-within:opacity-0 group-hover:opacity-0">
+          <ControlChip picture={picture} className="max-w-full" />
+          <RegionChip picture={picture} fit />
+        </div>
+      )}
       {picture.early && (
         <span
           title={t('Shown at half of its steps. It is being completed, and is whole before Hires fix or fixing.')}
@@ -1170,7 +1241,23 @@ function NothingYet() {
   const model = useStore(modelOf)
   const blocked = useStore(requestBlock)
   const { setMiddle, makeSheet } = useStore.getState()
+  const cleared = useStore((state) => state.sheets.length)
   if (!request) return null
+  // Taken off the screen by hand is another thing than nothing made: the batches are there.
+  if (cleared > 0)
+    return (
+      <EmptyState
+        icon={Images}
+        title={t('Results are cleared')}
+        action={
+          <Button variant="outline" onClick={() => useStore.getState().showCleared()}>
+            {t('Show the {0} cleared {0|batch|batches} again', cleared)}
+          </Button>
+        }
+      >
+        {t('The files are kept. New pictures will appear here.')}
+      </EmptyState>
+    )
   const words = request.prompt.trim()
   const styles = request.cards.map((card) => cardTitle(card.name))
   const ready = !!words || styles.length > 0

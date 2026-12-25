@@ -25,7 +25,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, sampling, tiled, video
+from . import audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, tiled, video
 from .host import PART_KINDS, Host
 from .shared import tensors_of
 
@@ -4386,6 +4386,25 @@ class ComfyHost(Host):
                               "settings": dict((name, self._node_settings(mappings[name])) for name in found)}
         return made
 
+    _control_bases = {}  # type: Dict[Any, str]   # (path, size, changed): base, read once
+
+    def control_bases(self):
+        import folder_paths
+
+        found = {}
+        for name in _files("controlnet"):
+            path = folder_paths.get_full_path("controlnet", name)
+            try:
+                about = os.stat(path)
+            except (OSError, TypeError):
+                continue
+            key = (path, about.st_size, about.st_mtime)
+            if key not in self._control_bases:
+                self._control_bases[key] = model_index.control_base(path)
+            if self._control_bases[key]:
+                found[name] = self._control_bases[key]
+        return found
+
     @staticmethod
     def _node_settings(node):
         """The number inputs of a preprocessor node, but its resolution: its settings, with
@@ -4476,7 +4495,15 @@ class ComfyHost(Host):
         if units and self.family(self._checkpoint):
             raise RuntimeError("ControlNet units work with A1111-family checkpoints (such as SDXL), not with %s."
                                % self._checkpoint)
+        # The words as the checkpoint encodes them are as wide as its ControlNets take them: a
+        # ControlNet of another base stops in the middle of a sum, so it is said before.
+        bases = self.control_bases() if units else {}
+        base = model_index.WIDTHS.get(int(positive[0][0].shape[-1]), "") if units and positive else ""
         for unit in units or []:
+            made_for = bases.get(unit["model"], "")
+            if base and made_for and made_for != base:
+                raise RuntimeError("The ControlNet model %s is made for %s, and the checkpoint is %s. Choose a ControlNet model for %s."
+                                   % (os.path.basename(unit["model"]), made_for, base, base))
             if unit["mode"] != "balanced":
                 raise RuntimeError("ComfyUI's ControlNet has no control mode: set the unit to balanced.")
             card = ImageOps.fit(unit["image"].convert("RGB"), (int(width), int(height)), Image.LANCZOS)

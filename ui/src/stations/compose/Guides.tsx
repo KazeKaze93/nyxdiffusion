@@ -8,30 +8,15 @@ import { Select, SliderField, Switch, ToggleGroup } from '@/components/ui/contro
 import { NumberStepper } from '@/components/ui/number'
 import { cn } from '@/lib/utils'
 import { useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
-import { GOING_ON, familyOf, useStore } from '@/store'
+import { GOING_ON, baseOfState, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
+import { KINDS, goesWith, kindName, modelOfKind } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { BlockOpen } from './PanelBlock'
 import { PoseEditor } from './PoseEditor'
 
 /* Guides: the request's ControlNet units, by their name on the page. A guide
  * follows one reference card closely in one way: its pose, its edges, its depth and so on. */
-
-/** The kinds' names and lines on the page, by the server's type. */
-export const KINDS: Record<string, { name: string; line: string }> = {
-  pose: { name: t('Pose'), line: t('the body’s pose as a skeleton; clothes, face and style come from the prompt') },
-  lines: { name: t('Lines'), line: t('the drawn lines of the picture') },
-  edges: { name: t('Edges'), line: t('the hard edges found in the picture; the thresholds set how many') },
-  softedge: { name: t('Soft edges'), line: t('the outlines without fine detail') },
-  scribble: { name: t('Scribble'), line: t('rough strokes, as a sketch has them') },
-  depth: { name: t('Depth'), line: t('what is near and what is far') },
-  normal: { name: t('Surfaces'), line: t('which way each surface faces') },
-  segmentation: { name: t('Areas'), line: t('which area is which thing: sky, wall, person') },
-  tile: { name: t('Detail'), line: t('the picture itself, drawn again with more detail') },
-  recolor: { name: t('Light and dark'), line: t('the light and dark of the picture, coloured anew') },
-  inpaint: { name: t('Fill'), line: t('a spot filled so that it fits what is around it') },
-  qr: { name: t('QR code'), line: t('a QR code or a black and white shape drawn into the scene; at a weight of 1.1 the code scans, lower draws more scene but may not, so try it with a phone') },
-}
 
 /** What a preprocessor makes of the picture, in the words of each kind; the names are ControlNet's own. */
 const READS: Record<string, string> = {
@@ -49,8 +34,6 @@ const READS: Record<string, string> = {
   qr: t('Turns the picture black and white.'),
 }
 
-const kindName = (type: string) => KINDS[type]?.name ?? type
-
 const MODES: Record<GuideMode, { label: string; line: string }> = {
   balanced: { label: t('Balanced'), line: t('The prompt and ControlNet have equal weight.') },
   prompt: { label: t('Prompt'), line: t('The prompt matters more; ControlNet only guides.') },
@@ -60,20 +43,22 @@ const MODES: Record<GuideMode, { label: string; line: string }> = {
 const NONE = 'none'
 
 /** A new guide on a card: the first kind the host offers, with its first reader and model and the server's defaults. */
-export function newGuide(ref: string, controls: NonNullable<Options['controls']>): Guide | null {
-  const type = Object.keys(controls.types)[0]
+export function newGuide(ref: string, controls: NonNullable<Options['controls']>, base = ''): Guide | null {
+  const types = Object.keys(controls.types)
+  // A kind with a model for this checkpoint, before one that has none.
+  const type = types.find((one) => controls.types[one].models.some((model) => goesWith(model, base, controls.bases))) ?? types[0]
   if (!type) return null
-  return guideOfKind({ ref, type, preprocessor: NONE, model: '', ...controls.defaults }, type, controls)
+  return guideOfKind({ ref, type, preprocessor: NONE, model: '', ...controls.defaults }, type, controls, base)
 }
 
 /** A guide turned to another kind: that kind's first reader and model, its mode and settings back to their defaults. */
-function guideOfKind(guide: Guide, type: string, controls: NonNullable<Options['controls']>): Guide {
+function guideOfKind(guide: Guide, type: string, controls: NonNullable<Options['controls']>, base: string): Guide {
   const kind = controls.types[type]
   return {
     ...guide,
     type,
     preprocessor: kind.preprocessors[0] ?? NONE,
-    model: kind.models[0] ?? '',
+    model: modelOfKind(kind.models, base, controls.bases),
     mode: controls.defaults.mode,
     settings: undefined,
   }
@@ -106,6 +91,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
   // ControlNet files the host has.
   const family = useStore((state) => familyOf(state))
   const goingOn = useStore((state) => !!state.request?.switch)
+  const base = useStore(baseOfState)
   const offered = Object.keys(controls?.types ?? {}).length > 0 && !family
   return (
     <div className="flex flex-col gap-1.5">
@@ -154,7 +140,12 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
               <img src={api.referenceUrl(guide.ref, 'thumb')} alt="" className="h-[46px] w-9 shrink-0 rounded object-cover" title={card?.name} />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-semibold">{index + 1} · {kindName(guide.type)}</span>
-                <span className="truncate text-xs tabular-nums text-muted-foreground">{lineOf(guide, modes, steps)}</span>
+                {/* Why it stops Generate is said there; here, which one of them it is. */}
+                {!family && !goesWith(guide.model, base, controls?.bases) ? (
+                  <span className="truncate text-xs text-warning">{t('model for {0}', controls!.bases![guide.model])}</span>
+                ) : (
+                  <span className="truncate text-xs tabular-nums text-muted-foreground">{lineOf(guide, modes, steps)}</span>
+                )}
               </span>
             </button>
             <button
@@ -291,6 +282,8 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   const cards = useStore((state) => state.refCards)
   const steps = useStore((state) => state.request?.steps ?? 1)
   const { setGuide } = useStore.getState()
+  const base = useStore(baseOfState)
+  const overResults = useStore((state) => state.middle === 'results')
   const guide = guides[index]
   // The map drawn over the picture, to see whether they agree; the pose set by hand.
   const [laid, setLaid] = useState(false)
@@ -377,26 +370,26 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
         )
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="nx-guide-room flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
-          {t('Back to the styles')}</button>
+          {overResults ? t('Back to the results') : t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">{t('ControlNet {0} · {1}', index + 1, kindName(guide.type))}</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground" title={card?.name}>
           {t('What is found in the picture is repeated in the generation. Every change applies at once.')}</span>
       </div>
-      <div className="flex min-h-0 flex-1 gap-4 p-4">
+      <div className="nx-guide flex min-h-0 flex-1 gap-4 p-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           <div
             ref={area}
-            className={cn('flex min-h-0 flex-1 items-start gap-4 rounded-md', over && 'ring-2 ring-chosen')}
+            className={cn('nx-guide-pictures flex min-h-0 flex-1 items-start gap-4 rounded-md', over && 'ring-2 ring-chosen')}
             {...drop}
           >
             {picture(t('The picture'), api.referenceUrl(guide.ref, 'full'), false)}
             {seen}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('card')} title={t('Or drop a picture on it, or press Ctrl+V')}>
               <ImagePlus className="size-3.5" aria-hidden />
               {t('Replace the picture')}</button>
@@ -412,7 +405,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
               </label>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2.5 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5 text-xs">
             {mask && <img src={api.referenceUrl(mask.id, 'thumb')} alt="" className="size-9 shrink-0 rounded object-cover" />}
             <span className="shrink-0 font-medium">{t('Mask')}</span>
             <span className="min-w-0 truncate text-muted-foreground">{mask ? t('acts only where the mask is white') : t('none: acts on the whole picture')}</span>
@@ -444,7 +437,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
               value={guide.type}
               options={Object.keys(controls.types)}
               renderOption={kindName}
-              onValueChange={(type) => setGuide(index, guideOfKind(guide, type, controls))}
+              onValueChange={(type) => setGuide(index, guideOfKind(guide, type, controls, base))}
             />
             {KINDS[guide.type] && <span className="leading-snug">{t('Repeats {0}.', KINDS[guide.type].line)}</span>}
           </label>
@@ -460,7 +453,13 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             </span>
           </label>
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-            {t('Model')}<Select value={guide.model} options={kind?.models ?? []} onValueChange={(model) => setGuide(index, { model })} />
+            {t('Model')}<Select
+              value={guide.model}
+              options={kind?.models ?? []}
+              renderOption={(model) => (goesWith(model, base, controls.bases) ? model : `${model} · ${t('for {0}', controls.bases![model])}`)}
+              onValueChange={(model) => setGuide(index, { model })}
+            />
+            {!goesWith(guide.model, base, controls.bases) && <span role="alert" className="leading-snug text-warning">{t('This model is for {0}, the checkpoint is {1}.', controls.bases![guide.model], base)}</span>}
           </label>
           <SliderField
             label={t('Control weight')}

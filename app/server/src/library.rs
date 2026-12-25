@@ -743,7 +743,7 @@ fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
         .into_iter()
         .take(limit.max(1))
         .map(|(sheet, pictures)| {
-            let deletable = pictures.iter().filter(|(id, rec)| !(rec.picked || parents.contains(*id))).count();
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()
@@ -755,7 +755,7 @@ fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
                     Value::Object(record)
                 })
                 .collect();
-            json!({"id": sheet, "created": created, "pictures": listed, "deletable": deletable})
+            json!({"id": sheet, "created": created, "pictures": listed, "deletable": deletes.len(), "deletes": deletes})
         })
         .collect()
 }

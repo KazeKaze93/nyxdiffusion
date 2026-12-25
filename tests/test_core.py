@@ -231,6 +231,18 @@ class QueueTest(unittest.TestCase):
         self.assertEqual([job["state"] for job in states], ["failed", "done"])
         self.assertEqual(states[0]["error"], "ValueError: boom")
 
+    def test_an_error_with_a_sentence_for_a_person_is_that_sentence(self):
+        """[GEN-007] With "RuntimeError: " before it the page knew no translation of it."""
+        from nyxdiffusion.jobs import worded
+
+        class OutOfMemoryError(RuntimeError):
+            pass
+
+        self.assertEqual(worded(RuntimeError("No such model.")), "No such model.")
+        self.assertEqual(worded(RuntimeError()), "RuntimeError: ")
+        self.assertEqual(worded(KeyError("model")), "KeyError: 'model'")
+        self.assertEqual(worded(OutOfMemoryError("full")), "OutOfMemoryError: full")
+
 
 def aio_call(table, method, path, query=None):
     """(status, JSON) of one request to an aiohttp application made of `table` (web.routes())."""
@@ -407,7 +419,7 @@ class WorksTest(Temp):
             sys.stderr.close()
             sys.stderr = stderr
         job = works.answer_jobs()[1]["jobs"][0]
-        self.assertEqual((job["state"], job["error"]), ("failed", "RuntimeError: no model"))
+        self.assertEqual((job["state"], job["error"]), ("failed", "no model"))
 
 
 class ParametersTest(unittest.TestCase):

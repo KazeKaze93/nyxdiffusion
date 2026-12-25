@@ -9,7 +9,7 @@ import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
 import { packName } from '@/lib/packName'
-import { ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
+import { CancelJob, ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
 import { active, counted, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
@@ -21,7 +21,7 @@ import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, varia
 import { cn } from '@/lib/utils'
 import { styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
-import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
+import { baseOfState, cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
@@ -842,6 +842,8 @@ export function ComposeStation() {
     setRegionsOpen(false)
     setGuideView({ mode: 'none' })
   }
+  /** An editor (ControlNet, its picker, Regional Prompter) lies over the middle. */
+  const editing = regionsOpen || guideView.mode !== 'none'
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
   const openGuides = (view: GuideView) => {
     setRegionsOpen(false)
@@ -866,8 +868,10 @@ export function ComposeStation() {
   const picked = (id: string) => {
     if (guideView.mode !== 'pick') return
     const { addGuide, setGuide, options } = useStore.getState()
-    if (guideView.what === 'new') {
-      const made = options?.controls ? newGuide(id, options.controls) : null
+    // The picture of a ControlNet deleted in the picker takes the ControlNet with it: the one
+    // chosen next is a new one, and its settings open, as they would have.
+    if (guideView.what === 'new' || !useStore.getState().request?.controls?.[guideView.index]) {
+      const made = options?.controls ? newGuide(id, options.controls, baseOfState(useStore.getState())) : null
       const index = made ? addGuide(made) : -1
       setGuideView(index >= 0 ? { mode: 'edit', index } : { mode: 'none' })
       return
@@ -1250,15 +1254,17 @@ export function ComposeStation() {
           <ToggleGroup
             label={t('What the middle shows')}
             className="mr-auto shrink-0"
-            value={regionsOpen || guideView.mode !== 'none' ? 'editor' : middle}
+            value={editing ? 'editor' : middle}
             onValueChange={(next) => {
               if (next === 'editor') return
               setRegionsOpen(false)
               setGuideView({ mode: 'none' })
+              // Over an editor the tab says Styles, and that is where it leads.
+              if (next === 'styles' && editing) return goStyles()
               setMiddle(next)
             }}
             items={[
-              { value: 'styles', label: shelfKind(source) ? KIND_NAMES[shelfKind(source) as ModelKind].many : source === REFERENCES ? t('Reference images') : source === FAVOURITES ? t('Favourites') : source === PRESETS ? t('Presets') : t('Styles'), hint: t('Styles, models, presets and reference images to choose from') },
+              { value: 'styles', label: editing ? t('Styles') : shelfKind(source) ? KIND_NAMES[shelfKind(source) as ModelKind].many : source === REFERENCES ? t('Reference images') : source === FAVOURITES ? t('Favourites') : source === PRESETS ? t('Presets') : t('Styles'), hint: t('Styles, models, presets and reference images to choose from') },
               { value: 'results', label: <>{t('Results')}{made > 0 && <span className="tabular-nums text-muted-foreground">{made}</span>}</>, hint: t('The pictures made, newest first') },
             ]}
           />
@@ -1419,7 +1425,7 @@ export function ComposeStation() {
               {found.cards.length < found.total && (
                 <div className="mt-3 flex justify-center">
                   <Button variant="outline" size="sm" onClick={more}>
-                    {t('Show more (')}{found.total - found.cards.length} {' '}{t('left)')}</Button>
+                    {t('Show more ({0} left)', found.total - found.cards.length)}</Button>
                 </div>
               )}
             </div>
@@ -1770,6 +1776,7 @@ export function ComposeStation() {
               {/* The words of the label without the number: `Generate` alone is the station's name, a noun in some languages. */}
               {busy ? t('Add to the queue') : t('Generate {0}', '').trim()}
             </Button>
+            <CancelJob />
           </div>
           {why && <p id="why-not" className="text-xs leading-snug text-muted-foreground">{why}</p>}
         </div>

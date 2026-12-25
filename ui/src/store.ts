@@ -57,7 +57,8 @@ import type {
   AddonStation,
   Addon,
 } from './types'
-import { cardsOf, keepSession, readSession, restored, storedRestore } from '@/lib/session'
+import { cardsOf, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
+import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt } from '@/lib/axes'
 import { play } from '@/lib/sounds'
@@ -470,6 +471,14 @@ export const hiddenInUse = (state: State): string => {
   const { request, options } = state
   if (!request || !options) return ''
   const inUse: Record<string, boolean> = {
+    vae: !!request.vae,
+    transparent: !!request.transparent,
+    scheduler: request.scheduler !== options.defaults.scheduler,
+    seed: request.seed !== -1,
+    shift: request.shift !== undefined,
+    prediction: !!request.prediction,
+    clipSkip: !!request.clipSkip,
+    sampling: Object.keys(request.sampling ?? {}).length > 0,
     batch: !!options.batch?.can && (request.batch ?? 1) > 1,
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
@@ -480,6 +489,34 @@ export const hiddenInUse = (state: State): string => {
     .filter((part) => part.hidden && inUse[part.id])
     .map((part) => part.id)
     .join(',')
+}
+
+/** Those fields put back as they are when nobody touched them, with Undo. */
+export const resetHidden = () => {
+  const state = useStore.getState()
+  const ids = hiddenInUse(state).split(',').filter(Boolean)
+  const { request, options, early, turbo, likeness } = state
+  if (!ids.length || !request || !options) return
+  const usual: Partial<SheetRequest> = {
+    vae: '', transparent: false, seamless: false, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, prediction: undefined, clipSkip: 0, sampling: undefined, batch: 1,
+  }
+  const mine = Object.keys(usual).filter((id) => ids.includes(id)) as (keyof SheetRequest)[]
+  const pick = (from: Partial<SheetRequest>) => Object.fromEntries(mine.map((id) => [id, from[id]])) as Partial<SheetRequest>
+  const was = pick(request)
+  state.setRequest(pick(usual))
+  if (ids.includes('early')) state.setEarly(false)
+  if (ids.includes('turbo')) state.setTurbo(false)
+  if (ids.includes('likeness')) state.setLikeness(options.variation.default)
+  const notice = t('The hidden settings are back to usual.')
+  const run = () => {
+    const now = useStore.getState()
+    now.setRequest(was)
+    if (ids.includes('early')) now.setEarly(early)
+    if (ids.includes('turbo')) now.setTurbo(turbo)
+    if (ids.includes('likeness')) now.setLikeness(likeness)
+    useStore.setState({ notice: '', noticeUndo: null })
+  }
+  useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
 }
 
 const TILE_KEY = 'nyxdiffusion.tiles'
@@ -593,6 +630,10 @@ export const familyOf = (state: Pick<State, 'request' | 'options'>) => {
   return state.options?.modelDefaults?.[model]?.family ?? ''
 }
 
+/** The base of the checkpoint the next batch is made with (`SDXL`, `SD 1.5`), or '' while it is not known. */
+export const baseOfState = (state: Pick<State, 'request' | 'options'> & { models?: State['models'] }) =>
+  entryOfCheckpoint(state.request?.model || state.options?.model || '', state.models?.checkpoints ?? [])?.base ?? ''
+
 /** The most cards of one part (regions.MOST_CARDS). */
 export const MOST_PART_CARDS = 20
 
@@ -677,8 +718,10 @@ export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
   familyOf(state) ? t('Works only with SDXL-family checkpoints.') : ''
 
 /** Why the request cannot be made as it is, in one line; '' when it can. */
-export function requestBlock(state: Pick<State, 'request' | 'options'>): string {
+export function requestBlock(state: Pick<State, 'request' | 'options'> & { models?: State['models'] }): string {
   const request = state.request
+  const misfit = familyOf(state) ? '' : basesBlock(request?.controls, baseOfState(state), state.options?.controls)
+  if (misfit) return misfit
   const regions = regionsBlock(request, familyOf(state))
   if (regions) return regions
   const chips = chipsBlock(request)
@@ -1870,7 +1913,8 @@ ${one.name}`, one])) } }))
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
         // With a session kept, what stood in the panel then is put back over it.
         const kept = readSession()
-        const fresh = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
+        // What can be taken off is not taken from the last batch: it was taken off since, or never kept.
+        const fresh = withoutExtras({ ...options.settings, cards: [], prompt: '', refs: [], controls: [] })
         const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
         if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
@@ -2192,12 +2236,12 @@ ${one.name}`, one])) } }))
         if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
         if (!picture) return
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
-        const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, sheet.deletable]))
+        const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, { deletable: sheet.deletable, deletes: sheet.deletes }]))
         set({
           tray,
           sheets: get().sheets.map((sheet) => ({
             ...sheet,
-            deletable: deletable.has(sheet.id) ? deletable.get(sheet.id) : sheet.deletable,
+            ...deletable.get(sheet.id),
             pictures: sheet.pictures.map((entry) => (entry.id === picture.id ? picture : entry)),
           })),
         })

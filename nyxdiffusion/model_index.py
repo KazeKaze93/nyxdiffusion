@@ -117,6 +117,20 @@ def base_by_tensors(names):
     return ""
 
 
+# How wide the words are that a ControlNet's attention takes: the one sure mark of its base, as
+# neither its metadata nor the names of its tensors tell SD 1.5 from SDXL.
+WIDTHS = {768: "SD 1.5", 1024: "SD 2", 2048: "SDXL"}
+
+
+def control_base(path):
+    # type: (str) -> str
+    """The base a ControlNet file is made for, by its header; "" where it cannot be told."""
+    for name, shape in read_safetensors_shapes(path)[1].items():
+        if re.search(r"attn2\.to_k\.(weight|down)$", name) and len(shape) == 2:
+            return WIDTHS.get(int(shape[1]), "")
+    return ""
+
+
 # What a header's architecture or base version says, to a short name: (pattern, name).
 BASES = [
     (r"flux.?2", "FLUX.2"),
