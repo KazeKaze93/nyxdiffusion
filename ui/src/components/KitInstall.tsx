@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Copy, Download, ExternalLink, FolderOpen, RotateCw } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, FOCUS } from '@/components/ui/button'
 import { shortSize } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, STARTER_WORDS, kitMissing, kitState } from '@/lib/kits'
+import { KIT_WORDS, STARTER_WORDS, kitMissing, kitSizes, kitState } from '@/lib/kits'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -44,6 +44,25 @@ export function useFaceMissing(): string | null {
 
 function ByHand({ kit }: { kit: Kit }) {
   const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn('flex items-center gap-1 self-start rounded text-xs text-muted-foreground hover:text-foreground', FOCUS)}
+      >
+        <ChevronRight className={cn('size-3.5 transition-transform duration-instant', open && 'rotate-90')} aria-hidden />
+        {t('Install by hand')}
+      </button>
+      {open && <KitFiles kit={kit} />}
+    </div>
+  )
+}
+
+/** The folders of a set and its files with their pages, for whoever puts them there by hand.
+ * `children`: one more button beside the new look. */
+function KitFiles({ kit, children }: { kit: Kit; children?: ReactNode }) {
   const [copied, setCopied] = useState('')
   const [looking, setLooking] = useState(false)
   const folders = [...new Set(kit.files.map((file) => file.folder))]
@@ -54,63 +73,55 @@ function ByHand({ kit }: { kit: Kit }) {
     setLooking(false)
   }
   return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-      >
-        <ChevronRight className={cn('size-3.5 transition-transform duration-instant', open && 'rotate-90')} aria-hidden />
-        {t('Install by hand')}
-      </button>
-      {open && (
-        <div className="flex flex-col gap-3 text-xs">
-          {folders.map((folder) => (
-            <div key={folder} className="flex flex-col gap-1">
-              <div className="flex items-start gap-1.5">
-                <code className="min-w-0 flex-1 break-all rounded bg-sunken px-1.5 py-1 text-2xs">{folder}</code>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('Copy the folder’s path')}
-                  title={copied === folder ? t('Copied') : t('Copy the folder’s path')}
-                  onClick={() => void navigator.clipboard?.writeText(folder).then(() => setCopied(folder), () => undefined)}
-                >
-                  {copied === folder ? <Check aria-hidden /> : <Copy aria-hidden />}
-                </Button>
-              </div>
-              <ul className="flex flex-col gap-0.5">
-                {kit.files.filter((file) => file.folder === folder).map((file) => (
-                  <li key={file.name} className="flex items-center gap-1.5">
-                    {file.here ? <Check aria-label={t('is there')} className="size-3.5 shrink-0" /> : <span aria-hidden className="mx-1 size-1.5 shrink-0 rounded-full border border-muted-foreground" />}
-                    <a href={file.page} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 underline-offset-2 hover:underline">
-                      <span className="min-w-0 break-all">{file.name}</span>
-                      <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-                    </a>
-                    <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          <Button variant="outline" size="sm" className="self-start" disabled={looking} onClick={() => void look()}>
-            <RotateCw aria-hidden /> {t('Check again')}
-          </Button>
+    <div className="flex flex-col gap-3 text-xs">
+      {folders.map((folder) => (
+        <div key={folder} className="flex flex-col gap-1">
+          <div className="flex items-start gap-1.5">
+            <code className="min-w-0 flex-1 break-all rounded bg-sunken px-1.5 py-1 text-2xs">{folder}</code>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t('Copy the folder’s path')}
+              title={copied === folder ? t('Copied') : t('Copy the folder’s path')}
+              onClick={() => void navigator.clipboard?.writeText(folder).then(() => setCopied(folder), () => undefined)}
+            >
+              {copied === folder ? <Check aria-hidden /> : <Copy aria-hidden />}
+            </Button>
+          </div>
+          <ul className="flex flex-col gap-0.5">
+            {kit.files.filter((file) => file.folder === folder).map((file) => (
+              <li key={file.name} className="flex items-center gap-1.5">
+                {file.here ? <Check aria-label={t('is there')} className="size-3.5 shrink-0" /> : <span aria-hidden className="mx-1 size-1.5 shrink-0 rounded-full border border-muted-foreground" />}
+                <a href={file.page} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 underline-offset-2 hover:underline">
+                  <span className="min-w-0 break-all">{file.name}</span>
+                  <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                </a>
+                <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
-      )}
+      ))}
+      <div className="flex flex-wrap gap-2">
+        {children}
+        <Button variant="outline" size="sm" disabled={looking} onClick={() => void look()}>
+          <RotateCw aria-hidden /> {t('Check again')}
+        </Button>
+      </div>
     </div>
   )
 }
 
 /** The installer of one set. `bare`: without its heading, inside a section that has one. `starter`:
- * offered to one who has no model yet: the one button, without the folders and the files by hand. */
-export function KitInstall({ id, bare = false, starter = false, className }: { id: KitId; bare?: boolean; starter?: boolean; className?: string }) {
+ * offered to one who has no model yet: the one button, without the folders and the files by hand.
+ * `row`: one of a list, its button at the right and never the main one. */
+export function KitInstall({ id, bare = false, starter = false, row = false, className }: { id: KitId; bare?: boolean; starter?: boolean; row?: boolean; className?: string }) {
   const kit = useKit(id)
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
   const [problem, setProblem] = useState('')
   const [asking, setAsking] = useState(false)
+  const [byHand, setByHand] = useState(false)
   if (!kit) {
     return failed ? (
       <div role="alert" className={cn('flex flex-col items-start gap-2 text-xs', className)}>
@@ -139,6 +150,59 @@ export function KitInstall({ id, bare = false, starter = false, className }: { i
     await useStore.getState().readDownloads()
   }
   const wrong = problem || now.error
+  const licence =
+    kit.license === 'other' ? (
+      <a href={kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('licence on its page')}</a>
+    ) : t('licence {0}', kit.license)
+  const openFolder = () => void api.openKitFolder(id).catch((error: Error) => setProblem(error.message))
+  const bar = (
+    <div role="progressbar" aria-label={words.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share * 100)} className={cn('h-1.5 overflow-hidden rounded bg-muted', row && 'min-w-0 flex-1')}>
+      <div className="nx-fill h-full bg-progress" style={{ transform: `scaleX(${share})` }} />
+    </div>
+  )
+  const come = now.state === 'waiting' ? t('Waiting for other downloads') : t('{0} of {1}', shortSize(now.done), shortSize(kit.size))
+  if (row) {
+    const files = byHand && now.state !== 'ready'
+    return (
+      <section aria-label={words.title} data-kit={id} className={cn('flex flex-col gap-3', className)}>
+        <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted-foreground">
+            <h3 className="text-sm font-medium text-foreground">{words.title}</h3>
+            <p>{words.about}</p>
+            {/* The progress takes the place of this line, so that the list does not move;
+                the buttons' column is of one width for the same reason. */}
+            {busy ? (
+              <div className="flex items-center gap-3 tabular-nums">{bar}<span className="shrink-0">{come}</span></div>
+            ) : (
+              <p className="tabular-nums">{kit.name} · {kitSizes(kit)} · {licence}</p>
+            )}
+          </div>
+          {now.state === 'ready' ? (
+            <p className="flex w-48 shrink-0 items-center justify-end gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
+          ) : (
+            <div className="flex w-48 shrink-0 items-center justify-end gap-1">
+              {busy ? (
+                <Button variant="outline" size="sm" onClick={() => void stop()}>{t('Cancel')}</Button>
+              ) : (
+                <Button variant="outline" size="sm" busy={asking} onClick={() => void install()}>
+                  <Download aria-hidden /> {wrong ? t('Try again') : t('Download · {0}', kitMissing(kit))}
+                </Button>
+              )}
+              <Button variant="ghost" size="icon-sm" aria-expanded={files} aria-label={t('Install by hand')} title={t('Install by hand')} onClick={() => setByHand(!byHand)}>
+                <ChevronRight className={cn('transition-transform duration-instant', files && 'rotate-90')} aria-hidden />
+              </Button>
+            </div>
+          )}
+        </div>
+        {wrong && !busy && <p role="alert" className="text-xs text-destructive">{wrong}</p>}
+        {files && (
+          <KitFiles kit={kit}>
+            <Button variant="outline" size="sm" onClick={openFolder}><FolderOpen aria-hidden /> {t('Open folder')}</Button>
+          </KitFiles>
+        )}
+      </section>
+    )
+  }
   return (
     <section aria-label={words.title} data-kit={id} className={cn('flex flex-col gap-2.5', className)}>
       {!bare && (
@@ -148,20 +212,15 @@ export function KitInstall({ id, bare = false, starter = false, className }: { i
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{shortSize(kit.size)}</span> ·{' '}
-        {kit.license === 'other' ? (
-          <a href={kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('licence on its page')}</a>
-        ) : t('licence {0}', kit.license)}
+        <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
       </p>
       {now.state === 'ready' ? (
         <p className="flex items-center gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
       ) : busy ? (
         <div className="flex flex-col gap-1.5">
-          <div role="progressbar" aria-label={words.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share * 100)} className="h-1.5 overflow-hidden rounded bg-muted">
-            <div className="nx-fill h-full bg-progress" style={{ transform: `scaleX(${share})` }} />
-          </div>
+          {bar}
           <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
-            <span>{now.state === 'waiting' ? t('Waiting for other downloads') : t('{0} of {1}', shortSize(now.done), shortSize(kit.size))}</span>
+            <span>{come}</span>
             <Button variant="ghost" size="sm" onClick={() => void stop()}>{t('Cancel')}</Button>
           </div>
         </div>
@@ -171,7 +230,7 @@ export function KitInstall({ id, bare = false, starter = false, className }: { i
             <Download aria-hidden /> {wrong ? t('Try again') : t('Download and install · {0}', kitMissing(kit))}
           </Button>
           {!starter && (
-            <Button variant="outline" onClick={() => void api.openKitFolder(id).catch((error: Error) => setProblem(error.message))}>
+            <Button variant="outline" onClick={openFolder}>
               <FolderOpen aria-hidden /> {t('Open folder')}
             </Button>
           )}

@@ -247,11 +247,11 @@ test('a file shared with another set, on its way for that one, does not look lik
   const [light, full] = ['text-light', 'text-full'].map((id) => page.locator(`main [data-kit="${id}"]`))
   await light.getByRole('button', { name: /^Download/ }).click()
   await expect(light.getByRole('progressbar')).toBeVisible()
-  await expect(full.getByRole('button', { name: 'Download and install · 40 MB' })).toBeVisible()
+  await expect(full.getByRole('button', { name: 'Download · 40 MB' })).toBeVisible()
   // What has come of the shared file is here for both.
   kits.arrive('text-light')
   await expect(light).toContainText('Installed')
-  await expect(full.getByRole('button', { name: 'Download and install · 30 MB' })).toBeVisible()
+  await expect(full.getByRole('button', { name: 'Download · 30 MB' })).toBeVisible()
 })
 
 test('the list cannot be read: said, and asked for again', async ({ page }) => {
@@ -264,4 +264,56 @@ test('the list cannot be read: said, and asked for again', async ({ page }) => {
   broken = false
   await aside(page).getByRole('button', { name: 'Try again' }).click()
   await expect(aside(page).locator('[data-kit="colour"]')).toBeVisible()
+})
+
+test('[UI-008] a set that is partly here says all three sizes: the whole, what is here, what is to come', async ({ page }) => {
+  const kits = new Kits()
+  kits.set('face').files[0].here = true
+  await kits.play(page)
+  await fix(page, 'LivePortrait')
+  await expect(aside(page).locator('[data-kit="face"]')).toContainText('LivePortrait · 2 files · 100 MB, 60 MB already here, 40 MB to download · licence')
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const row = (id: string) => page.locator(`main [data-kit="${id}"]`)
+  await expect(row('face')).toContainText('LivePortrait · 100 MB, 60 MB already here, 40 MB to download · licence')
+  await expect(row('face').getByRole('button', { name: 'Download · 40 MB' })).toBeVisible()
+  await expect(row('colour')).toContainText('DDColor · 100 MB · licence')
+})
+
+test('[UI-009] the list of sets is one of short rows: none has the main button, and nothing moves when one is fetched', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 })
+  const kits = new Kits()
+  kits.arrive('masks')
+  await kits.play(page)
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const rows = page.locator('main [data-kit]')
+  await expect(rows).toHaveCount(4)
+  const heights = () => rows.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().height)))
+  const before = await heights()
+  expect(Math.max(...before)).toBeLessThan(120)
+  expect(await rows.locator('.bg-primary').count()).toBe(0)
+
+  const colour = page.locator('main [data-kit="colour"]')
+  await colour.getByRole('button', { name: 'Download · 100 MB' }).click()
+  await expect(colour.getByRole('progressbar')).toBeVisible()
+  kits.job('ddcolor.pth', { state: 'running', done: 25 * MB })
+  await expect(colour).toContainText('25 MB of 100 MB')
+  expect(await heights()).toEqual(before)
+  await page.locator('main [data-kit="edit"]').getByRole('button', { name: /^Download/ }).click()
+  await expect(rows.getByRole('progressbar')).toHaveCount(2)
+  expect(await heights()).toEqual(before)
+  await colour.getByRole('button', { name: 'Cancel' }).click()
+  await expect(colour.getByRole('button', { name: 'Download · 100 MB' })).toBeVisible()
+
+  // By hand: the same files as in the tool, the folder beside them.
+  await colour.getByRole('button', { name: 'Install by hand' }).click()
+  await expect(colour.locator('code')).toHaveText(['D:\\models\\colorization'])
+  await colour.getByRole('button', { name: 'Open folder' }).click()
+  await expect.poll(() => kits.asked.at(-1)).toBe('folder colour')
+  kits.arrive('colour')
+  await colour.getByRole('button', { name: 'Check again' }).click()
+  await expect(colour).toContainText('Installed')
+  await expect(colour.locator('code')).toHaveCount(0)
 })
