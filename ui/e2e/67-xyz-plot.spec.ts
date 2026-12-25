@@ -162,7 +162,7 @@ test('prompts in rows, the original beside them, Prompt S/R, and axes that chang
   await page.getByLabel('Y axis: prompt 2').fill('blue')
   await page.getByRole('button', { name: 'Swap X axis and Y axis' }).click()
   await expect(axis(page, 'X')).toHaveText('Prompt S/R')
-  await expect(preview.getByRole('columnheader')).toHaveText(['', 'red', 'blue'])
+  await expect(preview.getByRole('columnheader')).toHaveText(['Text', 'red', 'blue'])
   await expect(preview.getByRole('rowheader')).toHaveText(['Original', 'rain', 'fog'])
   await make(page, request)
   const pictures = (await newest(request)).pictures
@@ -338,4 +338,58 @@ test('emotions: a drawn face each, chosen by a press, and one of one’s own', a
   await faces.getByRole('button', { name: 'sad' }).click()
   await expect(faces.getByRole('button', { name: 'sad' })).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByRole('region', { name: 'Preview of the plot' }).getByRole('columnheader')).toHaveText(['bored'])
+})
+
+test('[PLOT-001] cells stand close, the one pressed shows at the right with its settings, the negative prompt is open', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 950 })
+  await plot(page, 'a paper boat')
+  // The negative prompt is a field under the prompt, not behind anything, and is sent.
+  const negative = page.getByLabel('Negative prompt', { exact: true })
+  await expect(negative).toBeVisible()
+  await negative.fill('blurry')
+  await put(page, 'X', 'CFG', '3, 5')
+  await put(page, 'Y', 'Steps', '10, 12')
+  const sent = asked(page)
+  await make(page, request)
+  expect(((await sent).postDataJSON() as { request: { negative: string } }).request.negative).toBe('blurry')
+
+  const made = page.getByRole('region', { name: 'CFG × Steps' }).first()
+  const boxes = await Promise.all([0, 1, 2].map(async (index) => (await made.getByRole('cell').nth(index).boundingBox())!))
+  expect(boxes[1].x - boxes[0].x - boxes[0].width).toBeLessThanOrEqual(2)
+  expect(boxes[2].y - boxes[0].y - boxes[0].height).toBeLessThanOrEqual(2)
+
+  const chosen = page.getByRole('complementary', { name: 'Selected picture' })
+  await expect(chosen).toContainText('Click a picture of the plot')
+  await made.locator('[data-tile]').nth(3).click()
+  const row = (name: string) => chosen.locator('dl > div').filter({ has: page.getByText(name, { exact: true }) }).locator('dd')
+  await expect(row('CFG')).toHaveText('5')
+  await expect(row('Steps')).toHaveText('12')
+  await expect(row('Seed')).toHaveText(/^\d+$/)
+  await chosen.getByRole('button', { name: 'Apply these settings' }).click()
+  await expect(page.getByText('Applied: CFG 5, Steps 12.')).toBeVisible()
+  await chosen.getByRole('button', { name: 'View large' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Put away, and it stays so; the plot takes its room.
+  const toggle = page.getByRole('button', { name: 'Selected picture', exact: true })
+  const before = (await made.getByRole('cell').first().boundingBox())!.width
+  await toggle.click()
+  await expect(chosen).toHaveCount(0)
+  await expect.poll(async () => (await made.getByRole('cell').first().boundingBox())!.width).toBeGreaterThanOrEqual(before)
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('[PLOT-002] in a small window the selected picture is folded until it is asked for', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1000, height: 700 })
+  await plot(page, 'a small kite')
+  await put(page, 'X', 'CFG', '3, 5')
+  await make(page, request)
+  const chosen = page.getByRole('complementary', { name: 'Selected picture' })
+  await expect(page.getByRole('region', { name: 'CFG', exact: true }).first().locator('[data-tile]')).toHaveCount(2)
+  await expect(chosen).toHaveCount(0)
+  await page.getByRole('button', { name: 'Selected picture', exact: true }).click()
+  await expect(chosen).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
 })

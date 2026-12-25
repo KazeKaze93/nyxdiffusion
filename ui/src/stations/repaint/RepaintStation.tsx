@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { Pipette } from 'lucide-react'
+import { Brush, Eraser, MousePointerClick, PaintBucket, Pipette } from 'lucide-react'
 
 import { ToolPanel } from '@/components/ToolPanel'
 import { PicturePicker } from '@/components/PicturePicker'
@@ -22,6 +22,7 @@ import { VariantStrip } from '@/components/VariantStrip'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
+import { MaskPalette } from './MaskPalette'
 import { modelName } from '@/lib/modelName'
 import { spotMask, touches } from '@/lib/spotMask'
 
@@ -412,6 +413,30 @@ export function RepaintStation() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <CanvasFrame view={view} size={size} compare={compare} className={shown && !dropper ? 'cursor-grab' : undefined}
+        tools={
+          <MaskPalette
+            hand={hand}
+            onHand={(next) => {
+              // Paint colour with no colour yet: the browser's own picker opens to choose one.
+              if (next === 'colour' && !colour) return other.current?.click()
+              setHand(next)
+            }}
+            hands={[
+              { value: 'spot', label: t('Brush'), hint: t('Paint what is to be redrawn; with Alt held it erases'), icon: <Brush aria-hidden /> },
+              { value: 'erase', label: t('Eraser'), hint: t('Take away from the mask; a stroke of colour it touches goes whole'), icon: <Eraser aria-hidden /> },
+              ...(sam ? [{ value: 'click' as const, label: t('Click a thing'), hint: t('Click the object: {0} finds its outline', sam), icon: <MousePointerClick aria-hidden /> }] : []),
+              ...(take || faceMode ? [] : [{ value: 'colour' as const, label: t('Colour'), hint: t('Paint in a colour: the model makes something of that colour there'), icon: <PaintBucket aria-hidden style={{ color: colour ?? undefined }} /> }]),
+            ]}
+            canInvert={marked && !running && !masking}
+            onInvert={() => void invert()}
+            finds={finds.map((what) => ({ value: what, label: FIND_NAMES[what], hint: FIND_HINTS[what] }))}
+            canFind={!!size && !running && !masking}
+            onFind={(what) => {
+              setPoints([])
+              void askMask({ find: what })
+            }}
+          />
+        }
         strip={<VariantStrip source={source} job={job} asked={asked} shown={shown} onShow={setShown} hint={t('The picture with the painted spot')} />}>
         {size ? (
           <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')}>
@@ -561,34 +586,6 @@ export function RepaintStation() {
         </Labeled>
         <section aria-label={t('Mask')} className="flex flex-col gap-2 border-t border-divider pt-2.5">
           <h3 className="text-sm font-semibold">{t('Mask')}</h3>
-          <ToggleGroup
-            label={t('Tool')}
-            value={hand}
-            onValueChange={(next) => {
-              // Paint colour with no colour yet: the browser's own picker opens to choose one.
-              if (next === 'colour' && !colour) return other.current?.click()
-              setHand(next)
-            }}
-            columns={(2 + (sam ? 1 : 0) + (take || faceMode ? 0 : 1)) as 2 | 3 | 4}
-            items={[
-              { value: 'spot', label: t('Brush'), hint: t('Paint what is to be redrawn; with Alt held it erases') },
-              { value: 'erase', label: t('Eraser'), hint: t('Take away from the mask; a stroke of colour it touches goes whole') },
-              ...(sam ? [{ value: 'click' as const, label: t('Click a thing'), hint: t('Click the object: {0} finds its outline', sam) }] : []),
-              ...(take || faceMode
-                ? []
-                : [
-                    {
-                      value: 'colour' as const,
-                      hint: t('Paint in a colour: the model makes something of that colour there'),
-                      label: (
-                        <>
-                          {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
-                          {t('Colour')}</>
-                      ),
-                    },
-                  ]),
-            ]}
-          />
           {hand === 'click' ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {t('Click the object, then click again to add more of it. Alt+click or right-click marks what to exclude.')}
@@ -647,9 +644,7 @@ export function RepaintStation() {
             </div>
           )}
           <SwitchField label={t('Show the mask')} checked={maskSeen} onChange={setMaskSeen} disabled={!marked} />
-          <div className="grid grid-cols-3 gap-1.5">
-            <button type="button" disabled={!marked || running || masking} onClick={() => void invert()} title={t('Redraw everything but what is marked')} className={SMALL_OUTLINE}>
-              {t('Invert')}</button>
+          <div className="grid grid-cols-2 gap-1.5">
             <button type="button" disabled={!history.canUndo || running} onClick={history.undo} aria-label={hand === 'click' ? t('Undo click') : t('Undo stroke')} title={`${hand === 'click' ? t('Undo click') : t('Undo stroke')} (Ctrl+Z)`} className={SMALL_OUTLINE}>
               {t('Undo')}
             </button>
@@ -657,28 +652,6 @@ export function RepaintStation() {
               {t('Clear')}</button>
           </div>
         </section>
-        {finds.length > 0 && (
-          <section aria-label={t('Auto-find')} className="flex flex-col gap-2">
-            <span className="text-xs text-muted-foreground">{t('Auto-find')}</span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {finds.map((what) => (
-                <button
-                  key={what}
-                  type="button"
-                  disabled={!size || running || masking}
-                  onClick={() => {
-                    setPoints([])
-                    void askMask({ find: what })
-                  }}
-                  title={FIND_HINTS[what]}
-                  className={cn(SMALL_OUTLINE, 'px-1')}
-                >
-                  {FIND_NAMES[what]}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
         <div className="flex flex-col gap-1.5 empty:hidden">
           {!sam && <KitOffer id="masks" />}
           {!limits?.mask?.cutout && <KitOffer id="cutout" />}

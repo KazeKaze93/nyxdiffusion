@@ -213,12 +213,12 @@ test('Inpaint: the eraser, the mask hidden and turned inside out, a soft edge as
   }
   await side(page).getByLabel('What should be here').fill('a flower')
   // An eraser with nothing under it leaves no mark.
-  await side(page).getByRole('radio', { name: 'Eraser' }).click()
+  await page.getByRole('radio', { name: 'Eraser' }).click()
   await draw(0.2, 0.8, 0.5)
   await expect(mask).toHaveCount(0)
-  await expect(button('Invert')).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Invert', exact: true })).toBeDisabled()
 
-  await side(page).getByRole('radio', { name: 'Brush', exact: true }).click()
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click()
   await draw(0.2, 0.8, 0.5)
   await expect(mask).toBeVisible()
   const plain = await asked()
@@ -237,7 +237,7 @@ test('Inpaint: the eraser, the mask hidden and turned inside out, a soft edge as
   // Hidden and shown again; turned inside out: everything but it, a step for Undo.
   await side(page).getByRole('switch', { name: 'Show the mask' }).click()
   await expect(mask).toHaveCount(0)
-  await button('Invert').click()
+  await page.getByRole('button', { name: 'Invert', exact: true }).click()
   await expect(mask).toBeVisible()
   const turned = await read(page, (await asked()).mask!)
   expect([turned.left, turned.middle, turned.corner]).toEqual([false, true, true])
@@ -247,7 +247,7 @@ test('Inpaint: the eraser, the mask hidden and turned inside out, a soft edge as
   expect(back.share).toBeCloseTo(one.share, 5)
 
   // All of it erased: nothing is sent, and it is said why.
-  await side(page).getByRole('radio', { name: 'Eraser' }).click()
+  await page.getByRole('radio', { name: 'Eraser' }).click()
   await type(page, 'Brush width', '100')
   await draw(0.1, 0.9, 0.5)
   await button(/^Inpaint · \d+ variants?$/).click()
@@ -270,7 +270,7 @@ test('Inpaint: the eraser takes a stroke of colour whole, and only one it touche
   await draw(0.2)
   await draw(0.8)
   await expect(colours).toHaveCount(2)
-  await side(page).getByRole('radio', { name: 'Eraser' }).click()
+  await page.getByRole('radio', { name: 'Eraser' }).click()
   await draw(0.5)
   await expect(colours).toHaveCount(2)
   await draw(0.21)
@@ -418,7 +418,7 @@ test('Puppet warp: a step ticked once done, the next one a button away', async (
   await expect(done).toHaveCount(0)
   await expect(next('Next: pins')).toBeDisabled()
   const image = (await canvas(page).locator('img').first().boundingBox())!
-  await side(page).getByRole('radio', { name: 'Brush' }).click()
+  await page.getByRole('radio', { name: 'Brush' }).click()
   await page.mouse.move(image.x + image.width * 0.4, image.y + image.height * 0.5)
   await page.mouse.down()
   await page.mouse.move(image.x + image.width * 0.6, image.y + image.height * 0.5, { steps: 5 })
@@ -526,7 +526,7 @@ test('Retouch: strokes are painted, taken back, wiped one by one, and kept as a 
 
   // The strokes are seen with the eraser in hand; a click takes one, beside them nothing.
   await expect(strokes(page)).toHaveCount(0)
-  await side(page).getByRole('radio', { name: 'Eraser' }).click()
+  await page.getByRole('radio', { name: 'Eraser' }).click()
   await expect(strokes(page)).toHaveCount(2)
   await paint(page, [0.9, 0.9], [0.9, 0.9])
   await expect(strokes(page)).toHaveCount(2)
@@ -611,4 +611,23 @@ test('Colorize like a picture: another picture is chosen, variants are made, one
   await side(page).getByRole('switch', { name: 'Keep my lines' }).click()
   expect((await next).postDataJSON().colour.own_lines).toBe(true)
   await expect(top(page, 'Keep')).toBeEnabled()
+})
+
+test('[FIX-001] Inpaint: what makes the mask stands in a column beside the picture, once', async ({ page, request }) => {
+  await opened(page, request, 660020, 'Inpaint')
+  const bar = page.getByRole('toolbar', { name: 'Mask' })
+  await expect(bar.getByRole('radio', { name: 'Brush', exact: true })).toHaveAttribute('data-state', 'on')
+  for (const name of ['Brush', 'Eraser', 'Colour']) await expect(page.getByRole('radio', { name, exact: true })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Invert', exact: true })).toHaveCount(1)
+  // One under another, left of the canvas, and over none of it.
+  const box = (await bar.boundingBox())!
+  const room = (await canvas(page).boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(room.x)
+  expect(box.height).toBeGreaterThan(box.width * 2)
+  // With the keyboard, and only what the chosen action has.
+  await bar.getByRole('radio', { name: 'Brush', exact: true }).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(bar.getByRole('radio', { name: 'Eraser' })).toBeFocused()
+  await side(page).getByRole('radio', { name: 'Remove it' }).click()
+  await expect(bar.getByRole('radio', { name: 'Colour' })).toHaveCount(0)
 })
