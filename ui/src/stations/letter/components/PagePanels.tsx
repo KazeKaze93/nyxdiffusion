@@ -189,7 +189,7 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
             className="rounded px-2 py-1 text-sm font-semibold outline-none hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             {t('+ Add image')}</button>
-          {panelW * scale > 150 && panelH * scale > 90 && <span className="text-xs opacity-70">{t('drop it here or choose on the right')}</span>}
+          {panelW * scale > 150 && panelH * scale > 90 && <span className="text-xs opacity-70">{t('drop it here or choose on the left')}</span>}
         </div>
       )}
       <span

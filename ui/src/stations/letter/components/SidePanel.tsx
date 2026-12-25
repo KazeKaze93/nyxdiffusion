@@ -3,7 +3,7 @@ import { HintScope, HintNote } from '@/components/Hint'
 import { t } from '@/lib/i18n'
 import { useAssetSheet } from '../assetStyles'
 import { lineFates } from '../lines'
-import { objectsOf } from '../objects'
+import { numberIn } from '../objects'
 import { chosenKey, useStore } from '../store'
 import type { SectionId } from '../types'
 import { word } from '../words'
@@ -12,7 +12,6 @@ import { Button, Section, Segmented } from './controls'
 import { AllTextLook, BubblesLook, CaptionLook, EffectsLook } from './Looks'
 import { MarksBar } from './MarksBar'
 import { ObjectList } from './ObjectList'
-import { ObjectPanel } from './ObjectPanel'
 import { PageSection } from './PageSection'
 
 type FieldName = 'text' | 'caption' | 'sfx'
@@ -110,16 +109,17 @@ function AllAtOnce() {
   )
 }
 
-/** The settings of all lettering, with nothing picked. */
+/** The settings of all lettering. What the picked object's own row shows of them is not shown twice. */
 function General() {
   const settings = useStore((state) => state.settings)
   const open = useStore((state) => state.open)
+  const key = useStore(chosenKey)
   const [mode, setMode] = useState<'look' | 'texts'>('look')
   const { setOpen, moveEffects } = useStore.getState()
   const fold = (id: SectionId) => (value: boolean) => setOpen(id, value)
   return (
     <>
-      <div className="border-t border-cl-border pt-3">
+      <div>
         <Segmented
           value={mode}
           options={[
@@ -133,13 +133,13 @@ function General() {
         <AllAtOnce />
       ) : (
         <>
-          <Section id="cl-bubbles" title={t('Bubbles')} summary={String(settings.font ?? '')} open={open.bubbles} onToggle={fold('bubbles')}>
+          {numberIn(key, 'bubble') < 0 && <Section id="cl-bubbles" title={t('Bubbles')} summary={String(settings.font ?? '')} open={open.bubbles} onToggle={fold('bubbles')}>
             <BubblesLook />
-          </Section>
-          <Section id="cl-caption" title={t('Caption')} summary={word(String(settings.placement ?? ''))} open={open.caption} onToggle={fold('caption')}>
+          </Section>}
+          {key !== 'caption' && <Section id="cl-caption" title={t('Caption')} summary={word(String(settings.placement ?? ''))} open={open.caption} onToggle={fold('caption')}>
             <CaptionLook />
-          </Section>
-          <Section
+          </Section>}
+          {numberIn(key, 'sfx') < 0 && <Section
             id="cl-sfx"
             title={t('Sound effects')}
             summary={String(settings.sfx_font ?? '')}
@@ -152,7 +152,7 @@ function General() {
             }
           >
             <EffectsLook />
-          </Section>
+          </Section>}
           <Section
             id="cl-all"
             title={t('All text')}
@@ -168,34 +168,20 @@ function General() {
   )
 }
 
-/** The panel on the right: the objects of the picture, and under them the settings of the one
- * picked, or of all lettering while none is. The panels tool of a comic page has the page's. */
+/** The panel at the left: the table of what stands on the picture, and under it the look of all
+ * lettering. The panels tool of a comic page has the page's settings. */
 export function SidePanel() {
   const options = useStore((state) => state.options)
-  const open = useStore((state) => state.open.objects)
-  const picked = useStore((state) => chosenKey(state) !== null)
   const panels = useStore((state) => state.source === 'page' && state.tool === 'panels')
-  const count = useStore((state) => {
-    const slot = state.slots[state.source]
-    return slot ? objectsOf(slot, state.text, Boolean(state.settings.spill)).length : 0
-  })
   // The fonts and the shapes of the marks, for the lists and the buttons to draw with.
   useAssetSheet(options)
   if (!options) return null
   return (
     <HintScope>
-      <aside className="relative flex w-80 shrink-0 flex-col border-l border-cl-border bg-cl-surface">
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-          {panels ? (
-            <PageSection />
-          ) : (
-            <>
-              <Section id="cl-objects" title={t('Objects')} summary={String(count)} open={open} onToggle={(value) => useStore.getState().setOpen('objects', value)}>
-                <ObjectList />
-              </Section>
-              {picked ? <ObjectPanel /> : <General />}
-            </>
-          )}
+      <aside className="relative flex w-[clamp(340px,34vw,500px)] shrink-0 flex-col border-r border-cl-border bg-cl-surface">
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+          {!panels && <ObjectList />}
+          <div className="flex flex-col gap-3 p-3">{panels ? <PageSection /> : <General />}</div>
         </div>
         <HintNote />
       </aside>

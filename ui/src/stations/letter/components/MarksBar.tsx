@@ -92,6 +92,7 @@ export function MarksBar({
   onChange,
   onClear,
   label,
+  alone,
 }: {
   /** The text field the bar belongs to. */
   target: () => HTMLTextAreaElement | null
@@ -101,6 +102,8 @@ export function MarksBar({
   onClear?: () => void
   /** What the field is called, for a screen reader: "Bubbles". */
   label: string
+  /** The field is elsewhere, not right under the bar. */
+  alone?: boolean
 }) {
   const recent = useStore((state) => state.recentMarks)
   const nameOf = useMarkNames()
@@ -221,7 +224,7 @@ export function MarksBar({
       ref={root}
       role="toolbar"
       aria-label={t('{0}: marks and emphasis', label)}
-      className="relative flex h-8 items-center gap-0.5 rounded-t border border-b-0 border-cl-border bg-cl-surface px-1"
+      className={`relative flex h-8 items-center gap-0.5 ${alone ? '' : 'rounded-t border border-b-0 border-cl-border bg-cl-surface px-1'}`}
     >
       <button
         type="button"
@@ -234,7 +237,7 @@ export function MarksBar({
         A+
       </button>
       <span className="mx-0.5 h-4 w-px shrink-0 bg-cl-border" aria-hidden="true" />
-      <span className="flex items-center gap-0.5 text-sm text-cl-text">{recent.slice(0, 4).map((symbol) => markButton(symbol, 'h-7 w-7'))}</span>
+      <span className="flex items-center gap-0.5 text-sm text-cl-text">{recent.slice(0, 4).map((symbol, index) => markButton(symbol, `h-7 w-7 ${alone && index > 1 ? 'max-xl:hidden' : ''}`))}</span>
       <button
         type="button"
         title={t('All marks')}

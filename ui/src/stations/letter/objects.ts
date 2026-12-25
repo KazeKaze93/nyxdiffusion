@@ -11,6 +11,8 @@ export interface LetterObject {
   kind: 'bubble' | 'caption' | 'sfx' | 'area'
   /** What it is called: the name given to it, else its text. '' when it has neither. */
   label: string
+  /** The name given to it; '' for none. */
+  name: string
   /** What kind of thing it is, in a word or two. */
   sort: string
   hidden: boolean
@@ -33,12 +35,18 @@ export function sortOf(region: Region) {
   return KINDS.find((entry) => entry.value === region.kind)?.label ?? region.kind
 }
 
+/** An object just asked for and not drawn yet, the caption or an effect: it has a row to be typed in. */
+export function objectToCome(key: string): LetterObject | null {
+  const kind = key === 'caption' ? 'caption' : numberIn(key, 'sfx') >= 0 ? 'sfx' : null
+  return kind && { key, kind, label: '', name: '', sort: kind === 'caption' ? t('Caption') : t('Effect'), hidden: false, locked: false }
+}
+
 /** Every object, the one in front first: effects, the caption, what was put by hand (the last
  * drawn first), then the bubbles found in the art, in their order. */
 export function objectsOf(slot: Slot, text: string, spill: boolean): LetterObject[] {
   const of = (key: string, kind: LetterObject['kind'], said: string, sort: string, region?: Region): LetterObject => {
     const flags: Flags = slot.flags[key] ?? {}
-    return { key, kind, label: flags.name || oneLine(said), sort, hidden: !!flags.hidden, locked: !!flags.locked, region }
+    return { key, kind, label: flags.name || oneLine(said), name: flags.name ?? '', sort, hidden: !!flags.hidden, locked: !!flags.locked, region }
   }
   const effects = slot.items.filter(ownEffect).map((item) => of(item.id as string, 'sfx', item.text, t('Effect'))).reverse()
   const caption = slot.items.filter((item) => item.id === 'caption').map((item) => of('caption', 'caption', item.text, t('Caption')))

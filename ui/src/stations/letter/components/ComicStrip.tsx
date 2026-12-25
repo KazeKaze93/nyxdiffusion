@@ -91,7 +91,7 @@ function PageTile({ entry, index, count, open, changed }: { entry: ComicPageEntr
       >
         <img src={api.comicThumbUrl(entry)} alt="" draggable={false} className="h-full w-auto" />
       </button>
-      <span className="pointer-events-none absolute bottom-1 left-1 flex items-center gap-1 rounded bg-cl-bg/85 px-1 text-2xs leading-4 tabular-nums text-cl-text">
+      <span className={`mt-0.5 flex items-center justify-center gap-1 text-2xs leading-4 tabular-nums ${open ? 'font-semibold text-cl-text' : 'text-cl-muted'}`}>
         {index + 1}
         {open && changed && <span className="size-1.5 rounded-full bg-cl-warning" />}
       </span>
@@ -215,7 +215,7 @@ export function ComicStrip() {
           )}
         </span>
       </div>
-      <div className="scroll-thin flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-1">
+      <div className="scroll-thin flex min-w-0 flex-1 items-start gap-2 overflow-x-auto p-1">
         {pages.map((entry, index) => (
           <PageTile key={entry.number} entry={entry} index={index} count={pages.length} open={saved && savedAs?.number === entry.number} changed={changed} />
         ))}
@@ -242,6 +242,7 @@ export function ComicStrip() {
           </button>
         )}
       </div>
+      <ExportMenu />
     </section>
   )
 }
@@ -256,7 +257,7 @@ function download(blob: Blob, name: string) {
 }
 
 /** The page as a finished picture, or the whole comic as one file. */
-export function ExportMenu() {
+function ExportMenu() {
   const [open, setOpen] = useState(false)
   const [slicing, setSlicing] = useState(false)
   const busy = useStore((state) => state.busy)

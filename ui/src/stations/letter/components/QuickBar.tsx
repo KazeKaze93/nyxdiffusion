@@ -2,7 +2,7 @@ import { NumberField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { BUBBLE_SHAPES } from '../geometry'
 import { useStore } from '../store'
-import type { BubbleShape, Region, Stamp, Tool } from '../types'
+import type { BubbleShape, Stamp, Tool } from '../types'
 import { FillSelect, KindSelect, LookRow } from './choices'
 import { Button, ColorField, Select, Toggle } from './controls'
 
@@ -17,7 +17,7 @@ const TOOL_HINTS: Record<Tool, string> = {
   card: t('Drag out a form; type its header, then one LABEL: value per line.'),
 }
 
-/** A bubble's settings in a row: of the picked one, or of the next one the tool puts down. */
+/** The settings of the next bubble the tool puts down. Those of a picked one are under its row of the table. */
 function BubbleRow({ stamp, onChange, onTail }: { stamp: Stamp; onChange: (change: Partial<Stamp>) => void; onTail: (on: boolean) => void }) {
   return (
     <>
@@ -40,25 +40,6 @@ function BubbleRow({ stamp, onChange, onTail }: { stamp: Stamp; onChange: (chang
         <NumberField label={t('Tilt, °')} min={-180} max={180} value={Math.round(stamp.angle)} onChange={(angle) => onChange({ angle })} />
       </div>
     </>
-  )
-}
-
-/** The bubble picked, in the terms of the tool that makes one. */
-function PickedBubble({ region }: { region: Region }) {
-  const { reshape, changeRegion, transformRegion } = useStore.getState()
-  const template = region.template
-  if (!template || region.fill === 'none') return null
-  const angle = template.angle ?? 0
-  return (
-    <BubbleRow
-      stamp={{ shape: template.shape, tail: template.tail, fill: region.fill, line: region.line, line_width: region.line_width, angle }}
-      onTail={(on) => reshape(region.id, { tail: on ? 'down-left' : 'none' })}
-      onChange={(change) => {
-        if (change.shape) reshape(region.id, { shape: change.shape })
-        else if (change.angle !== undefined) transformRegion(region.id, 1, change.angle - angle)
-        else changeRegion(region.id, change)
-      }}
-    />
   )
 }
 
@@ -101,6 +82,5 @@ export function QuickBar() {
         )}
       </>
     )
-  if (tool === 'off' && picked?.template && picked.fill !== 'none') return <PickedBubble region={picked} />
   return <span className="truncate text-xs text-cl-muted">{TOOL_HINTS[tool]}</span>
 }

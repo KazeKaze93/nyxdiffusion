@@ -61,6 +61,10 @@ const picture = (page: Page) => canvas(page).locator('img')
 const objects = (page: Page) => page.getByRole('list', { name: 'Objects' })
 const rows = (page: Page) => objects(page).getByRole('listitem')
 const panel = (page: Page) => page.locator('aside').last()
+/** The row of the object called so: its own name, else its text. */
+const named = (page: Page, name: string) => objects(page).getByRole('listitem', { name, exact: true })
+/** The text of the picked object, in its row. */
+const words = (page: Page) => panel(page).getByRole('textbox', { name: 'Text', exact: true })
 const typing = (page: Page) => page.getByLabel('Text on the picture')
 const frame = (page: Page) => page.locator('[data-frame]')
 
@@ -125,18 +129,18 @@ test('a bubble of the art is typed in where it stands: Enter is done, Shift+Ente
   await page.keyboard.press('Shift+Enter')
   await page.keyboard.type('you?')
   // The panel shows the same text while it is typed.
-  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toHaveValue('Where are\nyou?')
+  await expect(words(page)).toHaveValue('Where are\nyou?')
   await page.keyboard.press('Enter')
   await expect(typing(page)).toHaveCount(0)
   // The first bubble stays empty: its line is.
   await expect.poll(() => asked.text).toBe('\nWhere are|you?')
-  await expect(rows(page).nth(1)).toContainText('Where are you?')
-  await expect(rows(page).nth(0)).toContainText('No text')
+  await expect(rows(page).nth(1)).toHaveAccessibleName('Where are you?')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('No text')
 
   // Its own largest font, and back to everybody's.
   await panel(page).getByRole('checkbox', { name: 'A font size of its own' }).click()
   await expect.poll(() => asked.text).toMatch(/^\n\[[\d.]+\] ?Where are\|you\?$/)
-  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toHaveValue('Where are\nyou?')
+  await expect(words(page)).toHaveValue('Where are\nyou?')
   await panel(page).getByRole('checkbox', { name: 'A font size of its own' }).click()
   await expect.poll(() => asked.text).toBe('\nWhere are|you?')
 
@@ -208,7 +212,7 @@ test('the bubble tool: quick settings above, typing at once, handles, a tail and
 
 test('the picked bubble has its own look on the right, in words and units', async ({ page }) => {
   await bubble(page, [200, 220, 400, 320], 'Hush')
-  const side = panel(page)
+  const side = rows(page).nth(0)
   await side.getByRole('button', { name: 'Burst', exact: true }).click()
   await expect.poll(() => asked.regions[0].template?.shape).toBe('burst')
   await choose(page, side.getByRole('combobox', { name: 'What the text sits on' }), /^Dark bubble/)
@@ -227,8 +231,8 @@ test('the picked bubble has its own look on the right, in words and units', asyn
   // The values say what they count in.
   await expect(side).toContainText('100%')
   await page.keyboard.press('Escape')
-  await side.getByRole('button', { name: 'More…' }).first().click()
-  await expect(side).toContainText(/% of height/)
+  await panel(page).getByRole('button', { name: 'More…' }).first().click()
+  await expect(panel(page)).toContainText(/% of height/)
 })
 
 test('the list of objects: name, lock, hide, order, duplicate and delete', async ({ page }) => {
@@ -236,26 +240,26 @@ test('the list of objects: name, lock, hide, order, duplicate and delete', async
   await bubble(page, [360, 220, 520, 320], 'Two')
   // The one in front first, then the bubbles of the art.
   await expect(rows(page)).toHaveCount(4)
-  await expect(rows(page).nth(0)).toContainText('Two')
-  await expect(rows(page).nth(1)).toContainText('One')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('Two')
+  await expect(rows(page).nth(1)).toHaveAccessibleName('One')
 
   // Order: forward, and back by dragging the row.
   await rows(page).nth(1).getByRole('button', { name: /One/ }).first().click()
   await panel(page).getByRole('button', { name: 'Bring forward' }).click()
   await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['Two', 'One'])
   await expect(panel(page).getByRole('button', { name: 'Bring forward' })).toBeDisabled()
-  await rows(page).nth(0).dragTo(rows(page).nth(1))
+  await rows(page).nth(0).getByRole('button', { name: /One/ }).first().dragTo(rows(page).nth(1).getByRole('button', { name: /Two/ }).first())
   await expect.poll(() => asked.regions.map((region) => region.text)).toEqual(['One', 'Two'])
 
   // A name of its own; emptied, it is called by its text again.
   await rows(page).nth(0).getByRole('button', { name: /Two/ }).first().dblclick()
   await page.getByRole('textbox', { name: 'Name' }).fill('The answer')
   await page.keyboard.press('Enter')
-  await expect(rows(page).nth(0)).toContainText('The answer')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('The answer')
   await rows(page).nth(0).getByRole('button', { name: /The answer/ }).first().dblclick()
   await page.getByRole('textbox', { name: 'Name' }).fill('')
   await page.keyboard.press('Enter')
-  await expect(rows(page).nth(0)).toContainText('Two')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('Two')
 
   // Hidden: it is not drawn, and stays in the list. Undo shows it again.
   await rows(page).nth(0).getByRole('button', { name: 'Hide Two' }).click()
@@ -287,36 +291,36 @@ test('the list of objects: name, lock, hide, order, duplicate and delete', async
 
 test('a caption and effects are added, moved among the art and taken away one by one', async ({ page }) => {
   await panel(page).getByRole('button', { name: '+ Caption' }).click()
-  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toBeFocused()
+  await expect(words(page)).toBeFocused()
   await page.keyboard.type('Later that night')
   await page.keyboard.press('Enter')
   await expect.poll(() => asked.caption).toBe('Later that night')
-  await expect(rows(page).filter({ hasText: 'Later that night' })).toHaveCount(1)
+  await expect(named(page, 'Later that night')).toHaveCount(1)
 
   for (const word of ['BOOM', 'THUD']) {
     await panel(page).getByRole('button', { name: '+ Effect' }).click()
-    await expect(panel(page).getByRole('textbox', { name: 'Text' })).toBeFocused()
+    await expect(words(page)).toBeFocused()
     await page.keyboard.type(word)
     await page.keyboard.press('Enter')
-    await expect(rows(page).filter({ hasText: word })).toHaveCount(1)
+    await expect(named(page, word)).toHaveCount(1)
   }
   expect(asked.sfx).toBe('BOOM\nTHUD')
 
   // The second effect is locked; the first goes, and the lock stays with the one it was given to.
-  await rows(page).filter({ hasText: 'THUD' }).hover()
+  await named(page, 'THUD').hover()
   await page.getByRole('button', { name: 'Lock THUD' }).click()
-  await rows(page).filter({ hasText: 'BOOM' }).getByRole('button', { name: /BOOM/ }).first().click()
+  await named(page, 'BOOM').getByRole('button', { name: /BOOM/ }).first().click()
   await page.keyboard.press('Delete')
   await expect.poll(() => asked.sfx).toBe('THUD')
   await expect(rows(page)).toHaveCount(4) // drawn again, the first effect gone
   await expect(page.getByRole('button', { name: 'Unlock THUD' })).toBeVisible()
 
   // An emptied caption is gone.
-  await rows(page).filter({ hasText: 'Later' }).getByRole('button', { name: /Later/ }).first().click()
-  await panel(page).getByRole('textbox', { name: 'Text' }).fill('')
-  await panel(page).getByRole('textbox', { name: 'Text' }).press('Enter')
+  await named(page, 'Later that night').getByRole('button', { name: /Later/ }).first().click()
+  await words(page).fill('')
+  await words(page).press('Enter')
   await expect.poll(() => asked.caption).toBe('')
-  await expect(rows(page).filter({ hasText: 'Later' })).toHaveCount(0)
+  await expect(named(page, 'Later that night')).toHaveCount(0)
 })
 
 test('all texts at once, marks with favourites, and what is typed outlives the station', async ({ page }) => {
@@ -324,15 +328,15 @@ test('all texts at once, marks with favourites, and what is typed outlives the s
   const all = panel(page).getByRole('textbox', { name: 'Bubbles' })
   await all.fill('First\nSecond')
   await all.press('Control+Enter')
-  await expect(rows(page).nth(0)).toContainText('First')
-  await expect(rows(page).nth(1)).toContainText('Second')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('First')
+  await expect(rows(page).nth(1)).toHaveAccessibleName('Second')
   await expect(panel(page)).not.toContainText('starts a new line inside a bubble.')
   await panel(page).getByRole('button', { name: 'Signs for breaks and sizes' }).click()
   await expect(panel(page)).toContainText('starts a new line inside a bubble.')
 
   // A mark put into the text of a bubble; kept among the favourites by a right click.
   await rows(page).nth(0).getByRole('button', { name: /First/ }).first().click()
-  await panel(page).getByRole('button', { name: 'All marks' }).click()
+  await rows(page).nth(0).getByRole('button', { name: 'All marks' }).click()
   const marks = page.getByRole('dialog', { name: 'All marks' })
   await expect(marks.getByRole('group', { name: 'Favourites' })).toHaveCount(0)
   const mark = marks.getByRole('group').last().getByRole('button').first()
@@ -341,11 +345,41 @@ test('all texts at once, marks with favourites, and what is typed outlives the s
   await expect(marks.getByRole('group', { name: 'Favourites' }).getByRole('button', { name, exact: true })).toBeVisible()
   await marks.getByRole('group', { name: 'Favourites' }).getByRole('button', { name, exact: true }).click()
   await expect(marks).toHaveCount(0)
-  await expect(panel(page).getByRole('textbox', { name: 'Text' })).toHaveValue(/^First \S+$/)
+  await expect(words(page)).toHaveValue(/^First \S+$/)
 
   // Left in the middle of a word: it is there on coming back, and after the page is loaded anew.
-  await panel(page).getByRole('textbox', { name: 'Text' }).fill('Not finished')
+  await words(page).fill('Not finished')
   await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Library' }).click()
   await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Letter', exact: true }).click()
-  await expect(rows(page).nth(0)).toContainText('Not finished')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('Not finished')
+})
+
+test('[LETTER-001] the table: a text is typed in its row, the settings unfold under the picked one only', async ({ page }) => {
+  await expect(panel(page).getByRole('button', { name: 'Duplicate (Ctrl+D)' })).toHaveCount(0)
+  // Typed in the row of the second bubble: it is picked by that, and only its settings are there.
+  const second = rows(page).nth(1)
+  await second.getByRole('textbox').click()
+  await expect(words(page)).toBeFocused()
+  await page.keyboard.type('In the row')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('two lines')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => asked.text).toBe('\nIn the row|two lines')
+  await expect(second.getByRole('button', { name: 'Duplicate (Ctrl+D)' })).toBeVisible()
+  await expect(rows(page).nth(0).getByRole('button', { name: 'Duplicate (Ctrl+D)' })).toHaveCount(0)
+  // The look all bubbles share is shown once, in the row.
+  await expect(panel(page).getByRole('combobox', { name: 'Font', exact: true })).toHaveCount(1)
+
+  // The keyboard goes from row to row; the picked one follows.
+  await rows(page).nth(0).getByRole('textbox').focus()
+  await expect(rows(page).nth(0).getByRole('button', { name: 'Duplicate (Ctrl+D)' })).toBeVisible()
+  await expect(second.getByRole('button', { name: 'Duplicate (Ctrl+D)' })).toHaveCount(0)
+
+  // A caption asked for and left empty leaves nothing behind.
+  await panel(page).getByRole('button', { name: '+ Caption' }).click()
+  await expect(rows(page)).toHaveCount(3)
+  await expect(words(page)).toBeFocused()
+  await page.keyboard.press('Escape')
+  await rows(page).nth(1).getByRole('button', { name: /^Bubble 1/ }).click()
+  await expect(rows(page)).toHaveCount(2)
 })

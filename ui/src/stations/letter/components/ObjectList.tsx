@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from 'react'
-import { areaOf, objectsOf, ownEffect, type LetterObject } from '../objects'
-import { chosenKey, useStore } from '../store'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { areaOf, objectsOf, objectToCome, ownEffect, type LetterObject } from '../objects'
+import { chosenKey, useStore, worded } from '../store'
 import { Button, Icon, IconButton } from './controls'
+import { ObjectPanel } from './ObjectPanel'
+import { RowText } from './TextBox'
 import { t } from '@/lib/i18n'
 
 const DRAG = 'application/x-nyx-letter-area'
@@ -36,7 +38,13 @@ const LOCK = (
   </>
 )
 
-function Row({ object, chosen, onDropped }: { object: LetterObject; chosen: boolean; onDropped: (id: string) => void }) {
+/** One object: what it is, its text to type in, lock and hide; its settings under it while it is picked. */
+function Row({ object, chosen, fresh, onDropped }: { object: LetterObject; chosen: boolean; fresh?: boolean; onDropped: (id: string) => void }) {
+  const row = useRef<HTMLLIElement>(null)
+  // Picked on the picture: its row is brought into sight.
+  useEffect(() => {
+    if (chosen) row.current?.scrollIntoView({ block: 'nearest' })
+  }, [chosen])
   const [naming, setNaming] = useState<string | null>(null)
   const [over, setOver] = useState(false)
   const { choose, setFlag, setHover, orderRegion } = useStore.getState()
@@ -54,13 +62,9 @@ function Row({ object, chosen, onDropped }: { object: LetterObject; chosen: bool
   }
   return (
     <li
-      className={`group flex h-7 items-center rounded pr-0.5 ${chosen ? 'bg-cl-accent/20' : 'hover:bg-cl-raised'} ${over ? 'ring-1 ring-inset ring-cl-accent' : ''}`}
-      draggable={id !== null && naming === null}
-      onDragStart={(event) => {
-        if (!id) return
-        event.dataTransfer.setData(DRAG, id)
-        event.dataTransfer.effectAllowed = 'move'
-      }}
+      ref={row}
+      aria-label={label}
+      className={`border-b border-cl-border ${chosen ? 'bg-cl-raised/60 shadow-[inset_3px_0_0_hsl(var(--chosen))]' : ''} ${over ? 'ring-1 ring-inset ring-cl-accent' : ''}`}
       onDragOver={(event) => {
         if (!id || !event.dataTransfer.types.includes(DRAG)) return
         event.preventDefault()
@@ -77,61 +81,82 @@ function Row({ object, chosen, onDropped }: { object: LetterObject; chosen: bool
       onPointerEnter={() => setHover(id)}
       onPointerLeave={() => setHover(null)}
     >
-      {naming === null ? (
-        <button
-          type="button"
-          aria-pressed={chosen}
-          title={id ? t('Double-click to rename, drag to change the order') : t('Double-click to rename')}
-          onClick={() => choose(object.key)}
-          onDoubleClick={() => setNaming(object.label)}
-          onKeyDown={(event) => {
-            if (event.key === 'F2') setNaming(object.label)
-            if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-              event.preventDefault()
+      <div className="flex min-h-9 items-start gap-1 px-2 py-1">
+        {naming === null ? (
+          <button
+            type="button"
+            aria-pressed={chosen}
+            aria-label={`${object.sort}: ${label}`}
+            title={id ? t('Double-click to rename, drag to change the order') : t('Double-click to rename')}
+            draggable={id !== null}
+            onDragStart={(event) => {
+              if (!id) return
+              event.dataTransfer.setData(DRAG, id)
+              event.dataTransfer.effectAllowed = 'move'
+            }}
+            onClick={() => choose(object.key)}
+            onDoubleClick={() => setNaming(object.label)}
+            onKeyDown={(event) => {
+              if (event.key === 'F2') setNaming(object.label)
+              if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                event.preventDefault()
+                event.stopPropagation()
+                move(event.key === 'ArrowUp' ? 1 : -1)
+              }
+            }}
+            className={`flex h-7 w-24 xl:w-28 shrink-0 items-center gap-1.5 rounded px-1 text-left text-xs outline-none hover:bg-cl-raised focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring ${object.hidden ? 'text-cl-muted' : 'text-cl-text'}`}
+          >
+            <span className="shrink-0 text-cl-muted">
+              <Icon size={14}>{shapeOf(object)}</Icon>
+            </span>
+            <span className="min-w-0 truncate">{object.name || object.sort}</span>
+          </button>
+        ) : (
+          <input
+            autoFocus
+            aria-label={t('Name')}
+            value={naming}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => setNaming(event.target.value)}
+            onBlur={named}
+            onKeyDown={(event) => {
               event.stopPropagation()
-              move(event.key === 'ArrowUp' ? 1 : -1)
-            }
-          }}
-          className={`flex h-full min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 text-left text-xs ${object.hidden ? 'text-cl-muted' : 'text-cl-text'}`}
-        >
-          <span className="shrink-0 text-cl-muted">
-            <Icon size={14}>{shapeOf(object)}</Icon>
+              if (event.key === 'Enter') named()
+              if (event.key === 'Escape') setNaming(null)
+            }}
+            className="h-7 w-24 xl:w-28 shrink-0 rounded border border-cl-accent bg-cl-raised px-1.5 text-xs text-cl-text outline-none"
+          />
+        )}
+        {object.region && !worded(object.region) ? (
+          <span className="min-w-0 flex-1" />
+        ) : (
+          <RowText id={object.key} sort={object.sort} chosen={chosen} dim={object.hidden} autoFocus={fresh} />
+        )}
+        {!fresh && (
+          <span className="flex h-7 shrink-0 items-center">
+            <IconButton small active={object.locked} label={object.locked ? t('Unlock {0}', label) : t('Lock {0}', label)} onClick={() => setFlag(object.key, { locked: !object.locked })}>
+              <Icon size={14}>{LOCK}</Icon>
+            </IconButton>
+            <IconButton small active={object.hidden} label={object.hidden ? t('Show {0}', label) : t('Hide {0}', label)} onClick={() => setFlag(object.key, { hidden: !object.hidden })}>
+              <Icon size={14}>
+                {EYE}
+                {object.hidden && <path d="M2.5 13.5l11-11" />}
+              </Icon>
+            </IconButton>
           </span>
-          <span className={`min-w-0 truncate ${object.label ? '' : 'text-cl-muted'}`}>{label}</span>
-          <span className="ml-auto shrink-0 pl-1 text-2xs text-cl-muted">{object.sort}</span>
-        </button>
-      ) : (
-        <input
-          autoFocus
-          aria-label={t('Name')}
-          value={naming}
-          onFocus={(event) => event.target.select()}
-          onChange={(event) => setNaming(event.target.value)}
-          onBlur={named}
-          onKeyDown={(event) => {
-            event.stopPropagation()
-            if (event.key === 'Enter') named()
-            if (event.key === 'Escape') setNaming(null)
-          }}
-          className="mx-1 h-6 min-w-0 flex-1 rounded border border-cl-accent bg-cl-raised px-1.5 text-xs text-cl-text outline-none"
-        />
+        )}
+      </div>
+      {chosen && (
+        <div className="border-t border-cl-border bg-cl-bg/40 px-3 pb-3 pt-1">
+          <ObjectPanel />
+        </div>
       )}
-      <span className={object.locked ? '' : 'opacity-0 focus-within:opacity-100 group-hover:opacity-100'}>
-        <IconButton small active={object.locked} label={object.locked ? t('Unlock {0}', label) : t('Lock {0}', label)} onClick={() => setFlag(object.key, { locked: !object.locked })}>
-          <Icon size={14}>{LOCK}</Icon>
-        </IconButton>
-      </span>
-      <IconButton small label={object.hidden ? t('Show {0}', label) : t('Hide {0}', label)} onClick={() => setFlag(object.key, { hidden: !object.hidden })}>
-        <Icon size={14}>
-          {EYE}
-          {object.hidden && <path d="M2.500 13.500l11-11" />}
-        </Icon>
-      </IconButton>
     </li>
   )
 }
 
-/** Everything that stands on the picture, the front one first: pick, name, lock, hide and order it. */
+/** Everything that stands on the picture as a table, the front one first: the text is typed in
+ * the row, and the settings of the one picked unfold under it. */
 export function ObjectList() {
   const slot = useStore((state) => state.slots[state.source])
   const text = useStore((state) => state.text)
@@ -139,35 +164,41 @@ export function ObjectList() {
   const chosen = useStore(chosenKey)
   const { setTool, choose, orderRegion } = useStore.getState()
   if (!slot) return null
-  const objects = objectsOf(slot, text, spill)
+  const drawn = objectsOf(slot, text, spill)
+  const coming = chosen && !drawn.some((object) => object.key === chosen) ? objectToCome(chosen) : null
+  // The caption stands behind the effects; a new effect in front of all.
+  const at = coming?.kind === 'caption' ? drawn.filter((object) => object.kind === 'sfx').length : 0
+  const objects = coming ? [...drawn.slice(0, at), coming, ...drawn.slice(at)] : drawn
   const effects = slot.items.filter(ownEffect).length
   return (
-    <>
+    <section aria-labelledby="cl-objects">
+      <div className="flex min-h-10 flex-wrap items-center gap-1 border-b border-cl-border px-3 py-1">
+        <h2 id="cl-objects" className="mr-auto text-sm font-semibold text-cl-text">{t('Objects')}</h2>
+        <Button variant="quiet" onClick={() => setTool('bubble')} title={t('Drag on the image where the bubble goes, or just click.')}>
+          {t('+ Bubble')}
+        </Button>
+        <Button variant="quiet" onClick={() => choose('caption')} title={t('Text on the art, outside the bubbles.')}>
+          {t('+ Caption')}
+        </Button>
+        <Button variant="quiet" onClick={() => choose(`sfx:${effects}`)} title={t('A loud word drawn on the art: SLAP, BOOM')}>
+          {t('+ Effect')}
+        </Button>
+      </div>
       {objects.length > 0 ? (
-        <ul aria-label={t('Objects')} className="-mx-1 max-h-60 overflow-y-auto">
+        <ul aria-label={t('Objects')}>
           {objects.map((object) => (
             <Row
               key={object.key}
               object={object}
               chosen={object.key === chosen}
+              fresh={object === coming}
               onDropped={(id) => orderRegion(id, slot.regions.findIndex((region) => region === object.region))}
             />
           ))}
         </ul>
       ) : (
-        <p className="text-2xs leading-snug text-cl-muted">{t('Nothing here yet: no bubbles were found in the picture. Add one.')}</p>
+        <p className="p-3 text-xs leading-snug text-cl-muted">{t('Nothing here yet: no bubbles were found in the picture. Add one.')}</p>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        <Button onClick={() => setTool('bubble')} title={t('Drag on the image where the bubble goes, or just click.')}>
-          {t('+ Bubble')}
-        </Button>
-        <Button onClick={() => choose('caption')} title={t('Text on the art, outside the bubbles.')}>
-          {t('+ Caption')}
-        </Button>
-        <Button onClick={() => choose(`sfx:${effects}`)} title={t('A loud word drawn on the art: SLAP, BOOM')}>
-          {t('+ Effect')}
-        </Button>
-      </div>
-    </>
+    </section>
   )
 }
