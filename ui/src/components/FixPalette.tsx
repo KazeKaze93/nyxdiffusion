@@ -46,7 +46,7 @@ export const TOOL_GROUPS: [ToolGroup, string][] = [
 export const FOLD_WIDTH = 1240
 const FOLD_KEY = 'nyxdiffusion.fixPalette.folded'
 
-function useNarrow(width: number) {
+export function useNarrow(width: number) {
   const query = `(max-width: ${width - 1}px)`
   const [narrow, setNarrow] = useState(() => window.matchMedia?.(query).matches ?? false)
   useEffect(() => {

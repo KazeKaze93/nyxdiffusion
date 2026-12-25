@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownUp, Grid3x3 } from 'lucide-react'
+import { ArrowDownUp, Grid3x3, PanelRight } from 'lucide-react'
 
 import { api } from '@/api'
+import { FOLD_WIDTH, useNarrow } from '@/components/FixPalette'
 import { HintScope, HintNote } from '@/components/Hint'
 import { DISABLED, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
@@ -20,6 +21,7 @@ import type { AxisForm, Composed, Options } from '@/types'
 
 import { AxisField } from './AxisField'
 import { PlotBlock, type Size } from './PlotBlock'
+import { SelectedPicture } from './SelectedPicture'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -28,6 +30,15 @@ const ICON =
   'flex size-8 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:text-disabled-foreground [&_svg]:size-4'
 
 const SIZE_KEY = 'nyxdiffusion.compare.tiles'
+/** Whether the picture last pressed is shown at the right; not chosen yet: where there is room for it. */
+const SEEN_KEY = 'nyxdiffusion.compare.selected'
+const storedSeen = () => {
+  try {
+    return window.localStorage.getItem(SEEN_KEY)
+  } catch {
+    return null
+  }
+}
 const storedSize = (): Size => {
   try {
     return window.localStorage.getItem(SIZE_KEY) === 'large' ? 'large' : 'whole'
@@ -81,6 +92,10 @@ export function CompareStation() {
   const [composed, setComposed] = useState<Composed | null>(null)
   const [size, setSize] = useState<Size>(storedSize)
   const [keys, setKeys] = useState(false)
+  const [seen, setSeen] = useState('')
+  const [seenShown, setSeenShown] = useState(storedSeen)
+  const narrow = useNarrow(FOLD_WIDTH)
+  const beside = seenShown === null ? !narrow : seenShown === '1'
   // The form as it was when the last plot was asked for: its preview is not shown again.
   const [last, setLast] = useState('')
   const keysInside = useRef<HTMLSpanElement>(null)
@@ -180,6 +195,9 @@ export function CompareStation() {
   const problem =
     wrong || (!composed?.prompt.trim() && !forms.some((form) => form.kind === 'text') ? t('Write a prompt or choose styles.') : empty >= 0 ? t('{0}: add a value.', AXES[empty].label) : '')
   const matrices = sheets.filter((sheet) => sheet.pictures[0]?.params.matrix)
+  const seenSheet = matrices.find((sheet) => sheet.pictures.some((picture) => picture.id === seen))
+  const seenPicture = seenSheet?.pictures.find((picture) => picture.id === seen)
+  const foundPicture = seenSheet && seenPicture ? { sheet: seenSheet, picture: seenPicture } : null
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: the sheet stands at the top at once, with a dashed cell for every picture.
   const coming = active(jobs)
@@ -219,6 +237,24 @@ export function CompareStation() {
           </button>
         ))}
       </span>
+      <button
+        type="button"
+        aria-label={t('Selected picture')}
+        aria-pressed={beside}
+        title={t('Show the selected picture and its settings at the right')}
+        onClick={() => {
+          const next = beside ? '0' : '1'
+          try {
+            window.localStorage.setItem(SEEN_KEY, next)
+          } catch {
+            // Without storage the choice lasts until the page is loaded anew.
+          }
+          setSeenShown(next)
+        }}
+        className={cn('flex size-7 items-center justify-center rounded-md border border-input text-muted-foreground outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', beside && 'bg-accent text-foreground')}
+      >
+        <PanelRight className="size-3.5" aria-hidden />
+      </button>
       <span ref={keysInside} className="relative flex">
         <button
           type="button"
@@ -274,6 +310,12 @@ export function CompareStation() {
                   onBlur={() => useStore.getState().takeTags()}
                 />
               </TagDrop>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="plot-negative" className="text-sm font-medium">
+                {t('Negative prompt')}
+              </label>
+              <WordsField id="plot-negative" rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
             </div>
             {AXES.map(({ key, label }, index) => (
               <div key={key} className="flex flex-col gap-3">
@@ -344,12 +386,13 @@ export function CompareStation() {
               {/* Room above the first plot that scrolls away, so the headings that stick reach the very top. */}
               <div aria-hidden className="h-2 shrink-0" />
               {shown.map((entry, index) => (
-                <PlotBlock key={entry.id} sheet={entry.sheet} shape={entry.shape} preview={entry.preview} room={room} size={size} tools={index === 0 ? tools : undefined} />
+                <PlotBlock key={entry.id} sheet={entry.sheet} shape={entry.shape} preview={entry.preview} room={room} size={size} tools={index === 0 ? tools : undefined} seen={beside ? seen : undefined} onSee={setSeen} />
               ))}
             </div>
           )}
         </div>
       </main>
+      {beside && shown.length > 0 && <SelectedPicture found={foundPicture} />}
     </div>
   )
 }

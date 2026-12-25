@@ -23,6 +23,7 @@ export function CanvasFrame({
   compare,
   views,
   hint,
+  tools,
   strip,
   className,
   children,
@@ -35,6 +36,8 @@ export function CanvasFrame({
   views?: ReactNode
   /** One line of what to do now: in a row of its own under the picture, never over it. */
   hint?: ReactNode
+  /** A column of tools at the left of the picture, over none of it. */
+  tools?: ReactNode
   /** The variants made, under the bar. */
   strip?: ReactNode
   /** For the canvas: its cursor. */
@@ -43,9 +46,12 @@ export function CanvasFrame({
 }) {
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', view.wide && 'fixed inset-0 z-40 bg-canvas')} data-canvas-wide={view.wide || undefined}>
+      <div className="flex min-h-0 min-w-0 flex-1">
+      {tools}
       <div ref={view.area} data-canvas className={cn('relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas', className)}>
         {children}
         {view.moving && <div aria-hidden className="absolute inset-0 z-20 cursor-grab" />}
+      </div>
       </div>
       {/* One line whatever it says, and there while it is empty: the canvas over it never moves. */}
       {hint !== undefined && <p role="note" title={typeof hint === 'string' ? hint : undefined} className="h-7 shrink-0 truncate border-t bg-background px-3 text-xs leading-7 text-muted-foreground">{hint}</p>}

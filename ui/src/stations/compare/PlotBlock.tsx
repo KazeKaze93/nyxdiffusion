@@ -17,8 +17,8 @@ import { plotPicture } from './plotPicture'
 
 export type Size = 'whole' | 'large'
 
-/** The gap between cells, and the narrowest a tile may get. */
-const GAP = 8
+/** The line between cells (they stand close, so that differences are seen), and the narrowest a tile may get. */
+const GAP = 1
 const FLOOR = 72
 /** Above the tiles of a sheet: its heading; above each value of Z: that value. */
 const HEADING = 32
@@ -30,7 +30,7 @@ const TOOL =
 /** Letters that go on a line of the column of row headings, and its width by the longest of them. */
 const headWidth = (rows: string[]) => {
   const longest = Math.max(0, ...rows.map((row) => row.length))
-  return longest <= 9 ? 72 : longest <= 14 ? 96 : 150
+  return longest <= 9 ? 88 : longest <= 14 ? 112 : 160
 }
 
 /** A plot as a table: the first axis across, the second down, and such a table for each value
@@ -40,7 +40,7 @@ const headWidth = (rows: string[]) => {
  * form calls them is known then; with `preview` it was not even asked for. `room` is the size of
  * the area the plots are in; with `size` 'whole' the tiles are made so small that every row and
  * column of a table is in view at once. */
-export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet: Sheet; shape?: MatrixAsked; preview?: boolean; room: { width: number; height: number }; size: Size; tools?: ReactNode }) {
+export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSee }: { sheet: Sheet; shape?: MatrixAsked; preview?: boolean; room: { width: number; height: number }; size: Size; tools?: ReactNode; /** The picture shown at the right, and a cell pressed or come to. */ seen?: string; onSee?: (id: string) => void }) {
   const job = useStore((state) => active(state.jobs).find((entry) => entry.sheet === sheet.id))
   const asked = useStore((state) => state.matrixAsked[sheet.id])
   const sheets = useStore((state) => state.sheets)
@@ -78,15 +78,17 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
 
   // Whole plot: the largest tile with which every row and column is in view, never under the floor.
   const aside = headed ? headWidth(rows) : 0
-  const across = room.width - 32 - (headed ? aside + GAP : 0) - GAP * (columns.length - 1)
+  const across = room.width - 34 - (headed ? aside + GAP : 0) - GAP * (columns.length - 1)
   const wide = Math.max(...columns.map((name) => name.length)) * 7 > across / columns.length - 12 ? 38 : 24
-  const down = room.height - GAP - HEADING - (tables.length > 1 ? DEEP_HEAD : 0) - wide - GAP * rows.length
+  const down = room.height - GAP - HEADING - (tables.length > 1 ? DEEP_HEAD : 0) - wide - 10 - GAP * rows.length
   const tile = Math.max(FLOOR, Math.floor(Math.min(across / columns.length, ((down / rows.length) * width) / height)))
   const template = (headed ? `${aside}px ` : '') + (size === 'whole' ? `repeat(${columns.length}, ${tile}px)` : `repeat(${columns.length}, minmax(110px, 1fr))`)
   const steps = Number(first?.params.steps ?? shape?.sent?.request.steps ?? 0)
   // How long the rest takes: by this plot's own pictures, else by the ones made lately.
   const each = job && lacking.length ? (paceOf([sheet]) || paceOf(sheets)) * ((width * height * steps) / 1e6) : 0
-  const lit = (on: boolean) => (on ? 'text-foreground' : at ? 'text-muted-foreground' : '')
+  // The row and the column of the picture shown at the right are named in blue.
+  const chosen = sheet.pictures.find((picture) => picture.id === seen)?.params.matrix
+  const lit = (on: boolean, named: boolean) => (named ? 'text-chosen-text' : on ? 'text-foreground' : at ? 'text-muted-foreground' : '')
 
   const save = async () => {
     if (!matrix) return
@@ -176,20 +178,25 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
           <div
             role="table"
             aria-label={[plotName(names), name].filter(Boolean).join(' · ')}
-            className="grid gap-2"
-            style={{ gridTemplateColumns: template, justifyContent: size === 'whole' ? 'center' : 'stretch' }}
+            // Close together on lines of one dot: the table is as wide as its tiles.
+            className={cn('grid gap-px border border-border bg-border', size === 'whole' && 'mx-auto w-fit')}
+            style={{ gridTemplateColumns: template }}
             onMouseLeave={() => setAt(null)}
             {...linked.handlers}
           >
             {/* In the large size the headings of the columns stay at the top while the plot is scrolled. */}
             <div role="row" className="contents">
-              {headed && <span role="columnheader" className={cn('bg-background', size === 'large' && 'sticky top-0 z-10')} style={{ height: wide }} />}
+              {headed && (
+                <span role="columnheader" title={axisNamed(names.yname)} className={cn('flex min-w-0 items-center justify-end bg-card px-2 text-xs text-muted-foreground', size === 'large' && 'sticky top-0 z-30')} style={{ height: wide }}>
+                  <span className="truncate">{axisNamed(names.yname)}</span>
+                </span>
+              )}
               {columns.map((heading, x) => (
                 <span
                   role="columnheader"
                   key={x}
                   data-lit={at?.x === x && at.z === z ? '' : undefined}
-                  className={cn('flex min-w-0 items-center justify-center gap-1.5 bg-background text-center text-sm font-semibold leading-tight transition-colors', lit(at?.x === x && at.z === z), size === 'large' && 'sticky top-0 z-10')}
+                  className={cn('flex min-w-0 items-center justify-center gap-1.5 bg-card px-1 text-center text-sm font-semibold leading-tight transition-colors', lit(at?.x === x && at.z === z, chosen?.x === x && (chosen.z ?? 0) === z), size === 'large' && 'sticky top-0 z-30')}
                   style={{ height: wide }}
                   title={heading}
                 >
@@ -201,7 +208,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
             {rows.map((heading, y) => (
               <div role="row" key={y} className="contents">
                 {headed && (
-                  <div role="rowheader" title={heading} data-lit={at?.y === y && at.z === z ? '' : undefined} className={cn('flex min-w-0 justify-end text-right text-sm font-semibold leading-tight transition-colors', lit(at?.y === y && at.z === z), size === 'whole' ? 'items-center' : 'items-start')}>
+                  <div role="rowheader" title={heading} data-lit={at?.y === y && at.z === z ? '' : undefined} className={cn('flex min-w-0 justify-end bg-card px-2 text-right text-sm font-semibold leading-tight transition-colors', lit(at?.y === y && at.z === z, chosen?.y === y && (chosen.z ?? 0) === z), size === 'whole' ? 'items-center' : 'items-start')}>
                     {/* Large: the words stay in view for as long as any part of their row is. */}
                     <span className={cn('flex min-w-0 items-center gap-1.5', size === 'large' && 'sticky top-10')}>
                       {matrix?.ycards && markFor(matrix.ycards[y], 'left')}
@@ -216,18 +223,21 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
                     <div
                       role="cell"
                       key={x}
-                      className={cn('min-w-0 rounded-panel', at && at.x === x && at.y === y && at.z === z && 'ring-1 ring-foreground/60')}
+                      className={cn('relative min-w-0 bg-card', picture?.picked && 'z-10', at && at.x === x && at.y === y && at.z === z && 'z-20 ring-1 ring-foreground/60', picture && picture.id === seen && 'z-20 ring-2 ring-foreground')}
                       onMouseEnter={() => setAt({ x, y, z })}
-                      onFocus={() => setAt({ x, y, z })}
+                      onFocus={() => {
+                        setAt({ x, y, z })
+                        if (picture) onSee?.(picture.id)
+                      }}
                       onBlur={() => setAt(null)}
                     >
                       {picture ? (
-                        <Tile picture={picture} sheet={sheet} large={linked.on} onApply={picture.params.matrix?.set ? () => applyPlace(picture) : undefined} />
+                        <Tile flat picture={picture} sheet={sheet} large={linked.on} onApply={picture.params.matrix?.set ? () => applyPlace(picture) : undefined} />
                       ) : here ? (
                         <LiveTile job={job} place={0} shape={`${width} / ${height}`} said={t('being made')} />
                       ) : (
                         <div
-                          className="flex items-center justify-center rounded-panel border border-dashed border-input text-center text-xs tabular-nums text-muted-foreground"
+                          className="flex items-center justify-center text-center text-xs tabular-nums text-muted-foreground"
                           style={{ aspectRatio: `${width} / ${height}` }}
                           title={job || preview ? undefined : t('Not made or abandoned')}
                         >

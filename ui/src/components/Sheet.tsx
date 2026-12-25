@@ -887,7 +887,7 @@ const GLASS =
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
  * more like it, for the tile under the mouse or else the one with the focus; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
  * axes changed for it into the form. */
-export function Tile({ picture, sheet, large, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; onApply?: () => void }) {
+export function Tile({ picture, sheet, large, flat, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; /** Close beside others: square, and its rings inside its own place. */ flat?: boolean; onApply?: () => void }) {
   const { mark, moreLike, sendTo, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
   const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
@@ -943,7 +943,8 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
         onFocus={() => useStore.setState({ pointedPicture: picture.id })}
         // The keyboard cursor: a line of the text color, clear of the ring of a picked tile.
         className={cn(
-          'block w-full overflow-hidden rounded-panel bg-canvas shadow-elevation-1 outline-none transition-shadow duration-quick group-hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
+          'block w-full overflow-hidden bg-canvas outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-foreground',
+          flat ? 'focus-visible:-outline-offset-[6px]' : 'rounded-panel shadow-elevation-1 transition-shadow duration-quick group-hover:shadow-elevation-2 focus-visible:outline-offset-[5px]',
           picture.picked && 'ring-2 ring-chosen',
         )}
       >
