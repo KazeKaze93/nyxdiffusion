@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 
-import { onTiles } from './components/Sheet'
-import { Message, ProgressLine, TopBar, Tray, active } from './components/Shell'
+import { keepOwnMenus } from './lib/ownMenus'
+import { PictureMenu } from './components/PictureMenu'
+import { Message, TopBar, Tray } from './components/Shell'
 import { Collage } from './components/Collage'
 import { FixPalette } from './components/FixPalette'
 import { Rail } from './components/Rail'
@@ -65,11 +66,6 @@ export default function App() {
     stationArrives(area.current)
   }, [station])
   const fixTool = useStore((state) => state.fixTool)
-  // The results on show say how far a batch is on its own tile: no second line for it.
-  const told = useStore((state) => {
-    const job = active(state.jobs)[0]
-    return state.station === 'compose' && state.middle === 'results' && !!job && onTiles(job)
-  })
   useOwnThemeAtStart()
   const over = useStore((state) => state.dragging)
   const setOver = (dragging: boolean) => useStore.setState({ dragging })
@@ -79,6 +75,7 @@ export default function App() {
     reportToApp()
     followSounds()
   }, [])
+  useEffect(() => keepOwnMenus('__TAURI__' in window), [])
 
   // A file dropped anywhere on the page: a recipe, or pictures to read.
   useEffect(() => {
@@ -126,7 +123,7 @@ export default function App() {
       {ready && <Rail />}
       <div className="relative flex min-w-0 flex-1 flex-col">
       <TopBar />
-      {/* The work area. Messages and the line of a job's progress lie over it and move nothing. */}
+      {/* The work area. Messages lie over it and move nothing. */}
       <div ref={area} className="relative flex min-h-0 flex-1">
         {ready && station === 'fix' && <FixPalette />}
         {ready ? (
@@ -164,9 +161,8 @@ export default function App() {
         ) : (
           !error && <p className="m-auto text-sm text-muted-foreground">{t('Opening NyxDiffusion…')}</p>
         )}
-        {/* On Compare the line runs along its sheet area instead. */}
-        {ready && station !== 'compare' && !told && <ProgressLine className="top-0 z-20" />}
         <Message />
+        <PictureMenu />
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
           <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">

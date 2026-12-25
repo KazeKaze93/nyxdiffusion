@@ -1,6 +1,5 @@
 """The live picture of the work (nyxdiffusion/live.py): the frames of the steps, the spot a
-detailer is on, one picture left out while the rest of its job goes on, and the steps kept by
-the app's server for the page to run back through (app/server/src/paths.rs)."""
+detailer is on, and one picture left out while the rest of its job goes on."""
 import base64
 import io
 import json
@@ -11,8 +10,6 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.error
-import urllib.request
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,9 +25,6 @@ except ImportError:
 from nyxdiffusion import detail, live, tiled  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
-
-import test_keep_rust as keep_rust  # noqa: E402
-from test_keep_rust import setUpModule  # noqa: E402,F401
 
 
 def wait_for(done, timeout=20.0):
@@ -75,7 +69,6 @@ class LiveTest(unittest.TestCase):
         self.live.box(0, 0, 1, 1, 2, 2)
         self.assertEqual(self.live.told()["job"], "")
         self.assertFalse(self.live.wants())
-        self.assertEqual(self.live.path(0), (b"", 0))
         self.assertEqual(self.live.end(), set())
         self.live.close()  # one too many does nothing
 
@@ -107,6 +100,26 @@ class LiveTest(unittest.TestCase):
         told = self.live.told(told["seq"])
         self.assertTrue(near(shown(told["frames"][0]), (0, 0, 254)))
         self.assertGreater(told["seq"], 0)
+
+    def test_the_frames_before_the_newest_ready_one_are_let_go(self):
+        """They hold memory of the card."""
+        self.start()
+        came = set()
+
+        def frame(number):
+            return live.Frame(lambda: [Image.new("RGB", (6, 8), (number * 20, 0, 0))], ready=lambda: number in came)
+
+        for number in range(1, 5):
+            self.live.step(number, 9, frame(number))
+        self.assertEqual(len(self.live._frames), 4)  # none has come: any may be the next to
+        came.add(2)
+        self.live.step(5, 9, frame(5))
+        self.assertEqual(len(self.live._frames), 4)  # 2 on show, 3 to 5 on their way
+        self.assertTrue(near(shown(self.live.told()["frames"][0]), (40, 0, 0)))
+        came.update((3, 4, 5, 6))
+        self.live.step(6, 9, frame(6))
+        self.assertEqual(len(self.live._frames), 1)
+        self.assertTrue(near(shown(self.live.told()["frames"][0]), (120, 0, 0)))
 
     def test_a_pass_of_another_thread_is_no_part_of_it(self):
         first = self.start()
@@ -167,26 +180,7 @@ class LiveTest(unittest.TestCase):
         self.live.stage("detail", "hands")
         self.assertIsNone(self.live.told()["box"], "the next detailer has found nothing yet")
 
-    def test_the_path_is_one_strip_of_every_step(self):
-        self.start(2)
-        for number, pair in enumerate((("red", "black"), ("white", "blue"), ("lime", "red"))):
-            self.live.step(number + 1, 3, flat(*pair))
-        self.live.end()
-        strip, count = self.live.path(1)
-        picture = Image.open(io.BytesIO(strip)).convert("RGB")
-        self.assertEqual((count, picture.size), (3, (18, 8)))
-        self.assertTrue(near(picture.getpixel((2, 4)), (0, 0, 0), 30) and near(picture.getpixel((9, 4)), (0, 0, 255), 30))
-        self.assertEqual(self.live.path(2), (b"", 0))
-        # Many steps: some of them, the first and the last among them.
-        self.assertEqual(live.spread(3, 5), [0, 1, 2])
-        self.assertEqual(live.spread(48, 48), list(range(48)))
-        for count in (49, 97, 150):
-            places = live.spread(count, 48)
-            self.assertEqual((len(places), places[0], places[-1]), (48, 0, count - 1))
-            self.assertEqual(places, sorted(set(places)))
 
-
-@unittest.skipIf(torch is None, "needs torch")
 class LatentTest(unittest.TestCase):
     class Format(object):
         latent_rgb_factors = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]]
@@ -369,20 +363,20 @@ class PassesTest(unittest.TestCase):
         host._made = made
         kept = []
         host.generate({"prompt": "x", "negative": "", "sampler": "euler", "seed": 10, "batch": batch}, count,
-                      lambda image, params, infotext: kept.append((params["seed"], params["_place"])), lambda: False)
+                      lambda image, params, infotext: kept.append(params["seed"]), lambda: False)
         return kept, len(stops)
 
-    def test_the_others_of_the_pass_are_kept_at_their_places(self):
-        self.assertEqual(self.make({10: [10]}), ([(11, 1), (12, 0), (13, 1), (14, 0)], 0))
-        self.assertEqual(self.make({}), ([(10, 0), (11, 1), (12, 0), (13, 1), (14, 0)], 0))
+    def test_the_others_of_the_pass_are_kept(self):
+        self.assertEqual(self.make({10: [10]}), ([11, 12, 13, 14], 0))
+        self.assertEqual(self.make({}), ([10, 11, 12, 13, 14], 0))
 
     def test_a_pass_with_nothing_wanted_is_stopped_and_the_next_goes_on(self):
-        self.assertEqual(self.make({12: [12, 13]}), ([(10, 0), (11, 1), (14, 0)], 1))
-        self.assertEqual(self.make({14: [14]}), ([(10, 0), (11, 1), (12, 0), (13, 1)], 1))
+        self.assertEqual(self.make({12: [12, 13]}), ([10, 11, 14], 1))
+        self.assertEqual(self.make({14: [14]}), ([10, 11, 12, 13], 1))
 
     def test_what_was_left_out_of_a_pass_with_no_memory_stays_out(self):
         with self.assertLogs(level="WARNING"), mock.patch("nyxdiffusion.comfy._free_memory"):
-            self.assertEqual(self.make({10: [11]}, count=4, batch=4, too_many=2)[0], [(10, 0), (12, 1), (13, 0)])
+            self.assertEqual(self.make({10: [11]}, count=4, batch=4, too_many=2)[0], [10, 12, 13])
 
     def test_a_pass_stopped_by_a_cancel_ends_the_run(self):
         from test_batching import PassesTest as Batches
@@ -407,56 +401,6 @@ class SpotsTest(unittest.TestCase):
         detail.run(Image.new("RGB", (8, 8)), {}, None, steps, finder=lambda image, model, confidence: said.append("look " + model) or [],
                    on_step=said.append)
         self.assertEqual(said, ["face", "look face", "hands", "look hands"])
-
-
-class PathTest(keep_rust.Both):
-    """The steps of a picture, handed by the engine to nyxd-serve and read by the page."""
-
-    def ask(self, path, data=None, key=None):
-        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), data=data)
-        if data is not None:
-            request.add_header("Content-Type", "application/octet-stream")
-        if key:
-            request.add_header("x-nyxd-worker-key", key)
-        try:
-            with urllib.request.urlopen(request, timeout=20) as answer:
-                return answer.status, json.loads(answer.read().decode("utf-8"))
-        except urllib.error.HTTPError as error:
-            return error.code, json.loads(error.read().decode("utf-8"))
-
-    def test_the_steps_of_a_sheets_pictures_are_kept_until_the_app_closes(self):
-        self.works.host.delay = 0.05
-        self.queue.submit("sheet", {"prompt": "x", "negative": "", "seed": 5, "width": 256, "height": 320, "sheet": "s", "count": 2,
-                                    "cells": [{"prompt": "x", "negative": "", "seed": seed, "width": 256, "height": 320} for seed in (5, 6)]}, 2)
-        self.assertTrue(wait_for(lambda: self.queue.state()[-1]["state"] == "done"), self.queue.state())
-        strips = []
-        for picture in self.queue.state()[-1]["pictures"]:
-            status, path = self.ask("/live/path/" + picture)
-            self.assertEqual((status, path["count"]), (200, 4))
-            strip = Image.open(io.BytesIO(base64.b64decode(path["strip"].split(",", 1)[1])))
-            self.assertEqual(strip.size, (4 * 32, 40))
-            strips.append(path["strip"])
-        self.assertNotEqual(strips[0], strips[1], "each picture has its own")
-        self.assertEqual(self.ask("/live/path/" + "0" * 32), (200, {"count": 0, "strip": ""}))
-
-    def test_only_the_engine_hands_steps_and_only_a_jpeg(self):
-        jpeg = live.jpeg(Image.new("RGB", (8, 8)))
-        self.assertEqual(self.ask("/worker/live/a?count=1", jpeg)[0], 403)
-        for path, data in (("/worker/live/a?count=0", jpeg), ("/worker/live/a", jpeg), ("/worker/live/a?count=x", jpeg), ("/worker/live/a?count=1", b"<svg>")):
-            self.assertEqual(self.ask(path, data, keep_rust.KEY)[0], 400, path)
-        self.assertEqual(self.ask("/live/path/a")[1]["count"], 0)
-        self.assertEqual(self.ask("/worker/live/a?count=1", jpeg, keep_rust.KEY), (200, {}))
-        self.assertEqual(self.ask("/live/path/a")[1]["count"], 1)
-
-    def test_a_picture_is_kept_when_its_steps_cannot_be(self):
-        self.works.live.open("job")
-        self.works.live.begin(1)
-        self.works.live.step(1, 1, flat("red"))
-        with mock.patch("traceback.print_exc"), mock.patch.object(self.queue, "hand", side_effect=OSError("gone")):
-            self.works._keep_path("a", 0)
-        self.assertEqual(self.ask("/live/path/a")[1]["count"], 0)
-        self.works._keep_path("a", 0)
-        self.assertEqual(self.ask("/live/path/a")[1]["count"], 1)
 
 
 if __name__ == "__main__":

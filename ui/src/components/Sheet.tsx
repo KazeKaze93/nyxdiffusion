@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Maximize2, SlidersHorizontal, Undo2, X } from 'lucide-react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Maximize2, SlidersHorizontal, Undo2, Wand2, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { LiveFinish, LiveTile, useRewind } from '@/components/LiveTile'
+import { LiveFinish, LiveTile } from '@/components/LiveTile'
+import { BatchMenu } from '@/components/BatchMenu'
+import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { active, DISABLED, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
@@ -14,18 +16,19 @@ import { arrive, seenEarly } from '@/lib/motion'
 import { GAP, fitTiles } from '@/lib/tiles'
 import { ModelPart } from '@/components/ModelPart'
 import { SizeTools } from '@/components/SizeTools'
-import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
+import { HintScope, HintNote, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { cardTitle } from '@/lib/tokens'
 import { pointAt, pointAway } from '@/lib/pointedKeys'
+import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
 import { alongside } from '@/lib/sizes'
-import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
-import { plotName } from '@/lib/axes'
+import type { Job, Matrix, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
+import { headingOf, plotName } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 
 export const FIELD =
@@ -271,6 +274,7 @@ export function ClearButton() {
     <button
       type="button"
       aria-label={t('Clear the prompt')}
+      title={t('Clears the prompt, styles, LoRAs, reference images, ControlNet and Regional Prompter. The negative prompt and the settings stay.')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
       className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
@@ -457,7 +461,9 @@ const KEYS: [string, string][] = [
   [t('Click or Space'), t('picks a picture, or puts it back')],
   ['X', t('rejects it or undoes the rejection')],
   [t('V or a double-click'), t('opens it large')],
+  ['F', t('sends it to Fix')],
   ['M', t('makes more like it')],
+  [t('Right button'), t('everything that can be done with it')],
   [t('Left and right arrows'), t('go from picture to picture')],
   [t('Ctrl+Enter in the prompt'), t('generates')],
 ]
@@ -481,6 +487,16 @@ const foldedGroups = (): string[] => {
     return []
   }
 }
+
+/** How many of these fields are not as they are at first; each sampling option that is on is one. */
+const changedOf = (ids: string[], request: SheetRequest, usual: SheetRequest) =>
+  ids.reduce((sum, id) => {
+    if (id === 'sampling') return sum + Object.keys(request.sampling ?? {}).length
+    if (!['vae', 'shift', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
+    const [now, was] = [request[id as keyof SheetRequest], usual[id as keyof SheetRequest]]
+    // Off, absent and "the model's own" are one and the same.
+    return sum + ((now || '') === (was || '') || (id === 'batch' && (now ?? 1) === (was ?? 1)) ? 0 : 1)
+  }, 0)
 
 /** The generation settings, in the place of the request over the button that says them in one
  * line: five groups, each folded as it was left. */
@@ -589,6 +605,9 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
                   className="flex h-7 w-full items-center gap-2 rounded-md text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
                   {GROUP_NAMES[group]}
+                  {shut(group) && changedOf(ids, request, options.defaults) > 0 && (
+                    <span className="text-xs font-normal text-muted-foreground">{t('{0} changed', changedOf(ids, request, options.defaults))}</span>
+                  )}
                   <ChevronDown className={cn('ml-auto size-4 text-muted-foreground', shut(group) && '-rotate-90')} aria-hidden />
                 </button>
                 {!shut(group) && (
@@ -627,7 +646,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
           )}
           <p className="mt-2 text-xs leading-snug text-muted-foreground">{t('Drop a PNG on the page to take it in: its settings fill this form.')}</p>
         </div>
-        <HintStrip whole className="px-4 pb-2" />
+        <HintNote />
       </section>
     </HintScope>
   )
@@ -652,6 +671,7 @@ const SMALL_BUTTON =
 function BatchHistory() {
   const keep = useStore((state) => state.keep)
   const count = useStore((state) => state.sheets.length)
+  const cleared = useStore((state) => state.sheets.filter((sheet) => state.clearedSheets.includes(sheet.id)).length)
   const going = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? (state.sheets[state.sheets.length - 1].deletable ?? 0) : 0))
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
@@ -681,6 +701,18 @@ function BatchHistory() {
       {open && (
         <div role="dialog" aria-label={t('Batch history')} className="absolute right-0 top-full z-30 mt-1 w-[320px] rounded-lg border bg-card p-3 text-xs leading-snug text-muted-foreground shadow-lg">
           {t('Results keep the {0} newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.', keep)}
+          {cleared > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                useStore.getState().showCleared()
+              }}
+              className="mt-2 block rounded text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {t('Show the {0} cleared {0|batch|batches} again', cleared)}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -691,7 +723,8 @@ function BatchHistory() {
 export function ResultsBar() {
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
-  const { cancel, setTileSize } = useStore.getState()
+  const shown = useShownSheets()
+  const { cancel, clearResults, setTileSize } = useStore.getState()
   const [keys, setKeys] = useState(false)
   const keysInside = useRef<HTMLDivElement>(null)
   useClosing(keys, () => setKeys(false), keysInside)
@@ -709,6 +742,18 @@ export function ResultsBar() {
           <Button variant="outline" size="sm" className="shrink-0" onClick={() => void cancel(job.id)}>
             {t('Cancel')}</Button>
         </span>
+      )}
+      {shown.length > 0 && (
+        <button
+          type="button"
+          onClick={clearResults}
+          aria-label={t('Clear results')}
+          title={t('Take the batches off this screen. The files are kept, and picked pictures stay in the tray.')}
+          className={cn(SMALL_BUTTON, 'gap-1.5 px-2 text-muted-foreground hover:text-foreground')}
+        >
+          <Eraser className="size-3.5" aria-hidden />
+          <span className="hidden xl:inline">{t('Clear results')}</span>
+        </button>
       )}
       <BatchHistory />
       <TileSizes label={t('Size of the tiles')} value={tileSize} sizes={['Auto', 'S', 'M', 'L'] as TileSize[]} onChange={setTileSize} title={(size) => (size === 'Auto' ? t('The newest batch as large as it fits, the older ones small') : t('Tiles at least {0} pixels wide', TILE_WIDTH[size]))} />
@@ -764,27 +809,27 @@ const GLASS =
  * more like it, for the tile under the mouse or else the one with the focus; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
  * axes changed for it into the form. */
 export function Tile({ picture, sheet, large, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; onApply?: () => void }) {
-  const { mark, moreLike, view } = useStore.getState()
+  const { mark, moreLike, sendTo, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
   const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
   const act = (key: string) => {
     if (key === 'x') void mark(picture.id, { rejected: !picture.rejected })
     else if (key === 'v') open()
     else if (key === 'm') void moreLike(picture.id)
+    else if (key === 'f') void sendTo(picture.id, 'fix')
     else if (key === 'a' && onApply) onApply()
     else return false
     return true
   }
   // The last frame it was seen as while it was made, under the file until that is there.
   const [guess] = useState(() => lastFrame(picture.id))
-  const rewind = useRewind(picture.id, picture.rejected)
   const under = [large && api.imageUrl(picture.id, 'thumb', picture.early), guess].filter(Boolean)
   // The newest `act`, for the keys pressed while the mouse is over the tile.
   const acts = useRef(act)
   acts.current = act
   const onKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
-    const key = event.key.toLowerCase()
+    const key = keyOf(event)
     if (act(key)) return event.preventDefault()
     if (key === 'arrowright' || key === 'arrowleft') {
       // The tiles of every sheet, in the order they are on the page.
@@ -795,30 +840,26 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
     event.preventDefault()
   }
   const checked = checkTitle(picture)
-  // The cards its {sg:...} tokens drew, on one line.
-  const drawn = picture.params.drawn?.length ? t('Drawn: {0}', picture.params.drawn.map((card) => cardTitle(card.name)).join(', ')) : ''
   return (
     <div
       className="tile-box group relative"
+      onContextMenu={menuOf(picture.id)}
       onPointerMove={(event) => {
         if (event.pointerType === 'mouse') pointAt(event.currentTarget, acts, event.clientX, event.clientY)
-        rewind.move(event)
       }}
-      onPointerLeave={(event) => {
-        pointAway(event.currentTarget)
-        rewind.leave()
-      }}
+      onPointerLeave={(event) => pointAway(event.currentTarget)}
     >
       <button
         type="button"
         data-tile
-        title={[checked, drawn].filter(Boolean).join('\n') || undefined}
+        title={checked || undefined}
         data-seed={seed}
         aria-pressed={picture.picked}
         aria-label={t('Seed {0}: {1}', seed, picture.picked ? t('picked, press to put back') : picture.rejected ? t('rejected, press to pick') : t('press to pick'))}
         onClick={() => void mark(picture.id, { picked: !picture.picked })}
         onDoubleClick={open}
         onKeyDown={onKey}
+        onFocus={() => useStore.setState({ pointedPicture: picture.id })}
         // The keyboard cursor: a line of the text color, clear of the ring of a picked tile.
         className={cn(
           'block w-full overflow-hidden rounded-panel bg-canvas shadow-elevation-1 outline-none transition-shadow duration-quick group-hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
@@ -837,7 +878,6 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
           style={{ aspectRatio: `${picture.width} / ${picture.height}`, ...(under.length ? { backgroundImage: under.map((url) => `url("${url}")`).join(', '), backgroundSize: 'cover' } : {}) }}
         />
       </button>
-      {rewind.shown}
       {/* The check of a picture made with regions; the corner buttons are at the top right. */}
       {/* Under the actions' bar while the tile is pointed at. */}
       <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2 group-focus-within:opacity-0 group-hover:opacity-0" />
@@ -878,6 +918,11 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
               <Kbd glass>A</Kbd>
             </button>
           )}
+          <button type="button" aria-label={t('Seed {0}: send to Fix', seed)} title={t('Send to Fix: repaint a part, extend, correct (F)')} onClick={() => void sendTo(picture.id, 'fix')} className={GLASS}>
+            <Wand2 className="size-3.5" aria-hidden />
+            <span className="glass-label whitespace-nowrap">{t('Fix')}</span>
+            <Kbd glass>F</Kbd>
+          </button>
           <button type="button" aria-label={t('Seed {0}: more like this', seed)} title={t('More like this (M)')} onClick={() => void moreLike(picture.id)} className={GLASS}>
             <CopyPlus className="size-3.5" aria-hidden />
             <span className="glass-label whitespace-nowrap">{t('More like it')}</span>
@@ -902,7 +947,10 @@ function naming(sheet: SheetData): { what: string; more: string } {
   if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || t('a picture')), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
   const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''
-  return own.trim() ? { what: own, more: '' } : { what: '', more: t('no prompt of your own') }
+  if (own.trim()) return { what: own, more: '' }
+  // Put together from styles alone: they are its name.
+  const styles = [...(first?.params.cards ?? []), ...(first?.params.drawn ?? [])].map((card) => cardTitle(card.name))
+  return styles.length ? { what: [...new Set(styles)].join(', '), more: '' } : { what: '', more: t('empty prompt') }
 }
 
 const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -930,6 +978,17 @@ function Making({ job }: { job: Job }) {
   )
 }
 
+/** A plot's pictures in reading order: layer by layer, row by row. */
+const inPlaces = (pictures: Picture[]) =>
+  [...pictures].sort((a, b) => {
+    const [one, two] = [a.params.matrix, b.params.matrix]
+    return (one?.z ?? 0) - (two?.z ?? 0) || (one?.y ?? 0) - (two?.y ?? 0) || (one?.x ?? 0) - (two?.x ?? 0)
+  })
+
+/** The values of the axes a picture of a plot stands at. */
+const placeName = (plot: Matrix) =>
+  [headingOf(plot.xname, plot.xs[plot.x] ?? ''), plot.yname && headingOf(plot.yname, plot.ys[plot.y] ?? ''), plot.zname && headingOf(plot.zname, plot.zs?.[plot.z ?? 0] ?? '')].filter(Boolean).join(' · ')
+
 /** The longer side of the small pictures the server keeps (library.py's THUMB_SIDE). */
 const THUMB_SIDE = 448
 /** The room for the batch shown large: the inside of the list. */
@@ -954,7 +1013,10 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
   const coming = job ? Math.max(0, job.total - sheet.pictures.length) : 0
   const shape = first ? `${first.width} / ${first.height}` : `${request?.width ?? 1} / ${request?.height ?? 1}`
   const ratio = first ? first.width / first.height : (request?.width ?? 1) / (request?.height ?? 1)
-  const fit = room ? fitTiles(sheet.pictures.length + coming, ratio, room.width, room.height) : null
+  // A plot keeps its rows and columns: as many tiles across as its first axis has values.
+  const plot = first?.params.matrix
+  const across = plot && plot.xs.length > 1 && plot.ys.length > 1 ? plot.xs.length : 0
+  const fit = room && !across ? fitTiles(sheet.pictures.length + coming, ratio, room.width, room.height) : null
   // Wider than the small pictures are: the whole ones are shown.
   const large = !!fit && Math.max(fit.width, fit.width / ratio) * window.devicePixelRatio > THUMB_SIDE
   const counts = job
@@ -970,6 +1032,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         .join(' · ')
   return (
     <section
+      data-sheet={sheet.id}
       className="flex flex-col gap-1"
       onFocus={(event) => {
         const tile = event.target as HTMLElement
@@ -992,19 +1055,83 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
           {cursor && t('cursor on seed {0} · ', cursor)}
           {counts}
         </span>
+        {!job && <BatchMenu sheet={sheet} name={what || more} />}
       </header>
       <div
         className="grid"
         data-fit={fit ? fit.columns : undefined}
-        style={{ gap: GAP, justifyContent: fit ? 'center' : undefined, gridTemplateColumns: fit ? `repeat(${fit.columns}, ${fit.width}px)` : `repeat(auto-fill, minmax(${size}px, 1fr))` }}
+        style={{ gap: GAP, justifyContent: fit ? 'center' : undefined, gridTemplateColumns: across ? `repeat(${across}, minmax(0, ${Math.max(size, room ? Math.min(room.width / across, (room.height / 2) * ratio) : size)}px))` : fit ? `repeat(${fit.columns}, ${fit.width}px)` : `repeat(auto-fill, minmax(${size}px, 1fr))` }}
       >
-        {sheet.pictures.map((picture) => (
-          <Tile key={picture.id} picture={picture} sheet={sheet} large={large} />
-        ))}
+        {(across ? inPlaces(sheet.pictures) : sheet.pictures).map((picture) =>
+          picture.params.matrix ? (
+            <figure
+              key={picture.id}
+              className="flex min-w-0 flex-col gap-1"
+              // In its own cell, so that a picture missing or still to come leaves its place empty.
+              style={across ? { gridColumn: picture.params.matrix.x + 1, gridRow: (picture.params.matrix.z ?? 0) * picture.params.matrix.ys.length + picture.params.matrix.y + 1 } : undefined}
+            >
+              <Tile picture={picture} sheet={sheet} large={large} />
+              <figcaption className="truncate text-xs tabular-nums text-muted-foreground" title={placeName(picture.params.matrix)}>
+                {placeName(picture.params.matrix)}
+              </figcaption>
+            </figure>
+          ) : (
+            <Tile key={picture.id} picture={picture} sheet={sheet} large={large} />
+          ),
+        )}
         {Array.from({ length: coming }, (_, place) => {
           const number = sheet.pictures.length + place + 1
           return <LiveTile key={`coming-${number}`} job={job} place={place} number={number} shape={shape} said={job && <Making job={job} />} />
         })}
+      </div>
+    </section>
+  )
+}
+
+/** Neighbouring batches of one picture put together, three and more; every other batch alone. */
+export function gathered(sheets: SheetData[], may: (sheet: SheetData) => boolean): SheetData[][] {
+  const groups: SheetData[][] = []
+  let run: SheetData[] = []
+  const close = () => {
+    if (run.length > 2) groups.push(run)
+    else for (const one of run) groups.push([one])
+    run = []
+  }
+  for (const sheet of sheets) {
+    if (sheet.pictures.length === 1 && !sheet.pictures[0].params.matrix && may(sheet)) run.push(sheet)
+    else {
+      close()
+      groups.push([sheet])
+    }
+  }
+  close()
+  return groups
+}
+
+/** Earlier batches of one picture each: one grid instead of a line for every picture. */
+function Singles({ sheets }: { sheets: SheetData[] }) {
+  const size = useStore((state) => TILE_WIDTH[state.tileSize])
+  const from = time(sheets[sheets.length - 1].created)
+  const to = time(sheets[0].created)
+  return (
+    <section className="flex flex-col gap-1">
+      <header className="flex h-7 items-center gap-3">
+        <span className="shrink-0 text-sm font-semibold tabular-nums">{from === to ? to : `${from} – ${to}`}</span>
+        <h2 className="min-w-0 truncate text-sm">{t('Single pictures')}</h2>
+        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{t('{0} {0|picture|pictures}', sheets.length)}</span>
+      </header>
+      <div className="grid" style={{ gap: GAP, gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
+        {sheets.map((sheet) => (
+          <figure key={sheet.id} data-sheet={sheet.id} className="flex min-w-0 flex-col gap-1">
+            <Tile picture={sheet.pictures[0]} sheet={sheet} />
+            <figcaption className="flex items-center gap-1 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate" title={String(sheet.pictures[0].params.prompt ?? '')}>
+                {naming(sheet).what || naming(sheet).more}
+              </span>
+              <BatchMenu sheet={sheet} name={naming(sheet).what || naming(sheet).more} />
+            </figcaption>
+          </figure>
+        ))}
       </div>
     </section>
   )
@@ -1061,11 +1188,18 @@ function NothingYet() {
   )
 }
 
+/** The batches on the results: all but those taken off by hand. */
+export function useShownSheets() {
+  const sheets = useStore((state) => state.sheets)
+  const cleared = useStore((state) => state.clearedSheets)
+  return useMemo(() => (cleared.length ? sheets.filter((sheet) => !cleared.includes(sheet.id)) : sheets), [sheets, cleared])
+}
+
 /** Where the list of results was left, and its newest sheet then. */
 const leftAt = { newest: '', top: 0 }
 
 export function Sheets() {
-  const sheets = useStore((state) => state.sheets)
+  const sheets = useShownSheets()
   const keep = useStore((state) => state.keep)
   const jobs = useStore((state) => state.jobs)
   const words = useStore((state) => state.request?.prompt ?? '')
@@ -1118,9 +1252,13 @@ export function Sheets() {
   }, [shown])
 
   // A sheet asked for on this page is what the person waits for: the list goes to it at once, even
-  // from far below. Scrolled away from while it is made, it is said to be above once it is ready.
+  // from far below, and stays on it while its tiles grow and its pictures come, until it is
+  // scrolled away from. Scrolled away from while it is made, it is said to be above once it is ready.
   const toSheet = useStore((state) => state.toSheet)
   const awaited = useRef('')
+  const followed = useRef('')
+  /** Where the list was last put by the page itself: a scroll that ends elsewhere is the person's. */
+  const putAt = useRef(0)
 
   // The sheets put above the window that way, not seen yet: once one is ready (its job is over)
   // and still above, a quiet "New pictures above ↑" says where it went. A sheet counts as seen as
@@ -1128,8 +1266,9 @@ export function Sheets() {
   const unseen = useRef<string[]>([])
   const [above, setAbove] = useState<string[]>([])
   const running = new Set(active(jobs).map((job) => job.sheet))
+  const blockOf = (box: HTMLElement, key: string) => box.querySelector<HTMLElement>(`[data-sheet="${CSS.escape(key)}"]`)
   const topOf = (box: HTMLElement, key: string) => {
-    const block = box.children[order.indexOf(key)] as HTMLElement | undefined
+    const block = blockOf(box, key)
     return block ? block.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : null
   }
   const look = (box: HTMLElement) => {
@@ -1148,15 +1287,16 @@ export function Sheets() {
       return
     }
     const now = new Map<string, number>()
-    order.forEach((key, place) => {
-      const block = box.children[place] as HTMLElement | undefined
+    order.forEach((key) => {
+      const block = blockOf(box, key)
       if (block) now.set(key, block.offsetTop)
     })
     const before = placed.current
     // Held in its place: the batch at the top of the window, or the first one that stayed.
     const seen = order.filter((key) => before.has(key))
     const stayed = seen.filter((key) => before.get(key)! <= box.scrollTop + box.offsetTop + 1).at(-1) ?? seen[0]
-    if (stayed !== undefined && (inside.current || box.scrollTop > 0)) {
+    const following = toSheet || followed.current
+    if (stayed !== undefined && !following && (inside.current || box.scrollTop > 0)) {
       const moved = (now.get(stayed) ?? 0) - (before.get(stayed) ?? 0)
       if (moved < 0) box.scrollTop += moved
       if (moved > 0) {
@@ -1164,7 +1304,8 @@ export function Sheets() {
         // The spacer reaches as far as the window must, once scrolled.
         setExtra(Math.max(extra.current, wanted + box.clientHeight - endOf(box)))
         box.scrollTop = wanted
-        const put = order.slice(0, order.indexOf(stayed)).filter((key) => !before.has(key))
+        // The one waited for is told of once it is ready, below: not twice.
+        const put = order.slice(0, order.indexOf(stayed)).filter((key) => !before.has(key) && key !== awaited.current)
         unseen.current = [...put, ...unseen.current.filter((key) => !put.includes(key))]
       }
     }
@@ -1173,14 +1314,25 @@ export function Sheets() {
       // Its size first, the way to it after: tiles changing size underway would stop the scrolling.
       setLead(toSheet)
     } else if (toSheet && order.includes(toSheet)) {
-      const top = topOf(box, toSheet)
       unseen.current = unseen.current.filter((key) => key !== toSheet)
-      if (top !== null) box.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' })
-      awaited.current = toSheet
+      awaited.current = followed.current = toSheet
       useStore.setState({ toSheet: '' })
     }
+    // Between its job's end and its pictures' place in the library it is in neither list for a
+    // moment: the list then waits where it is.
+    if (followed.current && order.includes(followed.current)) {
+      const top = topOf(box, followed.current)
+      if (top !== null) {
+        box.scrollTop = Math.max(0, top - 8)
+        putAt.current = box.scrollTop
+      }
+      // A sheet from elsewhere came above it: it is said to be there.
+      const put = order.slice(0, order.indexOf(followed.current)).filter((key) => before.size > 0 && !before.has(key))
+      unseen.current = [...put, ...unseen.current.filter((key) => !put.includes(key))]
+    }
     if (awaited.current && known.has(awaited.current) && !running.has(awaited.current)) {
-      unseen.current = [awaited.current, ...unseen.current]
+      const ready = awaited.current
+      unseen.current = [ready, ...unseen.current.filter((key) => key !== ready)]
       awaited.current = ''
     }
     // Nothing is looked at below the top: the newest is simply shown large.
@@ -1230,6 +1382,7 @@ export function Sheets() {
         const box = event.currentTarget
         leftAt.newest = newest
         leftAt.top = box.scrollTop
+        if (Math.abs(box.scrollTop - putAt.current) > 1) followed.current = ''
         // Once the window no longer reaches past the sheets, the spacer can go without moving them.
         if (extra.current > 0 && box.scrollTop + box.clientHeight <= endOf(box)) setExtra(0)
         look(box)
@@ -1243,9 +1396,13 @@ export function Sheets() {
           waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y/Z plot') : words }}
         />
       ))}
-      {sheets.map((sheet, place) => (
-        <SheetBlock key={sheet.id} sheet={sheet} room={auto && lead === sheet.id ? room : undefined} oldest={keep > 0 && sheets.length >= keep && place === sheets.length - 1} />
-      ))}
+      {gathered(sheets, (sheet) => !running.has(sheet.id) && sheet.id !== lead && sheet.id !== order[0]).map((group) =>
+        group.length > 1 ? (
+          <Singles key={`singles-${group[group.length - 1].id}`} sheets={group} />
+        ) : (
+          <SheetBlock key={group[0].id} sheet={group[0]} room={auto && lead === group[0].id ? room : undefined} oldest={keep > 0 && sheets.length >= keep && group[0] === sheets[sheets.length - 1]} />
+        ),
+      )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
     </div>
     </div>

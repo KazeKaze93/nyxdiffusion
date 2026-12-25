@@ -54,7 +54,7 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await page.getByPlaceholder('Search models and tags').fill('')
 
   await page.getByRole('button', { name: 'Star pony_look' }).click()
-  await page.getByRole('button', { name: 'Favourites', exact: true }).click()
+  await page.getByRole('button', { name: 'Favourites only', exact: true }).click()
   await expect(tile(page, 'pony_look')).toBeVisible()
   await expect(tile(page, 'detail_slider')).toHaveCount(0)
   // Remark 5: unstarred under Favourites, it leaves the list at once; Undo stars it again.
@@ -66,7 +66,7 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await expect(page.getByRole('button', { name: 'Remove pony_look from favourites' })).toBeVisible()
   await page.getByRole('button', { name: 'Remove pony_look from favourites' }).click()
   await expect(tile(page, 'pony_look')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Favourites', exact: true }).click()
+  await page.getByRole('button', { name: 'Favourites only', exact: true }).click()
   await expect(tile(page, 'detail_slider')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Star pony_look' })).toBeVisible()
 

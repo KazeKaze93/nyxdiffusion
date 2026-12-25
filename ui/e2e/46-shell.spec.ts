@@ -173,11 +173,16 @@ test('Compose: a card without a picture is a neutral tile with its words; chosen
 
   await button.click()
   await expect(button).toHaveAttribute('aria-pressed', 'true')
+  // Alone it has a check; with a second one chosen, both have their places.
   const number = dragon.locator('span', { hasText: /^1$/ }).first()
+  await expect(number).toHaveCount(0)
+  const second = page.locator('main').getByRole('button', { name: 'Griffin', exact: true })
+  await second.click()
   await expect(number).toBeVisible()
   const tileBox = (await dragon.boundingBox())!
   const numberBox = (await number.boundingBox())!
   expect(numberBox.x).toBeGreaterThan(tileBox.x + tileBox.width / 2)
+  await second.click()
   await button.click()
   await expect(button).toHaveAttribute('aria-pressed', 'false')
 })
@@ -503,7 +508,7 @@ test('a notice leaves by itself, not while pointed at; one with Undo later; an e
   await goTo(page, 'Generate')
   await page.getByRole('button', { name: /^LoRAs \d/ }).first().click()
   await page.getByRole('button', { name: 'Star pony_look' }).click()
-  await page.getByRole('button', { name: 'Favourites', exact: true }).click()
+  await page.getByRole('button', { name: 'Favourites only', exact: true }).click()
   await page.getByRole('button', { name: 'Remove pony_look from favourites' }).click()
   const undo = page.getByRole('status').getByRole('button', { name: 'Undo' })
   await expect(undo).toBeVisible()

@@ -91,7 +91,7 @@ test('remark 18k: the tile being made says the picture, the step and the share; 
   await expect(list(page).getByText('2 of 2 · step 13 of 25 · 76%')).toBeVisible()
   // The only sign of it: no line along the top.
   await expect(page.getByRole('progressbar')).toHaveCount(1)
-  await expect(main).toHaveText(/^Add \d+ to the queue$/)
+  await expect(main).toHaveText('Add to the queue')
   counted = false
   await expect(list(page).getByText('2 of 2 · 76%')).toBeVisible()
   // With the styles on show there is no tile to say it: the line is back.
@@ -99,7 +99,7 @@ test('remark 18k: the tile being made says the picture, the step and the share; 
   await expect(page.getByRole('progressbar').first()).toBeVisible()
   held = false
   await settled(request)
-  await expect(main).toHaveText(/^Generate \d+$/)
+  await expect(main).toHaveText('Generate')
 })
 
 test('marks made fast one after the other: a late answer to an earlier one does not undo the last', async ({ page, request }) => {

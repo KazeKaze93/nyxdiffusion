@@ -1,3 +1,5 @@
+import { keyOf } from './keyOf'
+
 /** The keys written on a tile work on the tile under the mouse, whichever was pressed last.
  *
  * Arrows and Tab hand them back to the tile with the focus until the mouse moves again. */
@@ -22,7 +24,7 @@ function onKey(event: KeyboardEvent) {
   // Something opened over the tile since the mouse last moved: the key is not for the tile.
   const top = document.elementFromPoint(pointed.x, pointed.y)
   if (!top || !pointed.box.contains(top)) return
-  if (!pointed.act.current(event.key.toLowerCase())) return
+  if (!pointed.act.current(keyOf(event))) return
   event.preventDefault()
   event.stopPropagation()
 }

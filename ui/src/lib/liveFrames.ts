@@ -52,10 +52,3 @@ export function after(was: Live, told: LiveWork): Live {
   })
   return { work: told, job: told.job, frames }
 }
-
-/** Which frame of `count` the pointer is on, `share` of the way across the tile; null: the
- * picture itself, which the last part of the way shows. */
-export function frameAt(share: number, count: number): number | null {
-  const frame = Math.floor((Math.max(0, share) / 0.85) * count)
-  return count > 0 && frame < count ? frame : null
-}

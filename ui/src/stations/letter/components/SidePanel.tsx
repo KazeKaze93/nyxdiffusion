@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { HintScope, HintStrip } from '@/components/Hint'
+import { HintScope, HintNote } from '@/components/Hint'
 import { t } from '@/lib/i18n'
 import { useAssetSheet } from '../assetStyles'
 import { lineFates } from '../lines'
@@ -197,7 +197,7 @@ export function SidePanel() {
             </>
           )}
         </div>
-        <HintStrip className="mx-3 mb-2" />
+        <HintNote />
       </aside>
     </HintScope>
   )

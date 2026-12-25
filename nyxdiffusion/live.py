@@ -7,9 +7,7 @@ the job runs on; a tool's own pass on another thread is no part of it. The frame
 latent itself through the model family's own factors, so no model is run for them, and they are
 copied from the card without waiting for it: the pass costs the same.
 
-A frame is small (the latent's own size): the page draws it over the tile. The frames of a
-finished picture go to the app's server as one strip (path()), kept in its memory until the app
-closes (app/server/src/paths.rs).
+A frame is small (the latent's own size): the page draws it over the tile.
 """
 import base64
 import io
@@ -19,7 +17,6 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from PIL import Image
 
 LONG_SIDE = 256      # a frame's longer side at most; a larger latent is made smaller on the card
-MOST_FRAMES = 48     # frames of a path at most, spread evenly over the steps
 QUALITY = 82
 
 
@@ -94,14 +91,6 @@ def data_url(picture):
     return "data:image/jpeg;base64," + base64.b64encode(jpeg(picture)).decode("ascii")
 
 
-def spread(count, most):
-    # type: (int, int) -> List[int]
-    """At most `most` places of `count`, evenly spread, the first and the last among them."""
-    if count <= most:
-        return list(range(count))
-    return [int(round(place * (count - 1) / float(most - 1))) for place in range(most)]
-
-
 class Live(object):
     def __init__(self):
         self._lock = threading.RLock()
@@ -165,8 +154,7 @@ class Live(object):
 
     def end(self):
         # type: () -> Set[int]
-        """The piece of work is made: what was left out of it. No skip is taken after this; the
-        frames stay for path() until the next begin()."""
+        """The piece of work is made: what was left out of it. No skip is taken after this."""
         with self._lock:
             self._working = False
             return set(self._dropped)
@@ -203,6 +191,10 @@ class Live(object):
             self._step = (int(step), int(total))
             if frame is not None:
                 self._frames.append(frame)
+                # Only the newest one that has come from the card is shown, and those after it on
+                # their way: the older ones would hold memory of the card to the end of the pass.
+                ready = next((place for place in range(len(self._frames) - 1, 0, -1) if self._frames[place].ready()), 0)
+                del self._frames[:ready]
             self._news()
 
     # ------------------------------------------------------------ asked by the page
@@ -240,21 +232,6 @@ class Live(object):
         # Outside the lock: the pass does not wait for a picture to be written.
         said["frames"] = [data_url(one) for one in frame.pictures()] if frame is not None else []
         return said
-
-    def path(self, place):
-        # type: (int) -> Tuple[bytes, int]
-        """The frames of one picture side by side, the first step on the left, as a JPEG, and how
-        many they are; (b"", 0) when there are none."""
-        with self._lock:
-            frames = [self._frames[number] for number in spread(len(self._frames), MOST_FRAMES)]
-        pictures = [made[place] for made in (frame.pictures() for frame in frames) if place < len(made)]
-        if not pictures:
-            return b"", 0
-        width, height = pictures[0].size
-        strip = Image.new("RGB", (width * len(pictures), height))
-        for number, picture in enumerate(pictures):
-            strip.paste(picture, (width * number, 0))
-        return jpeg(strip), len(pictures)
 
     # ------------------------------------------------------------ own
 
