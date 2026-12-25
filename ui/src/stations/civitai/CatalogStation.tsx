@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { StarterCards } from '@/stations/compose/Starters'
 import { useStore } from '@/store'
 import type { CivitaiInstalled } from '@/types'
 
@@ -13,10 +14,13 @@ import { DownloadsPart, UpdatesView } from './LeftParts'
  * of what is here. The two searches stay as they were left
  * while another tab is on show. */
 
-type Tab = 'civitai' | 'huggingface' | 'downloads' | 'updates'
+type Tab = 'start' | 'civitai' | 'huggingface' | 'downloads' | 'updates'
 const TAB_KEY = 'nyxdiffusion.models.source'
 
 function storedTab(): Tab {
+  const { catalogAsked, options } = useStore.getState()
+  if (catalogAsked) return catalogAsked.tab
+  if (options?.models.length === 0) return 'start'
   try {
     return localStorage.getItem(TAB_KEY) === 'huggingface' ? 'huggingface' : 'civitai'
   } catch {
@@ -55,8 +59,19 @@ export function CatalogStation() {
   useEffect(() => {
     if (keyAsked) setTab('civitai')
   }, [keyAsked])
+  // Opened from a station that lacks a model: on the tab and the purpose it asked for, once.
+  const catalogAsked = useStore((state) => state.catalogAsked)
+  const [purpose, setPurpose] = useState({ value: catalogAsked?.purpose ?? '', at: 0 })
+  useEffect(() => {
+    if (!catalogAsked) return
+    setTabNow(catalogAsked.tab)
+    setSeen((was) => (was.includes(catalogAsked.tab) ? was : [...was, catalogAsked.tab]))
+    if (catalogAsked.purpose) setPurpose((was) => ({ value: catalogAsked.purpose, at: was.at + 1 }))
+    useStore.setState({ catalogAsked: null })
+  }, [catalogAsked])
   const newer = updates?.filter((one) => one.update).length ?? 0
   const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: 'start', label: t('Where to start') },
     { id: 'civitai', label: 'Civitai' },
     { id: 'huggingface', label: 'Hugging Face' },
     { id: 'downloads', label: t('Downloads'), count: running },
@@ -89,8 +104,16 @@ export function CatalogStation() {
       )}
       {seen.includes('huggingface') && (
         <div className={cn('flex min-h-0 flex-1', tab !== 'huggingface' && 'hidden')}>
-          <HubStation />
+          <HubStation asked={purpose} />
         </div>
+      )}
+      {tab === 'start' && (
+        <section aria-label={t('Where to start')} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="mx-auto flex max-w-4xl flex-col gap-4">
+            <p className="text-sm text-muted-foreground">{t('Models to make pictures with, one for each kind of work. Each is ready to use once downloaded: its settings are filled in by themselves.')}</p>
+            <StarterCards />
+          </div>
+        </section>
       )}
       {tab === 'downloads' && (
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-3">

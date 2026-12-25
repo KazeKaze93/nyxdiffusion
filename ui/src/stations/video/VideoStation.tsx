@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { Film, Scissors, Volume2, X } from 'lucide-react'
 import { api } from '@/api'
+import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
@@ -522,6 +523,10 @@ export function VideoStation() {
   // A film to carry on from its end: the new film starts on its last frame.
   const [after, setAfter] = useState('')
   const [joining, setJoining] = useState(false)
+  // Opened with no model here, the form is filled once the first one comes.
+  useEffect(() => {
+    if (video?.models.length) setFormState((was) => was ?? startForm(video))
+  }, [video])
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -736,7 +741,8 @@ export function VideoStation() {
       <div className="flex min-h-0 flex-1">
         <aside aria-label={t('Video to make')} className="flex w-80 shrink-0 flex-col gap-2 border-r bg-background p-4 text-sm text-muted-foreground">
           <Film className="size-6" aria-hidden />
-          <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it, and open this station again.')}</p>
+          <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it.')}</p>
+          <NoModel purpose="text-to-video" folder="diffusion_models" className="py-1" />
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
         </aside>

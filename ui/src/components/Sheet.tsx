@@ -1243,6 +1243,7 @@ function NothingYet() {
   const blocked = useStore(requestBlock)
   const { setMiddle, makeSheet } = useStore.getState()
   const cleared = useStore((state) => state.sheets.length)
+  const none = useStore((state) => state.options?.models.length === 0)
   if (!request) return null
   // Taken off the screen by hand is another thing than nothing made: the batches are there.
   if (cleared > 0)
@@ -1257,6 +1258,17 @@ function NothingYet() {
         }
       >
         {t('The files are kept. New pictures will appear here.')}
+      </EmptyState>
+    )
+  // Without a model neither a prompt nor a style makes anything: the models to start with come first.
+  if (none)
+    return (
+      <EmptyState
+        icon={Images}
+        title={t('There is no model yet')}
+        action={<Button onClick={() => useStore.getState().openCatalog('start')}>{t('Choose a model')}</Button>}
+      >
+        {t('Pictures are made by a model. Download one to start with, or choose the folder of yours in the settings of the tray icon.')}
       </EmptyState>
     )
   const words = request.prompt.trim()

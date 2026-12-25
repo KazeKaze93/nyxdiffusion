@@ -106,7 +106,7 @@ fn name_in(body: &Map<String, Value>, key: &str) -> Result<String, (u16, String)
     Ok(name)
 }
 
-fn same_name(one: &str, other: &str) -> bool {
+pub fn same_name(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
 }
 
@@ -220,29 +220,40 @@ pub fn answer_used(places: &Places, lock: &std::sync::Mutex<()>, body: &Map<Stri
 }
 
 /// The last part of a path, either slash: Style Grid writes `webui/styles_x.csv`.
-fn base_name(path: &str) -> &str {
+pub fn base_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The packs here, looked up by the file another program's Style Grid names.
+pub struct Sources(Vec<String>);
+
+impl Sources {
+    pub fn of(cards: &Cards, places: &Places) -> Sources {
+        Sources(cards.packs(places).iter().filter_map(|pack| pack["source"].as_str().map(str::to_string)).collect())
+    }
+
+    pub fn of_file(&self, file: &str) -> Option<String> {
+        let wanted = base_name(file).to_lowercase();
+        self.0.iter().find(|source| base_name(source).to_lowercase() == wanted).cloned()
+    }
 }
 
 /// POST /cards/presets/import: {presets: Style Grid's presets.json}. Each preset's styles become
 /// cards by (the pack's file name, the style's name); a style no pack here holds is left out
-/// and counted. A name taken gets " (2)", " (3)". Wildcards and decks are Style Grid's own: left out.
+/// and counted. A name taken gets " (2)", " (3)", or with "missingOnly" is left as it is here. Wildcards and decks are Style Grid's own: left out.
 pub fn answer_import(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>, body: &Map<String, Value>) -> (u16, Value) {
     let Some(given) = body.get("presets").and_then(Value::as_object) else {
         return (400, json!({"error": "This is not a presets.json of Style Grid."}));
     };
-    let sources: Vec<String> = cards.packs(places).iter().filter_map(|pack| pack["source"].as_str().map(str::to_string)).collect();
-    let source_of = |file: &str| -> Option<String> {
-        let wanted = base_name(file).to_lowercase();
-        sources.iter().find(|source| base_name(source).to_lowercase() == wanted).cloned()
-    };
+    let sources = Sources::of(cards, places);
+    let missing_only = body.get("missingOnly") == Some(&json!(true));
     let mut read_in: Vec<Preset> = Vec::new();
     let mut left_out = 0usize;
     for (name, preset) in given {
         let mut members: Vec<(String, String)> = Vec::new();
         for style in preset.get("styles").and_then(Value::as_array).into_iter().flatten() {
             let (Some(file), Some(card)) = (style.get("source_file").and_then(Value::as_str), style.get("name").and_then(Value::as_str)) else { continue };
-            match source_of(file).filter(|source| cards.title_of(places, source, card).is_some()) {
+            match sources.of_file(file).filter(|source| cards.title_of(places, source, card).is_some()) {
                 Some(source) => {
                     let key = (source, card.to_string());
                     if !members.contains(&key) {
@@ -266,6 +277,9 @@ pub fn answer_import(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>
         for mut one in read_in {
             if presets.len() >= MOST_PRESETS {
                 break;
+            }
+            if missing_only && presets.iter().any(|kept| same_name(&kept.name, &one.name)) {
+                continue;
             }
             let base = one.name.clone();
             let mut count = 2;

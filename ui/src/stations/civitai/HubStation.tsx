@@ -66,10 +66,14 @@ const COLUMNS: { id: Column; label: string; look: string }[] = [
   { id: 'updated', label: t('Updated'), look: 'w-28 text-right' },
 ]
 
-export function HubStation() {
+/** `asked`: a purpose another station opened it with; `at` tells one time from the next. */
+export function HubStation({ asked: from }: { asked?: { value: string; at: number } }) {
   const [words, setWords] = useState('')
   const [asked, setAsked] = useState('')
-  const [purpose, setPurpose] = useState('')
+  const [purpose, setPurpose] = useState(from?.value ?? '')
+  useEffect(() => {
+    if (from?.value) setPurpose(from.value)
+  }, [from])
   const [type, setType] = useState('')
   const [format, setFormat] = useState('')
   const [all, setAll] = useState(false)

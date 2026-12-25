@@ -1294,6 +1294,32 @@ export interface CivitaiDownload {
 export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
+export type TransferPart = 'packs' | 'previews' | 'presets' | 'favourites' | 'models'
+
+/** What a WebUI has and how much of it is not here yet (POST /transfer/look). */
+export interface TransferLook {
+  folder: string
+  /** `other`: packs whose name is taken here by a different one. */
+  packs: { all: number; new: number; other: string[] }
+  previews: { all: number; new: number }
+  presets: { all: number; new: number }
+  favourites: { all: number; new: number }
+  models: { all: number; new: number; folders: string[] }
+  settings: Partial<Pick<SheetRequest, 'sampler' | 'scheduler' | 'steps' | 'cfg' | 'width' | 'height' | 'clipSkip'>>
+}
+
+export interface KitFile {
+  name: string
+  size: number
+  here: boolean
+  folder: string
+  path: string
+  page: string
+  /** Under a name of the person's own; the other whole sets that use it. Neither is deleted with the set. */
+  own?: boolean
+  users?: KitId[]
+}
+
 export interface Kit {
   id: KitId
   name: string
@@ -1302,7 +1328,9 @@ export interface Kit {
   missing: number
   ready: boolean
   /** `folder` is where a download goes, `path` where the file is; `page` its page on Hugging Face. */
-  files: { name: string; size: number; here: boolean; folder: string; path: string; page: string }[]
+  files: KitFile[]
+  /** Gigabytes of video memory it asks for; 0: not known. */
+  memory?: number
 }
 
 /** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */

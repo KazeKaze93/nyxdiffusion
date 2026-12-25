@@ -25,10 +25,11 @@ import { MiniWindow, PlacePreview } from './Preview'
 import { SoundsSection } from './SoundsSection'
 import { StorageSection } from './StorageSection'
 import { TagsSection } from './TagsSection'
+import { TransferSection } from './TransferSection'
 import { UpdatesSection, desktopInvoke } from './UpdatesSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'storage' | 'updates' | 'developer'
+type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'transfer' | 'storage' | 'updates' | 'developer'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -570,6 +571,7 @@ export function SettingsView() {
     ]],
     [t('Resources'), [
       ['models', t('Optional models')],
+      ['transfer', t('Transfer from WebUI')],
       ['tags', t('Tag suggestions')],
       ['fonts', t('Fonts')],
       ['storage', t('Storage')],
@@ -686,6 +688,8 @@ export function SettingsView() {
               <FontsSection />
             ) : section === 'models' ? (
               <ModelsSection />
+            ) : section === 'transfer' ? (
+              <TransferSection />
             ) : section === 'storage' ? (
               <StorageSection />
             ) : section === 'sounds' ? (

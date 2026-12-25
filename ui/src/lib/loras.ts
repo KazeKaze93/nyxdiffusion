@@ -225,10 +225,27 @@ export const makesPictures = (entry: ModelEntry) => entry.kind !== 'checkpoints'
 /** Why a model is for another base than the model of the next sheet, as its line on a tile
  * ('made for Pony'); '' when it is not, or when that cannot be told. A model whose base is not
  * known is never one; lines count only when both are known (decisions 8 and 9). */
-export function otherBase(entry: ModelEntry, against: { base: string; line: string }): string {
+export function otherBase(entry: Pick<ModelEntry, 'kind' | 'base' | 'line'>, against: { base: string; line: string }): string {
   if (entry.base && against.base && entry.base !== against.base) return t('made for {0}', entry.base)
   if (entry.kind === 'loras' && entry.line && against.line && !sameLine(entry.line, against.line)) return t('made for {0}', entry.line)
   return ''
+}
+
+/** How a model goes with the one of the next sheet. `family`: one architecture and one family;
+ * `architecture`: the same architecture, but another family, or a family nobody has named: it
+ * loads, and what comes out is not promised; `no`: another architecture, it does not work;
+ * '' when the base of either is not known. Only SDXL parts into families. */
+export type Fit = 'family' | 'architecture' | 'no' | ''
+export function fitOf(own: { base: string; line: string }, against: { base: string; line: string }): Fit {
+  if (!own.base || !against.base) return ''
+  if (own.base !== against.base) return 'no'
+  return own.base !== 'SDXL' || (!!own.line && !!against.line && sameLine(own.line, against.line)) ? 'family' : 'architecture'
+}
+/** The same in words, for a title. */
+export const FIT_WORDS: Record<Exclude<Fit, ''>, string> = {
+  family: t('Same family as the checkpoint in use.'),
+  architecture: t('Same architecture as the checkpoint in use, but not the same family for certain: it will load, the result is not guaranteed.'),
+  no: t('Another architecture than the checkpoint in use: it does not work with it.'),
 }
 
 // ------------------------------------------------------------------ the finishing sentence

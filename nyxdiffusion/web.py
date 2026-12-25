@@ -383,6 +383,7 @@ class Works(object):
         # type: (Host, Optional[str], Optional[str]) -> None
         self.host = host
         self.folder = folder or DATA_DIR
+        self._folders_lock, self._folders_stamp = threading.Lock(), 0  # connect_folders
         styles = styles or STYLES_DIR
         # Add-ons: folders of data (packs, LUTs, fonts, presets, recipes) switched on (addons.py).
         # The add-ons are the app's server's (addon_store.rs): it tells this engine when they
@@ -1263,6 +1264,31 @@ class Works(object):
         except Exception:
             return []
 
+    def connect_folders(self):
+        """The model folders of other programs the user connected (`model-folders.json`, written by
+        the server's transfer.rs: {program: {kind: [folder, ...]}}), told to the host when the file
+        has changed."""
+        path = os.path.join(self.folder, "model-folders.json")
+        try:
+            stamp = os.stat(path).st_mtime_ns
+        except OSError:
+            stamp = 0
+        with self._folders_lock:
+            if stamp == self._folders_stamp:
+                return
+            folders = {}  # type: Dict[str, List[str]]
+            try:
+                if stamp:
+                    with open(path, encoding="utf-8") as handle:
+                        kept = json.load(handle)
+                    for kinds in kept.values():
+                        for kind, listed in kinds.items():
+                            folders.setdefault(str(kind), []).extend(str(folder) for folder in listed)
+            except (OSError, ValueError, AttributeError, TypeError):
+                return  # half written or not ours: what is connected stays
+            self.host.connect_folders(folders)
+            self._folders_stamp = stamp
+
     def host_facts(self):
         # type: () -> Dict[str, Any]
         """What the app's server needs to know of this host to check a request as clean() and
@@ -1293,7 +1319,7 @@ class Works(object):
                  "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
                  "modelFolders": model_folders_of(self.host), "partFolders": part_folders_of(self.host),
-                 "kitFolders": kit_folders_of(self.host, self.folder),
+                 "kitFolders": kit_folders_of(self.host, self.folder), "cardMemory": int(self.host.card_memory()),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
@@ -1302,6 +1328,7 @@ class Works(object):
     def answer_host_facts(self, query=None):
         """The host's facts for the app's server; only {"rev", "same": true} when they are still
         those of query["rev"]."""
+        self.connect_folders()
         facts = self.host_facts()
         if (query or {}).get("rev") == facts["rev"]:
             return 200, {"rev": facts["rev"], "same": True}
@@ -1945,6 +1972,7 @@ class Works(object):
     # ------------------------------------------------------------ answers
 
     def answer_options(self):
+        self.connect_folders()
         host = self.host
         # A host of the A1111 family leaves its name table for the other host; the page has it
         # too, to show a sampler under the same name as the statistics do.

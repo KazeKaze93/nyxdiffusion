@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Check, ChevronRight, Copy, Download, ExternalLink, FolderOpen, RotateCw } from 'lucide-react'
+import { Check, ChevronRight, Copy, Download, ExternalLink, FolderOpen, RotateCw, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button, FOCUS } from '@/components/ui/button'
 import { shortSize } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, STARTER_WORDS, kitMissing, kitSizes, kitState } from '@/lib/kits'
+import { KIT_WORDS, STARTER_WORDS, kitMemory, kitMissing, kitSizes, kitState } from '@/lib/kits'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -112,6 +112,103 @@ function KitFiles({ kit, children }: { kit: Kit; children?: ReactNode }) {
   )
 }
 
+/** What can be done with a set that is here: its files compared with the published ones, broken ones
+ * fetched anew, the set deleted. */
+function KitCare({ kit }: { kit: Kit }) {
+  const [busy, setBusy] = useState<'' | 'check' | 'mend' | 'remove'>('')
+  const [said, setSaid] = useState<{ text: string; wrong?: boolean } | null>(null)
+  const [broken, setBroken] = useState<string[]>([])
+  const [asking, setAsking] = useState(false)
+  const going = kit.files.filter((file) => file.here && !file.own && !file.users?.length)
+  const staying = kit.files.filter((file) => file.here && !going.includes(file))
+  const run = async (what: 'check' | 'mend' | 'remove', work: () => Promise<void>) => {
+    setBusy(what)
+    setSaid(null)
+    try {
+      await work()
+    } catch (error) {
+      setSaid({ text: (error as Error).message, wrong: true })
+    }
+    setBusy('')
+  }
+  const again = async () => {
+    await useStore.getState().readKits()
+    await useStore.getState().reloadOptions()
+  }
+  const check = () =>
+    run('check', async () => {
+      const { files } = await api.checkKit(kit.id)
+      const bad = files.filter((file) => file.state === 'broken').map((file) => file.name)
+      const own = files.filter((file) => file.state === 'own').map((file) => file.name)
+      setBroken(bad)
+      setSaid(
+        bad.length ? { text: t('Broken: {0}. Download again to repair.', bad.join(', ')), wrong: true }
+          : own.length ? { text: t('In place of {0} there is a file of your own: it cannot be compared.', own.join(', ')) }
+          : { text: t('All files are whole.') },
+      )
+    })
+  const mend = () =>
+    run('mend', async () => {
+      await api.mendKit(kit.id)
+      setBroken([])
+      await api.installKit(kit.id)
+      await useStore.getState().readDownloads()
+      await again()
+    })
+  const remove = () =>
+    run('remove', async () => {
+      try {
+        const { bytes } = await api.removeKit(kit.id, going.map((file) => file.path))
+        useStore.setState({ notice: t('{0} deleted, {1} freed.', kit.name, shortSize(bytes)) })
+      } finally {
+        setAsking(false)
+        await again()
+      }
+    })
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3 text-xs">
+      {asking ? (
+        <div role="group" aria-label={t('Delete the files of {0}?', kit.name)} className="flex flex-col gap-2">
+          <p className="font-medium">{t('Delete for good, {0}:', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}</p>
+          <ul className="flex flex-col gap-0.5">{going.map((file) => <li key={file.path} className="break-all">{file.path}</li>)}</ul>
+          {staying.length > 0 && (
+            <>
+              <p className="text-muted-foreground">{t('Stays:')}</p>
+              <ul className="flex flex-col gap-0.5 text-muted-foreground">
+                {staying.map((file) => (
+                  <li key={file.path} className="break-all">
+                    {file.path} · {file.users?.length ? t('also used by: {0}', file.users.map((id) => KIT_WORDS[id]?.title ?? id).join(', ')) : t('a file of your own')}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setAsking(false)}>{t('Cancel')}</Button>
+            <Button variant="destructive" size="sm" busy={busy === 'remove'} onClick={() => void remove()}>{t('Delete for good')}</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {broken.length > 0 ? (
+            <Button variant="outline" size="sm" busy={busy === 'mend'} onClick={() => void mend()}><Download aria-hidden /> {t('Download again')}</Button>
+          ) : (
+            <Button variant="outline" size="sm" busy={busy === 'check'} title={t('Compares each file with the published one. Large files take a while.')} onClick={() => void check()}>
+              <ShieldCheck aria-hidden /> {t('Check the files')}
+            </Button>
+          )}
+          <Button variant="destructive" size="sm" className="ml-auto" disabled={!going.length || !!busy}
+            title={going.length ? undefined : t('Nothing to delete: these files are your own or serve other tools.')}
+            onClick={() => { setSaid(null); setAsking(true) }}>
+            <Trash2 aria-hidden /> {t('Delete…')}
+          </Button>
+        </div>
+      )}
+      {said && <p role={said.wrong ? 'alert' : 'status'} className={cn('break-words', said.wrong && 'text-destructive')}>{said.text}</p>}
+    </div>
+  )
+}
+
 /** The installer of one set. `bare`: without its heading, inside a section that has one. `starter`:
  * offered to one who has no model yet: the one button, without the folders and the files by hand.
  * `row`: one of a list, its button at the right and never the main one. */
@@ -119,6 +216,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   const kit = useKit(id)
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
+  const card = useStore((state) => state.cardMemory)
   const [problem, setProblem] = useState('')
   const [asking, setAsking] = useState(false)
   const [byHand, setByHand] = useState(false)
@@ -150,6 +248,8 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
     await useStore.getState().readDownloads()
   }
   const wrong = problem || now.error
+  const memory = kitMemory(kit, card)
+  const needs = memory.line && <p className={memory.short ? 'text-warning' : undefined}>{memory.line}</p>
   const licence =
     kit.license === 'other' ? (
       <a href={kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('licence on its page')}</a>
@@ -170,6 +270,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <h4 className="text-sm font-medium text-foreground">{words.title}</h4>
               <p>{words.about}</p>
+              {needs}
             </div>
             {/* The progress takes the place of this line, so that the list does not move;
                 the buttons' column is of one width for the same reason. */}
@@ -200,6 +301,9 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
             <Button variant="outline" size="sm" onClick={openFolder}><FolderOpen aria-hidden /> {t('Open folder')}</Button>
           </KitFiles>
         )}
+        {byHand && !busy && kit.files.some((file) => file.here) && (
+          <KitCare kit={kit} />
+        )}
       </section>
     )
   }
@@ -214,6 +318,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
       <p className="text-xs text-muted-foreground">
         <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
       </p>
+      {needs && <div className="text-xs text-muted-foreground">{needs}</div>}
       {now.state === 'ready' ? (
         <p className="flex items-center gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
       ) : busy ? (

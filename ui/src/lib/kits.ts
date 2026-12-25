@@ -8,7 +8,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   face: { title: t('Animate a face'), about: t('Fix › LivePortrait makes a video in which the face of the picture follows a video of yours.') },
   'text-light': { title: t('Find text: fast'), about: t('Finds and reads the letters in a picture. Small and quick.') },
   'text-full': { title: t('Find text: precise'), about: t('Also finds large, faint and handwritten letters. Slower.') },
-  edit: { title: t('Edit with words'), about: t('For Fix › Change and Relight: say what to change, and the model redraws the picture. It needs about 12 GB of video memory.') },
+  edit: { title: t('Edit with words'), about: t('For Fix › Change and Relight: say what to change, and the model redraws the picture.') },
   control: { title: t('ControlNet for Anatomy and Inpaint'), about: t('Depth, skeleton and outline for SDXL checkpoints, and cleaner repainting of a spot.') },
   cutout: { title: t('Remove the background'), about: t('Cut-outs with a transparent background, and masks of the figure.') },
   masks: { title: t('Masks by a click'), about: t('Click a thing in Inpaint, and it is selected.') },
@@ -61,6 +61,16 @@ export function kitState(kit: Kit, downloads: CivitaiDownload[]): KitState {
   const failed = jobs.find((job) => job.state === 'failed')
   const state = kit.ready ? 'ready' : running.some((job) => job.state === 'running') ? 'running' : running.length ? 'waiting' : failed ? 'failed' : 'missing'
   return { state, done, error: state === 'failed' ? (failed?.error ?? '') : '', jobs: running }
+}
+
+/** What a set asks of the video card, and whether the one here has less; '' when that is not known. */
+export function kitMemory(kit: Kit, card: number): { line: string; short: boolean } {
+  if (!kit.memory) return { line: '', short: false }
+  const gb = card / 1024 ** 3
+  // A card of 12 GB says a little less than 12.
+  return card && gb < kit.memory - 0.6
+    ? { line: t('Needs about {0} GB of video memory, this card has {1}: it may be slow or fail.', kit.memory, Math.round(gb)), short: true }
+    : { line: t('Needs about {0} GB of video memory.', kit.memory), short: false }
 }
 
 /** What is still to come, as its button says it. */

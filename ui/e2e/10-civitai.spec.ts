@@ -536,3 +536,24 @@ test('catalog: the key says only that it is set, its end and where it is from on
   await page.getByRole('button', { name: /API key set/ }).click()
   await expect(page.getByText(/The key ends in 6789/)).toBeVisible()
 })
+
+test('[MODEL-002] a checkpoint whose family no file names: nothing is said to fit, the family is asked for once', async ({ page, request }) => {
+  const note = (defaults: object | null) => request.post('/nyxdiffusion/models/note', { data: { kind: 'checkpoints', file: 'fake-a.safetensors', defaults } })
+  await note(null)
+  const asked: URLSearchParams[] = []
+  await civitai(page, asked)
+  await open(page)
+  await goTo(page, 'Catalog')
+  const base = page.getByRole('group', { name: 'Base model' })
+  await expect(base).toContainText('Its family is not known')
+  await expect(base).not.toContainText('Fits the loaded checkpoint')
+  await expect.poll(() => asked.at(-1)?.get('baseModels')).toBe('Illustrious,NoobAI,SDXL 1.0,Pony')
+  await base.getByRole('combobox', { name: /^Model family of/ }).click()
+  await page.getByRole('option', { name: 'NoobAI', exact: true }).click()
+  await expect(base).toContainText('Fits the loaded checkpoint')
+  await expect.poll(() => asked.at(-1)?.get('baseModels')).toBe('Illustrious,NoobAI')
+  // Kept: another opening does not ask.
+  await page.reload()
+  await expect(base).toContainText('Fits the loaded checkpoint')
+  await note(null)
+})

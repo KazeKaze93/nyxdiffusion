@@ -45,7 +45,7 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await expect(shelf(page)).toContainText(/characters\s*1/)
   await expect(shelf(page)).toContainText(/styles\s*1/)
   // Old ink is SD 1.5, the loaded model SDXL: in the collapsed group.
-  await expect(shelf(page)).toContainText('For other bases (1)')
+  await expect(shelf(page)).toContainText('Do not fit this checkpoint (1)')
   await expect(tile(page, 'old_ink')).toHaveCount(0)
 
   await page.getByPlaceholder('Search models and tags').fill('silver armor')
@@ -92,14 +92,22 @@ test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony go
   await expect(shelf(page)).not.toContainText('has no line set')
   await expect(tile(page, 'knight_girl')).toBeVisible()
   await expect(tile(page, 'pony_look')).toHaveCount(0)
-  await page.getByRole('button', { name: 'For other bases (2)' }).click()
+  await page.getByRole('button', { name: 'Of another family, the result is not guaranteed (1)' }).click()
   await expect(tile(page, 'pony_look')).toBeVisible()
+  await expect(tile(page, 'old_ink')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Do not fit this checkpoint (1)' }).click()
+  await expect(tile(page, 'old_ink')).toBeVisible()
+  // [MODEL-001] The three answers, each in its own words.
+  for (const [name, fit] of [['knight_girl', 'family'], ['pony_look', 'architecture'], ['old_ink', 'no']]) {
+    await tile(page, name).click()
+    await expect(page.getByRole('complementary', { name: 'The chosen model' }).locator('[data-fit]')).toHaveAttribute('data-fit', fit)
+  }
 
   // A chip of a LoRA for another line is red, not taken out.
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a knight, <lora:pony_look:1>')
   await panel(page).getByLabel('Prompt', { exact: true }).blur()
   const chip = panel(page).getByRole('button', { name: /^pony_look 1.00: its weight and trigger words/ })
-  await expect(chip).toHaveAttribute('title', 'It is made for Pony, not for the checkpoint in use.')
+  await expect(chip).toHaveAttribute('title', /^It is made for Pony, not for the checkpoint in use\. Same architecture/)
   await panel(page).getByRole('button', { name: 'Remove pony_look' }).click()
 
   await note(request, 'checkpoints', 'fake-a.safetensors', { defaults: null })

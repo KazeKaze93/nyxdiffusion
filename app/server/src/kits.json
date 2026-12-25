@@ -147,6 +147,7 @@
   "id": "edit",
   "name": "FLUX.2 klein 4B",
   "license": "Apache-2.0",
+  "memory": 12,
   "files": [
    {
     "repo": "Comfy-Org/z_image_turbo",

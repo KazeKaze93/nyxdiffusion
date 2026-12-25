@@ -220,7 +220,7 @@ test('a preview that cannot be read leaves the kind, the base and the size', asy
 test('a model for another base keeps a readable name and says what it is for', async ({ page }) => {
   await open(page)
   await loras(page)
-  await page.getByRole('button', { name: /^For other bases \(/ }).click()
+  await page.getByRole('button', { name: /^Do not fit this checkpoint \(/ }).click()
   const old = tile(page, 'old_ink')
   await expect(old).toContainText('SD 1.5')
   expect(await old.evaluate((element) => Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity))).toBe(1)

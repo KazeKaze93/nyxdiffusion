@@ -6,7 +6,7 @@ import { api } from '@/api'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
-import { embeddingWord, entryOfCheckpoint, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { FIT_WORDS, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
 import { modelOf, useStore } from '@/store'
@@ -338,7 +338,10 @@ function Detail({
   const [large, setLarge] = useState(false)
   // The preview could not be read: then there is nothing to open large.
   const [broken, setBroken] = useState(false)
+  const model = useStore(modelOf)
+  const checkpoints = useStore((state) => state.models.checkpoints)
   if (!options) return null
+  const fit = entry.kind === 'loras' ? fitOf(entry, madeFor(options, model, checkpoints ?? [])) : ''
   const note = (changes: Parameters<typeof noteModel>[2]) =>
     void noteModel(entry.kind, entry.file, changes).then((mine) => {
       if (mine) onChange({ ...entry, mine })
@@ -382,6 +385,7 @@ function Detail({
       <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {entry.file} · {megabytes(entry.size)} · {baseLine(entry)}
       </p>
+      {fit && <p data-fit={fit} className={cn('text-xs leading-snug', fit === 'no' ? 'text-destructive' : fit === 'architecture' ? 'text-warning' : 'text-muted-foreground')}>{FIT_WORDS[fit]}</p>}
       {entry.description.trim() && <Described text={entry.description} />}
       {entry.kind === 'loras' && (
         <>
@@ -494,7 +498,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const [sort, setSort] = useState('')
   const [found, setFound] = useState<ModelEntry[] | null>(null)
   const [selected, setSelected] = useState(select ?? '')
-  const [othersOpen, setOthersOpen] = useState(false)
+  const [othersOpen, setOthersOpen] = useState<string[]>([])
   const asked = useRef(0)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => setSelected(select ?? ''), [select, kind])
@@ -552,7 +556,10 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   // A checkpoint is not for another one: every one of them is in the list, whatever its family.
   const otherOf = (entry: ModelEntry) => (kind === 'checkpoints' ? '' : otherBase(entry, against))
   const shown = entries.filter((entry) => !otherOf(entry))
-  const others = entries.filter((entry) => otherOf(entry))
+  // Of another family it may still work; of another architecture it cannot.
+  const others = (['architecture', 'no'] as const)
+    .map((fit) => ({ fit, entries: entries.filter((entry) => otherOf(entry) && (fitOf(entry, against) === 'no') === (fit === 'no')) }))
+    .filter((group) => group.entries.length > 0)
   const chosen = entries.find((entry) => entry.file === selected)
   const sorts = SORTS.filter((entry) => kind !== 'embeddings' || !entry.use)
   const loaded = shortName(model)
@@ -715,20 +722,24 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                 <p className="text-sm text-muted-foreground">{query ? t('Nothing matches “{0}” for this model.', query) : t('None for this model.')}</p>
               )}
               {tiles(shown, !sort)}
-              {others.length > 0 && (
-                <section className="flex flex-col gap-2 border-t pt-3">
-                  <button
-                    type="button"
-                    aria-expanded={othersOpen}
-                    onClick={() => setOthersOpen(!othersOpen)}
-                    className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-                  >
-                    <ChevronRight className={cn('size-3.5 transition-transform', othersOpen && 'rotate-90')} aria-hidden />
-                    {t('For other bases (')}{others.length})
-                  </button>
-                  {othersOpen && tiles(others, false)}
-                </section>
-              )}
+              {others.map(({ fit, entries: list }) => {
+                const open = othersOpen.includes(fit)
+                return (
+                  <section key={fit} className="flex flex-col gap-2 border-t pt-3">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      title={FIT_WORDS[fit]}
+                      onClick={() => setOthersOpen(open ? othersOpen.filter((one) => one !== fit) : [...othersOpen, fit])}
+                      className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+                    >
+                      <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
+                      {fit === 'no' ? t('Do not fit this checkpoint ({0})', list.length) : t('Of another family, the result is not guaranteed ({0})', list.length)}
+                    </button>
+                    {open && tiles(list, false)}
+                  </section>
+                )
+              })}
             </>
           )}
         </div>

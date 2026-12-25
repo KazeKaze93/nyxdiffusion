@@ -327,6 +327,30 @@ fn has_style_grid(cards: &Cards, pictures: &CardPictures, places: &Places, sourc
     card_shows(cards, pictures, places, source, name)["stylegrid"] == json!(true)
 }
 
+/// Styles added to the favourites; how many were not among them.
+pub fn add_favourites(places: &Places, lock: &std::sync::Mutex<()>, more: Vec<(String, String)>) -> Result<usize, (u16, Value)> {
+    let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let path = places.data.join(FAVOURITES);
+    let mut held = path.clone().into_os_string();
+    held.push(".lock");
+    let _held = crate::lockfile::Held::take(PathBuf::from(held));
+    let mut liked = favourites(&places.data);
+    let before = liked.len();
+    liked.extend(more);
+    let added = liked.len() - before;
+    if added > 0 {
+        write_favourites(&path, &liked)?;
+    }
+    Ok(added)
+}
+
+fn write_favourites(path: &Path, liked: &HashSet<(String, String)>) -> Result<(), (u16, Value)> {
+    let mut kept: Vec<&(String, String)> = liked.iter().collect();
+    kept.sort();
+    let listed = Value::Array(kept.iter().map(|(source, name)| json!([source, name])).collect());
+    py::write_whole(path, &py::dumps_line(&listed)).map_err(|_| (500, json!({"error": "The favourites could not be saved."})))
+}
+
 /// POST /cards/favourite: body {source, name, favourite}.
 pub fn answer_favourite(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>, body: &Map<String, Value>) -> (u16, Value) {
     let key = (text_of(body.get("source")), text_of(body.get("name")));
@@ -344,11 +368,8 @@ pub fn answer_favourite(cards: &Cards, places: &Places, lock: &std::sync::Mutex<
     } else {
         liked.remove(&key);
     }
-    let mut kept: Vec<&(String, String)> = liked.iter().collect();
-    kept.sort();
-    let listed = Value::Array(kept.iter().map(|(source, name)| json!([source, name])).collect());
-    if py::write_whole(&path, &py::dumps_line(&listed)).is_err() {
-        return (500, json!({"error": "The favourites could not be saved."}));
+    if let Err(refused) = write_favourites(&path, &liked) {
+        return refused;
     }
     let favourite = liked.contains(&key);
     (200, json!({"source": key.0, "name": key.1, "favourite": favourite}))

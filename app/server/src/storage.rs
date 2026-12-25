@@ -182,6 +182,8 @@ pub fn folder_of(data: &Path, facts: Option<&Value>, id: &str) -> Option<PathBuf
         "previews" => Some(data.join("card_pictures")),
         "references" | "fonts" | "backups" | "cache" => Some(data.join(id)),
         "tools" => facts.map(|facts| PathBuf::from(kits::installed(facts).1)).filter(|folder| !folder.as_os_str().is_empty()),
+        // Of the video and the sound models: no part of the list, only a place to put one.
+        "diffusion_models" => facts.and_then(|facts| facts["kitFolders"][id][0].as_str()).filter(|folder| !folder.is_empty()).map(PathBuf::from),
         kind if models::KINDS.contains(&kind) => facts.and_then(|facts| models::folders_of(facts, kind).first().map(PathBuf::from)),
         _ => None,
     }
@@ -195,6 +197,15 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("nyxd-storage-{name}-{}", crate::new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    #[test]
+    fn the_folder_of_the_video_models_is_opened_by_its_name() {
+        let facts = json!({"kitFolders": {"diffusion_models": ["D:/models/diffusion_models", "D:/other"]}});
+        let data = Path::new("data");
+        assert_eq!(folder_of(data, Some(&facts), "diffusion_models"), Some(PathBuf::from("D:/models/diffusion_models")));
+        assert_eq!(folder_of(data, Some(&json!({})), "diffusion_models"), None);
+        assert_eq!(folder_of(data, Some(&facts), "../x"), None);
     }
 
     #[test]

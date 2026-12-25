@@ -129,6 +129,7 @@ test('a refusal is said on its card; Catalog is one click away', async ({ page }
   await expect(card(page, 'light').getByRole('alert')).toHaveCount(0)
   await offer(page).getByRole('button', { name: 'Find it in Catalog' }).click()
   await expect(station(page, 'Catalog')).toHaveAttribute('aria-current', /.+/)
+  await expect(page.getByRole('tab', { name: 'Where to start' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('Settings keeps them apart from the models of the tools', async ({ page }) => {
@@ -139,6 +140,61 @@ test('Settings keeps them apart from the models of the tools', async ({ page }) 
   await goTo(page, 'Settings')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
   const main = page.locator('main')
-  await expect(main.getByRole('heading', { name: 'Models to make pictures with' })).toBeVisible()
-  expect(await main.locator('[data-kit]').evaluateAll((all) => all.map((one) => one.getAttribute('data-kit')))).toEqual(['colour', 'edit', 'anime', 'photo', 'light'])
+  expect(await main.locator('[data-kit]').evaluateAll((all) => all.map((one) => one.getAttribute('data-kit')))).toEqual(['colour', 'edit'])
+  await main.getByRole('button', { name: 'Catalog › Where to start' }).click()
+  await expect(page.getByRole('tab', { name: 'Where to start' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(4)
 })
+
+test('[FIRST-002] Results without a model lead to a model, not to a prompt', async ({ page }) => {
+  const state = new Start()
+  await state.play(page)
+  await page.route('**/nyxdiffusion/library', (route) => route.fulfill({ json: { sheets: [], tray: [] } }))
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.getByRole('radio', { name: /^Results/ }).click()
+  await expect(page.getByText('There is no model yet')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Write a prompt' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Choose a model', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(4)
+  // Asked for once: the next opening of the Catalog is the person's own.
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  await goTo(page, 'Generate')
+  state.models = ['mine.safetensors']
+  await page.reload()
+  await goTo(page, 'Catalog')
+  await expect(page.getByRole('tab', { name: 'Hugging Face' })).toHaveAttribute('aria-selected', 'true')
+})
+
+for (const [name, part, purpose, folder] of [
+  ['Video', 'video', 'Text to video', 'diffusion_models'],
+] as const) {
+  test(`[FIRST-003] ${name} without a model: the Catalog on its purpose, its folder, a new look`, async ({ page }) => {
+    let here = false
+    await page.route('**/nyxdiffusion/options', async (route) => {
+      const answer = await route.fetch()
+      const options = (await answer.json()) as Record<string, { models: unknown[] }>
+      await route.fulfill({ response: answer, json: here ? options : { ...options, [part]: { ...options[part], models: [] } } })
+    })
+    await page.route('**/nyxdiffusion/hf/search?*', (route) => route.fulfill({ json: { models: [], next: null } }))
+    const opened: string[] = []
+    await page.route('**/nyxdiffusion/storage/open', (route) => {
+      opened.push((route.request().postDataJSON() as { id: string }).id)
+      return route.fulfill({ json: {} })
+    })
+    await open(page)
+    await goTo(page, name)
+    await page.getByRole('button', { name: 'Open folder' }).click()
+    await expect.poll(() => opened).toEqual([folder])
+    const search = page.waitForRequest((asked) => asked.url().includes('/hf/search?') && !asked.url().includes('purpose=&'))
+    await page.getByRole('button', { name: 'Find it in Catalog' }).click()
+    await search
+    await expect(page.getByRole('group', { name: 'Purpose' }).getByRole('button', { name: purpose, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await goTo(page, name)
+    here = true
+    await page.getByRole('button', { name: 'Check again' }).click()
+    await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0)
+    // The station works at once, with its form filled.
+    await expect(page.getByRole('button', { name: /^Generate \d+ video/ })).toBeVisible()
+  })
+}

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardE
 import { Popover } from 'radix-ui'
 import { Download, EyeOff, ImageOff, Search, Star, X } from 'lucide-react'
 
+import { FamilyChoice } from '@/components/FamilyChoice'
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, SwitchField } from '@/components/ui/controls'
@@ -84,6 +85,12 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     if (changes.bases) setOwnBases(true)
     setFiltersNow(next)
     keepFilters(next)
+  }
+  const unnamed = own.base === 'SDXL' && !own.line
+  const nameFamily = async (line: string) => {
+    if (!line) return
+    const kept = options?.checkpointDefaults?.[loaded] ?? {}
+    await useStore.getState().keepOwnSettings(loaded, { ...kept, line }, t('{0} is in the {1} family.', shortName(loaded), line))
   }
   const [words, setWords] = useState('')
   const [asked, setAsked] = useState('') // the words the search was made with, 400 ms after the last key
@@ -222,7 +229,15 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
             <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
           </div>
           {lineDefault && shownFilters.bases.length > 0 && loaded ? (
-            <span className="text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
+            unnamed ? (
+              // The files do not name the family: it is asked for, once, instead of guessed.
+              <div className="flex flex-col gap-1.5 text-2xs text-muted-foreground">
+                <span>{t('The same architecture as {0}. Its family is not known, so what of these fits it best is not known either. Name it once:', shortName(loaded))}</span>
+                <FamilyChoice name={shortName(loaded)} value="" fileLine="" onChange={(line) => void nameFamily(line)} />
+              </div>
+            ) : (
+              <span className="text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
+            )
           ) : (
             fromLine.bases.length > 0 && (
               <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setFilters({ bases: fromLine.bases })}>
@@ -401,7 +416,7 @@ const Tile = memo(function Tile({
   tag: string
   busy: boolean
   favourite: boolean
-  other: boolean
+  other: string
   hidden: boolean
   selected: boolean
   onSelect: (id: number) => void
@@ -471,7 +486,7 @@ const Tile = memo(function Tile({
           </span>
         )}
         <span className="absolute inset-x-1.5 bottom-1.5 flex flex-col items-start gap-1">
-          {other && <span className={BADGE} title={t('Made for another base than the loaded checkpoint')}>{t('for {0}', item.baseModel ?? '')}</span>}
+          {other && <span className={BADGE} title={other}>{t('for {0}', item.baseModel ?? '')}</span>}
           {busy ? (
             <span className={cn(BADGE, 'flex items-center gap-1')}>
               <Download className="size-3" aria-hidden />

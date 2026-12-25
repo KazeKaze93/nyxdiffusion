@@ -63,7 +63,7 @@ class EngineSideTest(unittest.TestCase):
         facts = self.works.host_facts()
         self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "loraAliases", "vaes", "samplers", "schedulers", "upscalers", "upscaler", "defaults", "batches",
                                                 "transparent", "merges", "detail", "detectors", "controls", "references", "sampling",
-                                                "samplingOptions", "modelFolders", "partFolders", "kitFolders", "rev", "unlistedReferences"]))
+                                                "samplingOptions", "modelFolders", "partFolders", "kitFolders", "cardMemory", "rev", "unlistedReferences"]))
         # The parts' folders always name each kind, empty where the host has none.
         self.assertEqual(sorted(facts["partFolders"]), ["diffusion_models", "text_encoders", "vae"])
         self.assertEqual(facts["models"], self.host.models())

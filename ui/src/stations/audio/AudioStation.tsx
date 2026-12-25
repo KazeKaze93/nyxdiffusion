@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AudioLines, FileAudio, Music } from 'lucide-react'
 import { api } from '@/api'
+import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
@@ -93,6 +94,10 @@ export function AudioStation() {
   useEffect(() => {
     if (modelName) setStationModel('audio', modelName)
   }, [modelName, setStationModel])
+  // Opened with no model here, the form is filled once the first one comes.
+  useEffect(() => {
+    if (sound?.models.length) setFormState((was) => was ?? startForm(sound))
+  }, [sound])
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -114,7 +119,8 @@ export function AudioStation() {
       <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         <div className="max-w-md space-y-2">
           <Music className="mx-auto size-6" aria-hidden />
-          <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it, and open this station again.')}</p>
+          <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
+          <NoModel purpose="text-to-audio" folder="diffusion_models" className="justify-center py-1" />
           <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
         </div>
       </main>
