@@ -1,5 +1,7 @@
+import fs from 'node:fs'
 import { expect, test } from '@playwright/test'
 
+import { oldNames, termFaults } from '../scripts/terms.mjs'
 import { goTo, open, tab } from './helpers'
 
 const CARD = Buffer.from(
@@ -48,4 +50,18 @@ test('the language: English at first, a translation of one’s own with English 
   await page.waitForLoadState('load')
   await expect(nav.getByRole('button', { name: 'Generate', exact: true })).toBeVisible()
   expect(await lang(page)).toBe('en')
+})
+
+test('[I18N-001] one name for one thing: another name for a term is a fault, in every built-in translation', () => {
+  const terms = [{ term: 'Layout', in: '\\blayouts?\\b', old: ['Arrangement'], 'zh-CN': { say: '布局', never: '版式' }, except: ['The layout of the picture'] }]
+  expect(termFaults(terms, 'zh-CN', { Layouts: '布局', 'The layout of the picture': '构图', Save: '保存', 'My layout': '' })).toEqual([])
+  expect(termFaults(terms, 'zh-CN', { Layout: '版式' })).toHaveLength(1)
+  expect(termFaults(terms, 'zh-CN', { Layout: '布局（版式）' })).toHaveLength(1)
+  expect(termFaults(terms, 'ru', { Layout: 'Макет' })).toEqual([])
+  expect(oldNames(terms, ['Layout', 'The layout of the picture'])).toEqual([])
+  expect(oldNames(terms, ['Arrangement', 'The layout of the picture'])).toHaveLength(1)
+  expect(oldNames(terms, ['Layout'])).toHaveLength(1)
+  const real = JSON.parse(fs.readFileSync('scripts/terms.json', 'utf8'))
+  for (const code of ['ru', 'zh-CN'])
+    expect(termFaults(real, code, JSON.parse(fs.readFileSync(`../nyxdiffusion/locales/${code}.json`, 'utf8')).strings)).toEqual([])
 })

@@ -188,7 +188,7 @@ export function RedrawStation() {
         </Labeled>
         <div className="flex flex-col gap-2">
           <SliderField
-            label={t('Strength')}
+            label={t('Denoising strength')}
             hint={t('Low keeps the picture and changes its light and colours; high draws the scene anew by the prompt')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.1}
@@ -199,7 +199,7 @@ export function RedrawStation() {
             ends={[t('Keep the details'), t('Change more')]}
             onChange={setStrength}
           />
-          <div role="group" aria-label={t('Strength presets')} className="grid grid-cols-4 gap-1">
+          <div role="group" aria-label={t('Denoising strength presets')} className="grid grid-cols-4 gap-1">
             {PRESETS.map((value) => (
               <button key={value} type="button" aria-pressed={strength === value} onClick={() => setStrength(value)}
                 className={cn(SMALL_OUTLINE, strength === value && 'border-chosen bg-chosen-soft')}>

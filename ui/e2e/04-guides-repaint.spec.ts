@@ -148,7 +148,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await expect(svg.locator('polyline[stroke="#2266cc"]')).toHaveCount(1) // the spot stroke went first
 
   await page.getByLabel('What should be here').fill('a blue flag')
-  await expect(page.getByText(/Colour strokes turn into things at a strength of about 0\.9/)).toBeVisible()
+  await expect(page.getByText(/Colour strokes turn into things at a denoising strength of about 0\.9/)).toBeVisible()
   const feather = page.getByRole('slider', { name: 'Feather', exact: true })
   await feather.focus()
   for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowRight')

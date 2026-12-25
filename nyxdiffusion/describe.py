@@ -530,7 +530,7 @@ UPSCALERS = [
     (r"^bilinear$", "Plain resizing, soft.", ""),
     (r"^nearest", "Blocky: only for pixel art.", ""),
     (r"^none$", "No enlarging before the model's pass.", ""),
-    (r"latent", "Enlarges the model's own latent instead of the picture: needs a strength of about 0.5 or more.", ""),
+    (r"latent", "Enlarges the model's own latent instead of the picture: needs a denoising strength of about 0.5 or more.", ""),
     (r"yandere", "Trained on anime art: clean lines, flat colour kept.", "Anime and illustration."),
     (r"janai", "Anime illustration, adds fine detail; a large model, slow.", "Anime with fine detail."),
     (r"ultrasharp", "Sharp on anything, photo and drawing; can oversharpen lines.", "General use."),
