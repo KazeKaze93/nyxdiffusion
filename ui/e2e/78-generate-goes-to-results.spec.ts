@@ -30,7 +30,7 @@ async function generated(page: Page, request: Parameters<typeof settled>[0], wor
   await expect(above(page)).toHaveCount(0)
 }
 
-test('Generate goes to the new batch and stays on it when it is ready', async ({ page, request }) => {
+test('[GEN-001] Generate goes to the new batch and stays on it when it is ready', async ({ page, request }) => {
   test.slow()
   for (const words of ['one quay', 'two quays', 'three quays', 'four quays']) await makeSheet(request, words, 4)
   // The library answers late, as it does beside a real engine: for a moment the batch is in
@@ -73,7 +73,7 @@ test('Generate goes to the new batch and stays on it when it is ready', async ({
   await settled(request)
 })
 
-test('Generate over an editor shows the results', async ({ page, request }) => {
+test('[GEN-001] Generate over an editor shows the results', async ({ page, request }) => {
   test.slow()
   await open(page)
   await tab(page, 'Styles').click()

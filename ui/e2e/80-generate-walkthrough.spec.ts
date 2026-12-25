@@ -65,6 +65,32 @@ test('the full prompt: the next one, the last picture, and all parameters copied
   expect(text).toMatch(/^Steps: \d+, Sampler: .+, CFG scale: .+, Seed: \d+, Size: \d+x\d+/m)
 })
 
+test('[GEN-003] another prompt and another batch leave the picture made before as it was', async ({ page, request, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await makeSheet(request, 'an old lighthouse', 1)
+  await open(page)
+  await goTo(page, 'Generate')
+  const sheet = (await sheets(request))[0]
+  const old = main(page).locator(`img[src*="${sheet.pictures[0].id}"]`).first()
+  const file = async () => (await request.get(`/nyxdiffusion/image/${sheet.pictures[0].id}/full`)).body()
+  const bytes = await file()
+  await prompt(page).fill('a new windmill')
+  await page.getByRole('button', { name: /^(Generate|Queue)/ }).last().click()
+  await expect.poll(async () => (await sheets(request))[0].id).not.toBe(sheet.id)
+  await settled(request)
+  await expect(prompt(page)).toHaveValue('a new windmill')
+  expect((await file()).equals(bytes)).toBe(true)
+  await old.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Copy prompt' }).click()
+  await expect.poll(() => clipboard(page)).toContain('an old lighthouse')
+  expect(await clipboard(page)).not.toContain('windmill')
+  await page.reload()
+  await results(page)
+  await old.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Copy prompt' }).click()
+  await expect.poll(() => clipboard(page)).toContain('an old lighthouse')
+})
+
 test('a batch: its menu takes the settings, makes it again, picks all and takes it off the screen', async ({ page, request }) => {
   test.slow()
   await makeSheet(request, 'a batch of boats', 2)
@@ -104,9 +130,9 @@ test('a batch: its menu takes the settings, makes it again, picks all and takes 
   await expect(main(page).locator(`[data-sheet="${id}"]`)).toHaveCount(1)
 })
 
-test('clearing the results keeps the files, over a reload too; Undo and the link bring them back', async ({ page, request }) => {
+test('[GEN-002] clearing the results keeps the files, over a reload too; Undo and the link bring them back', async ({ page, request }) => {
   await makeSheet(request, 'to be cleared', 1)
-  const count = (await sheets(request)).length
+  const before = await sheets(request)
   await open(page)
   await results(page)
   await expect(main(page).locator('[data-tile]').first()).toBeVisible()
@@ -118,7 +144,15 @@ test('clearing the results keeps the files, over a reload too; Undo and the link
   await page.reload()
   await results(page)
   await expect(main(page).locator('[data-tile]')).toHaveCount(0)
-  expect((await sheets(request)).length).toBe(count)
+  const after = await sheets(request)
+  expect(after.map((one) => one.id)).toEqual(before.map((one) => one.id))
+  const ids = (from: typeof before) => from.flatMap((one) => one.pictures.map((picture) => picture.id))
+  expect(ids(after)).toEqual(ids(before))
+  for (const id of ids(before)) {
+    const file = await request.get(`/nyxdiffusion/image/${id}/full`)
+    expect(file.ok()).toBe(true)
+    expect((await file.body()).length).toBeGreaterThan(100)
+  }
   await page.getByRole('button', { name: /^Batch history/ }).click()
   await page.getByRole('button', { name: /^Show the \d+ cleared/ }).click()
   await expect(main(page).locator('[data-tile]').first()).toBeVisible()
@@ -135,7 +169,7 @@ test('earlier batches of one picture stand in one grid; the newest keeps its own
   await expect(main(page).locator('section[data-sheet]').first()).toContainText('single four')
 })
 
-test('the right button on a picture; V and M by the place of the key, on a Russian keyboard too', async ({ page, request, context }) => {
+test('[UI-002] the right button on a picture; V and M by the place of the key, on a Russian keyboard too', async ({ page, request, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await makeSheet(request, 'a picture with a menu', 1)
   await open(page)
@@ -170,7 +204,7 @@ test('one panel of settings at a time', async ({ page, request }) => {
   await expect(settings).toHaveCount(0)
 })
 
-test('ControlNet: a file dropped on the picker is connected at once, laid over the picture, and replaced by a drop', async ({ page }) => {
+test('[CN-002] ControlNet: a file dropped on the picker is connected at once, laid over the picture, and replaced by a drop', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
