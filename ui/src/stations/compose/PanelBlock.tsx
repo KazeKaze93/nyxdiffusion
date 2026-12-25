@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 /* What the blocks of the request panel are made of: a heading in one line with its count, a `+`
  * that adds to the block, and a block folded to one line whose state is remembered. */
 
-const RING = 'outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const RING = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The heading of a block: its name, how many are in it, and what can be done, at the right. */
 export function BlockHead({ label, count, title, children }: { label: string; count?: ReactNode; title?: string; children?: ReactNode }) {

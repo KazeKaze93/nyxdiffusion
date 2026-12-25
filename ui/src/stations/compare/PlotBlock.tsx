@@ -24,7 +24,7 @@ const HEADING = 32
 const DEEP_HEAD = 28
 
 const TOOL =
-  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground [&_svg]:size-3.5'
+  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:bg-disabled disabled:text-disabled-foreground [&_svg]:size-3.5'
 
 /** Letters that go on a line of the column of row headings, and its width by the longest of them. */
 const headWidth = (rows: string[]) => {
@@ -126,7 +126,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools }: { sheet:
             .join(' · ')}
         </span>
         {seedOfPlot !== undefined && (
-          <button type="button" className="shrink-0 rounded text-xs tabular-nums text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" title={t('Put this seed into the settings')} onClick={() => setRequest({ seed: seedOfPlot })}>
+          <button type="button" className="shrink-0 rounded text-xs tabular-nums text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" title={t('Put this seed into the settings')} onClick={() => setRequest({ seed: seedOfPlot })}>
             {t('seed {0}', String(seedOfPlot))}
           </button>
         )}

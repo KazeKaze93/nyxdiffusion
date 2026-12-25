@@ -209,7 +209,7 @@ export function Curve() {
             {t('Reset curve')}</button>
         )}
         <button type="button" aria-pressed={large} aria-label={t('Large curve')} title={large ? t('Small curve') : t('Large curve')} onClick={() => useAdjust.setState({ largeCurve: !large })}
-          className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+          className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           {large ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
         </button>
       </div>

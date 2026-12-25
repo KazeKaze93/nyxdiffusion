@@ -31,10 +31,10 @@ export function Row({
       aria-current={chosen || undefined}
       title={title ?? label}
       className={cn(
-        'flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors select-none hover:bg-accent active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground [&_svg]:size-4 [&_svg]:shrink-0',
+        'flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors select-none hover:bg-accent/60 active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground [&_svg]:size-4 [&_svg]:shrink-0',
         dense ? 'min-h-7' : 'min-h-8',
         note && 'py-1.5',
-        chosen && 'bg-selected text-selected-foreground hover:bg-selected disabled:bg-disabled',
+        chosen && 'bg-selected font-medium text-selected-foreground hover:bg-selected disabled:bg-disabled',
         FOCUS,
         className,
       )}

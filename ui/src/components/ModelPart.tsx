@@ -99,7 +99,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
             .catch(() => undefined)
           setOpen(!open)
         }}
-        className="text-left text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="text-left text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
         {t('Keep the form’s settings as')}{' '}{name}{t('’s own…')}</button>
       {open && (
@@ -139,7 +139,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
-              className="h-8 rounded-md border border-input px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="h-8 rounded-md border border-input px-3 text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               onClick={() => {
                 const defaults: CheckpointDefaults = Object.assign({}, ...boxes.filter(ticked).map((box) => box.values), line ? { line } : {})
                 void keep(model, Object.keys(defaults).length ? defaults : null, t('Kept as {0}’s own.', name)).then((done) => {
@@ -148,7 +148,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               }}
             >
               {t('Keep')}</button>
-            <button type="button" className="h-8 rounded-md px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setOpen(false)}>
+            <button type="button" className="h-8 rounded-md px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" onClick={() => setOpen(false)}>
               {t('Cancel')}</button>
             {own && (
               <button
@@ -208,7 +208,7 @@ function SecondModel() {
         else setRequest({ mix: { model: first, ratio: request.mix?.ratio ?? 0.5 }, switch: undefined })
       }}
       className={cn(
-        'inline-flex h-7 flex-1 items-center justify-center rounded-[5px] px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+        'inline-flex h-7 flex-1 items-center justify-center rounded-[5px] px-2 text-xs font-medium outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         mode === value ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
         blocked && mode !== value && 'cursor-not-allowed bg-secondary/60 text-muted-foreground/60 hover:text-muted-foreground/60',
       )}

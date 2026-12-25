@@ -155,7 +155,7 @@ export function OutRow({ onAuto, autoBusy }: { onAuto: () => void; autoBusy: boo
         onClick={onAuto}
         disabled={autoBusy}
         title={auto ? [auto.summary, auto.use].filter(Boolean).join(' ') : undefined}
-        className={cn('h-[26px] rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground')}
+        className={cn('h-[26px] rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground')}
       >
         {t('Auto')}</button>
     </div>

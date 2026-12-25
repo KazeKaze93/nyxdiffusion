@@ -67,7 +67,7 @@ function Thumb({ picture }: { picture: OpenversePicture }) {
               setAttempt(attempt + 1)
               setState('loading')
             }}
-            className="rounded-md border border-input px-2 py-0.5 text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="rounded-md border border-input px-2 py-0.5 text-foreground outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             {t('Try again')}</button>
         </div>
@@ -152,7 +152,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
             <Dialog.Close
               aria-label={t('Close')}
               title={t('Close')}
-              className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               <X className="size-4" aria-hidden />
             </Dialog.Close>
@@ -163,7 +163,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <input type="search" autoFocus aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words}
                 onChange={(event) => setWords(event.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-transparent pl-9 pr-3 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60" />
+                className="h-10 w-full rounded-md border border-input bg-transparent pl-9 pr-3 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" />
             </label>
           {problem && (
             <p role="alert" className="flex shrink-0 items-center gap-2 text-xs text-destructive">

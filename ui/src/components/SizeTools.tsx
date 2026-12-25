@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
 const TOOL =
-  'flex size-8 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex size-8 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const said = ({ width, height }: Size) => `${width} × ${height}`
 
 /** Under Width and Height: the sides swapped, their shape held, a usual shape, and a size the

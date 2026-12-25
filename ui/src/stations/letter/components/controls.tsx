@@ -100,7 +100,7 @@ export function Button({
 
 /** How a button is painted: with a frame, quiet until pointed at, or as the one to press; an active one stands out. */
 function buttonLook(variant: ButtonVariant, active?: boolean) {
-  if (variant === 'primary') return 'border border-cl-accent bg-cl-accent font-semibold text-cl-on-accent hover:bg-cl-accent/85'
+  if (variant === 'primary') return 'border border-cl-main bg-cl-main font-semibold text-cl-on-main hover:bg-cl-main/85'
   // A quiet button keeps an unseen frame, so that turning active does not move its neighbours.
   if (variant === 'quiet' && !active) return 'border border-transparent text-cl-muted hover:text-cl-text'
   return `border border-cl-border ${active ? 'bg-cl-accent/20 text-cl-accent-text' : 'bg-cl-raised hover:border-cl-muted'}`

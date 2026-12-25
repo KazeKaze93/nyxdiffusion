@@ -21,7 +21,7 @@ export interface Shape {
   tall: number
 }
 
-const SMALL = 'flex h-6 items-center gap-1 rounded bg-[hsl(var(--canvas)/0.8)] px-1.5 text-2xs text-foreground outline-none hover:bg-[hsl(var(--canvas))] focus-visible:ring-2 focus-visible:ring-ring/60'
+const SMALL = 'flex h-6 items-center gap-1 rounded bg-[hsl(var(--canvas)/0.8)] px-1.5 text-2xs text-foreground outline-none hover:bg-[hsl(var(--canvas))] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** One frame of the video: empty, it asks for a picture; filled, the picture as it will be cut,
  * moved by dragging (or the arrow keys) when its shape is another. */
@@ -180,7 +180,7 @@ export function Stage({ shape, mode, line, words, slots, between, onAdd, onSwap 
               <div className="flex shrink-0 flex-col items-center gap-1.5">
                 {onSwap && !between.length ? (
                   <button type="button" onClick={onSwap} aria-label={t('Swap the first and the last frame')} title={t('Swap the first and the last frame')}
-                    className="rounded-md border border-input p-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                    className="rounded-md border border-input p-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     <ArrowLeftRight className="size-4" aria-hidden />
                   </button>
                 ) : (
@@ -188,7 +188,7 @@ export function Stage({ shape, mode, line, words, slots, between, onAdd, onSwap 
                 )}
                 {onAdd && (
                   <button type="button" onClick={onAdd} aria-label={t('Add a keyframe')} title={t('A picture the video passes through on its way from the first frame to the last')}
-                    className="rounded-md border border-input p-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                    className="rounded-md border border-input p-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     <Plus className="size-4" aria-hidden />
                   </button>
                 )}

@@ -150,7 +150,7 @@ function List({ name, label, choices, fonts }: { name: string; label: string; ch
     return (
       <div className="flex flex-col gap-1">
         {select}
-        <button type="button" className="w-fit self-end rounded text-2xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => useAppStore.getState().showSettings('fonts')}>
+        <button type="button" className="w-fit self-end rounded text-2xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" onClick={() => useAppStore.getState().showSettings('fonts')}>
           {t('More fonts…')}</button>
       </div>
     )

@@ -21,7 +21,7 @@ import { t } from '@/lib/i18n'
 import { KIND_LABELS } from '@/stations/compare/axisKinds'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const axisWords = (form?: AxisForm) =>
   !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('styles of {0}', form.kind.slice(6)) : (KIND_LABELS[form.kind] ?? form.kind)
@@ -129,7 +129,7 @@ function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
   )
 }
 
-const QUIET = 'inline-flex h-[30px] items-center gap-1 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+const QUIET = 'inline-flex h-[30px] items-center gap-1 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const MENU_ROW = 'flex h-8 w-full items-center rounded-sm px-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent'
 const PANEL = 'z-50 rounded-panel border bg-popover p-1.5 text-sm text-popover-foreground shadow-elevation-3 outline-none'
 
@@ -192,7 +192,7 @@ function RecipeCard({ recipe, fresh }: { recipe: Recipe; fresh: boolean }) {
               type="button"
               aria-label={t('Picture {0} of {1}, large', index + 1, recipe.pictures!.length)}
               onClick={() => useStore.getState().view({ ids: recipe.pictures!, index, beside: null })}
-              className="aspect-square overflow-hidden rounded-md bg-canvas outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="aspect-square overflow-hidden rounded-md bg-canvas outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               <img src={api.imageUrl(id, 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" />
             </button>
@@ -202,7 +202,7 @@ function RecipeCard({ recipe, fresh }: { recipe: Recipe; fresh: boolean }) {
       <div className="flex items-center gap-2">
         <input
           aria-label={t('Name of the recipe')}
-          className="-mx-1 min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-bold outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="-mx-1 min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-bold outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           value={name}
           maxLength={80}
           onChange={(event) => setName(event.target.value)}
@@ -260,14 +260,14 @@ function RecipeCard({ recipe, fresh }: { recipe: Recipe; fresh: boolean }) {
             type="button"
             onClick={() => void useRecipe(recipe.id)}
             title={t('Fills in the prompt and settings. Nothing is generated until you ask.')}
-            className="h-[30px] rounded-md bg-foreground px-3 text-sm font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[30px] rounded-md bg-foreground px-3 text-sm font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             {t('Use')}</button>
           {held.length > 1 && <UseParts recipe={recipe} held={held} />}
           <span className="flex-1" />
           <Popover.Root open={menu} onOpenChange={setMenu}>
             <Popover.Trigger asChild>
-              <button type="button" aria-label={t('More for this recipe')} title={t('More for this recipe')} className="flex size-[30px] items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+              <button type="button" aria-label={t('More for this recipe')} title={t('More for this recipe')} className="flex size-[30px] items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                 <Ellipsis className="size-4" aria-hidden />
               </button>
             </Popover.Trigger>

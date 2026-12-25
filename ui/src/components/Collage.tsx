@@ -16,7 +16,7 @@ import { t } from '@/lib/i18n'
  * which goes over it at 0.3 to 0.5 so the pieces sit in one light. */
 
 const QUIET =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60'
+  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const VIEW = 480 // the longer side of the canvas on the page, in screen pixels
 const MOST = 12
 
@@ -151,7 +151,7 @@ export function Collage() {
         >
           <div className="flex items-center gap-2">
             <Dialog.Title className="flex-1 text-md font-bold">{t('Make a collage')}</Dialog.Title>
-            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>
@@ -166,7 +166,7 @@ export function Collage() {
                     disabled={pieces.length >= MOST}
                     aria-label={t('Lay seed {0} on the canvas', String(picture.params.seed ?? ''))}
                     onClick={() => add(picture)}
-                    className={cn('overflow-hidden rounded-[5px] outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60', DISABLED)}
+                    className={cn('overflow-hidden rounded-[5px] outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', DISABLED)}
                   >
                     <img src={api.imageUrl(picture.id, 'thumb')} alt="" className="aspect-square w-full object-cover" />
                   </button>
@@ -234,7 +234,7 @@ export function Collage() {
                       alt=""
                       draggable={false}
                       onPointerDown={(event) => down(event, one)}
-                      className={cn('absolute cursor-move select-none', one.key === chosen && 'outline outline-2 outline-offset-1 outline-ring')}
+                      className={cn('absolute cursor-move select-none', one.key === chosen && 'outline outline-2 outline-offset-1 outline-chosen')}
                       style={{
                         left: (one.x - one.width / 2) * scale,
                         top: (one.y - height / 2) * scale,

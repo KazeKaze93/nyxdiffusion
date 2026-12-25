@@ -139,7 +139,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
         }
       }}
       aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
-      className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       style={{ aspectRatio: `${film.width} / ${film.height}`, maxWidth: Math.round((420 * (film.width || 1)) / (film.height || 1)) }}
     >
       <video
@@ -301,7 +301,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
                 ))}
               </div>
             )}
-            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>
@@ -384,7 +384,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
             <a
               href={api.videoUrl(showing)}
               download={`film-${film.params.seed ?? ''}.mp4`}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Save the file')}
             </a>
@@ -392,7 +392,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
               href={api.wallpaperUrl(showing)}
               download={`wallpaper-${film.params.seed ?? ''}.zip`}
               title={t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.')}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Save as a wallpaper')}
             </a>
@@ -401,7 +401,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
               href={api.gifUrl(showing)}
               download={`film-${film.params.seed ?? ''}.gif`}
               title={t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview')}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Save as GIF')}
             </a>
@@ -409,7 +409,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
               href={api.webmUrl(showing)}
               download={`film-${film.params.seed ?? ''}.webm`}
               title={t('VP9 with Opus audio: smaller files for the web')}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Save as WebM')}
             </a>
@@ -446,7 +446,7 @@ function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
       disabled={busy}
       onClick={() => void save()}
       title={t('The first frame is cut into depth layers that move with the mouse. Unpack the zip into Wallpaper Engine\'s projects\\myprojects folder; it appears among your wallpapers.')}
-      className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground"
+      className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground"
     >
       {busy ? t('Making the scene…') : t('Save as a scene wallpaper')}
     </button>
@@ -480,7 +480,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
               aria-pressed={value === film.id}
               aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
               onClick={() => onChange(value === film.id ? '' : film.id)}
-              className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 value === film.id ? 'ring-2 ring-foreground' : 'opacity-80 hover:opacity-100')}
             >
               <img src={api.imageUrl(film.id, 'thumb')} alt="" className="size-full object-cover" />
@@ -797,7 +797,7 @@ export function VideoStation() {
             <img src={api.imageUrl(after, 'thumb')} alt="" className="size-full object-cover" />
             <p className="absolute inset-x-0 bottom-0 bg-[hsl(var(--canvas)/0.8)] px-2 py-1 text-2xs text-foreground">{t('The last frame of a video: the new one continues from it')}</p>
             <button type="button" aria-label={t('Start on a picture instead')} title={t('Start on a picture instead')} onClick={() => setAfter('')}
-              className="absolute right-1.5 top-1.5 rounded bg-[hsl(var(--canvas)/0.8)] p-1.5 text-foreground outline-none hover:bg-[hsl(var(--canvas))] focus-visible:ring-2 focus-visible:ring-ring/60">
+              className="absolute right-1.5 top-1.5 rounded bg-[hsl(var(--canvas)/0.8)] p-1.5 text-foreground outline-none hover:bg-[hsl(var(--canvas))] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               <X className="size-3" aria-hidden />
             </button>
           </div>

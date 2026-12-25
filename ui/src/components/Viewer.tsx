@@ -259,7 +259,7 @@ function VersionMenu({
                   setOpen(false)
                   onChoose(version.id)
                 }}
-                className="flex h-[52px] w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:bg-transparent"
+                className="flex h-[52px] w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent"
               >
                 <span className="flex w-4 shrink-0 justify-center">{version.id === chosen && <Check className="size-3.5" strokeWidth={3} aria-hidden />}</span>
                 <img src={api.imageUrl(version.id, 'thumb')} alt="" draggable={false} className="h-[50px] w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />
@@ -292,7 +292,7 @@ function SeedCopy({ seed }: { seed: string }) {
       aria-label={copied ? t('Copied') : t('Copy the seed {0}', seed)}
       title={t('Copy the seed')}
       onClick={() => void navigator.clipboard?.writeText(seed).then(() => setCopied(true), () => undefined)}
-      className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       {t('seed')} {seed}
       {copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
@@ -313,7 +313,7 @@ function State({ picture, small }: { picture: Picture | undefined; small?: boole
       className={cn(
         'flex shrink-0 items-center gap-1 self-start rounded-full px-2.5 text-xs font-semibold',
         small ? 'h-[22px] self-center' : 'h-7',
-        picture.picked ? 'bg-chosen text-[hsl(var(--canvas))]' : 'bg-secondary font-normal text-muted-foreground',
+        picture.picked ? 'bg-chosen text-chosen-foreground' : 'bg-secondary font-normal text-muted-foreground',
       )}
     >
       {picture.picked && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
@@ -443,7 +443,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
   )
 }
 
-const ROW = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+const ROW = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** `Use as a card's picture`: a picture made with cards shown on a card's tile in Compose. With
  * one card it acts at once; with several, the user says which one. */
@@ -491,9 +491,9 @@ function CardPictureAction({ id, cards, menu = false, onDone }: { id: string; ca
 }
 /** The steps through a sheet, at the sides of the picture; a key does the same (← →). */
 const STEP =
-  'absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-overlay/40 hover:text-on-overlay focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground disabled:hover:bg-transparent'
+  'absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-overlay/40 hover:text-on-overlay focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground disabled:hover:bg-transparent'
 
-const CHIP = 'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+const CHIP = 'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** A picture large, over the whole page. The wheel zooms, a drag moves, the arrows step through
  * the sheet. C keeps the picture on the left and the arrows then bring others beside it.
@@ -714,7 +714,7 @@ export function Viewer() {
       type="button"
       onClick={oneToOne}
       title={t('One pixel of the picture on one pixel of the screen')}
-      className="flex h-6 shrink-0 items-center rounded-md border border-input px-2 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="flex h-6 shrink-0 items-center rounded-md border border-input px-2 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       1 : 1
     </button>
@@ -821,7 +821,7 @@ export function Viewer() {
       type="button"
       title={t('The regions: how each region held')}
       onClick={() => (madeInBar ? setMade(true) : setMenu(true))}
-      className="shrink-0 rounded-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="shrink-0 rounded-[11px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       <RegionChip picture={draft} />
     </button>
@@ -837,7 +837,7 @@ export function Viewer() {
             onClick={pick}
             aria-pressed={current.picked}
             title={current.picked ? t('Picked · press to take back') : t('Pick')}
-            className={cn(CHIP, current.picked && 'bg-chosen font-semibold text-background hover:bg-chosen/90')}
+            className={cn(CHIP, current.picked && 'bg-chosen font-semibold text-chosen-foreground hover:bg-chosen/90')}
           >
             {current.picked && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
             {current.picked ? t('Picked') : t('Pick')}
@@ -998,7 +998,7 @@ export function Viewer() {
           onClick={() => setBare(false)}
           aria-label={t('Show the bar')}
           title={t('Show the bar (H)')}
-          className="absolute bottom-2 left-1/2 z-10 flex size-8 -translate-x-1/2 items-center justify-center rounded-md bg-card/70 text-muted-foreground opacity-40 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="absolute bottom-2 left-1/2 z-10 flex size-8 -translate-x-1/2 items-center justify-center rounded-md bg-card/70 text-muted-foreground opacity-40 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <Eye className="size-4" aria-hidden />
         </button>
@@ -1022,7 +1022,7 @@ export function Viewer() {
                         title={item === 'split' && !fits ? t('Split needs two pictures of the same size: this one was extended') : undefined}
                         onClick={() => !on && switchMode()}
                         className={cn(
-                          'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground',
+                          'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground',
                           on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
                         )}
                       >

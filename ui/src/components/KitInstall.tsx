@@ -59,7 +59,7 @@ function ByHand({ kit }: { kit: Kit }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
         <ChevronRight className={cn('size-3.5 transition-transform duration-instant', open && 'rotate-90')} aria-hidden />
         {t('Install by hand')}
@@ -158,7 +158,7 @@ export function KitInstall({ id, bare = false, starter = false, className }: { i
       ) : busy ? (
         <div className="flex flex-col gap-1.5">
           <div role="progressbar" aria-label={words.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share * 100)} className="h-1.5 overflow-hidden rounded bg-muted">
-            <div className="nx-fill h-full bg-primary" style={{ transform: `scaleX(${share})` }} />
+            <div className="nx-fill h-full bg-progress" style={{ transform: `scaleX(${share})` }} />
           </div>
           <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
             <span>{now.state === 'waiting' ? t('Waiting for other downloads') : t('{0} of {1}', shortSize(now.done), shortSize(kit.size))}</span>
@@ -195,7 +195,7 @@ export function KitOffer({ id, className }: { id: KitId; className?: string }) {
       {shown ? (
         <KitInstall id={id} />
       ) : (
-        <button type="button" aria-expanded={false} title={KIT_WORDS[id].about} onClick={() => setOpen(true)} className="flex items-center gap-2 rounded text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+        <button type="button" aria-expanded={false} title={KIT_WORDS[id].about} onClick={() => setOpen(true)} className="flex items-center gap-2 rounded text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           <Download className="size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">{KIT_WORDS[id].title}</span>
           <span className="shrink-0 tabular-nums">{kitMissing(kit)}</span>

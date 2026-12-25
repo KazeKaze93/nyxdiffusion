@@ -56,7 +56,7 @@ const MODES: Record<GuideMode, { label: string; line: string }> = {
 
 const NONE = 'none'
 const QUIET =
-  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** A new guide on a card: the first kind the host offers, with its first reader and model and the server's defaults. */
 export function newGuide(ref: string, controls: NonNullable<Options['controls']>): Guide | null {
@@ -137,7 +137,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
               type="button"
               onClick={() => onOpen(index)}
               aria-label={t('Open ControlNet {0}: {1}', index + 1, kindName(guide.type))}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               <img src={api.referenceUrl(guide.ref, 'thumb')} alt="" className="h-[46px] w-9 shrink-0 rounded object-cover" title={card?.name} />
               <span className="flex min-w-0 flex-col">
@@ -150,7 +150,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
               aria-label={t('Remove ControlNet {0}', index + 1)}
               title={t('Remove this ControlNet')}
               onClick={() => removeGuide(index)}
-              className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               ×
             </button>
@@ -159,7 +159,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
               aria-label={open === index ? t('Close ControlNet {0}', index + 1) : t('Open ControlNet {0}', index + 1)}
               aria-expanded={open === index}
               onClick={() => (open === index ? onClose() : onOpen(index))}
-              className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               <ChevronDown className={cn('size-4 transition-transform', open === index && 'rotate-180')} aria-hidden />
             </button>
@@ -255,13 +255,13 @@ function StepsRange({ start, end, steps, onChange }: { start: number; end: numbe
         onValueChange={([from, to]) => onChange(from, to)}
       >
         <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-secondary">
-          <SliderPrimitive.Range className="absolute h-full bg-primary" />
+          <SliderPrimitive.Range className="absolute h-full bg-chosen" />
         </SliderPrimitive.Track>
         {[t('Start'), t('End')].map((label) => (
           <SliderPrimitive.Thumb
             key={label}
             aria-label={t('{0} of the steps it acts in', label)}
-            className="block size-3.5 rounded-full border-2 border-primary bg-background shadow outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="block size-3.5 rounded-full border-2 border-chosen bg-background shadow outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
         ))}
       </SliderPrimitive.Root>
@@ -481,7 +481,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             {t('Preprocessor resolution')}<input
               type="number"
-              className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm tabular-nums text-foreground outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm tabular-nums text-foreground outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               min={resolution[0]}
               max={resolution[1]}
               placeholder={t('Own size')}

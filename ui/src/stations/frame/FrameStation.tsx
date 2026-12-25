@@ -24,7 +24,7 @@ import { baseSize, centred, changesNothing, cropBox, dragged, framedSize, LEAST,
 const MOST_DRAWN = 4096
 
 const QUIET =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const COMIC_PAGE = t('A comic page is framed panel by panel: frame its pictures, then open the page again.')
 
 /** The ratios offered: null is free; 'original' is the picture's own. A shape and the same shape
@@ -386,8 +386,8 @@ function Framing({ picture }: { picture: Picture }) {
                       aria-checked={ratioId === entry.id}
                       onClick={() => chooseRatio(entry.id)}
                       className={cn(
-                        'h-7 min-w-0 flex-auto rounded-md border px-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                        ratioId === entry.id ? 'border-primary bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground',
+                        'h-7 min-w-0 flex-auto rounded-md border px-0.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                        ratioId === entry.id ? 'border-chosen bg-accent font-semibold' : 'border-input text-muted-foreground hover:text-foreground',
                       )}
                     >
                       {entry.label}</button>
@@ -404,7 +404,7 @@ function Framing({ picture }: { picture: Picture }) {
               <div className="flex items-center gap-1.5">
                 <NumberField label={t('W')} hint={t('Width of the crop, px')} value={pixels.width} min={Math.min(LEAST, base.width)} max={base.width} onChange={(width) => typeIn({ width })} />
                 <button type="button" aria-label={t('Keep the ratio')} aria-pressed={ratio !== null} title={t('Keep the ratio')} onClick={lock}
-                  className={cn('flex size-8 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', ratio !== null ? 'bg-accent' : 'text-muted-foreground')}>
+                  className={cn('flex size-8 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', ratio !== null ? 'bg-accent' : 'text-muted-foreground')}>
                   {ratio !== null ? <Link2 className="size-3.5" aria-hidden /> : <Link2Off className="size-3.5" aria-hidden />}
                 </button>
                 <NumberField label={t('H')} hint={t('Height of the crop, px')} value={pixels.height} min={Math.min(LEAST, base.height)} max={base.height} onChange={(height) => typeIn({ height })} />

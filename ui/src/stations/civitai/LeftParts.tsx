@@ -164,7 +164,7 @@ export function DownloadsPill() {
           aria-label={share === null ? t('Downloads') : t('Downloads: {0}%', share)}
           title={t('Downloads')}
           className={cn(
-            'flex h-7 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs tabular-nums shadow-elevation-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            'flex h-7 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs tabular-nums shadow-elevation-1 outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
             failed && 'border-destructive text-destructive',
           )}
         >
@@ -371,7 +371,7 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
       }}
     >
       <Popover.Trigger asChild>
-        <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+        <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1 truncate">
             {from ? t('API key set') : t('No API key')}
@@ -401,7 +401,7 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => event.key === 'Enter' && text.trim() && void keep(text)}
-                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               />
               {problem && <p className="text-destructive">{problem}</p>}
               <div className="flex items-center gap-3">

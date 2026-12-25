@@ -18,7 +18,7 @@ function Tiles({ pictures, id, onPick }: { pictures: Picture[]; id: (picture: Pi
       <div className="grid grid-cols-5 gap-1.5">
         {pictures.map((picture) => (
           <button key={picture.id} type="button" onClick={() => onPick(id(picture))} aria-label={t('Seed {0}', String(picture.params.seed ?? ''))}
-            className="aspect-square overflow-hidden rounded-md bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60">
+            className="aspect-square overflow-hidden rounded-md bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
             <img src={api.imageUrl(id(picture), 'thumb')} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
           </button>
         ))}

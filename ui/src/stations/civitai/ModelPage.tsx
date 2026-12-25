@@ -163,7 +163,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                   void navigator.clipboard?.writeText(word).catch(() => undefined)
                   useStore.setState({ error: '', notice: t('Copied.'), noticeUndo: null })
                 }}
-                className="flex h-6 max-w-full items-center truncate rounded-md border border-input px-2 text-2xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="flex h-6 max-w-full items-center truncate rounded-md border border-input px-2 text-2xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 {word}
               </button>
@@ -286,7 +286,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
             placeholder={t('Subfolder')}
             value={folder}
             onChange={(event) => setFolder(event.target.value)}
-            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (
@@ -314,7 +314,7 @@ function Example({ url, at, chosen, onChoose }: { url: string; at: number; chose
       aria-pressed={chosen}
       onClick={onChoose}
       {...motion.handlers}
-      className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       <img src={sized(url, EXAMPLE_WIDTH)} alt="" width={128} height={164} loading="lazy" decoding="async" className="h-full w-full object-cover" />
       {motion.video}

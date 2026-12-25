@@ -51,7 +51,7 @@ function Row({ label, hint, tally, name, rate, onOpen }: { label: string; hint?:
   return (
     <tr onClick={onOpen} className="h-8 cursor-pointer border-t border-border/50 hover:bg-accent/50" title={t('Show these pictures in the library')}>
       <td className="max-w-0 truncate pr-4">
-        <button type="button" onClick={onOpen} aria-label={t('Show in the library: {0}', label)} className="max-w-full truncate align-middle outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+        <button type="button" onClick={onOpen} aria-label={t('Show in the library: {0}', label)} className="max-w-full truncate align-middle outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           {name ?? label}
           {hint && <span className="ml-2 text-xs text-muted-foreground">{hint}</span>}
         </button>
@@ -218,7 +218,7 @@ export function StatsView() {
           {stats.disk && (
             <div className="flex flex-col-reverse">
               <dt className="text-xs text-muted-foreground">
-                <button type="button" onClick={() => showSettings('storage')} title={t('The folder and what is deleted by itself: in Settings')} className="underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                <button type="button" onClick={() => showSettings('storage')} title={t('The folder and what is deleted by itself: in Settings')} className="underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                   {t('On disk')}</button>
               </dt>
               <dd className="text-xl font-semibold tabular-nums">{fileSize(stats.disk.bytes)}</dd>

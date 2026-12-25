@@ -42,8 +42,8 @@ import { arranged } from '@/lib/layout'
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
-const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** In place of a pack's file name: the reference pictures are shown instead of cards. */
 const REFERENCES = '\u0000references'
@@ -102,7 +102,7 @@ function RowMore({ label, item, hint, off, onPick, className, children }: { labe
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
           aria-label={t('More for {0}', label)}
-          className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100 data-[state=open]:opacity-100"
+          className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100 data-[state=open]:opacity-100"
         >
           <MoreHorizontal className="size-3.5" aria-hidden />
         </Popover.Trigger>
@@ -322,7 +322,7 @@ const aboutStyle = (card: Card) =>
 function Place({ place }: { place: number }) {
   const alone = useStore((state) => (state.request?.cards.length ?? 0) < 2)
   return (
-    <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-chosen px-1 text-xs font-bold tabular-nums text-[hsl(var(--canvas))]">
+    <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-chosen px-1 text-xs font-bold tabular-nums text-chosen-foreground">
       {alone ? <Check className="size-3" strokeWidth={3} role="img" aria-label={t('Chosen')} /> : place}
     </span>
   )
@@ -428,7 +428,7 @@ const CardTile = memo(function CardTile({
         title={liked ? t('Remove from favourites') : t('Mark as favourite')}
         onClick={() => star(card)}
         className={cn(
-          'absolute right-1.5 top-1/2 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[5px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+          'absolute right-1.5 top-1/2 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[5px] outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
           liked ? 'text-foreground' : 'pointer-events-none text-muted-foreground opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
         )}
       >
@@ -484,7 +484,7 @@ const PictureTile = memo(function PictureTile({
         title={aboutStyle(card)}
         onClick={() => toggle(card)}
         className={cn(
-          'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:ring-2 focus-visible:ring-ring/60',
+          'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
           shown ? 'bg-canvas' : 'bg-raised',
         )}
       >
@@ -575,7 +575,7 @@ const PictureTile = memo(function PictureTile({
               event.stopPropagation()
               events.make?.(card)
             }}
-            className="pointer-events-none flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+            className="pointer-events-none flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
           >
             <ImagePlus className="size-3.5" aria-hidden />
           </button>
@@ -588,7 +588,7 @@ const PictureTile = memo(function PictureTile({
             event.stopPropagation()
             menu(event)
           }}
-          className="pointer-events-none flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+          className="pointer-events-none flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
         >
           <MoreHorizontal className="size-3.5" aria-hidden />
         </button>
@@ -602,7 +602,7 @@ const PictureTile = memo(function PictureTile({
             star(card)
           }}
           className={cn(
-            'flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+            'flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
             liked ? 'text-foreground' : 'pointer-events-none text-muted-foreground opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
           )}
         >
@@ -641,7 +641,7 @@ function TokenChip({ category, count, words, toggle }: { category: string; count
       title={there ? t('Remove the random style from the prompt') : t('Each picture draws one of the {0} {0|style|styles} that all packs have in {1}', count, categoryName(category))}
       onClick={() => toggle(`{sg:${category.toLowerCase()}}`)}
       className={cn(
-        'ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border px-1.5 tracking-normal outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+        'ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border px-1.5 tracking-normal outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         there ? 'border-chosen/60 text-foreground' : 'border-input text-muted-foreground',
       )}
     >
@@ -1321,7 +1321,7 @@ export function ComposeStation() {
                     title={place < 0 ? 'Alt+0' : `Alt+${place + 1}`}
                     onClick={() => useStore.getState().setCardTarget(place)}
                     className={cn(
-                      'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                      'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                       target === place ? 'border-foreground/60 bg-background font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
                     )}
                   >
@@ -1402,7 +1402,7 @@ export function ComposeStation() {
                     {cards.length > 0 ? (
                       <button
                         type="button"
-                        className="rounded outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="rounded outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                         onClick={() => setRequest({ cards: [] })}
                       >
                         {t('Remove all styles')}
@@ -1420,7 +1420,7 @@ export function ComposeStation() {
                             aria-label={t('Remove the random style {0}', token.text)}
                             title={`${tokenLines.find((line) => line.text.includes(token.text))?.text ?? token.text}\n${t('Click to remove.')}`}
                             onClick={() => toggleToken(token.text, -1)}
-                            className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-dashed border-chosen/55 px-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
+                            className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-dashed border-chosen/55 px-2 text-xs outline-none hover:bg-chosen/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                           >
                             {token.kind === 'sgd' ? <Shuffle className="size-3.5 shrink-0" aria-hidden /> : <Dices className="size-3.5 shrink-0" aria-hidden />}
                             <span className="truncate">{t('random: {0}', categoryName(categories.get(token.category)?.shown ?? token.category))}</span>
@@ -1439,7 +1439,7 @@ export function ComposeStation() {
                               aria-label={t('Remove {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
                               title={t('{0} · {1}. Click to remove.', known?.category ?? '', packName(card.source))}
                               onClick={() => toggleCard(card)}
-                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
+                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                             >
                               <Place place={index + 1} />
                               <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? known?.category ?? ''} />
@@ -1473,7 +1473,7 @@ export function ComposeStation() {
                                 const cards = regions.cards.map((own, place) => (place === index ? own.filter((entry) => !same(entry, card)) : own))
                                 setRequest({ regions: { ...regions, cards: cards.some((own) => own.length) ? cards : undefined } })
                               }}
-                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border pl-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border pl-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                               style={{ borderColor: regionColor(index, 0.55) }}
                             >
                               <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} />
@@ -1549,7 +1549,7 @@ export function ComposeStation() {
                     disabled={!request.prompt.trim()}
                     onClick={() => void useStore.getState().writeOut()}
                     title={t('TIPO adds tags or continues your sentences. Each press generates new text; Undo restores the previous text.')}
-                    className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground disabled:hover:no-underline"
+                    className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground disabled:hover:no-underline"
                   >
                     {t('Write it out')}</button>
                 )}
@@ -1638,7 +1638,7 @@ export function ComposeStation() {
                 } else setForm(!form)
               }}
               className={cn(
-                'flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-2 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+                'flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-2 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 form && 'bg-accent text-foreground',
               )}
             >
@@ -1663,7 +1663,7 @@ export function ComposeStation() {
             <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               {t('Pictures')}<input
                 type="number"
-                className="h-9 w-11 rounded-md border border-input bg-background text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+                className="h-9 w-11 rounded-md border border-input bg-background text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
                 min={limits?.[0]}
                 max={limits?.[1]}
                 value={request.count}
