@@ -43,6 +43,10 @@ export async function open(page: Page) {
   await expect(current(page)).toBeVisible()
 }
 
+/** For a page with a fake shell: it keeps its settings on the server (pageSettings.ts), and the next
+ * test would open where this one ended. Here nothing is kept. */
+export const ownSettings = (page: Page) => page.route('**/nyxdiffusion/page-settings', (route) => route.fulfill({ status: 404 }))
+
 /** Wait until no job is waiting or running. */
 export async function settled(request: APIRequestContext) {
   await expect

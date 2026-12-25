@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { open } from './helpers'
+import { open, ownSettings } from './helpers'
 
 // Updates in Settings (app/src-tauri/src/update.rs): only in the desktop app's window, whose shell
 // is stood in for here by a fake `window.__TAURI__` that answers as update.rs does and keeps the
@@ -10,6 +10,7 @@ test.describe.configure({ mode: 'serial' })
 type Fake = { can?: boolean; found?: { version: string; notes: string; date: string } | null; checkFinds?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
+  await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
