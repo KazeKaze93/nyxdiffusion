@@ -1299,7 +1299,6 @@ class Works(object):
         for the one loaded; "sampling" the add-ons' sampling options (sampling.ADDED);
         "samplingOptions" every sampling option in the order they go on, built in or added, each
         {"name", "settings": [[setting, default, lowest, highest], ...]} (sampling.clean)."""
-        self.connect_folders()
         models = list(self.host.models())
         references = {"": list(self.host.references(None))}
         for name in models:
@@ -1329,6 +1328,7 @@ class Works(object):
     def answer_host_facts(self, query=None):
         """The host's facts for the app's server; only {"rev", "same": true} when they are still
         those of query["rev"]."""
+        self.connect_folders()
         facts = self.host_facts()
         if (query or {}).get("rev") == facts["rev"]:
             return 200, {"rev": facts["rev"], "same": True}
