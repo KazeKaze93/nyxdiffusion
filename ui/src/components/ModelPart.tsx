@@ -46,7 +46,7 @@ function boxesOf(request: SheetRequest, finish: { scale: number; denoise: number
     { key: 'steps', label: t('Steps {0}', request.steps), problem: within(request.steps, 1, 150) ? '' : t('Steps go from 1 to 150.'), values: { steps: request.steps } },
     { key: 'cfg', label: `CFG ${request.cfg}`, problem: within(request.cfg, 1, 30) ? '' : t('CFG goes from 1 to 30.'), values: { cfg: request.cfg } },
     { key: 'sampler', label: t('Sampler {0}', request.sampler), problem: '', values: { sampler: request.sampler } },
-    { key: 'scheduler', label: t('Schedule {0}', request.scheduler), problem: '', values: { scheduler: request.scheduler } },
+    { key: 'scheduler', label: t('Schedule type {0}', request.scheduler), problem: '', values: { scheduler: request.scheduler } },
     {
       key: 'size',
       label: t('Size {0} × {1}', request.width, request.height),

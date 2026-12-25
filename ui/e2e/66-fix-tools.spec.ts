@@ -87,25 +87,25 @@ test('the list of tools folds to its icons, named on hover, and stays so', async
 
 test('a slider: a value typed goes to the nearest step within its ends, Esc leaves it, the name sets it back', async ({ page, request }) => {
   await opened(page, request, 660003, 'img2img')
-  await at(page, 'Strength').toHaveAttribute('aria-valuenow', '0.5')
-  await type(page, 'Strength', '0,63')
-  await at(page, 'Strength').toHaveAttribute('aria-valuenow', '0.65')
-  await type(page, 'Strength', '9')
-  const most = await slider(page, 'Strength').getAttribute('aria-valuemax')
-  await at(page, 'Strength').toHaveAttribute('aria-valuenow', most!)
+  await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', '0.5')
+  await type(page, 'Denoising strength', '0,63')
+  await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', '0.65')
+  await type(page, 'Denoising strength', '9')
+  const most = await slider(page, 'Denoising strength').getAttribute('aria-valuemax')
+  await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', most!)
   for (const nothing of ['', 'much', '-']) {
-    await type(page, 'Strength', nothing)
-    await at(page, 'Strength').toHaveAttribute('aria-valuenow', most!)
+    await type(page, 'Denoising strength', nothing)
+    await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', most!)
   }
-  await type(page, 'Strength', '0.3', 'Escape')
-  await at(page, 'Strength').toHaveAttribute('aria-valuenow', most!)
+  await type(page, 'Denoising strength', '0.3', 'Escape')
+  await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', most!)
   // Esc went to the field, not to the tool: Fix is still open.
-  await side(page).getByText('Strength', { exact: true }).dblclick()
-  await at(page, 'Strength').toHaveAttribute('aria-valuenow', '0.5')
+  await side(page).getByText('Denoising strength', { exact: true }).dblclick()
+  await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', '0.5')
   // The ready values, and what the two ends do.
-  await side(page).getByRole('group', { name: 'Strength presets' }).getByRole('button', { name: '0.75' }).click()
-  await at(page, 'Strength').toHaveAttribute('aria-valuenow', '0.75')
-  await expect(side(page).getByRole('group', { name: 'Strength presets' }).getByRole('button', { name: '0.75' })).toHaveAttribute('aria-pressed', 'true')
+  await side(page).getByRole('group', { name: 'Denoising strength presets' }).getByRole('button', { name: '0.75' }).click()
+  await at(page, 'Denoising strength').toHaveAttribute('aria-valuenow', '0.75')
+  await expect(side(page).getByRole('group', { name: 'Denoising strength presets' }).getByRole('button', { name: '0.75' })).toHaveAttribute('aria-pressed', 'true')
   await expect(side(page)).toContainText('Keep the detailsChange more')
   // A picture made of its prompt alone: nothing is left out, so nothing is said.
   await expect(side(page).locator('[data-left-out]')).toHaveCount(0)

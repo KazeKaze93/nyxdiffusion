@@ -704,7 +704,7 @@ export function RepaintStation() {
         <div className="border-t border-divider" />
         {take ? (
           <SliderField
-            label={t('Strength')}
+            label={t('Denoising strength')}
             hint={t('How strongly the model redraws the filled spot to hide seams. 0 uses only the fill, without the model')}
             value={takeStrength}
             min={takeLimits?.limits.strength[0] ?? 0}
@@ -716,7 +716,7 @@ export function RepaintStation() {
           />
         ) : faceMode ? (
           <SliderField
-            label={t('Strength')}
+            label={t('Denoising strength')}
             hint={t('How much of the face is replaced: low keeps its shape and appearance, high draws more of the new face')}
             value={faceStrength}
             min={limits?.limits.strength[0] ?? 0.2}
@@ -729,7 +729,7 @@ export function RepaintStation() {
           />
         ) : (
           <SliderField
-            label={t('Strength')}
+            label={t('Denoising strength')}
             hint={t('How strongly the model redraws the spot. Low keeps its contents; 1 replaces them entirely')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.2}
@@ -803,7 +803,7 @@ export function RepaintStation() {
                 : !prompt.trim()
                   ? t('Say what should be in the painted spot.')
                   : strokes.some((stroke) => stroke.colour)
-                    ? t('Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.')
+                    ? t('Describe only what is in the spot. Colour strokes turn into things at a denoising strength of about 0.9; lower, they stay patches of colour.')
                     : t('Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.')}
           </p>
         </div>
