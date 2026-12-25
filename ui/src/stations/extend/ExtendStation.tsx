@@ -68,9 +68,9 @@ function storedKept(): Partial<Kept> {
 }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 const down8 = (value: number) => Math.max(0, Math.floor(value / STEP) * STEP)
 const near8 = (value: number) => Math.max(0, Math.round(value / STEP) * STEP)
@@ -106,7 +106,7 @@ function SideField({
     setText(String(next))
     onChange(next)
   }
-  const button = 'flex h-8 w-6 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  const button = 'flex h-8 w-6 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
   return (
     <label className="flex min-w-0 flex-col items-center gap-1 text-xs text-muted-foreground">
       {label}
@@ -117,7 +117,7 @@ function SideField({
         <input
           type="number"
           aria-label={label}
-          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-0.5 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
+          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-0.5 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
           value={text}
           min={0}
           max={most}
@@ -460,7 +460,7 @@ export function ExtendStation() {
                 title={shape.why || `${shape.set.left + shape.set.right + W} × ${shape.set.top + shape.set.bottom + H}`}
                 onClick={() => setAll(shape.set)}
                 className={cn(
-                  'h-7 rounded-md border px-2.5 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                  'h-7 rounded-md border px-2.5 text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                   shape.why
                     ? 'border-input bg-secondary text-muted-foreground'
                     : shape.chosen
@@ -533,7 +533,7 @@ export function ExtendStation() {
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
-                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 {t('Cancel')}</button>
             </div>

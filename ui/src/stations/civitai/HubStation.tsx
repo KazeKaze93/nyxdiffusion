@@ -151,7 +151,7 @@ export function HubStation() {
             placeholder={t('Words, or owner/name')}
             value={words}
             onChange={(event) => setWords(event.target.value)}
-            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
         </label>
         <div role="group" aria-label={t('Purpose')} className="flex flex-col gap-1.5">
@@ -229,7 +229,7 @@ export function HubStation() {
                           setByName(own ? '' : (id as 'id' | 'pipeline'))
                           if (own) setSort(own)
                         }}
-                        className={cn('inline-flex items-center gap-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60', order === id ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+                        className={cn('inline-flex items-center gap-1 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', order === id ? 'font-semibold text-foreground' : 'text-muted-foreground')}
                       >
                         {label}
                         {order === id && <Arrow className="size-3" aria-hidden />}
@@ -250,7 +250,7 @@ export function HubStation() {
                     className={cn('cursor-pointer border-b border-divider hover:bg-accent', item.id === selected && 'bg-selected')}
                   >
                     <td className="px-2 py-2">
-                      <button type="button" title={item.id} className="flex max-w-full items-center gap-1.5 text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+                      <button type="button" title={item.id} className="flex max-w-full items-center gap-1.5 text-left font-semibold outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                         <span className="truncate">{item.id}</span>
                         {item.gated && <Lock aria-label={t('gated')} className="size-3 shrink-0 text-muted-foreground" />}
                       </button>
@@ -403,7 +403,7 @@ function TokenRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> })
   return (
     <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), next || (setText(''), setProblem('')))}>
       <Popover.Trigger asChild>
-        <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+        <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1 truncate">
             {from ? t('Token set') : t('No token')}
@@ -427,7 +427,7 @@ function TokenRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> })
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => event.key === 'Enter' && text.trim() && void keep(text)}
-                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               />
               {problem && <p className="text-destructive">{problem}</p>}
               <div className="flex items-center gap-3">

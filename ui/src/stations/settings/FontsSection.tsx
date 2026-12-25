@@ -175,7 +175,7 @@ export function FontsSection() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={cn('-mb-px border-b-2 pb-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60', tab === id ? 'border-primary font-medium' : 'border-transparent text-muted-foreground hover:text-foreground')}
+            className={cn('-mb-px border-b-2 pb-1.5 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', tab === id ? 'border-chosen font-medium' : 'border-transparent text-muted-foreground hover:text-foreground')}
           >
             {label}
           </button>
@@ -190,7 +190,7 @@ export function FontsSection() {
             placeholder={t('Search fonts')}
             value={words}
             onChange={(event) => setWords(event.target.value)}
-            className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
         </label>
         <Select
@@ -210,7 +210,7 @@ export function FontsSection() {
           value={sample}
           maxLength={80}
           onChange={(event) => setSample(event.target.value)}
-          className="h-8 min-w-40 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="h-8 min-w-40 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         />
       </div>
       <div role="group" aria-label={t('Kind of font')} className="flex flex-wrap gap-1.5">
@@ -250,9 +250,9 @@ export function FontsSection() {
                     aria-label={t('Favourite: {0}', font.family)}
                     title={stars.includes(font.id) ? t('Remove from favourites') : t('Add to favourites')}
                     onClick={() => setStars(keepFavouriteFonts(stars.includes(font.id) ? stars.filter((one) => one !== font.id) : [...stars, font.id]))}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                   >
-                    <Star className={cn('size-4', stars.includes(font.id) && 'fill-primary text-primary')} aria-hidden />
+                    <Star className={cn('size-4', stars.includes(font.id) && 'fill-chosen text-chosen')} aria-hidden />
                   </button>
                   {font.fetched ? (
                     <span className="text-xs text-muted-foreground">{t('Installed')}</span>

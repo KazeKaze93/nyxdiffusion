@@ -97,9 +97,9 @@ function filtersOf(ask: LibraryQuery | null): Filters {
   }
 }
 
-const PRESSED = 'flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-input bg-sunken px-2.5 text-sm text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+const PRESSED = 'flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-input bg-sunken px-2.5 text-sm text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const PANEL = 'z-50 rounded-panel border bg-popover p-3 text-sm text-popover-foreground shadow-elevation-3 outline-none'
-const EXPORT = 'h-8 shrink-0 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground'
+const EXPORT = 'h-8 shrink-0 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground'
 
 /** The library: every picture of the batches still kept, found by its words, styles, checkpoint,
  * LoRAs, date, marks and settings. A picked one shows its newest version, as in the tray. */
@@ -268,7 +268,7 @@ export function LibraryView() {
                 aria-label={t('Clear the filter {0}', name)}
                 title={t('Clear the filter {0}', name)}
                 onClick={() => changeMore(key, '')}
-                className="flex h-6 items-center gap-1 rounded-full border border-chosen bg-chosen-soft px-2 text-xs outline-none hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="flex h-6 items-center gap-1 rounded-full border border-chosen bg-chosen-soft px-2 text-xs outline-none hover:border-foreground/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 <span className="text-muted-foreground">{name}</span>
                 <span className="font-semibold">{say(filters.more[key]!)}</span>
@@ -505,7 +505,7 @@ function FoundTile({
         onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onSelect(event.shiftKey) : view({ ids, index, beside: null }))}
         className={cn(
           'block w-full overflow-hidden rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
-          selected && 'ring-[3px] ring-primary',
+          selected && 'ring-[3px] ring-chosen',
         )}
       >
         <img
@@ -528,8 +528,8 @@ function FoundTile({
         title={t('Select it, to export several at once (also Ctrl+click, Shift+click)')}
         onClick={(event) => onSelect(event.shiftKey)}
         className={cn(
-          'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded border outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100',
-          selected ? 'border-primary bg-primary text-primary-foreground' : 'border-foreground/70 bg-[hsl(var(--canvas)/0.6)]',
+          'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded border outline-none focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100',
+          selected ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-foreground/70 bg-[hsl(var(--canvas)/0.6)]',
           !selected && !selecting && 'opacity-0',
         )}
       >
@@ -537,7 +537,7 @@ function FoundTile({
       </button>
       <div className="mt-1 flex items-center gap-1.5">
         {picture.picked && (
-          <span title={t('Picked: kept for good')} className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-chosen text-background">
+          <span title={t('Picked: kept for good')} className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-chosen text-chosen-foreground">
             <Check className="size-2.5" strokeWidth={3.5} aria-label={t('Picked')} />
           </span>
         )}
@@ -548,7 +548,7 @@ function FoundTile({
             aria-label={t('{0} versions: open them', made.length + 1)}
             title={t('{0} versions: open them', made.length + 1)}
             onClick={() => view({ ids: [picture.id, ...made], index: made.length, beside: null })}
-            className="flex shrink-0 items-center gap-1 rounded px-1 text-2xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="flex shrink-0 items-center gap-1 rounded px-1 text-2xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <Layers className="size-3" aria-hidden />
             {made.length + 1}

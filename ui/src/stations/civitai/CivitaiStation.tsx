@@ -39,12 +39,12 @@ import { useHoverClip } from './HoverClip'
  * results in the middle, the model page on the right once a model is chosen. */
 
 export const CHIP =
-  'flex h-[26px] shrink-0 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex h-[26px] shrink-0 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 export const chipLook = (on: boolean) => (on ? 'border-foreground/60 bg-secondary text-foreground' : 'border-input text-muted-foreground hover:text-foreground')
 export const QUIET_LINK =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 export const BORDERED =
-  'flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const LINE = 'h-px shrink-0 bg-border'
 
 /** The models of the index, all three kinds, for the tags on the results. */
@@ -177,7 +177,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
               const text = event.clipboardData.getData('text')
               if (/civitai\.(com|green)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
             }}
-            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
         </label>
 
@@ -311,7 +311,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
                 tabIndex={shown.length ? 0 : -1}
                 onKeyDown={onGridKey}
                 className={cn(
-                  'grid grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                  'grid grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                   searching && 'opacity-50',
                 )}
               >
@@ -362,7 +362,7 @@ export function ClosePage({ onClose }: { onClose: () => void }) {
       aria-label={t('Close the model')}
       title={t('Close')}
       onClick={onClose}
-      className="-mb-1 flex size-7 shrink-0 items-center justify-center self-end rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="-mb-1 flex size-7 shrink-0 items-center justify-center self-end rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       <X className="size-4" aria-hidden />
     </button>
@@ -386,7 +386,7 @@ function WordsFilter({ label, value, onChange }: { label: string; value: string;
         value={text}
         placeholder={t('Any')}
         onChange={(event) => setText(event.target.value)}
-        className="h-[30px] w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="h-[30px] w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       />
     </label>
   )
@@ -521,7 +521,7 @@ function OtherBase({ bases, add }: { bases: string[]; add: (base: string) => voi
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && take()}
               placeholder={t('e.g. {0}', t('Flux.1 D'))}
-              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             />
             <button type="button" onClick={take} className={cn(BORDERED, 'h-7 w-auto')}>
               {t('Add')}</button>

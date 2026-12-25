@@ -33,7 +33,7 @@ const SORTS: { value: string; label: string; use?: boolean }[] = [
   { value: 'recent', label: t('Newest files') },
 ]
 
-const FIELD = 'h-[30px] rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const FIELD = 'h-[30px] rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const megabytes = (size: number) => (size >= 1024 ** 3 ? `${(size / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(size / (1024 * 1024)))} MB`)
 
@@ -114,7 +114,7 @@ function StarButton({ entry, onStar, className }: { entry: ModelEntry; onStar: (
         onStar()
       }}
       onDoubleClick={(event) => event.stopPropagation()}
-      className={cn('flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/60', className)}
+      className={cn('flex size-6 items-center justify-center rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', className)}
     >
       <Star className={cn('size-3.5', on ? 'fill-foreground text-foreground' : 'text-muted-foreground')} aria-hidden />
     </button>
@@ -154,7 +154,7 @@ function Tile({
   onStar: () => void
 }) {
   const Icon = KIND_ICONS[entry.kind]
-  const sign = tag && <span className="rounded bg-chosen px-1.5 py-px text-2xs font-semibold text-[hsl(var(--canvas))]">{tag}</span>
+  const sign = tag && <span className="rounded bg-chosen px-1.5 py-px text-2xs font-semibold text-chosen-foreground">{tag}</span>
   // A row has less room: its base and size first, how often it was used only where it was.
   const line = compact
     ? [other || baseLine(entry), megabytes(entry.size), entry.use?.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : ''].filter(Boolean).join(' · ')
@@ -176,7 +176,7 @@ function Tile({
         }
       }}
       className={cn(
-        'min-w-0 cursor-pointer rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        'min-w-0 cursor-pointer rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         compact
           ? cn('flex items-center gap-2.5 bg-card px-2.5 py-2 hover:bg-accent', selected ? 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]' : 'shadow-[inset_0_0_0_1px_hsl(var(--border))]')
           : 'flex flex-col gap-1',
@@ -229,7 +229,7 @@ function SetPreview({ entry, onSet }: { entry: ModelEntry; onSet: () => void }) 
       setBusy(false)
     }
   }
-  const button = 'rounded text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  const button = 'rounded text-foreground underline-offset-2 outline-none hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
   return (
     <div role="group" aria-label={t('Set a preview')} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span>{t('Set a preview')}</span>
@@ -278,7 +278,7 @@ function NoteField({ entry, onNote }: { entry: ModelEntry; onNote: (note: string
       <button
         type="button"
         onClick={() => setWriting(true)}
-        className="flex items-center gap-1.5 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="flex items-center gap-1.5 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
         <NotebookPen className="size-3.5" aria-hidden />
         {t('Add a note')}
@@ -297,14 +297,14 @@ function NoteField({ entry, onNote }: { entry: ModelEntry; onNote: (note: string
           if (text.trim() !== (entry.mine.note ?? '')) onNote(text)
           setWriting(false)
         }}
-        className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       />
     </label>
   )
 }
 
 const MAIN =
-  'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-input text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-input text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 function Detail({
   entry,
@@ -351,7 +351,7 @@ function Detail({
           type="button"
           aria-label={t('Close the details')}
           onClick={onClose}
-          className="-mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="-mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <X className="size-3.5" aria-hidden />
         </button>
@@ -361,7 +361,7 @@ function Detail({
           type="button"
           aria-label={t('Show the preview of {0} large', entry.name)}
           onClick={() => setLarge(true)}
-          className="shrink-0 cursor-zoom-in rounded-[6px] bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="shrink-0 cursor-zoom-in rounded-[6px] bg-card outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <Picture entry={entry} whole onBroken={() => setBroken(true)} className="mx-auto max-h-[300px] w-full" />
         </button>
@@ -659,7 +659,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               aria-pressed={favourites}
               onClick={() => setFavourites(!favourites)}
               className={cn(
-                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 favourites ? 'border-foreground/60 bg-secondary text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
               )}
             >
@@ -705,7 +705,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                     type="button"
                     aria-expanded={othersOpen}
                     onClick={() => setOthersOpen(!othersOpen)}
-                    className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                    className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                   >
                     <ChevronRight className={cn('size-3.5 transition-transform', othersOpen && 'rotate-90')} aria-hidden />
                     {t('For other bases (')}{others.length})

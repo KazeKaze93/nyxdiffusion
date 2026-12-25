@@ -83,7 +83,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
           >
             <div className="flex items-center gap-2">
               <Dialog.Title className="flex-1 text-md font-bold">{t('Put on a mock-up')}</Dialog.Title>
-              <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+              <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                 <X className="size-4" aria-hidden />
               </Dialog.Close>
             </div>
@@ -96,7 +96,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
                     aria-pressed={chosen === one.id}
                     onClick={() => setChosen(one.id)}
                     className={cn(
-                      'flex flex-col gap-1 rounded-md p-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                      'flex flex-col gap-1 rounded-md p-1 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                       chosen === one.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
                     )}
                   >

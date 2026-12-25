@@ -24,7 +24,7 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
       <DropdownMenu.Trigger
         aria-label={t('Batch: {0}', name)}
         title={t('What can be done with this batch')}
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-[state=open]:bg-accent"
+        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring data-[state=open]:bg-accent"
       >
         <MoreHorizontal className="size-4" aria-hidden />
       </DropdownMenu.Trigger>

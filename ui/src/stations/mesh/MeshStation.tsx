@@ -61,7 +61,7 @@ function ShapeTile({ shape, onOpen }: { shape: Picture; onOpen: () => void }) {
       data-shape={shape.id}
       onClick={onOpen}
       aria-label={t('3D model of seed {0}', String(shape.params.seed ?? ''))}
-      className="group relative aspect-square overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="group relative aspect-square overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       <img src={api.imageUrl(shape.id, 'thumb')} alt="" className="size-full object-cover" />
       <span className="absolute bottom-1 left-1 rounded bg-background/80 px-1.5 py-0.5 text-2xs tabular-nums">
@@ -87,11 +87,11 @@ function Viewer({ shape, onClose }: { shape: Picture; onClose: () => void }) {
             <a
               href={api.meshUrl(shape.id)}
               download={`model-${shape.params.seed ?? ''}.glb`}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Save the file')}
             </a>
-            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>

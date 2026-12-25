@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 const BUTTON =
-  'inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  'inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 /** How long before the end "Loop point" starts to play, in seconds. */
 const BEFORE_LOOP = 1
 

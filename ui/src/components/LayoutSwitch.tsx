@@ -8,7 +8,7 @@ import { LAYOUT_WORDS, takeLayout } from '@/lib/takeLayout'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
-const ROW = 'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+const ROW = 'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** `Layout` at the foot of the rail, above Settings: the layouts of the page to change to at once. */
 export function LayoutSwitch({ className }: { className: string }) {

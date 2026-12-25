@@ -23,7 +23,7 @@ const BUILT_IN: [string, string][] = [
 ]
 
 const ROW =
-  'flex min-h-9 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex min-h-9 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 function Choice({ checked, onPick, children, lang }: { checked: boolean; onPick: () => void; children: React.ReactNode; lang?: string }) {
   return (
@@ -40,7 +40,7 @@ function Heading({ children, hint }: { children: string; hint?: string }) {
     <div className="flex items-center gap-1.5">
       <h3 className="text-md font-semibold">{children}</h3>
       {hint && (
-        <button type="button" title={hint} aria-label={t('About: {0}', children)} className="rounded text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+        <button type="button" title={hint} aria-label={t('About: {0}', children)} className="rounded text-faint outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           <CircleHelp className="size-3.5" aria-hidden />
         </button>
       )}
@@ -56,7 +56,7 @@ function Tile({ checked, onPick, label, note, children }: { checked: boolean; on
       role="radio"
       aria-checked={checked}
       onClick={onPick}
-      className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', checked && 'border-primary')}
+      className={cn('flex min-w-0 flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', checked && 'border-chosen')}
     >
       {children}
       <span className="flex items-center gap-1.5 text-sm font-medium">
@@ -207,7 +207,7 @@ function ScaleChoice() {
                 aria-checked={scale === percent}
                 onClick={() => chooseScale(percent)}
                 className={cn(
-                  'h-8 rounded-md border px-3 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                  'h-8 rounded-md border px-3 text-sm tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                   scale === percent ? 'border-foreground/60 bg-selected text-selected-foreground' : 'border-input text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
@@ -355,7 +355,7 @@ function StartChoice() {
     <section data-setting="start" className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
         <Heading hint={t('How the app shows the engine starting, from its next start. With reduced animation the light stands still.')}>{t('Start screen')}</Heading>
-        <button type="button" onClick={() => setPlayed(played + 1)} className="flex items-center gap-1.5 rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+        <button type="button" onClick={() => setPlayed(played + 1)} className="flex items-center gap-1.5 rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
           <RotateCcw className="size-3" aria-hidden />
           {t('Play again')}
         </button>

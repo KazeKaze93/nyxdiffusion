@@ -39,9 +39,9 @@ export const MORE = 2
 /** Where a light added stands: across from the first, cool. */
 export const added = (first: Other): Other => ({ from: (first.from + 180) % 360, height: first.height, colour: '#9fc4ff', strength: 40 })
 const DIAL = 132
-const ROW_BUTTON = 'grid size-6 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+const ROW_BUTTON = 'grid size-6 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -361,9 +361,9 @@ export function LightStation() {
         <div className="flex flex-col gap-1">
           <ul aria-label={t('Lights')} className="flex flex-col gap-1">
             {lights.map((one, place) => (
-              <li key={place} className={cn('flex h-8 items-center gap-1 rounded-md border border-input pr-1', editing === place && 'border-primary bg-accent')}>
+              <li key={place} className={cn('flex h-8 items-center gap-1 rounded-md border border-input pr-1', editing === place && 'border-chosen bg-accent')}>
                 <button type="button" aria-pressed={editing === place} onClick={() => setEditing(place)}
-                  className={cn('flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60', off.includes(place) && 'text-muted-foreground')}>
+                  className={cn('flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', off.includes(place) && 'text-muted-foreground')}>
                   <span className={cn('size-3 shrink-0 rounded-full border border-input', off.includes(place) && 'opacity-40')} style={{ background: one.colour }} />
                   {t('Light {0}', place + 1)}
                 </button>
@@ -380,7 +380,7 @@ export function LightStation() {
             ))}
           </ul>
           {others.length < MORE && (
-            <button type="button" onClick={addLight} className="self-start rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" title={t('Another light from its own side, with its own colour')}>
+            <button type="button" onClick={addLight} className="self-start rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" title={t('Another light from its own side, with its own colour')}>
               {t('Add a light')}
             </button>
           )}
@@ -432,12 +432,12 @@ export function LightStation() {
                 aria-label={name}
                 aria-pressed={current.colour === colour}
                 onClick={() => changeCurrent({ colour })}
-                className={cn('size-7 rounded-full border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/60', current.colour === colour && 'ring-2 ring-foreground')}
+                className={cn('size-7 rounded-full border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', current.colour === colour && 'ring-2 ring-foreground')}
                 style={{ background: colour }}
               />
             ))}
             {/* Round as the others: the colours of the wheel until one of its own is chosen. */}
-            <label title={t('Another colour')} className={cn('relative size-7 cursor-pointer overflow-hidden rounded-full border border-input focus-within:ring-2 focus-within:ring-ring/60', own && 'ring-2 ring-foreground')}
+            <label title={t('Another colour')} className={cn('relative size-7 cursor-pointer overflow-hidden rounded-full border border-input focus-within:border-ring focus-within:ring-1 focus-within:ring-ring', own && 'ring-2 ring-foreground')}
               style={{ background: own ? current.colour : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}>
               <input type="color" aria-label={t('Another colour')} value={current.colour} onChange={(event) => changeCurrent({ colour: event.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
             </label>
@@ -508,7 +508,7 @@ export function LightStation() {
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
-                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 {t('Cancel')}</button>
             </div>

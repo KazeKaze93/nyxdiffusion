@@ -55,12 +55,12 @@ export function StorageSection() {
             aria-label={t('Copy the folder path')}
             title={t('Copy the folder path')}
             onClick={copy}
-            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <Copy className="size-3.5" aria-hidden />
           </button>
           {disk.open && (
-            <button type="button" onClick={open} className="h-7 shrink-0 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
+            <button type="button" onClick={open} className="h-7 shrink-0 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               {t('Open folder')}</button>
           )}
         </dd>

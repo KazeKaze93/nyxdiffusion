@@ -7,7 +7,7 @@ import { Brush, Crop, Eraser, FolderOpen, Image, ImageOff, Layers, Palette, Play
 import '../src/index.css'
 import { Button, ReasonButton } from '../src/components/ui/button'
 import { Chip } from '../src/components/ui/chip'
-import { Checkbox, Input, PageTabs, Select, SliderField, Switch, Textarea, ToggleGroup } from '../src/components/ui/controls'
+import { BusyField, Checkbox, Input, PageTabs, Select, SliderField, Switch, Textarea, ToggleGroup } from '../src/components/ui/controls'
 import { EmptyState } from '../src/components/ui/empty'
 import { NumberStepper, SeedField } from '../src/components/ui/number'
 import { Row } from '../src/components/ui/row'
@@ -82,7 +82,7 @@ const Picture = ({ hue }: { hue: number }) => (
 function Kinds() {
   return (
     <>
-      <Block n={1} title="Главное действие" about="36 px, оранжевая, одна на экране.">
+      <Block n={1} title="Главное действие" about="36 px. Единственная оранжевая вещь на экране, кроме логотипа.">
         <Line name="Генерация" make={(off) => <Button size="run" className="w-full px-2" disabled={off}>Генерировать</Button>} />
       </Block>
       <Block n={2} title="Обычная кнопка" about="32 px, в плотных местах 28 px. Четыре вида по важности.">
@@ -91,7 +91,7 @@ function Kinds() {
         <Line name="Тихая" make={(off) => <Button variant="ghost" size="sm" className="w-full" disabled={off}><Eraser />Очистить</Button>} />
         <Line name="Удаление" make={(off) => <Button variant="destructive" size="sm" className="w-full" disabled={off}><Trash2 />Удалить</Button>} />
       </Block>
-      <Block n={3} title="Значок в панели инструментов" about="32 или 28 px, всегда с подсказкой. Включённый инструмент серый.">
+      <Block n={3} title="Значок в панели инструментов" about="32 или 28 px, всегда с подсказкой. Инструмент в руке голубой, под мышкой серый.">
         <Line name="Обычный" make={(off) => <Button variant="ghost" size="icon" aria-label="Кисть" title="Кисть" disabled={off}><Brush /></Button>} />
         <Line name="Включён" make={(off) => <Button variant="ghost" size="icon" aria-label="Обрезка" title="Обрезка" aria-pressed disabled={off}><Crop /></Button>} />
         <Line name="Малый, 28 px" make={(off) => <Button variant="ghost" size="icon-sm" aria-label="Закрыть" title="Закрыть" disabled={off}><X /></Button>} />
@@ -100,18 +100,18 @@ function Kinds() {
         <Line name="Обычная" make={(off) => <Row icon={<Shirt />} label="Clothes" count={1288} disabled={off} />} />
         <Line name="Открытая" make={(off) => <Row icon={<Shirt />} label="Clothes" count={1288} chosen disabled={off} />} />
       </Block>
-      <Block n={5} title="Чипс и фильтр" about="28 px. Включённый фильтр синий: это твой выбор, а не место в программе.">
+      <Block n={5} title="Чипс и фильтр" about="28 px. Включённый фильтр голубой.">
         <Line name="Стиль" make={(off) => <Chip label="Abaya" dot="hsl(var(--cat-3))" grip onRemove={no} disabled={off} />} />
         <Line name="Фильтр" make={(off) => <Chip label="Модель" menu disabled={off} />} />
         <Line name="Включён" make={(off) => <Chip label="NoobAI" menu on onRemove={no} disabled={off} />} />
       </Block>
-      <Block n={6} title="Переключатель режимов" about="Один из нескольких. Выбранный серый, как открытая строка.">
+      <Block n={6} title="Переключатель режимов" about="Один из нескольких. Выбранный серый, вкладка страницы с голубой чертой.">
         <Line name="Не выбран" at="button:nth-child(2)" make={(off) => <ToggleGroup value="a" onValueChange={no} label="Вид" className="w-full [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1" items={[{ value: 'a', label: 'Файл', disabled: off }, { value: 'b', label: 'QR', disabled: off }]} />} />
         <Line name="Выбран" at="button:nth-child(1)" make={(off) => <ToggleGroup value="a" onValueChange={no} label="Вид" className="w-full [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1" items={[{ value: 'a', label: 'Файл', disabled: off }, { value: 'b', label: 'QR', disabled: off }]} />} />
         <Line name="Вкладка" at="button:nth-child(1)" make={(off) => <PageTabs value="b" onValueChange={no} label="Страницы" items={[{ value: 'a', label: 'LoRA', disabled: off }]} />} />
         <Line name="Открытая" at="button:nth-child(1)" make={(off) => <PageTabs value="a" onValueChange={no} label="Страницы" items={[{ value: 'a', label: 'LoRA', disabled: off }]} />} />
       </Block>
-      <Block n={7} title="Плитка" about="Картинка, стиль, раскладка. Выбранная синяя и с галочкой.">
+      <Block n={7} title="Плитка" about="Картинка, стиль, раскладка. Выбранная голубая и с галочкой.">
         <Line name="Обычная" make={(off) => <Tile className="w-full" label="Sundress" note="Clothes" disabled={off}><Picture hue={210} /></Tile>} />
         <Line name="Выбранная" make={(off) => <Tile className="w-full" label="Sundress" note="Clothes" picked disabled={off}><Picture hue={210} /></Tile>} />
         <Line name="Без превью" make={(off) => <Tile className="w-full" label="Qipao" note="Clothes" disabled={off} />} />
@@ -132,7 +132,7 @@ function Fields() {
         <Line name="Список" make={(off) => <Select value="Karras" onValueChange={no} options={['Karras', 'SGM Uniform']} label="Schedule type" disabled={off} />} />
         <Line name="Промпт" make={(off) => <Textarea defaultValue="1girl, red coat" aria-label="Промпт" className="min-h-14 resize-none" disabled={off} />} />
       </Block>
-      <Block title="Переключатели и ползунок" about="Оранжевые, как и сейчас. Галочка для выбора нескольких вещей синяя.">
+      <Block title="Переключатели и ползунок" about="Включённое и заполненное голубое.">
         <Line name="Выключен" make={(off) => <Switch aria-label="Hires fix" checked={false} disabled={off} />} />
         <Line name="Включён" make={(off) => <Switch aria-label="Hires fix" checked disabled={off} />} />
         <Line name="Галочка" make={(off) => <Checkbox aria-label="Выбрать" checked={false} disabled={off} />} />
@@ -140,6 +140,26 @@ function Fields() {
         <Line name="Ползунок" at="[role=slider]" make={(off) => <div className="w-full pr-2"><SliderField label="Вес" value={0.8} min={0} max={2} step={0.05} onChange={no} disabled={off} /></div>} />
       </Block>
     </>
+  )
+}
+
+/** What is on its way: the part keeps its place, its size and its colours. */
+function Waiting() {
+  const items: [string, ReactNode][] = [
+    ['Главное действие', <Button size="run" busy>Генерировать</Button>],
+    ['С рамкой', <Button variant="outline" busy><FolderOpen />Открыть</Button>],
+    ['Тихая', <Button variant="ghost" size="sm" busy><Eraser />Очистить</Button>],
+    ['Значок', <Button variant="ghost" size="icon" aria-label="Обновить" title="Обновить" busy><Sparkles /></Button>],
+    ['Поле поиска', <BusyField busy><Input defaultValue="платье" aria-label="Поиск" /></BusyField>],
+    ['Список', <Select busy value="" placeholder="Читаю модели…" onValueChange={no} options={[]} label="Чекпоинт" />],
+    ['Плитка', <Tile className="w-full" label="Sundress" note="Clothes" busy><Picture hue={210} /></Tile>],
+  ]
+  return (
+    <Block title="Загрузка" about="Место, размер и цвет не меняются. Кнопка не нажимается второй раз, поле можно править." states={false}>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] items-start gap-x-4 gap-y-3">
+        {items.map(([name, part]) => <div key={name} className="flex min-w-0 flex-col items-start gap-1.5"><span className="text-2xs text-muted-foreground">{name}</span>{part}</div>)}
+      </div>
+    </Block>
   )
 }
 
@@ -214,7 +234,7 @@ function Side({ theme, name }: { theme: 'dark' | 'light'; name: string }) {
       <h2 className="px-5 pb-3 pt-5 text-lg font-semibold">{name}</h2>
       <div className="mx-5 rounded-panel border bg-card"><Kinds /></div>
       <h2 className="px-5 pb-3 pt-6 text-lg font-semibold">Поля и переключатели</h2>
-      <div className="mx-5 rounded-panel border bg-card"><Fields /></div>
+      <div className="mx-5 rounded-panel border bg-card"><Fields /><Waiting /></div>
       <h2 className="px-5 pb-1 pt-6 text-lg font-semibold">В работе</h2>
       <p className="px-5 pb-3 text-xs text-muted-foreground">Живые: нажимай, удерживай «+», ходи клавишей Tab. Справа те же элементы с китайскими подписями.</p>
       <div className="flex flex-wrap items-start gap-4 px-5 pb-8">

@@ -323,7 +323,7 @@ export function PoseEditor({
                         aria-pressed={number === chosen}
                         onClick={() => setChosen(number)}
                         className={cn(
-                          'h-7 min-w-7 rounded-md border px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                          'h-7 min-w-7 rounded-md border px-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                           number === chosen ? 'border-chosen bg-chosen/15' : 'border-input hover:bg-accent',
                         )}
                       >

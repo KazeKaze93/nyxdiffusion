@@ -84,7 +84,7 @@ function WarpGrid({
   )
 }
 
-const VIEW = 'flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+const VIEW = 'flex h-7 shrink-0 items-center rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 
 function points(outline: Point[]) {
   return outline.map(([x, y]) => `${x},${y}`).join(' ')
@@ -489,7 +489,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
           <button
             type="button"
             onClick={onOpenFile}
-            className="flex max-w-md flex-col items-center gap-3 rounded-xl border-2 border-dashed border-input px-12 py-10 text-center text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
+            className="flex max-w-md flex-col items-center gap-3 rounded-xl border-2 border-dashed border-input px-12 py-10 text-center text-muted-foreground transition-colors hover:border-chosen hover:text-foreground"
           >
             <ImageUp className="size-10" />
             <span className="text-base font-medium text-foreground">{t('Drop an image here')}</span>

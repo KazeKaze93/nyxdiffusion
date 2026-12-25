@@ -52,13 +52,13 @@ import { BlockHead, Fold } from './PanelBlock'
  * editor that opens over the card grid as a guide does. Everything applies at once. */
 
 const QUIET =
-  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const CHIP =
-  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const CHIP_ON = 'border-foreground/60 bg-secondary font-semibold text-foreground'
 const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The ways to split, by Regional Prompter's own names. Columns and rows are one layout, `bands`, either way round. */
 const KINDS: { layout: RegionLayout; across?: boolean; label: string; Icon: typeof Columns2 }[] = [
@@ -200,7 +200,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
             setRegions(newRegions())
             onOpen()
           }}
-          className="-mx-1 flex min-h-[26px] items-center rounded px-1 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none"
+          className="-mx-1 flex min-h-[26px] items-center rounded px-1 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none"
         >
           <span className="font-medium">{t('Regional Prompter')}</span>{' '}
           <span className="ml-1.5 text-muted-foreground">{t('off')}</span>
@@ -223,7 +223,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           type="button"
           onClick={onOpen}
           aria-label={t('Open the regions: {0}', splitLine(regions))}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           {!open && <SplitPicture regions={regions} />}
           <span className="flex min-w-0 flex-col">
@@ -244,7 +244,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           aria-label={t('Remove regions')}
           title={t('Remove regions: one prompt for the whole frame')}
           onClick={takeRegionsOff}
-          className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           ×
         </button>
@@ -253,7 +253,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           aria-label={open ? t('Close the regions') : t('Open the regions')}
           aria-expanded={open}
           onClick={open ? onClose : onOpen}
-          className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden />
         </button>
@@ -734,7 +734,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                       setCurrent(index)
                       setErasing(false)
                     }}
-                    className="flex size-[26px] shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums text-[hsl(var(--canvas))] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                    className="flex size-[26px] shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums text-[hsl(var(--canvas))] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                     style={{ background: regionColor(index), boxShadow: on ? '0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--foreground))' : undefined }}
                   >
                     {index + 1}
@@ -994,7 +994,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                           useStore.getState().setCardTarget(index)
                           onBack()
                         }}
-                        className="shrink-0 whitespace-nowrap underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="shrink-0 whitespace-nowrap underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                       >
                         {regions.cards?.[index]?.length ? t('Choose in the grid') : t('Choose styles in the grid')}
                       </button>
@@ -1019,7 +1019,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                       <button
                         type="button"
                         onClick={() => setAgainstOpen((now) => Object.assign([...now], { [index]: true }))}
-                        className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                       >
                         <Plus className="size-3.5" aria-hidden />
                         {t('Negative prompt of this region')}</button>

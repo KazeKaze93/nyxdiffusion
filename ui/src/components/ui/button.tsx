@@ -1,12 +1,16 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { Loader2 } from 'lucide-react'
 import { Slot } from 'radix-ui'
 
 import { cn } from '@/lib/utils'
 
-/** The keyboard's focus, one look for all: a full ring with a gap, so that it shows on the
- * orange button and beside a blue frame too. */
-export const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card'
+/** The keyboard's focus: one thin blue line, which a click does not show. It lies on the edge of
+ * the part, over its own frame, so that there are never two frames. */
+export const FOCUS = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+/** The same line a little outside: for what is filled with a colour or framed as chosen, where
+ * focus and choice must both be seen. */
+export const FOCUS_OUT = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 /** Off, whether by `disabled` or by `aria-disabled` (a button that still tells its reason). */
 const OFF =
@@ -29,15 +33,15 @@ const buttonVariants = cva(
         // Disabled is one look for all (the fill of `disabled`, its text, no hover); a ghost
         // button stays without a fill, as in a toolbar a grey square would read as chosen.
         default:
-          'bg-primary font-semibold text-primary-foreground shadow-elevation-1 hover:bg-primary-hover active:shadow-none active:brightness-95 disabled:bg-disabled disabled:brightness-100 aria-disabled:bg-disabled aria-disabled:brightness-100',
+          'bg-primary font-semibold text-primary-foreground shadow-elevation-1 hover:bg-primary-hover active:shadow-none active:brightness-95 focus-visible:outline-offset-2 disabled:bg-disabled disabled:brightness-100 aria-disabled:bg-disabled aria-disabled:brightness-100',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-accent active:bg-selected disabled:bg-disabled aria-disabled:bg-disabled',
         outline:
           'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground active:bg-selected disabled:border-input/50 disabled:bg-disabled aria-disabled:border-input/50 aria-disabled:bg-disabled',
-        // aria-pressed: a tool in use, the grey of every chosen mode.
+        // aria-pressed: the tool in hand, blue, so that it is not taken for one under the mouse.
         ghost:
-          'hover:bg-accent hover:text-accent-foreground active:bg-selected aria-pressed:bg-selected aria-pressed:text-selected-foreground disabled:!bg-transparent disabled:!text-disabled-foreground aria-disabled:!bg-transparent aria-disabled:!text-disabled-foreground aria-pressed:disabled:!bg-disabled',
-        destructive: 
-          'border border-destructive/60 text-destructive hover:bg-destructive hover:text-destructive-foreground active:brightness-95 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground disabled:brightness-100 aria-disabled:border-input/50 aria-disabled:bg-disabled aria-disabled:brightness-100',
+          'hover:bg-accent hover:text-accent-foreground active:bg-selected aria-pressed:bg-chosen-soft aria-pressed:text-foreground [&[aria-pressed=true]:not(:disabled)_svg]:text-chosen disabled:!bg-transparent disabled:!text-disabled-foreground aria-disabled:!bg-transparent aria-disabled:!text-disabled-foreground aria-pressed:disabled:!bg-disabled',
+        destructive:
+          'border border-input text-destructive hover:border-destructive hover:bg-destructive hover:text-destructive-foreground active:brightness-95 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground disabled:brightness-100 aria-disabled:border-input/50 aria-disabled:bg-disabled aria-disabled:brightness-100',
         link: 'h-auto px-0 text-foreground underline-offset-2 hover:underline',
       },
       size: {
@@ -58,10 +62,24 @@ function Button({
   variant,
   size,
   asChild = false,
+  busy,
+  children,
   ...props
-}: React.ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : 'button'
-  return <Comp data-slot="button" className={cn(buttonVariants({ variant, size, className }))} {...props} />
+}: React.ComponentProps<'button'> &
+  VariantProps<typeof buttonVariants> & {
+    asChild?: boolean
+    /** What it started is not done yet: a turning ring in the place of its icon, and it takes no
+     * second press. Its colours stay, so that it is not taken for one that is off. */
+    busy?: boolean
+  }) {
+  const look = cn(buttonVariants({ variant, size, className }), busy && 'cursor-progress [&>svg:not([data-busy])]:hidden')
+  if (asChild) return <Slot.Root data-slot="button" className={look} {...props}>{children}</Slot.Root>
+  return (
+    <button data-slot="button" className={look} aria-busy={busy || undefined} {...props} onClick={busy ? (event) => event.preventDefault() : props.onClick}>
+      {busy && <Loader2 aria-hidden data-busy className="animate-spin" />}
+      {children}
+    </button>
+  )
 }
 
 /** A button that is off for a reason: the reason stands under it, the keyboard still reaches it

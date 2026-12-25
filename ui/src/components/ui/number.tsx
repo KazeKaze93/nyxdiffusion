@@ -6,7 +6,7 @@ import { keepIn, readNumber, showNumber, stepFrom } from '@/lib/numbers'
 import { cn } from '@/lib/utils'
 
 const BOX =
-  'flex min-w-0 items-stretch overflow-hidden rounded-md border border-input bg-sunken transition-colors hover:border-foreground/40 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30'
+  'flex min-w-0 items-stretch overflow-hidden rounded-md border border-input bg-sunken transition-colors hover:border-foreground/40 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring'
 const BOX_OFF = 'border-input/50 bg-disabled text-disabled-foreground hover:border-input/50'
 const SIDE =
   'flex w-7 shrink-0 items-center justify-center text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground active:bg-selected focus-visible:bg-accent focus-visible:text-foreground disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground [&_svg]:size-3.5'

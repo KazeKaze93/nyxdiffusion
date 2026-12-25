@@ -28,7 +28,7 @@ export function PinButton({ row, size = 'row' }: { row: StationRow; size?: 'row'
       data-pin={row.key}
       onClick={() => void useStore.getState().pinStation(row, !row.pinned)}
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+        'flex shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         size === 'row' ? 'size-8' : 'size-7',
         row.pinned ? 'text-foreground' : 'text-muted-foreground',
       )}
@@ -110,7 +110,7 @@ export function AddonFolder({ rows, fit, here, className, hereClass, awayClass }
             close()
             useStore.getState().goTo(entry.unavailable && !current ? 'addons' : entry.key)
           }}
-          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <StationSign icon={entry.icon} className={cn('mt-0.5 size-4 shrink-0', entry.unavailable ? 'text-muted-foreground/60' : 'text-muted-foreground')} />
           <span className="min-w-0">
@@ -175,7 +175,7 @@ export function AddonFolder({ rows, fit, here, className, hereClass, awayClass }
                 aria-label={t('Find a station')}
                 placeholder={t('Find a station')}
                 onChange={(event) => setQuery(event.target.value)}
-                className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-search-cancel-button]:hidden"
+                className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&::-webkit-search-cancel-button]:hidden"
               />
               {query && (
                 <button
@@ -206,7 +206,7 @@ export function AddonFolder({ rows, fit, here, className, hereClass, awayClass }
                 close()
                 useStore.getState().goTo('addons')
               }}
-              className="w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Manage add-ons')}
             </button>

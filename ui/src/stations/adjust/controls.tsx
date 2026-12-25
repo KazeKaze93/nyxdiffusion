@@ -74,4 +74,4 @@ export const Sub = ({ children, aside }: { children: ReactNode; aside?: ReactNod
 
 /** A quiet link-like button (Reset, Rename, Save as a look…). */
 export const LINK =
-  'inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  'inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'

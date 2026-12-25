@@ -548,7 +548,7 @@ function Warping({ picture }: { picture: Picture }) {
                 {t('Keep two or more poses. The video moves through them and back, slowing smoothly at each, and loops.')}</p>
               <div className="flex flex-wrap gap-1.5">
                 {warp.poses.map((pose, index) => (
-                  <span key={index} className={cn('flex items-center overflow-hidden rounded-md border text-xs', same(pose, warp.to) && 'border-primary')}>
+                  <span key={index} className={cn('flex items-center overflow-hidden rounded-md border text-xs', same(pose, warp.to) && 'border-chosen')}>
                     <button type="button" className="px-2 py-1 hover:bg-accent" title={t('Set the pins to this pose')} onClick={() => change({ ...warp, to: pose })}>
                       {t('Pose {0}', String(index + 1))}</button>
                     <button type="button" aria-label={t('Remove pose {0}', String(index + 1))} className="border-l px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"

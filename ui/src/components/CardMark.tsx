@@ -127,7 +127,7 @@ export function CardMark({
         aria-hidden={!focusable}
         tabIndex={focusable && card.picture ? 0 : undefined}
         {...(card.picture ? events : {})}
-        className={cn('inline-flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60', className)}
+        className={cn('inline-flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', className)}
       >
         {card.picture ? (
           <img src={api.cardPictureUrl(card, card.pv)} alt="" loading="lazy" decoding="async" className="size-5 rounded-full object-cover" />
@@ -147,7 +147,7 @@ export function CardName({ card, children }: { card: Pictured | undefined; child
   if (!card?.picture) return <>{children}</>
   return (
     <>
-      <span tabIndex={0} {...events} className="cursor-default underline decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+      <span tabIndex={0} {...events} className="cursor-default underline decoration-dotted underline-offset-[3px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
         {children}
       </span>
       {hover}

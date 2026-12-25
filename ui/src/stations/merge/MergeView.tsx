@@ -162,7 +162,7 @@ function ShareBar({ first, second, share }: { first: string; second: string; sha
       </div>
       <div className="flex h-2 overflow-hidden rounded-full">
         <span className="bg-chosen" style={{ width: `${100 - share}%` }} />
-        <span className="flex-1 bg-primary" />
+        <span className="flex-1 bg-muted-foreground" />
       </div>
     </div>
   )
@@ -523,7 +523,7 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
                     <button
                       type="button"
                       aria-label={t('Open {0}', item.label)}
-                      className="overflow-hidden rounded-lg bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="overflow-hidden rounded-lg bg-secondary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                       onClick={() => useStore.getState().view({ ids: made, index: made.indexOf(id), beside: null })}
                     >
                       <img src={api.imageUrl(id, 'full')} alt="" className="block h-auto w-full" />
@@ -589,8 +589,8 @@ export function MergeView() {
             aria-selected={tab === id}
             onClick={() => set({ tab: id })}
             className={cn(
-              '-mb-px flex h-9 items-center border-b-2 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-              tab === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
+              '-mb-px flex h-9 items-center border-b-2 px-3 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+              tab === id ? 'border-chosen font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
             {label}

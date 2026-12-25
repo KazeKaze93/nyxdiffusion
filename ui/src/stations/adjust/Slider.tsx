@@ -171,7 +171,7 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
         onPointerUp={up}
         onPointerCancel={up}
         onKeyDown={key}
-        className="group relative flex h-4 cursor-pointer touch-none items-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="group relative flex h-4 cursor-pointer touch-none items-center rounded outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
         <span className="relative h-1 w-full rounded-sm bg-secondary" style={track ? { background: TRACKS[track] } : undefined}>
           {signed && <u className="absolute -bottom-[3px] -top-[3px] w-px bg-muted-foreground/60" style={{ left: `${from}%` }} />}
@@ -193,7 +193,7 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
             if (event.key === 'Enter') typed()
             else if (event.key === 'Escape') setTyping(null)
           }}
-          className="h-5 w-10 rounded border border-input bg-background px-1 text-right text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="h-5 w-10 rounded border border-input bg-background px-1 text-right text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         />
       ) : (
         <button
@@ -201,7 +201,7 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
           disabled={disabled}
           onClick={() => setTyping(String(Number(value.toFixed(decimals))))}
           title={t('Type a value')}
-          className={cn('truncate text-right tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60', changed ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+          className={cn('truncate text-right tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', changed ? 'font-semibold text-foreground' : 'text-muted-foreground')}
         >
           {shown}
         </button>

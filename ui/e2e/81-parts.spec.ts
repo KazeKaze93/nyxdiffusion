@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { faults, unreadable } from './look'
 import { keepIn, readNumber, showNumber, stepFrom } from '../src/lib/numbers'
@@ -118,4 +118,53 @@ test('a button that is off says why and the keyboard still reaches it', async ({
   await expect(run).toHaveAccessibleDescription('Сначала скачайте модель или выберите файл с диска.')
   await run.focus()
   await expect(run).toBeFocused()
+})
+
+const line = (page: Page, name: string) =>
+  page.locator('[data-side=dark] [data-panel=ru]').getByRole('button', { name, exact: true }).evaluate((one) => getComputedStyle(one).outlineColor)
+
+test('focus: a line for the keyboard, none after a click; a field shows it either way', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(page_)
+  const panel = page.locator('[data-side=dark] [data-panel=ru]')
+  await panel.getByRole('button', { name: 'Отмена', exact: true }).click()
+  expect(await line(page, 'Отмена')).toBe('rgba(0, 0, 0, 0)')
+  await page.keyboard.press('Shift+Tab')
+  expect(await line(page, 'Генерировать')).toBe('rgb(97, 166, 250)')
+  const count = panel.locator('[data-slot=number]').last()
+  const usual = await count.evaluate((one) => getComputedStyle(one).borderColor)
+  await count.locator('input').click()
+  expect(await count.evaluate((one) => getComputedStyle(one).borderColor)).not.toBe(usual)
+})
+
+test('orange is for the main action alone, in both themes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(page_)
+  const orange = await page.evaluate(() => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    const is = (colour: string) => {
+      canvas.clearRect(0, 0, 1, 1)
+      canvas.fillStyle = colour
+      canvas.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data
+      return a > 60 && r > 180 && g > 60 && g < 175 && b < 90 && g - b > 60
+    }
+    return [...document.querySelectorAll('#root *')]
+      .filter((one) => { const s = getComputedStyle(one); return [s.backgroundColor, s.borderTopColor, s.color, s.outlineStyle === 'none' ? 'transparent' : s.outlineColor].some(is) })
+      .map((one) => (one.closest('button')?.textContent ?? one.outerHTML).slice(0, 60))
+  })
+  expect(orange.length).toBeGreaterThan(8)
+  expect([...new Set(orange)]).toEqual(['Генерировать'])
+})
+
+test('on its way: no second press, its colours stay, the place of a picture is kept', async ({ page }) => {
+  await page.goto(page_)
+  const side = page.locator('[data-side=dark]')
+  const run = side.locator('[data-block="Загрузка"] [aria-busy=true]', { hasText: 'Генерировать' })
+  await expect(run).toHaveCSS('background-color', await side.locator('[data-block="Главное действие"] button').first().evaluate((one) => getComputedStyle(one).backgroundColor))
+  await expect(run.locator('.animate-spin')).toHaveCount(1)
+  await expect(side.locator('[data-block="Загрузка"] [role=combobox]')).toBeDisabled()
+  await expect(side.locator('[data-block="Загрузка"] [role=combobox]')).toContainText('Читаю модели')
+  const height = (block: string) => side.locator(`[data-block="${block}"] [data-slot=tile]`).first().evaluate((one) => one.clientHeight)
+  expect(await height('Загрузка')).toBe(await height('Плитка'))
 })
