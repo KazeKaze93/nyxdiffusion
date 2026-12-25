@@ -905,7 +905,8 @@ class FakeHost(Host):
 
     def audio_models(self):
         return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio",
-                "flash-song.safetensors": "ace_music_flash", "VoxCPM2": "voxcpm2", "Supertonic 3": "supertonic3", "OmniVoice": "omnivoice"} if self.sounds else {}
+                "flash-song.safetensors": "ace_music_flash", "VoxCPM2": "voxcpm2", "Supertonic 3": "supertonic3", "OmniVoice": "omnivoice",
+                "KittenTTS 2 Mini": "kitten2_mini", "Chatterbox": "chatterbox", "PocketTTS": "pocket_tts"} if self.sounds else {}
 
     def make_sound(self, request, path, stopped, sample=None):
         import numpy as np

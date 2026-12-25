@@ -10,8 +10,9 @@
 //! Only models whose licence lets anyone download them stand there. A file counts as here by its
 //! name, or, a large one, by its size under another name; so does a file of a size in `also`,
 //! another precision or another published build of the same model. A speech engine with code of its
-//! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI, by
-//! their `url`, one built for a system with that system as `os`. NYXD_KITS names another list (tests).
+//! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI and
+//! the library of audio.cpp from its releases on GitHub, by their `url`, one built for a system with
+//! that system as `os`. NYXD_KITS names another list (tests).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,6 +29,8 @@ const LIST: &str = include_str!("kits.json");
 pub const LIST_ENV: &str = "NYXD_KITS";
 /// A file at least this large is known by its size under any name.
 const TELLING: u64 = 1_000_000;
+/// Where the files of releases on GitHub are.
+const RELEASES: &str = "https://github.com/";
 /// How deep under its folder a file is looked for, and how many files at most.
 const DEPTH: usize = 3;
 const MOST: usize = 20_000;
@@ -38,7 +41,7 @@ pub struct KitFile {
     repo: String,
     #[serde(default)]
     rev: String,
-    /// Where it is when it is no file of Hugging Face: a package's own address on PyPI.
+    /// Where it is when it is no file of Hugging Face: a package's own address on PyPI or among the releases on GitHub.
     #[serde(default)]
     url: String,
     /// The system it is for (std::env::consts::OS), where it is not for all.
@@ -120,10 +123,25 @@ impl KitFile {
         format!("{}/{}/resolve/{}/{}", hf::base(), self.repo, self.rev, path.join("/"))
     }
 
+    /// The site it comes from, as the page's list of downloads and an error name it.
+    fn site(&self) -> (&'static str, Source) {
+        if self.url.is_empty() {
+            ("huggingface", Source::Hub)
+        } else if self.url.starts_with(RELEASES) {
+            ("github", Source::Web("GitHub"))
+        } else {
+            ("pypi", Source::Web("PyPI"))
+        }
+    }
+
     /// The page that tells of it.
     fn page(&self) -> String {
         if self.url.is_empty() {
             return format!("https://huggingface.co/{}/blob/{}/{}", self.repo, self.rev, self.path);
+        }
+        // https://github.com/OWNER/REPO/releases/download/TAG/NAME: the page of that release.
+        if let Some((project, rest)) = self.url.split_once("/releases/download/") {
+            return format!("{project}/releases/tag/{}", rest.split('/').next().unwrap_or_default());
         }
         // name-version-….whl: the name with _ for -.
         format!("https://pypi.org/project/{}/", self.name().split('-').next().unwrap_or_default().replace('_', "-"))
@@ -244,12 +262,12 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
         if downloads.fetching(&target) {
             continue;
         }
-        let of_hub = file.url.is_empty();
-        let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": if of_hub { &file.repo } else { file.name() }, "name": kit.name,
+        let (site, source) = file.site();
+        let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": if file.url.is_empty() { &file.repo } else { file.name() }, "name": kit.name,
                            "file": file.name(), "kind": "kit", "kit": kit.id, "folder": folder.to_string_lossy(), "size": file.size, "done": 0,
-                           "path": "", "source": if of_hub { "huggingface" } else { "pypi" }, "remote": file.path});
+                           "path": "", "source": site, "remote": file.path});
         let Value::Object(shown) = shown else { unreachable!("a JSON object") };
-        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source: if of_hub { Source::Hub } else { Source::Web("PyPI") } };
+        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source };
         match downloads.enqueue(wanted) {
             Ok(job) => jobs.push(job),
             Err(Trouble::Bad(_)) => continue, // fetched or asked for in this very moment
@@ -339,10 +357,15 @@ mod tests {
             assert!(!kit.name.is_empty() && !kit.license.is_empty() && !kit.files.is_empty(), "{}", kit.id);
             for file in &kit.files {
                 if !file.url.is_empty() {
-                    // A package: from PyPI alone, by the very name it is kept under, held to its sha256.
-                    assert!(file.url.starts_with("https://files.pythonhosted.org/packages/") && file.url.ends_with(&format!("/{}", file.name())), "{}", file.url);
-                    assert!(file.name().ends_with(".whl") && file.sha256.len() == 64 && file.repo.is_empty(), "{}", file.url);
-                    assert!(!file.name().contains("win_") || file.os == "windows", "{}", file.url);
+                    // A package from PyPI or the library of audio.cpp from its releases, and from nowhere else, by the
+                    // very name it is kept under, held to its sha256.
+                    let library = file.url.starts_with("https://github.com/0xShug0/audio.cpp/releases/download/v");
+                    assert!(library || file.url.starts_with("https://files.pythonhosted.org/packages/"), "{}", file.url);
+                    assert!(file.url.ends_with(&format!("/{}", file.name())), "{}", file.url);
+                    assert!(if library { file.name().ends_with(".zip") || file.name().ends_with(".tar.gz") } else { file.name().ends_with(".whl") }, "{}", file.url);
+                    assert!(file.sha256.len() == 64 && file.repo.is_empty(), "{}", file.url);
+                    assert!(!file.name().contains("win") || file.name().contains("macos") || file.os == "windows", "{}", file.url);
+                    assert!(!library || (!file.os.is_empty() && file.page() == "https://github.com/0xShug0/audio.cpp/releases/tag/v0.9.9"), "{}", file.url);
                     continue;
                 }
                 assert!(hf::id_ok(&file.repo), "{}", file.repo);

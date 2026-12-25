@@ -1,0 +1,76 @@
+"""The speech models that audio.cpp runs (one library of C++ and one file of weights each), as
+families of audio.py. They share the engine speech_engines/engine_audiocpp.py, which is handed
+`native`:
+  family    what audio.cpp calls the model
+  file      its weights, or the folder of them, within the model's folder
+  numbers   Russian numbers are put into words for it first: it reads the figures wrongly
+  espeak    it has its text put into sounds by eSpeak NG; what it calls its options by
+  form      how it wants a piece of a text written
+  card      it wants the graphics card by its name
+  task_told, task_sample
+            what it calls to speak in a voice in words, and in that of a sample (else "clon")
+  options   told with every text; `wordless`: with a sample whose words are not known
+  tells     the language is told to it: what it calls those it does not call by their codes
+
+Of a family besides (audio.py):
+  languages  those it speaks well, by a trial of each kind of writing; the usual one first
+  named      the language is told to it, so it can be chosen on the page
+  told       "alone": a voice in words and one of a sample do not go together
+  tongues    the language of each ready voice, where a voice speaks one
+"""
+
+from typing import Any, Dict, List, Optional
+
+PACKAGES = "audiocpp"
+
+_KOKORO = {"en": "af_heart af_alloy af_aoede af_bella af_jessica af_kore af_nicole af_nova af_river af_sarah af_sky "
+                 "am_adam am_echo am_eric am_fenrir am_liam am_michael am_onyx am_puck bf_alice bf_emma bf_isabella bf_lily "
+                 "bm_daniel bm_fable bm_george bm_lewis",
+           "es": "ef_dora em_alex", "fr": "ff_siwis", "hi": "hf_alpha hf_beta hm_omega hm_psi", "it": "if_sara im_nicola", "pt": "pf_dora pm_alex",
+           "zh": "zf_xiaobei zf_xiaoni zf_xiaoxiao zf_xiaoyi zm_yunjian zm_yunxi zm_yunxia zm_yunyang"}
+_KITTEN = {"en": "Eleanor Martha Serena Iris Grace Edith Diana Otis Vincent Max Danny", "de": "Lena Greta Jonas Felix",
+           "es": "Lucia Carmen Javier Diego", "it": "Giulia Chiara Marco Luca", "pt": "Beatriz Camila Rafael Thiago",
+           "ru": "Anastasia Natasha Dmitri Ivan", "hi": "Priya Ananya Arjun Vikram", "da": "Freja Mads Rasmus", "fi": "Aino Helmi Eero Juho Ville",
+           "fr": "Camille Chloe Manon Louis Antoine Julien Mathis Etienne", "ko": "Seoyeon Minjun Jihoon", "nl": "Sanne Fenna Daan Bram Joris",
+           "sv": "Astrid Elsa Oskar", "sw": "Zawadi Neema Baraka Juma", "tr": "Elif Zeynep"}
+
+
+def _family(name, within, file, native, languages, voices=None, **more):
+    # type: (str, str, str, Dict[str, Any], str, Any, **Any) -> Dict[str, Any]
+    tongues = {}  # type: Optional[Dict[str, str]]
+    if isinstance(voices, dict):
+        tongues = {voice: code for code, names in voices.items() for voice in names.split()}
+        voices = list(tongues)
+    entry = {"tell": [], "speech": "audiocpp", "name": name, "folder": "speech", "hears": False, "told": False, "voices": voices or [],
+             "card": True, "apart": [file] + more.pop("beside", []), "packages": PACKAGES, "within": within, "native": dict(native, file=file),
+             "languages": languages.split(), "tongues": tongues, "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 0, "seconds": 0.0}}
+    entry.update(more)
+    return entry
+
+
+FAMILIES = {
+    "kokoro": _family("Kokoro 82M", "kokoro", "kokoro-82m-multilingual-q8_0.gguf", {"family": "kokoro_tts", "espeak": ""},
+                      "en es fr hi it pt zh", _KOKORO),
+    "kitten2_mini": _family("KittenTTS 2 Mini", "kitten-tts-2-mini", "kitten-tts-2-mini-f32.gguf", {"family": "kitten_tts", "espeak": "kitten_tts.", "tells": {}},
+                            "en de es it pt ru hi da fi fr ko nl sv sw tr", _KITTEN),
+    "gigaedge": _family("GigaEdge", "gigaedge-tts", "gigaedge-tts-f32.gguf", {"family": "gigaedge_tts"}, "ru", ["voice_1", "voice_2"]),
+    "pocket_tts": _family("PocketTTS", "pocket-tts", "pocket-tts-english-q8_0.gguf", {"family": "pocket_tts"}, "en",
+                          ["alba", "anna", "azelma", "charles", "cosette", "eponine", "eve", "fantine", "george", "jane", "javert", "jean", "marius",
+                           "mary", "michael", "paul", "vera"], hears=True, beside=["embeddings/alba.safetensors"]),
+    "cosyvoice3": _family("CosyVoice 3", "cosyvoice3", "cosyvoice3-q8_0.gguf",
+                          {"family": "cosyvoice3", "numbers": True, "wordless": {"template_name": "cross_lingual"}},
+                          "zh en ja ko de es fr it ru", hears=True, words="may"),
+    "chatterbox": _family("Chatterbox", "chatterbox", "chatterbox-q8_0.gguf", {"family": "chatterbox", "tells": {}},
+                          "en ar da de el es fi fr hi it ko ms nl no pl pt sv sw tr zh", hears=True, named=True),
+    "indextts25": _family("IndexTTS 2.5", "indextts-2.5", "index-tts2_5-q8_0.gguf", {"family": "index_tts2", "tells": {}}, "en zh ja es ar",
+                          hears=True, named=True),
+    "ming3": _family("Ming 3.0 TTS", "ming-3.0-tts", "ming-3.0-tts-0.5b-q8_0.gguf", {"family": "ming3_tts", "tells": {}, "task_told": "vdes"},
+                     "en zh ja ko de fr es", hears=True, words="may", told="alone", named=True),
+    # With no pace told it ends an English text at once in some voices.
+    "zonos3": _family("Zonos 3 Mini", "zonos3-mini", "backbone-ptq.gguf",
+                      {"family": "zonos3", "tells": {"en": "en_us", "fr": "fr_fr", "pt": "pt_br", "zh": "cmn"}, "options": {"speaking_rate_bps": 15}},
+                      "en fr de es it pt ja zh ko", hears=True, named=True, beside=["spk-encoder.gguf", "zac-keep2.gguf"]),
+    "vibevoice": _family("VibeVoice 1.5B", "vibevoice-1.5b", "vibevoice-1.5b-q8_0.gguf",
+                         {"family": "vibevoice", "card": True, "form": "Speaker 1: %s", "task_sample": "tts"}, "en zh", hears=True),
+    "dots_tts": _family("dots.tts", "dots-tts", "dots-tts-soar-q8_0.gguf", {"family": "dots_tts", "numbers": True}, "", hears=True, needs=False),
+}  # type: Dict[str, Dict[str, Any]]

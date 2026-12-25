@@ -183,7 +183,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_a_sheet_of_sounds_is_made_and_kept_apart(self):
         works = self.works(FakeHost())
-        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio", "ace_music_flash", "omnivoice", "supertonic3", "voxcpm2"])
+        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["chatterbox", "ace_step15", "stable_audio", "ace_music_flash", "kitten2_mini", "omnivoice", "pocket_tts", "supertonic3", "voxcpm2"])
         self.assertEqual(works.answer_audio({"model": "nothing", "prompt": "x"})[0], 400)
         self.assertEqual(works.answer_audio({"model": "fake-song.safetensors", "prompt": " "})[0], 400)
         status, answer = works.answer_audio({"model": "fake-song.safetensors", "prompt": "a calm folk song", "lyrics": "[verse]\nla",
@@ -252,6 +252,43 @@ class RoutesTest(unittest.TestCase):
             self.assertEqual(works._words_of({"family": "qwen3tts_sample", "sample": first["id"]}), "")
         self.assertIn("choose one", works._words_of({"family": "qwen3tts_sample"}))
         self.assertEqual([works._words_of({"family": family}) for family in ("omnivoice", "qwen3tts", "voxcpm2")], ["", "", ""])
+
+    def test_the_language_goes_to_the_engines_that_are_told_it(self):
+        """[AUDIO-008] Named, by the voice, or by the text; a text in letters the engine does not read is refused."""
+        works = self.works(FakeHost())
+        first = self.said(works)
+        for body, language, known in (({"model": "Chatterbox", "sample": first["id"], "prompt": "Das ist der Abend und ich bin nicht müde."}, None, "de"),
+                                      ({"model": "Chatterbox", "sample": first["id"], "language": "sv"}, "sv", "sv"),
+                                      ({"model": "Chatterbox", "sample": first["id"], "language": "ru"}, None, "en"),
+                                      ({"model": "KittenTTS 2 Mini", "speaker": "Natasha", "language": "de", "prompt": "Добрый вечер."}, None, "ru"),
+                                      ({"model": "KittenTTS 2 Mini", "speaker": "Greta", "prompt": "Berlin"}, None, "de")):
+            made = self.said(works, **body)["params"]
+            self.assertEqual((made.get("language"), audio.tongue(made)), (language, known), body)
+        for body, words in (({"model": "Chatterbox"}, "choose one"),
+                            ({"model": "Chatterbox", "sample": first["id"], "prompt": "Добрый вечер."}, "choose another model"),
+                            ({"model": "KittenTTS 2 Mini", "speaker": "Greta", "prompt": "Добрый вечер."}, "choose another voice"),
+                            ({"model": "PocketTTS", "prompt": "你好。"}, "choose another model")):
+            status, answer = works.answer_audio(dict({"prompt": "Good evening."}, **body))
+            self.assertEqual((status, words in answer["error"]), (400, True), answer)
+        # A ready voice gives way to a sample.
+        self.assertEqual(self.said(works, model="PocketTTS", speaker="paul")["params"]["speaker"], "paul")
+        self.assertNotIn("speaker", self.said(works, model="PocketTTS", speaker="paul", sample=first["id"])["params"])
+
+    def test_a_language_is_guessed_by_the_text(self):
+        """[AUDIO-009] By letters, short words and the letters only some languages have; else the usual one."""
+        from nyxdiffusion.speech_language import language_of, written
+
+        among = ["en", "ru", "zh", "ja", "ko", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "da", "fi", "tr", "hi", "ar", "el"]
+        for text, code in (("Dr. Smith paid $49.99 on March 3rd.", "en"), ("Открой папку NyxDiffusion и запусти ComfyUI.", "ru"),
+                           ("今天天气很好。", "zh"), ("今日は天気がいいので散歩したい。", "ja"), ("오늘은 날씨가 좋아요.", "ko"), ("Wir gehen heute an den Strand.", "de"),
+                           ("Nous allons à la plage avec des amis.", "fr"), ("Mañana iremos a la playa con los amigos.", "es"),
+                           ("Domani andremo al mare con gli amici.", "it"), ("Amanhã vamos à praia com os amigos.", "pt"), ("Morgen gaan we naar het strand.", "nl"),
+                           ("Jutro pojedziemy nad morze z przyjaciółmi.", "pl"), ("I morgon åker vi till stranden med våra vänner.", "sv"),
+                           ("Yarın arkadaşlarla sahile gideceğiz.", "tr"), ("आज मौसम अच्छा है।", "hi"), ("الطقس جميل اليوم.", "ar"), ("Αύριο θα πάμε στην παραλία.", "el"),
+                           ("Huomenna menemme rannalle ja se on hyvä.", "fi"), ("2026", "en"), ("", "en")):
+            self.assertEqual(language_of(text, among), code, text)
+        self.assertEqual(language_of("Добрый вечер", ["en", "de"]), "en")
+        self.assertEqual((written("Привіт, як її справи?"), written("Hello"), written("The word Да, said twice")), ("uk", None, None))
 
     def test_a_sound_is_put_on_a_film(self):
         import av

@@ -2859,12 +2859,13 @@ class ComfyHost(Host):
             within = self._speech_files(family)
             self._speaker = speech_apart.Speaker(parts["speech"], os.path.join(within, parts.get("within") or family),
                                                  os.path.join(within, *parts["packages"].split("/")),
-                                                 os.path.join(ENGINE_DIR, "speech", parts["speech"]), device)
+                                                 os.path.join(ENGINE_DIR, "speech", parts["speech"]), device, parts.get("native"))
             self._speaker.family = family
         speaker = self._speaker
         if not speaker.ready(stopped):
             return None, 0
-        return speaker.say(request, sample, stopped, said), speaker.rate
+        made = speaker.say(dict(request, language=audio.tongue(request)), sample, stopped, said)
+        return made, speaker.rate  # the rate after it: some know theirs only by the first sound
 
     def rest(self):
         speaker, self._speaker = self._speaker, None

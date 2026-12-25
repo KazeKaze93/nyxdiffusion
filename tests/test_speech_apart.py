@@ -1,9 +1,11 @@
 """Speech engines in a process of their own (nyxdiffusion/speech_apart.py, speech_engines/): the
 packages, the talk with the process, its ends, what stands in for the large libraries, numbers in
 words. The engine here is a fake one; the real ones are run by hand (docs of the checks)."""
+import io
 import os
 import shutil
 import sys
+import tarfile
 import tempfile
 import time
 import types
@@ -92,6 +94,24 @@ class ApartTest(unittest.TestCase):
             self.assertEqual(opened.read(), "LOUD = 0.25")
         self.assertEqual([name for name in os.listdir(self.root) if name.endswith(".new")], [])
 
+    def test_an_archive_of_any_kind_is_unpacked(self):
+        """[AUDIO-010] A wheel, a .zip and a .tar.gz side by side; one that would write outside is refused."""
+        with zipfile.ZipFile(os.path.join(self.packages, "library.zip"), "w") as archive:
+            archive.writestr("libs/audiocpp.dll", "a")
+        about = tarfile.TarInfo("lib/libs/libaudiocpp.so")
+        about.size = 1
+        with tarfile.open(os.path.join(self.packages, "library.tar.gz"), "w:gz") as archive:
+            archive.addfile(about, io.BytesIO(b"b"))
+        speech_apart.unpacked(self.packages, self.site)
+        for name in ("fake_package.py", os.path.join("libs", "audiocpp.dll"), os.path.join("lib", "libs", "libaudiocpp.so")):
+            self.assertTrue(os.path.isfile(os.path.join(self.site, name)), name)
+        about = tarfile.TarInfo("../outside.txt")
+        with tarfile.open(os.path.join(self.packages, "bad.tar.gz"), "w:gz") as archive:
+            archive.addfile(about, io.BytesIO(b""))
+        with self.assertRaises(tarfile.TarError):
+            speech_apart.unpacked(self.packages, self.site)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "outside.txt")))
+
     def test_a_text_is_said_in_pieces_the_same_by_its_seed(self):
         speaker, shares = self.speaker(), []
         self.assertTrue(speaker.ready(lambda: False))
@@ -148,18 +168,27 @@ class ApartTest(unittest.TestCase):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 open(path, "w").close()
             self.assertIsNone(audio.folder_of(family, [folder]), "its packages are missing")
-            os.makedirs(os.path.join(folder, *parts["packages"].split("/")), exist_ok=True)
+            packages = os.path.join(folder, *parts["packages"].split("/"))
+            os.makedirs(packages, exist_ok=True)
+            self.assertIsNone(audio.folder_of(family, [folder]), "there is not one of them")
+            open(os.path.join(packages, "one.whl"), "w").close()
+            open(os.path.join(packages, "two.zip.part"), "w").close()
+            self.assertIsNone(audio.folder_of(family, [folder]), "one is on its way")
+            os.remove(os.path.join(packages, "two.zip.part"))
             self.assertEqual(audio.folder_of(family, ["nowhere", folder]), folder)
+
+
+OWN = ("librosa", "torchaudio", "num2words", "numbers_ru", "sound", "engine_audiocpp")
 
 
 @unittest.skipIf(torch is None, "torch is not here")
 class StandInTest(unittest.TestCase):
     def setUp(self):
         roads = [ENGINES, os.path.join(ENGINES, "stand_in")]
-        kept = dict((name, module) for name, module in sys.modules.items() if name.split(".")[0] in ("librosa", "torchaudio", "num2words", "numbers_ru"))
+        kept = dict((name, module) for name, module in sys.modules.items() if name.split(".")[0] in OWN)
 
         def back():
-            for name in [name for name in sys.modules if name.split(".")[0] in ("librosa", "torchaudio", "num2words", "numbers_ru")]:
+            for name in [name for name in sys.modules if name.split(".")[0] in OWN]:
                 del sys.modules[name]
             sys.modules.update(kept)
             for road in roads:
@@ -211,6 +240,32 @@ class StandInTest(unittest.TestCase):
             ("без чисел", "без чисел"),
         ):
             self.assertEqual(spoken(text), wanted.translate(said))
+
+    def test_a_piece_cut_off_at_its_beginning_is_said_again(self):
+        """[AUDIO-011] audio.cpp: with another seed, twice at most, then it is told that it did not end."""
+        import engine_audiocpp
+
+        engine = engine_audiocpp.Engine.__new__(engine_audiocpp.Engine)
+        engine.rate, told = 100, []
+
+        def said(lengths):
+            def one(ask):
+                told.append(ask["seed"])
+                length = lengths[len(told) - 1]
+                if length is None:
+                    raise RuntimeError("zonos3 produced no audio")
+                return np.zeros(length)
+            del told[:]
+            engine.said = one
+            wave = engine.say({"text": "x" * 45, "seed": 7})
+            return len(wave), len(told), engine.unended
+
+        self.assertEqual(said([100]), (100, 1, False))
+        self.assertEqual(said([5, None, 120]), (120, 3, False))
+        self.assertEqual(len(set(told)), 3)
+        self.assertEqual(said([5, 6, 7]), (7, 3, True))
+        with self.assertRaises(RuntimeError):
+            said([5, 6, None])
 
 
 KNOWN_MEL = (0.03355042636394501, 0.01410350389778614, 5.459415435791016)

@@ -20,13 +20,26 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-omnivoice': { title: t('Say a text aloud: any language'), about: t('Over 600 languages, very fast. The voice of a recording, or one picked by age, sex and pitch. Not for commercial use.') },
   'speech-qwen': { title: t('Say a text aloud: directed voices'), about: t('Nine ready voices, 10 languages. Told in words how to speak: in a whisper, slowly, angrily.') },
   'speech-qwen-sample': { title: t('Say a text aloud: voice of a recording'), about: t('10 languages, in the voice of a recording of a few seconds.') },
+  'speech-kitten': { title: t('Say a text aloud: 68 ready voices'), about: t('16 languages, English and Russian among them, each with voices of its own. A second for a paragraph on a video card.') },
+  'speech-gigaedge': { title: t('Say a text aloud: Russian'), about: t('Two voices, a woman’s and a man’s. The smallest one for Russian: reads numbers and dates itself.') },
+  'speech-kokoro': { title: t('Say a text aloud: audiobooks in English'), about: t('27 English voices and a few in Spanish, French, Hindi, Italian, Portuguese and Chinese. No Russian.') },
+  'speech-pocket': { title: t('Say a text aloud: English, very small'), about: t('17 ready voices, or the voice of a recording. English only.') },
+  'speech-ming': { title: t('Say a text aloud: a voice you describe'), about: t('A voice described in words, or that of a recording: English, Chinese, Japanese, Korean, German, French, Spanish. No Russian.') },
+  'speech-zonos': { title: t('Say a text aloud: a voice at once'), about: t('The voice of a recording in 9 languages, a sentence in a third of a second. No Russian.') },
+  'speech-cosyvoice': { title: t('Say a text aloud: a voice across languages'), about: t('The voice of a recording speaks 9 languages, Russian among them, whatever language it was recorded in.') },
+  'speech-chatterbox': { title: t('Say a text aloud: 21 languages, one voice'), about: t('The voice of a recording speaks European and Asian languages. Not for Russian or Japanese.') },
+  'speech-vibevoice': { title: t('Say a text aloud: English and Chinese'), about: t('The voice of a recording in English and Chinese.') },
+  'speech-dots': { title: t('Say a text aloud: 48 kHz'), about: t('Sound at 48 kHz, in the voice of a recording or one the model picks. For cards with 12 GB and more.') },
+  'speech-indextts': { title: t('Say a text aloud: 5 languages, one voice'), about: t('The voice of a recording in English, Chinese, Japanese, Spanish and Arabic. Large companies need a licence of their own from bilibili.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },
 }
 
 /** The speech engines, in the order they are offered. */
-export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', 'speech-qwen', 'speech-qwen-sample'] as const satisfies readonly KitId[]
+export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', 'speech-qwen', 'speech-qwen-sample',
+  'speech-kitten', 'speech-gigaedge', 'speech-kokoro', 'speech-pocket', 'speech-ming', 'speech-zonos',
+  'speech-cosyvoice', 'speech-chatterbox', 'speech-vibevoice', 'speech-dots', 'speech-indextts'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'edit', 'light'] as const satisfies readonly KitId[]
