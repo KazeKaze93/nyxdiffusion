@@ -18,7 +18,7 @@ export interface FilterOption {
 }
 
 /** The × of a filter in use: takes it off, beside the button that opens it. */
-function ClearFilter({ name, onClear }: { name: string; onClear: () => void }) {
+export function ClearFilter({ name, onClear }: { name: string; onClear: () => void }) {
   return (
     <button
       type="button"
@@ -41,12 +41,15 @@ export function FilterChip({
   options,
   onChange,
   className,
+  field,
 }: {
   name: string
   value: string
   options: FilterOption[]
   onChange: (value: string) => void
   className?: string
+  /** In a column of fields: as wide as it, the value alone in it (its name stands over it). */
+  field?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [find, setFind] = useState('')
@@ -62,9 +65,10 @@ export function FilterChip({
     <div className={cn('flex min-w-0', className)}>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
-          <button type="button" aria-label={t('{0}: {1}', name, current?.label ?? (on ? value.split('\n').pop() : t('Any')))} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
-            <span className="shrink-0">{name}</span>
-            {on && <span className="min-w-0 truncate font-semibold text-foreground">{current?.label ?? value.split('\n').pop()}</span>}
+          <button type="button" aria-label={t('{0}: {1}', name, current?.label ?? (on ? value.split('\n').pop() : t('Any')))} className={cn(CHIP, chipLook(on), on && 'rounded-r-none', field && 'flex-1 text-left')}>
+            {!field && <span className="shrink-0">{name}</span>}
+            {field && !on && <span className="flex-1 text-foreground">{t('Any')}</span>}
+            {on && <span className={cn('min-w-0 truncate font-semibold text-foreground', field && 'flex-1')}>{current?.label ?? value.split('\n').pop()}</span>}
             <ChevronDown className="size-3.5 shrink-0" aria-hidden />
           </button>
         </Popover.Trigger>
@@ -127,11 +131,14 @@ export function DateRangeChip({
   from,
   to,
   onChange,
+  field,
 }: {
   name: string
   from: string
   to: string
   onChange: (from: string, to: string) => void
+  /** As FilterChip's. */
+  field?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(() => {
@@ -163,9 +170,10 @@ export function DateRangeChip({
     <div className="flex min-w-0">
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
-          <button type="button" aria-label={t('{0}: {1}', name, said)} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
+          <button type="button" aria-label={t('{0}: {1}', name, said)} className={cn(CHIP, chipLook(on), on && 'rounded-r-none', field && 'flex-1 text-left')}>
             <Calendar className="size-3.5 shrink-0" aria-hidden />
-            <span className="shrink-0">{name}</span>
+            {!field && <span className="shrink-0">{name}</span>}
+            {field && !on && <span className="text-foreground">{t('Any')}</span>}
             {on && <span className="min-w-0 truncate font-semibold text-foreground">{said}</span>}
           </button>
         </Popover.Trigger>

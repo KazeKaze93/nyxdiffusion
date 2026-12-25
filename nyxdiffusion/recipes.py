@@ -330,7 +330,8 @@ def statistics(records, title_of, names=None):
     or a schedule the A1111 family calls otherwise; such a value is counted under the A1111
     name. A name the table does not have is counted as the picture has it."""
     names = names or {}
-    drafts = _drafts(records)
+    # Films, sounds and 3D models are not pictures: the library a row opens does not show them.
+    drafts = [record for record in _drafts(records) if not (record.get("video") or record.get("audio") or record.get("mesh"))]
     cards = {}  # type: Dict[Any, Dict[str, Any]]
     settings = dict((key, {}) for key in ("model", "sampler", "scheduler", "steps", "cfg", "size"))  # type: Dict[str, Dict[Any, Dict[str, Any]]]
 

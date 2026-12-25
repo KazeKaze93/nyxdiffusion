@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Popover } from 'radix-ui'
-import { Search } from 'lucide-react'
+import { Search, Sun } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -94,10 +94,13 @@ export function HdriPicker({ onChoose }: { onChoose: (file: string) => void }) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button size="sm" variant="outline">{t('More light…')}</Button>
+        <Button size="sm" variant="outline" title={t('More light…')}>
+          <Sun className="xl:hidden" aria-hidden />
+          <span className="max-xl:sr-only">{t('More light…')}</span>
+        </Button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content data-keeps-panels side="top" align="start" sideOffset={8} aria-label={t('HDRIs from Poly Haven')}
+        <Popover.Content data-keeps-panels side="bottom" align="start" sideOffset={8} aria-label={t('HDRIs from Poly Haven')}
           className="z-50 flex max-h-[70vh] w-[560px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none">
           <p className="text-muted-foreground">
             {t('A photo of a whole place, all around, that lights the model as that place would. Free (CC0); 1k is enough for light, 2k shows the place sharper behind the model.')}</p>

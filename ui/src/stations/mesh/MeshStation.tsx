@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Dialog } from 'radix-ui'
-import { Box, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Box, Download } from 'lucide-react'
 import { api } from '@/api'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
@@ -12,6 +11,7 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { FrameSlot } from '@/stations/video/Stage'
 import { Field, Select, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { MeshOptions, Picture, Sheet } from '@/types'
 
@@ -57,60 +57,24 @@ const refineWord = (stage: number) =>
 
 const facesWord = (faces: number) => (faces ? t('Up to {0}', faces.toLocaleString()) : t('All of them'))
 
-/** A 3D model of a sheet: the picture of it; opened, the model itself. */
-function ShapeTile({ shape, onOpen }: { shape: Picture; onOpen: () => void }) {
+/** A 3D model in the list: its picture, its seed and how many faces it has. */
+function ShapeRow({ shape, shown, onShow }: { shape: Picture; shown: boolean; onShow: () => void }) {
   return (
     <button
       type="button"
       data-shape={shape.id}
-      onClick={onOpen}
+      onClick={onShow}
+      aria-pressed={shown}
       aria-label={t('3D model of seed {0}', String(shape.params.seed ?? ''))}
-      className="group relative aspect-square overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      className={cn('flex w-full items-center gap-3 rounded-md p-1.5 max-xl:gap-2 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+        shown && 'bg-selected shadow-[inset_3px_0_0_hsl(var(--chosen))]')}
     >
-      <img src={api.imageUrl(shape.id, 'thumb')} alt="" className="size-full object-cover" />
-      <span className="absolute bottom-1 left-1 rounded bg-background/80 px-1.5 py-0.5 text-2xs tabular-nums">
-        {t('seed')} {shape.params.seed} · {t('{0} faces', (shape.mesh?.faces ?? 0).toLocaleString())}
+      <img src={api.imageUrl(shape.id, 'thumb')} alt="" className="size-20 shrink-0 rounded-md bg-muted object-cover max-xl:size-12" />
+      <span className="flex min-w-0 flex-col gap-0.5 tabular-nums">
+        <span className="truncate text-sm font-medium max-xl:text-xs">{t('seed')} {shape.params.seed}</span>
+        <span className="text-xs text-muted-foreground">{t('{0} faces', (shape.mesh?.faces ?? 0).toLocaleString())}</span>
       </span>
     </button>
-  )
-}
-
-/** A 3D model shown to be turned and looked at, beside the picture it was made from. */
-function Viewer({ shape, onClose }: { shape: Picture; onClose: () => void }) {
-  const from = String(shape.params.image ?? '')
-  return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
-        <Dialog.Content
-          aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 z-50 flex h-[88vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
-        >
-          <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-md font-bold">{t('3D model of seed {0}', String(shape.params.seed ?? ''))}</Dialog.Title>
-            <a
-              href={api.meshUrl(shape.id)}
-              download={`model-${shape.params.seed ?? ''}.glb`}
-              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-            >
-              {t('Save the file')}
-            </a>
-            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-              <X className="size-4" aria-hidden />
-            </Dialog.Close>
-          </div>
-          <div className="flex min-h-0 flex-1 gap-3">
-            <MeshViewer url={api.meshUrl(shape.id)} className="flex min-h-0 min-w-0 flex-1 flex-col" />
-            {from && (
-              <figure className="flex w-56 shrink-0 flex-col gap-1.5">
-                <img src={api.imageUrl(from, 'thumb')} alt="" className="w-full rounded-md border object-contain" />
-                <figcaption className="text-2xs text-muted-foreground">{t('Made from this picture')}</figcaption>
-              </figure>
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   )
 }
 
@@ -122,7 +86,9 @@ export function MeshStation() {
   const [count, setCount] = useVariants('mesh', shapes?.most)
   const [form, setFormState] = useState<Form | null>(() => (shapes?.models.length ? startForm(shapes) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
-  const [open, setOpen] = useState<Picture | null>(null)
+  const [picked, setPicked] = useState('')
+  // Asked for from here: the first model of the new batch is shown when it comes.
+  const awaited = useRef(false)
   const [error, setError] = useState('')
   const modelName = form?.model ?? ''
   useEffect(() => {
@@ -142,6 +108,15 @@ export function MeshStation() {
   const load = useCallback(() => {
     api.meshes().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
+  const newest = sheets[0]?.id ?? ''
+  const before = useRef(newest)
+  useEffect(() => {
+    if (before.current && before.current !== newest && awaited.current) {
+      awaited.current = false
+      setPicked('')
+    }
+    before.current = newest
+  }, [newest])
   const made = jobs.filter((job) => job.kind === 'mesh').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
@@ -171,11 +146,21 @@ export function MeshStation() {
       await api.makeMesh({ model: model.name, image: chosen, detail, faces: form.faces, cut: form.cut && shapes.cut,
         texture: family.texture && form.texture, refine: shapes.refines.includes(form.refine) ? form.refine : 0,
         count, seed: form.seed })
+      awaited.current = true
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
     }
   }
+  const all = sheets.flatMap((sheet) => sheet.pictures)
+  const shown = all.find((one) => one.id === picked) ?? all[0]
+  const from = String(shown?.params.image ?? '')
+  const status = now && (
+    <div role="status" className="flex min-w-0 items-center gap-2 text-xs tabular-nums text-foreground">
+      <span className="min-w-0">{jobLine(now, jobs)}</span>
+      <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
+    </div>
+  )
   return (
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t('The 3D model to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
@@ -207,8 +192,8 @@ export function MeshStation() {
               onValueChange={(one) => setForm({ refine: Number(one) })} />
           </Field>
         )}
-        <Field label={t('Faces')} hint={t('Fewer faces: a smaller file for games and the web. All faces: every detail.')}>
-          <Select label={t('Faces')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
+        <Field label={t('Face count')} hint={t('Fewer faces: a smaller file for games and the web. All faces: every detail.')}>
+          <Select label={t('Face count')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
             onValueChange={(one) => setForm({ faces: Number(one) })} />
         </Field>
         <Field label={t('Seed')} hint={t('Empty: a new one each time. Each model of a batch takes the next one.')}>
@@ -222,28 +207,47 @@ export function MeshStation() {
         </Button>
         </div>
       </aside>
-      <main aria-label={t('3D models')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
-        {now && (
-          <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
-            <span className="flex-1">{jobLine(now, jobs)}</span>
-            <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
-          </div>
-        )}
-        {sheets.length === 0 ? (
-          <EmptyState icon={Box} title={t('No 3D models yet')}>{t('The 3D models you make come here, newest first.')}</EmptyState>
-        ) : (
-          <div className="flex flex-col gap-6">
-            {sheets.map((sheet) => (
-              <section key={sheet.id} aria-label={t('Batch of 3D models')} className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-                {sheet.pictures.map((one) => (
-                  <ShapeTile key={one.id} shape={one} onOpen={() => setOpen(one)} />
-                ))}
-              </section>
+      <main aria-label={t('3D model')} className="flex min-w-0 flex-1 flex-col">
+        {shown ? (
+          <MeshViewer
+            url={api.meshUrl(shown.id)}
+            actions={
+              <a href={api.meshUrl(shown.id)} download={`model-${shown.params.seed ?? ''}.glb`} title={t('Save the file')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                <Download className="size-4" aria-hidden />
+                <span className="max-xl:sr-only">{t('Save the file')}</span>
+              </a>
+            }
+            below={status || (from && (
+              <span className="flex items-center gap-2">
+                <img src={api.imageUrl(from, 'thumb')} alt="" className="size-11 rounded-md object-cover" onError={(event) => (event.currentTarget.style.display = 'none')} />
+                {t('Made from this picture')}
+              </span>
             ))}
-          </div>
+          />
+        ) : (
+          <>
+            <div className="flex min-h-11 items-center border-b px-4 py-1.5">{status}</div>
+            <EmptyState icon={Box} title={t('No 3D models yet')}>{t('The 3D models you make come here, newest first.')}</EmptyState>
+          </>
         )}
       </main>
-      {open && <Viewer key={open.id} shape={open} onClose={() => setOpen(null)} />}
+      {all.length > 0 && (
+        <aside aria-label={t('3D models')} className="scroll-thin w-64 shrink-0 overflow-y-auto border-l bg-background p-3 max-xl:w-48 max-xl:p-2">
+          <h2 className="mb-2 px-1.5 text-sm font-semibold">{t('3D models')}</h2>
+          {sheets.map((sheet, index) => (
+            <section key={sheet.id} aria-label={t('Batch of 3D models')} className={cn('flex flex-col gap-1', index > 0 && 'mt-2 border-t pt-2')}>
+              {sheet.pictures.map((one) => (
+                <ShapeRow key={one.id} shape={one} shown={one.id === shown?.id}
+                  onShow={() => {
+                    awaited.current = false
+                    setPicked(one.id)
+                  }} />
+              ))}
+            </section>
+          ))}
+        </aside>
+      )}
     </div>
   )
 }

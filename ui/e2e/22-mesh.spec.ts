@@ -27,7 +27,7 @@ test('without Direct3D-V3 there is no finer shape to ask for', async ({ page, re
   await open(page)
   await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
-  await expect(form.getByRole('combobox', { name: 'Faces' })).toBeVisible()
+  await expect(form.getByRole('combobox', { name: 'Face count' })).toBeVisible()
   await expect(form.getByRole('combobox', { name: 'Finer shape' })).toHaveCount(0)
   // The stage kept from before is not sent once it is not there.
   await form.getByRole('group', { name: 'From the picture' }).getByRole('button').click()
@@ -59,7 +59,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
 
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
   await expect(form.getByRole('group', { name: 'From the picture' }).locator(`img[src*="${id}"]`)).toHaveCount(1)
-  await form.getByRole('combobox', { name: 'Faces' }).click()
+  await form.getByRole('combobox', { name: 'Face count' }).click()
   await page.getByRole('option', { name: 'All of them' }).click()
   // Finer shape: off at first, the stages there are (the fake host has 512 and 1024) in words.
   const finer = form.getByRole('combobox', { name: 'Finer shape' })
@@ -78,14 +78,23 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   const asked = made[0].pictures[0].params
   expect([asked.image, asked.faces, asked.refine]).toEqual([id, 0, 1024])
 
-  // Opened: the .glb loaded and shown, its faces counted; wires on and off.
-  await tiles.first().click()
-  const viewer = page.getByRole('dialog')
+  // [MESH-001] The model turns in the page itself, no window over it: the first of the new batch
+  // is shown, another one with a click in the list, and the wires stay switched on for it.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(tiles.first()).toHaveAttribute('aria-pressed', 'true')
+  const viewer = page.getByRole('main', { name: '3D model' })
   await expect(viewer.locator('[data-mesh-view]')).toHaveAttribute('data-mesh-view', 'shown', { timeout: 15_000 })
   await expect(viewer.locator('[data-mesh-view]')).toHaveAttribute('data-faces', '12')
   await expect(viewer.locator('canvas')).toBeVisible()
   const wires = viewer.getByRole('button', { name: 'Wires' })
   await wires.click()
+  await expect(wires).toHaveAttribute('aria-pressed', 'true')
+  const saves = viewer.getByRole('link', { name: 'Save the file' })
+  const first = await saves.getAttribute('href')
+  await tiles.nth(1).click()
+  await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(saves).not.toHaveAttribute('href', first!)
+  await expect(viewer.locator('[data-mesh-view]')).toHaveAttribute('data-mesh-view', 'shown')
   await expect(wires).toHaveAttribute('aria-pressed', 'true')
   await expect(viewer.getByRole('link', { name: 'Save the file' })).toHaveAttribute('href', /\/library\/[0-9a-f]+\/mesh$/)
   await expect(viewer.getByText('Made from this picture')).toBeVisible()
@@ -116,16 +125,18 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await expect.poll(() => fetched).toEqual([{ id: 'broken', resolution: '2k' }])
   await picker.getByRole('listitem', { name: 'Studio Small' }).getByRole('button', { name: 'Use 1k' }).click()
   await expect(view).toHaveAttribute('data-light', 'shown')
-  await expect(viewer.getByRole('combobox', { name: 'Light' })).toHaveText('studio small 1k')
+  await expect(viewer.getByRole('combobox', { name: 'Lighting' })).toHaveText('studio small 1k')
   await expect(viewer.getByRole('link', { name: 'Powered by Poly Haven' })).toBeVisible()
 
   listed = [...listed, { id: 'broken', resolution: '1k', file: 'broken_1k.hdr' }]
   await page.evaluate(() => localStorage.setItem('nyxdiffusion.mesh.light', 'broken_1k.hdr'))
-  await page.keyboard.press('Escape')
-  await tiles.first().click()
+  // The light kept is read when the station opens again.
+  const stations = page.getByRole('navigation', { name: 'Stations' })
+  await stations.getByRole('button', { name: 'Audio', exact: true }).click()
+  await stations.getByRole('button', { name: '3D', exact: true }).click()
   await expect(view).toHaveAttribute('data-light', 'failed')
   await expect(viewer.getByRole('alert')).toHaveText('That HDRI could not be read; the studio’s lamps are on.')
-  await viewer.getByRole('combobox', { name: 'Light' }).click()
+  await viewer.getByRole('combobox', { name: 'Lighting' }).click()
   await page.getByRole('option', { name: 'Studio lamps' }).click()
   await expect(view).toHaveAttribute('data-light', 'studio')
   await page.evaluate(() => localStorage.removeItem('nyxdiffusion.mesh.light'))

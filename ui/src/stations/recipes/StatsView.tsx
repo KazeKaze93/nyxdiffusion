@@ -57,7 +57,7 @@ function Row({ label, hint, tally, name, rate, onOpen }: { label: string; hint?:
         </button>
       </td>
       <td className="pr-4">
-        <span role="img" aria-label={said} className="flex h-3 overflow-hidden rounded-[3px] bg-secondary">
+        <span role="img" aria-label={said} className="flex h-3 overflow-hidden rounded-[3px] bg-input/40">
           {part(tally.picked, 'bg-chosen')}
           {part(tally.rejected, 'bg-destructive/50')}
         </span>
@@ -66,27 +66,28 @@ function Row({ label, hint, tally, name, rate, onOpen }: { label: string; hint?:
       <td className="pr-4 text-right tabular-nums text-muted-foreground">{tally.rejected}</td>
       <td className="pr-4 text-right tabular-nums text-muted-foreground">{rest}</td>
       <td className="pr-4 text-right tabular-nums text-muted-foreground">{tally.made}</td>
-      <td className={cn('text-right tabular-nums', share(tally, rate) === null && 'text-xs text-faint')}>{percent(share(tally, rate))}</td>
+      <td className={cn('text-right font-semibold tabular-nums', share(tally, rate) === null && 'text-xs font-normal text-faint')}>{percent(share(tally, rate))}</td>
     </tr>
   )
 }
 
-function Table({ title, first, children }: { title: string; first: string; children: ReactNode }) {
+/** `named`: the columns are named over it; the tables under the first have the same ones. */
+function Table({ title, first, named, children }: { title: string; first: string; named?: boolean; children: ReactNode }) {
   const head = 'pr-4 text-right font-normal'
   return (
-    <section className="flex max-w-[960px] flex-col gap-1">
+    <section className="flex flex-col gap-1">
       <h2 className="text-sm font-bold">{title}</h2>
-      <table className="w-full table-fixed text-sm">
+      <table className="relative w-full table-fixed text-sm">
         <colgroup>
           <col />
-          <col className="w-[28%]" />
-          <col className="w-[84px]" />
-          <col className="w-[84px]" />
-          <col className="w-[92px]" />
-          <col className="w-[72px]" />
-          <col className="w-[72px]" />
+          <col className="w-[26%] max-xl:w-[14%]" />
+          <col className="w-[96px] max-xl:w-[76px]" />
+          <col className="w-[96px] max-xl:w-[76px]" />
+          <col className="w-[104px] max-xl:w-[80px]" />
+          <col className="w-[80px] max-xl:w-[64px]" />
+          <col className="w-[80px] max-xl:w-[64px]" />
         </colgroup>
-        <thead>
+        <thead className={named ? undefined : 'sr-only'}>
           <tr className="h-7 whitespace-nowrap border-b text-left text-xs text-muted-foreground">
             <th className="font-normal">{first}</th>
             <th aria-label={t('Shares')} />
@@ -166,16 +167,15 @@ export function StatsView() {
   const several = SETTINGS.filter(([key]) => (stats.settings[key]?.length ?? 0) > 1)
   const single = SETTINGS.filter(([key]) => (stats.settings[key]?.length ?? 0) === 1)
   const whole: Tally = { made: stats.pictures, picked: stats.picked, rejected: stats.rejected }
-  const numbers: [string, string][] = [
+  const numbers: [string, string, string?][] = [
     [t('Made'), String(stats.pictures)],
-    [t('Picked'), String(stats.picked)],
-    [t('Rejected'), String(stats.rejected)],
-    [t('Not rated'), String(stats.pictures - stats.picked - stats.rejected)],
-    [rate === 'all' ? t('Picked of all') : t('Picked of rated'), percent(share(whole, rate))],
+    [t('Picked'), String(stats.picked), 'bg-chosen'],
+    [t('Rejected'), String(stats.rejected), 'bg-destructive/50'],
+    [t('Not rated'), String(stats.pictures - stats.picked - stats.rejected), 'bg-input/40'],
   ]
   return (
-    <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div role="group" aria-label={t('What is counted')} className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div role="group" aria-label={t('What is counted')} className="flex flex-wrap items-center gap-2 border-b border-divider px-4 py-2">
         <ToggleGroup
           value={span}
           onValueChange={setSpan}
@@ -207,84 +207,97 @@ export function StatsView() {
           ]}
         />
       </div>
-      <div className="flex flex-col gap-6 px-6 pb-6 pt-4">
-        <dl className="flex flex-wrap gap-x-10 gap-y-3">
-          {numbers.map(([label, value]) => (
-            <div key={label} className="flex flex-col-reverse">
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="text-xl font-semibold tabular-nums">{value}</dd>
-            </div>
-          ))}
-          {stats.disk && (
-            <div className="flex flex-col-reverse">
-              <dt className="text-xs text-muted-foreground">
-                <button type="button" onClick={() => showSettings('storage')} title={t('The folder and what is deleted by itself: in Settings')} className="underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-                  {t('On disk')}</button>
-              </dt>
-              <dd className="text-xl font-semibold tabular-nums">{fileSize(stats.disk.bytes)}</dd>
-            </div>
-          )}
-        </dl>
-        {stats.pictures === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('No pictures were made like that.')}</p>
-        ) : (
-          <>
-            {never.length > 0 && (
-              <p className="max-w-[960px] rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
-                {t('Made four times or more and never picked:')}{' '}
-                {never.map((card, index) => (
-                  <span key={`${card.source}\n${card.name}`}>
-                    {index > 0 && ' · '}
-                    <CardName card={markOf(card)}>{card.title}</CardName>
-                  </span>
-                ))}
-              </p>
-            )}
-            {stats.cards.length > 0 ? (
-              <Table title={t('Styles')} first={t('Name')}>
-                {stats.cards.map((card) => (
-                  <Row
-                    key={`${card.source}\n${card.name}`}
-                    label={card.title}
-                    name={<CardName card={markOf(card)}>{card.title}</CardName>}
-                    hint={`${categoryName(card.category)}${card.category ? ' · ' : ''}${packName(card.source)}`}
-                    tally={card}
-                    rate={rate}
-                    onOpen={() => open({ card: { source: card.source, name: card.name } })}
-                  />
-                ))}
-              </Table>
-            ) : (
-              <section className="flex flex-col gap-1">
-                <h2 className="text-sm font-bold">{t('Styles')}</h2>
-                <p className="text-xs text-muted-foreground">{t('None of these pictures was made with styles.')}</p>
-              </section>
-            )}
-            {several.map(([key, title]) => (
-              <Table key={key} title={title} first={t('Value')}>
-                {[...stats.settings[key]]
-                  .sort((a, b) => (worth(key, a.value) ?? 0) - (worth(key, b.value) ?? 0))
-                  .map((row) => (
-                    <Row key={String(row.value)} label={shown(key, row.value)} tally={row} rate={rate} onOpen={() => open({ [key]: String(row.value) })} />
-                  ))}
-              </Table>
+      <div className="flex min-h-0 flex-1">
+        <aside aria-label={t('In all')} className="scroll-thin flex w-72 shrink-0 flex-col gap-5 overflow-y-auto border-r border-divider p-4 max-xl:w-56 max-xl:p-3">
+          <div>
+            <p className="text-3xl font-semibold tabular-nums">{percent(share(whole, rate))}</p>
+            <p className="text-sm text-muted-foreground">{rate === 'all' ? t('Picked of all') : t('Picked of rated')}</p>
+            <span aria-hidden className="mt-3 flex h-3 overflow-hidden rounded-[3px] bg-input/40">
+              <span className="bg-chosen" style={{ width: `${(whole.picked / (whole.made || 1)) * 100}%` }} />
+              <span className="bg-destructive/50" style={{ width: `${(whole.rejected / (whole.made || 1)) * 100}%` }} />
+            </span>
+          </div>
+          <dl className="flex flex-col text-sm">
+            {numbers.map(([label, value, colour]) => (
+              <div key={label} className="flex min-h-9 items-center gap-2 border-t border-border/50">
+                {colour && <span aria-hidden className={cn('size-2.5 shrink-0 rounded-[2px]', colour)} />}
+                <dt className="flex-1 text-muted-foreground">{label}</dt>
+                <dd className="font-semibold tabular-nums">{value}</dd>
+              </div>
             ))}
-            {single.length > 0 && (
-              <section className="flex max-w-[960px] flex-col gap-2">
-                <h2 className="text-sm font-bold">{t('The same on all of them')}</h2>
-                <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-                  {single.map(([key, title]) => (
-                    <div key={key}>
-                      <dt className="text-xs text-muted-foreground">{title}</dt>
-                      <dd className="tabular-nums">{shown(key, stats.settings[key][0].value)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
+            {stats.disk && (
+              <div className="flex min-h-9 items-center gap-2 border-t border-border/50">
+                <dt className="flex-1 text-muted-foreground">
+                  <button type="button" onClick={() => showSettings('storage')} title={t('The folder and what is deleted by itself: in Settings')} className="underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                    {t('On disk')}</button>
+                </dt>
+                <dd className="font-semibold tabular-nums">{fileSize(stats.disk.bytes)}</dd>
+              </div>
             )}
-          </>
-        )}
-        <p className="text-xs text-muted-foreground">{t('Imported pictures are not counted, and hires fix or an edit is not a second pick.')}</p>
+          </dl>
+          {never.length > 0 && (
+            <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
+              {t('Made four times or more and never picked:')}{' '}
+              {never.map((card, index) => (
+                <span key={`${card.source}\n${card.name}`}>
+                  {index > 0 && ' · '}
+                  <CardName card={markOf(card)}>{card.title}</CardName>
+                </span>
+              ))}
+            </p>
+          )}
+          {single.length > 0 && (
+            <section className="flex flex-col gap-2">
+              <h2 className="text-sm font-bold">{t('The same on all of them')}</h2>
+              <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+                {single.map(([key, title]) => (
+                  <div key={key}>
+                    <dt className="text-xs text-muted-foreground">{title}</dt>
+                    <dd className="tabular-nums">{shown(key, stats.settings[key][0].value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+          <p className="mt-auto text-xs text-muted-foreground">{t('Imported pictures are not counted, and hires fix or an edit is not a second pick.')}</p>
+        </aside>
+        <main className="scroll-thin flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+          {stats.pictures === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('No pictures were made like that.')}</p>
+          ) : (
+            <>
+              {stats.cards.length > 0 ? (
+                <Table named title={t('Styles')} first={t('Name')}>
+                  {stats.cards.map((card) => (
+                    <Row
+                      key={`${card.source}\n${card.name}`}
+                      label={card.title}
+                      name={<CardName card={markOf(card)}>{card.title}</CardName>}
+                      hint={`${categoryName(card.category)}${card.category ? ' · ' : ''}${packName(card.source)}`}
+                      tally={card}
+                      rate={rate}
+                      onOpen={() => open({ card: { source: card.source, name: card.name } })}
+                    />
+                  ))}
+                </Table>
+              ) : (
+                <section className="flex flex-col gap-1">
+                  <h2 className="text-sm font-bold">{t('Styles')}</h2>
+                  <p className="text-xs text-muted-foreground">{t('None of these pictures was made with styles.')}</p>
+                </section>
+              )}
+              {several.map(([key, title], index) => (
+                <Table key={key} named={!stats.cards.length && index === 0} title={title} first={t('Value')}>
+                  {[...stats.settings[key]]
+                    .sort((a, b) => (worth(key, a.value) ?? 0) - (worth(key, b.value) ?? 0))
+                    .map((row) => (
+                      <Row key={String(row.value)} label={shown(key, row.value)} tally={row} rate={rate} onOpen={() => open({ [key]: String(row.value) })} />
+                    ))}
+                </Table>
+              ))}
+            </>
+          )}
+        </main>
       </div>
     </div>
   )
