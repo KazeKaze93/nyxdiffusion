@@ -4,7 +4,7 @@ import { systemLanguage } from '../src/lib/i18n'
 import { counted, countTags, describesPerson, missingCount, peopleOf, withPeople } from '../src/lib/people'
 import { restored, type Here } from '../src/lib/session'
 import type { SheetRequest } from '../src/types'
-import { goTo, notice, open } from './helpers'
+import { current, goTo, makeSheet, notice, open, results } from './helpers'
 
 const panel = (page: Page) => page.locator('aside').last()
 const prompt = (page: Page) => panel(page).getByLabel('Prompt', { exact: true })
@@ -167,4 +167,32 @@ test('the first language is the system’s, where there is a translation', () =>
   expect(systemLanguage(['de-DE', 'en-US'])).toBe('en')
   expect(systemLanguage(['fr'])).toBe('en')
   expect(systemLanguage([])).toBe('en')
+})
+
+test('[UI-024] Video, Audio and 3D open again where the page was left', async ({ page }) => {
+  await open(page)
+  for (const name of ['Video', 'Audio', '3D']) {
+    await goTo(page, name)
+    await page.reload()
+    await expect(current(page)).toHaveText(name)
+  }
+})
+
+test('[UI-025] a batch says its time; one of another day says the day too', async ({ page, request }) => {
+  await makeSheet(request, 'a quiet pier', 2)
+  let back = 0
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const json = (await answer.json()) as { sheets: { created: number }[] }
+    json.sheets.forEach((sheet) => (sheet.created -= back))
+    await route.fulfill({ response: answer, json })
+  })
+  await open(page)
+  await results(page)
+  const when = page.locator('main [data-sheet] header span').first()
+  await expect(when).toHaveText(/^\d{1,2}:\d{2}( [AP]M)?$/)
+  back = 3 * 86400
+  await page.reload()
+  await results(page)
+  await expect(when).toHaveText(/[A-Z][a-z]{2}.*\d{1,2}:\d{2}/)
 })

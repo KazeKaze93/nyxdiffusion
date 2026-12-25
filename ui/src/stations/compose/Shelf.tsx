@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star, X } from 'lucide-react'
 
 import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
@@ -20,10 +20,14 @@ import { t } from '@/lib/i18n'
  * 2026-12-07 (§10, 7–10): a checkpoint's line, NoobAI and Illustrious as one line, hiding by
  * line only when both are known, and the hidden ones in a folded group at the bottom. */
 
-export const KIND_NAMES: Record<ModelKind, { many: string; one: string }> = {
-  checkpoints: { many: t('Checkpoints'), one: 'checkpoint' },
-  loras: { many: t('LoRAs'), one: 'LoRA' },
-  embeddings: { many: t('Embeddings'), one: 'embedding' },
+/** How many of a kind, said whole: the number asks for its own form of the word. */
+const howMany = (kind: ModelKind, number: number) =>
+  kind === 'checkpoints' ? t('{0} {0|checkpoint|checkpoints}', number) : kind === 'loras' ? t('{0} {0|LoRA|LoRAs}', number) : t('{0} {0|embedding|embeddings}', number)
+
+export const KIND_NAMES: Record<ModelKind, { many: string }> = {
+  checkpoints: { many: t('Checkpoints') },
+  loras: { many: t('LoRAs') },
+  embeddings: { many: t('Embeddings') },
 }
 
 const SORTS: { value: string; label: string; use?: boolean }[] = [
@@ -142,7 +146,9 @@ function useInRequest(): (entry: ModelEntry) => string {
   }
 }
 
-function Tile({
+/** Drawn again only when what it shows changes: with thousands of models, a letter of the prompt
+ * would draw every one of them. */
+const Tile = memo(function Tile({
   entry,
   other,
   tag,
@@ -158,9 +164,9 @@ function Tile({
   /** No model beside it has a picture: a row of its icon and its words. */
   compact: boolean
   selected: boolean
-  onSelect: () => void
-  onMain: () => void
-  onStar: () => void
+  onSelect: (entry: ModelEntry) => void
+  onMain: (entry: ModelEntry) => void
+  onStar: (entry: ModelEntry) => void
 }) {
   const Icon = KIND_ICONS[entry.kind]
   const sign = tag && <span className="rounded bg-chosen px-1.5 py-px text-2xs font-semibold text-chosen-foreground">{tag}</span>
@@ -177,12 +183,12 @@ function Tile({
       data-model-file={entry.file}
       aria-pressed={selected}
       aria-label={entry.name}
-      onClick={onSelect}
-      onDoubleClick={onMain}
+      onClick={() => onSelect(entry)}
+      onDoubleClick={() => onMain(entry)}
       onKeyDown={(event) => {
         if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
-          onSelect()
+          onSelect(entry)
         }
       }}
       className={cn(
@@ -198,7 +204,7 @@ function Tile({
         <div className="relative aspect-[25/32] w-full overflow-hidden rounded-[6px]">
           <Picture entry={entry} className={cn('size-full', other && 'opacity-45')} />
           {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[6px] shadow-[inset_0_0_0_2px_hsl(var(--foreground))]" />}
-          <StarButton entry={entry} onStar={onStar} className="absolute right-1.5 top-1.5 bg-[hsl(var(--canvas)/0.75)]" />
+          <StarButton entry={entry} onStar={() => onStar(entry)} className="absolute right-1.5 top-1.5 bg-[hsl(var(--canvas)/0.75)]" />
           {sign && <span className="absolute bottom-1.5 left-1.5 flex">{sign}</span>}
         </div>
       )}
@@ -215,10 +221,10 @@ function Tile({
         {use && <span className="truncate text-xs text-muted-foreground">{use}</span>}
         {about && <span data-about className={cn('mt-0.5 text-xs leading-snug [overflow-wrap:anywhere]', compact ? 'line-clamp-3' : 'line-clamp-2')}>{about}</span>}
       </div>
-      {compact && <StarButton entry={entry} onStar={onStar} className="shrink-0" />}
+      {compact && <StarButton entry={entry} onStar={() => onStar(entry)} className="shrink-0" />}
     </div>
   )
-}
+})
 
 /** A preview for a model that has none: from a file, or the newest result. */
 function SetPreview({ entry, onSet }: { entry: ModelEntry; onSet: () => void }) {
@@ -619,6 +625,14 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
 
   /** With no picture among them, models are rows of words, not empty frames. */
   const compact = (list: ModelEntry[]) => !list.some((entry) => entry.picture)
+  // The same three functions at every drawing, so that a tile whose model did not change stays.
+  const now = useRef({ main, star })
+  now.current = { main, star }
+  const [tileDo] = useState(() => ({
+    select: (entry: ModelEntry) => setSelected(entry.file),
+    main: (entry: ModelEntry) => now.current.main(entry),
+    star: (entry: ModelEntry) => now.current.star(entry),
+  }))
 
   /** The tiles of some models, by folder when the order is by folder. */
   const tiles = (list: ModelEntry[], grouped: boolean) => {
@@ -630,7 +644,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       if (same) same.entries.push(entry)
       else groups.push({ folder, entries: [entry] })
     }
-    return groups.map((group, index) => (
+    return groups.map((group) => ({ ...group, rows: compact(group.entries) })).map((group, index) => (
       <section key={`${group.folder}:${index}`} className="flex flex-col gap-2">
         {grouped && (
           <h3 className={cn('flex items-baseline gap-2', index > 0 && 'mt-3')}>
@@ -638,18 +652,18 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             <span className="text-sm tabular-nums text-muted-foreground">{group.entries.length}</span>
           </h3>
         )}
-        <div className={cn('grid', compact(group.entries) ? 'grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] gap-2' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>
+        <div className={cn('grid', group.rows ? 'grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] gap-2' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>
           {group.entries.map((entry) => (
             <Tile
               key={entry.file}
               entry={entry}
               other={otherOf(entry)}
               tag={inRequest(entry)}
-              compact={compact(group.entries)}
+              compact={group.rows}
               selected={entry.file === selected}
-              onSelect={() => setSelected(entry.file)}
-              onMain={() => main(entry)}
-              onStar={() => star(entry)}
+              onSelect={tileDo.select}
+              onMain={tileDo.main}
+              onStar={tileDo.star}
             />
           ))}
         </div>
@@ -689,7 +703,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             <Select small label={t('Sort')} className="w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
           </div>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-            {found ? `${entries.length} ${entries.length === 1 ? names.one : names.many}` : names.many}
+            {found ? howMany(kind, entries.length) : names.many}
             {kind !== 'checkpoints' && ' · '}
             {kind === 'checkpoints' ? '' : against.base ? t('made for {0}', [against.base, against.line].filter(Boolean).join(' · ')) : t('base unknown')}
             {kind !== 'checkpoints' && ` (${loaded || t('none')})`}

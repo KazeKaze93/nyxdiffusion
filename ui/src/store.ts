@@ -547,7 +547,7 @@ let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxdiffusion.station'
-const STATIONS: State['station'][] = ['compose', 'fix', 'letter', 'compare', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge', 'settings']
+const STATIONS: State['station'][] = ['compose', 'fix', 'letter', 'compare', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge', 'settings']
 /** What the middle of Compose shows, kept across reloads. */
 const CLEARED_KEY = 'nyxdiffusion.clearedResults'
 const storedCleared = (): string[] => {

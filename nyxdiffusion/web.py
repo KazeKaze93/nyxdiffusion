@@ -1048,6 +1048,15 @@ class Works(object):
 
     # ------------------------------------------------------------ the Merge station
 
+    def model_problem(self, request):
+        # type: (Any) -> str
+        """Why a request's checkpoint cannot be used: its file is gone since it was chosen. Another
+        one is never taken in its place unsaid. "" when it can, none is named, or a merge makes it."""
+        name = request.get("model") if isinstance(request, dict) and not request.get("merge") else ""
+        if not isinstance(name, str) or not name or name in self.host.models():
+            return ""
+        return "The checkpoint “%s” is no longer there. Choose another one." % name
+
     def merge_problem(self, given):
         # type: (Any) -> str
         """Why a merge recipe of a request cannot be made; "" when it can or there is none."""
@@ -2087,6 +2096,9 @@ class Works(object):
             why = self.merge_problem((body.get("request") or {}).get("merge") if isinstance(body.get("request"), dict) else None)
             if why:
                 return 400, {"error": why}
+            why = self.model_problem(body.get("request"))
+            if why:
+                return 400, {"error": why}
             request = self.clean(body.get("request"))
             composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
             if not composed["prompt"].strip():
@@ -2132,6 +2144,9 @@ class Works(object):
         that sheet (the ones a run that was stopped or failed left out)."""
         body = body or {}
         why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+        if why:
+            return 400, {"error": why}
+        why = self.model_problem(body.get("request"))
         if why:
             return 400, {"error": why}
         request = self.clean(body.get("request"))
