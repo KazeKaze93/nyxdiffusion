@@ -28,9 +28,10 @@ export function SoundsSection() {
   const own = SOUNDS.filter((sound) => theme?.sounds?.includes(sound))
   return (
     <section className="flex max-w-md flex-col gap-3">
-      <h3 className="text-sm font-medium">{t('Sounds')}</h3>
-      <p className="text-xs text-muted-foreground">{t('Short, quiet sounds: a job done or failed, a picture picked, a file saved.')}</p>
-      <SwitchField label={t('Play sounds')} checked={settings.on} onChange={(on) => change({ on })} />
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span className="text-sm font-medium">{t('Play sounds')}</span>
+        <Switch checked={settings.on} onCheckedChange={(on) => change({ on })} />
+      </label>
       <SliderField
         label={t('Volume')}
         value={Math.round(settings.volume * 100)}
@@ -40,15 +41,15 @@ export function SoundsSection() {
         format={(value) => `${value}%`}
         onChange={(value) => change({ volume: value / 100 })}
       />
-      <ul className="flex flex-col gap-1" aria-label={t('The sounds')}>
+      <SwitchField
+        label={t('The end of a job only while another window is in front')}
+        disabled={!settings.on}
+        checked={settings.away}
+        onChange={(away) => change({ away })}
+      />
+      <ul className="flex flex-col gap-1 border-t border-divider pt-3" aria-label={t('The sounds')}>
         {SOUNDS.map((sound) => (
           <li key={sound} className="flex items-center gap-3 text-xs">
-            <Switch
-              aria-label={t('Sound: {0}', names[sound])}
-              disabled={!settings.on}
-              checked={!settings.off.includes(sound)}
-              onCheckedChange={(on) => change({ off: on ? settings.off.filter((one) => one !== sound) : [...settings.off, sound] })}
-            />
             <span className="min-w-0 flex-1">
               {names[sound]}
               {own.includes(sound) && <span className="text-muted-foreground"> · {t('from the theme')}</span>}
@@ -57,6 +58,12 @@ export function SoundsSection() {
               <Volume2 className="size-3.5" />
               {t('Try')}
             </Button>
+            <Switch
+              aria-label={t('Sound: {0}', names[sound])}
+              disabled={!settings.on}
+              checked={!settings.off.includes(sound)}
+              onCheckedChange={(on) => change({ off: on ? settings.off.filter((one) => one !== sound) : [...settings.off, sound] })}
+            />
           </li>
         ))}
       </ul>

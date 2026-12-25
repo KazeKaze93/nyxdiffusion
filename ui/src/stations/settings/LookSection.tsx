@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, Check, CircleHelp, Eye, FolderOpen, History, Images, Languages, Palette, Play, RotateCcw, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
+import { Activity, Check, CircleHelp, Eye, FolderOpen, History, Images, Languages, Palette, Play, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
 
 import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
@@ -434,8 +434,8 @@ function StartChoice() {
       hint={t('How the app shows the engine starting, from its next start. With reduced animation the light stands still.')}
       control={
         <Button variant="ghost" size="sm" onClick={() => setPlayed(played + 1)}>
-          <RotateCcw aria-hidden />
-          {t('Play again')}
+          <Play aria-hidden />
+          {t('Preview the start screen')}
         </Button>
       }
     >

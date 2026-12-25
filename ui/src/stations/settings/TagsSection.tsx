@@ -3,18 +3,51 @@ import { Plus } from 'lucide-react'
 
 import { api, type TagRefresh, type TagSource } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Select, Switch } from '@/components/ui/controls'
+import { Select, Switch, SwitchField } from '@/components/ui/controls'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED, counted } from '@/components/Shell'
-import { forgetTagList } from '@/components/WordsField'
+import { WordsField, forgetTagList } from '@/components/WordsField'
 import { t } from '@/lib/i18n'
+import { TAGS_LEAST, TAGS_MOST, keepTagSettings, tagSettings } from '@/lib/suggest'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
 /* The tags offered while typing: where they come from, and Danbooru's most used
  * tags with their aliases fetched again into the data folder's tags folder. */
 
+const AREA =
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const SIZES = ['100000', '50000', '20000']
+
+/** How tags are offered while a prompt is typed, with a field to try it out in. */
+function Offered() {
+  const [settings, setSettings] = useState(tagSettings)
+  const [tried, setTried] = useState('')
+  const change = (next: Partial<typeof settings>) => {
+    const made = { ...settings, ...next }
+    setSettings(made)
+    keepTagSettings(made)
+  }
+  return (
+    <section className="flex max-w-md flex-col gap-3">
+      <h3 className="text-sm font-medium">{t('How they are offered')}</h3>
+      <div className="flex flex-wrap gap-4">
+        <Labeled label={t('Tags in the list')}>
+          {(id) => <Select id={id} className="w-40" value={String(settings.most)} options={TAGS_MOST.map(String)} onValueChange={(value) => change({ most: Number(value) })} />}
+        </Labeled>
+        <Labeled label={t('Offered after this many letters')}>
+          {(id) => <Select id={id} className="w-40" value={String(settings.least)} options={TAGS_LEAST.map(String)} onValueChange={(value) => change({ least: Number(value) })} />}
+        </Labeled>
+      </div>
+      <SwitchField label={t('Spaces in place of underscores')} checked={settings.spaces} onChange={(spaces) => change({ spaces })} />
+      <SwitchField label={t('Comma after a tag put in')} checked={settings.comma} onChange={(comma) => change({ comma })} />
+      <SwitchField label={t('Show how often a tag is used')} checked={settings.counts} onChange={(counts) => change({ counts })} />
+      <Labeled label={t('Try it here')}>
+        {(id) => <WordsField id={id} rows={2} className={AREA} value={tried} onChange={setTried} placeholder={t('Start typing a tag, e.g. {0}', 'long hair')} />}
+      </Labeled>
+    </section>
+  )
+}
 
 export function TagsSection() {
   const [listed, setListed] = useState<{ sources: TagSource[]; folder: string } | null>(null)
@@ -129,10 +162,11 @@ export function TagsSection() {
             {t('Open the folder')}</Button>
         </div>
       </section>
+      <Offered />
       <section className="flex max-w-md flex-col gap-2">
         <h3 className="text-sm font-medium">{t('Danbooru’s tags')}</h3>
         <p className="text-xs text-muted-foreground">
-          {t('Download the most used Danbooru tags and their aliases into danbooru.csv. About one page a second, as Danbooru asks: a few minutes. The old list stays until the new one is complete.')}</p>
+          {t('Downloads the most used tags and their aliases. It can take a few minutes; the list you have stays in use until it is done.')}</p>
         <Labeled label={t('How many tags')}>
           {(id) => (
             <Select
@@ -167,7 +201,7 @@ export function TagsSection() {
           </span>
         </div>
         {problem && <p className="text-xs text-destructive">{problem}</p>}
-        {updated && <p className="text-2xs text-muted-foreground">{t('danbooru.csv written to {0}', updated)}</p>}
+        {updated && <p className="text-2xs text-muted-foreground">{t('Last updated: {0}', updated)}</p>}
       </section>
     </div>
   )

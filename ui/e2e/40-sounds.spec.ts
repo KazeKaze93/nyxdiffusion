@@ -72,6 +72,35 @@ test('off at first: nothing played, but each can be tried at the volume set', as
   }
 })
 
+test('[UI-026] the end of a job only while another window is in front', async ({ page, request }) => {
+  await settled(request)
+  await listen(page)
+  await page.addInitScript(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const page = globalThis as any
+    page.__front = true
+    page.document.hasFocus = () => page.__front
+  })
+  await open(page)
+  await openSounds(page)
+  const away = page.getByRole('switch', { name: 'The end of a job only while another window is in front' })
+  await expect(away).toBeDisabled()
+  await page.getByRole('switch', { name: 'Play sounds' }).click()
+  await away.click()
+  await makeOne(page, 'a stone bridge')
+  await settled(request)
+  await page.waitForTimeout(1500)
+  expect(await names(page)).toEqual([])
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.evaluate(() => void ((globalThis as any).__front = false))
+  await makeOne(page, 'a wooden bridge')
+  await settled(request)
+  await expect.poll(() => names(page)).toEqual(['done'])
+  await openSounds(page)
+  await away.click()
+  await page.getByRole('switch', { name: 'Play sounds' }).click()
+})
+
 test('one event off: a pick is silent, a job done is still heard', async ({ page, request }) => {
   await settled(request)
   await listen(page)

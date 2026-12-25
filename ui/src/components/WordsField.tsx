@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttribut
 import { api } from '@/api'
 import { triggersOf } from '@/lib/loras'
 import { packName } from '@/lib/packName'
-import { LEAST, matching, pieceAt, putIn, spliced, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
+import { matching, pieceAt, putIn, spliced, tagSettings, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
 import { cn } from '@/lib/utils'
 import { isSentences } from '@/lib/words'
 import { useStore } from '@/store'
@@ -27,7 +27,6 @@ export const forgetTagList = () => {
   listed = null
 }
 
-const MOST = 8
 const CARDS = 3
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
@@ -59,7 +58,8 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
 
   const offer = async (text: string, caret: number, forced = false) => {
     const sentences = isSentences(text)
-    const piece = pieceAt(text, caret, forced && sentences)
+    const asSet = tagSettings()
+    const piece = pieceAt(text, caret, forced && sentences, asSet.least)
     const ask = ++asked.current
     wordOnly.current = forced && sentences
     if (!piece || (!forced && sentences)) return setShown([])
@@ -73,9 +73,9 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
           triggers.push({ text: word, note: `${chip.name}`, kind: 'trigger' })
       }
     }
-    const tags = matching(await tagList(), piece.typed, MOST)
+    const tags = matching(await tagList(), piece.typed, asSet)
     let found: Suggestion[] = []
-    if (cards && typed.length >= LEAST + 1) {
+    if (cards && typed.length > asSet.least) {
       try {
         const made = await api.findCards('', '', piece.typed, 0)
         // The search also reads descriptions: only cards whose name says what is typed.
@@ -95,17 +95,18 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
       }
     }
     if (ask !== asked.current) return
-    setShown([...triggers.slice(0, 3), ...tags, ...found].slice(0, MOST + CARDS))
+    setShown([...triggers.slice(0, 3), ...tags, ...found].slice(0, asSet.most + CARDS))
     setAt(0)
   }
 
   const take = (suggestion: Suggestion) => {
     const box = area.current
     if (!box) return
-    const piece = pieceAt(value, box.selectionStart, wordOnly.current)
+    const asSet = tagSettings()
+    const piece = pieceAt(value, box.selectionStart, wordOnly.current, asSet.least)
     close()
     if (!piece) return
-    const made = suggestion.card ? takeOut(value, piece) : wordOnly.current ? spliced(value, piece, suggestion.text) : putIn(value, piece, suggestion.text)
+    const made = suggestion.card ? takeOut(value, piece) : wordOnly.current ? spliced(value, piece, suggestion.text) : putIn(value, piece, suggestion.text, asSet.comma)
     if (suggestion.card)
       useStore.getState().toggleCard({
         source: suggestion.card.source,

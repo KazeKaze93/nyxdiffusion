@@ -37,7 +37,7 @@ const KAOMOJI = new Set([
 ])
 
 /** A tag as the words say it: underscores as spaces, a kaomoji kept, brackets escaped. */
-export const spoken = (name: string) => (KAOMOJI.has(name) ? name : name.replace(/_/g, ' ')).replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+export const spoken = (name: string, spaces = true) => (KAOMOJI.has(name) || !spaces ? name : name.replace(/_/g, ' ')).replace(/\(/g, '\\(').replace(/\)/g, '\\)')
 
 /** Danbooru's categories as tagcomplete's lists number them; e621's differ a little. */
 const CATEGORY: Record<number, string> = {
@@ -47,14 +47,53 @@ const CATEGORY: Record<number, string> = {
   5: 'meta',
 }
 
-/** The fewest letters typed before tags are offered. */
-export const LEAST = 2
+/** How tags are offered and put in, as Settings has it. */
+export interface TagSettings {
+  /** How many are offered at once. */
+  most: number
+  /** The fewest letters typed before they are. */
+  least: number
+  /** ", " after a tag put in. */
+  comma: boolean
+  /** Spaces in place of the underscores of a tag. */
+  spaces: boolean
+  /** How often a tag is used, beside it. */
+  counts: boolean
+}
+export const TAGS_USUAL: TagSettings = { most: 8, least: 2, comma: true, spaces: true, counts: true }
+export const TAGS_MOST = [5, 8, 12, 20]
+export const TAGS_LEAST = [1, 2, 3, 4]
+const KEPT = 'nyxdiffusion.tags'
+
+export function tagSettings(): TagSettings {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(KEPT) ?? 'null') as Partial<TagSettings> | null
+    const one = <T,>(value: T | undefined, among: T[], usual: T) => (value !== undefined && among.includes(value) ? value : usual)
+    return {
+      most: one(kept?.most, TAGS_MOST, TAGS_USUAL.most),
+      least: one(kept?.least, TAGS_LEAST, TAGS_USUAL.least),
+      comma: kept?.comma !== false,
+      spaces: kept?.spaces !== false,
+      counts: kept?.counts !== false,
+    }
+  } catch {
+    return TAGS_USUAL
+  }
+}
+
+export function keepTagSettings(settings: TagSettings) {
+  try {
+    window.localStorage.setItem(KEPT, JSON.stringify(settings))
+  } catch {
+    // A browser that keeps nothing: the usual ones stay.
+  }
+}
 /** A piece of more words than this is a clause being written, not a tag. */
 const MOST_WORDS = 3
 
 /** The piece being typed at `caret`: where it starts and ends, and its text; null where no tag
  * is being typed (inside a LoRA tag, a weight, a {…} token, or a clause). */
-export function pieceAt(text: string, caret: number, lastWord = false): { start: number; end: number; typed: string } | null {
+export function pieceAt(text: string, caret: number, lastWord = false, least = TAGS_USUAL.least): { start: number; end: number; typed: string } | null {
   const before = text.slice(0, caret)
   const open = Math.max(before.lastIndexOf('<'), before.lastIndexOf('{'))
   if (open > Math.max(before.lastIndexOf('>'), before.lastIndexOf('}'))) return null
@@ -66,7 +105,7 @@ export function pieceAt(text: string, caret: number, lastWord = false): { start:
   let end = caret
   while (end < text.length && /[\w'-]/.test(text[end])) end += 1
   const typed = text.slice(start, caret)
-  if (typed.length < LEAST || /[:<>{}\]).!?]/.test(typed) || typed.split(/\s+/).length > MOST_WORDS) return null
+  if (typed.length < least || /[:<>{}\]).!?]/.test(typed) || typed.split(/\s+/).length > MOST_WORDS) return null
   return { start, end, typed }
 }
 
@@ -78,9 +117,9 @@ const key = (value: string) =>
 
 /** Up to `most` tags the typed piece may start: those that start with it first, then those
  * with a word or an alias that does, the most used first in each. */
-export function matching(tags: ListedTag[], typed: string, most = 8): Suggestion[] {
+export function matching(tags: ListedTag[], typed: string, { most, least, spaces, counts }: TagSettings = TAGS_USUAL): Suggestion[] {
   const wanted = key(typed)
-  if (wanted.length < LEAST) return []
+  if (wanted.length < least) return []
   const first: ListedTag[] = []
   const then: ListedTag[] = []
   for (const tag of tags) {
@@ -101,8 +140,8 @@ export function matching(tags: ListedTag[], typed: string, most = 8): Suggestion
     }
   }
   return [...first, ...then].slice(0, most).map(([name, category, count]) => ({
-    text: spoken(name),
-    note: [CATEGORY[category], count > 0 ? shortCount(count) : ''].filter(Boolean).join(' · '),
+    text: spoken(name, spaces),
+    note: [CATEGORY[category], counts && count > 0 ? shortCount(count) : ''].filter(Boolean).join(' · '),
     kind: 'tag' as const,
   }))
 }
@@ -114,11 +153,11 @@ export function shortCount(count: number) {
   return String(count)
 }
 
-/** The words with the piece replaced by `text` and ", " after it unless a comma follows;
+/** The words with the piece replaced by `text` and ", " (a space without `comma`) after it unless a comma follows;
  * the caret goes after that. */
-export function putIn(words: string, piece: { start: number; end: number }, text: string) {
+export function putIn(words: string, piece: { start: number; end: number }, text: string, comma = true) {
   const after = words.slice(piece.end)
-  const joiner = /^\s*,/.test(after) ? '' : ', '
+  const joiner = /^\s*,/.test(after) ? '' : comma ? ', ' : ' '
   const made = words.slice(0, piece.start) + text + joiner + after.replace(/^\s+(?=\S)/, '')
   return { text: made, caret: piece.start + text.length + joiner.length }
 }
