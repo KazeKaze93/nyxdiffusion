@@ -17,6 +17,7 @@ import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
 import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
 import { SOUND_FILES } from '../audio/AudioStation'
+import { soundTitle } from '../audio/SoundTable'
 import type { FilmEdit, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
@@ -679,12 +680,7 @@ export function VideoStation() {
   const voiceName = (id: string) => {
     if (id === NO_VOICE) return voiceNeeded ? t('Choose a voice') : t('None: the picture just moves')
     const found = voices.find((one) => one.id === id)
-    if (!found) return id
-    const words = String(found.params.prompt ?? '')
-    const short = words.length > 36 ? `${words.slice(0, 36)}…` : words
-    if (found.video) return short ? t('Video: {0}', short) : t('Edited video')
-    if (found.params.imported) return t('File: {0}', short)
-    return `${short} · ${t('seed')} ${found.params.seed ?? ''}`
+    return found ? soundTitle(found) : id
   }
   const voiceFile = useRef<HTMLInputElement>(null)
   const [takingVoice, setTakingVoice] = useState(false)

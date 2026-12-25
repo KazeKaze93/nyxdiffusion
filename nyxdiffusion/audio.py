@@ -15,6 +15,7 @@ A family:
              none when they are inside the checkpoint
   clip_type  what ComfyUI's CLIP loader is told for them
   vae        parts of the names of its VAE file, when it is not inside the checkpoint
+  speech     it says a text: the prompt is what is said, "voice" how, "sample" in whose voice
   lyrics     it sings words given apart from the description (a song)
   tune       it is told the beats a minute, key, language and meter (else it plans them itself)
   instrumental
@@ -24,7 +25,9 @@ A family:
              of ComfyUI's workflow; shift is ModelSamplingAuraFlow's
   defaults   the request's values for it
 """
+import json
 import random
+import re
 from typing import Any, Dict, List, Optional
 
 FAMILIES = {
@@ -47,10 +50,17 @@ FAMILIES = {
                         "checkpoint": True, "encoders": [], "lyrics": True, "tune": False, "instrumental": "",
                         "seconds": (10.0, 600.0), "sampler": "ab3", "scheduler": "simple", "cfg": 1.0,
                         "defaults": {"steps": 15, "seconds": 60.0}},
+    # VoxCPM2: a text said aloud, in a voice told in words or taken from a sample, 48 kHz, as long
+    # as the text. No graph of ComfyUI's: its networks are in voxcpm.py, its files in a folder of
+    # its own (ComfyHost.audio_models finds it, not `tell`).
+    "voxcpm2": {"graph": "voxcpm2", "tell": [], "speech": True, "lyrics": False, "seconds": (0.0, 0.0), "cfg": 2.0,
+                "defaults": {"steps": 10, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
 
 MAX_COUNT = 64           # sounds of one sheet
 MAX_TEXT = 4000
+MAX_SPEECH = 10000       # characters said in one go: about ten minutes
+MAX_VOICE = 500
 # What ACE-Step's text encoder takes besides the words (TextEncodeAceStepAudio1.5).
 KEYS = ["%s %s" % (root, quality) for quality in ("major", "minor")
         for root in ("C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B")]
@@ -66,6 +76,8 @@ def family_of_names(names, checkpoint=False):
     With checkpoint, only the families whose models are checkpoints; else only the others."""
     present = set(names)
     for family, parts in FAMILIES.items():
+        if not parts["tell"]:
+            continue
         if bool(parts.get("checkpoint")) != checkpoint:
             continue
         for needed in parts["tell"]:
@@ -96,6 +108,12 @@ def clean(body, family, seed=None):
     if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
         given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
     low, high = parts["seconds"]
+    if parts.get("speech"):
+        request = {"prompt": str(body.get("prompt") or "")[:MAX_SPEECH], "model": str(body.get("model") or ""), "family": family,
+                   "voice": " ".join(str(body.get("voice") or "").split())[:MAX_VOICE], "sample": str(body.get("sample") or ""),
+                   "steps": number("steps", 1, 200, defaults["steps"], int), "seed": int(given_seed),
+                   "count": number("count", 1, MAX_COUNT, 1, int)}
+        return dict((key, value) for key, value in request.items() if key not in ("voice", "sample") or value)
     request = {
         "prompt": str(body.get("prompt") or "")[:MAX_TEXT],
         "model": str(body.get("model") or ""),
@@ -120,9 +138,13 @@ def describe(request):
     # type: (Dict[str, Any]) -> str
     """How a sound was made, in the A1111 family's way of writing it: the description, the words
     of a song after it, then a line of settings. Kept in the PNG of its waveform."""
+    def quoted(value):
+        return json.dumps(value, ensure_ascii=False) if value and re.search(r"[,:\n]", value) else value
+
     settings = [("Steps", request.get("steps")), ("Seed", request.get("seed")), ("Model", request.get("model")),
                 ("Seconds", request.get("seconds")), ("BPM", request.get("bpm")), ("Key", request.get("key")),
-                ("Language", request.get("language")), ("Meter", request.get("meter"))]
+                ("Language", request.get("language")), ("Meter", request.get("meter")),
+                ("Voice", quoted(request.get("voice"))), ("Voice sample", request.get("sample"))]
     line = ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
     words = str(request.get("prompt") or "")
     if request.get("lyrics"):
@@ -186,6 +208,7 @@ def options(models):
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
-        families[family] = {"lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
+        families[family] = {"speech": bool(parts.get("speech")), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
-            "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT}
+            "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT,
+            "mostSpeech": MAX_SPEECH}

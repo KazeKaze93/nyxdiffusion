@@ -869,6 +869,10 @@ export interface Picture {
   params: Partial<SheetRequest> & {
     subseed?: number
     variation?: number
+    /** Speech: the voice in words, the sound it was taken from, and the phrases that did not end by themselves. */
+    voice?: string
+    sample?: string
+    unended?: number
     imported?: string
     matrix?: Matrix
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
@@ -988,6 +992,8 @@ export interface VideoOptions {
 }
 
 export interface AudioFamily {
+  /** Says a text aloud, in a voice told in words or taken from a sample. */
+  speech: boolean
   lyrics: boolean
   /** Told the beats a minute, key, language and meter; else the model plans them from the style. */
   tune: boolean
@@ -1002,6 +1008,8 @@ export interface AudioOptions {
   meters: string[]
   languages: string[]
   most: number
+  /** The most characters said in one go. */
+  mostSpeech: number
 }
 
 export interface MeshOptions {
@@ -1031,9 +1039,12 @@ export interface MeshAsked {
 export interface AudioAsked {
   model: string
   prompt: string
-  seconds: number
+  seconds?: number
   count: number
   seed: number
+  /** Speech: how the voice sounds or speaks, and the sound of the library it is taken from. */
+  voice?: string
+  sample?: string
   lyrics?: string
   bpm?: number
   key?: string
@@ -1291,7 +1302,7 @@ export interface CivitaiDownload {
 }
 
 /** The sets of models of the optional tools (app/server/src/kits.json). */
-export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'anime' | 'photo' | 'light'
+export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'favourites' | 'models'

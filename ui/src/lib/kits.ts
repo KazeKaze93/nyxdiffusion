@@ -15,6 +15,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   erase: { title: t('Remove objects cleanly'), about: t('Fills the spot from its surroundings before the model’s pass.') },
   tags: { title: t('Read tags off a picture'), about: t('Booru tags of a picture for the prompt, and the check of regions.') },
   transparent: { title: t('Generate on a transparent background'), about: t('For SDXL checkpoints: pictures without a background from the start.') },
+  speech: { title: t('Say a text aloud'), about: t('Audio › Speech reads a text in 30 languages, in a voice you describe or in the voice of a recording.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },

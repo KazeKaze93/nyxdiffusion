@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { Download, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { Download, MicVocal, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 
 import { api } from '@/api'
 import { Slider } from '@/components/ui/controls'
@@ -181,12 +181,22 @@ export function Volume({ player }: { player: SoundPlayer }) {
   )
 }
 
+/** A sound, or a film with its sound, in a list to choose from. */
+export function soundTitle(one: Picture) {
+  const words = String(one.params.prompt ?? '')
+  const short = words.length > 36 ? `${words.slice(0, 36)}…` : words
+  if (one.video) return short ? t('Video: {0}', short) : t('Edited video')
+  if (one.params.imported) return t('File: {0}', short)
+  return `${short} · ${t('seed')} ${one.params.seed ?? ''}`
+}
+
 /** The name a sound goes by: the file it came from, or its seed. */
 const nameOf = (sound: Picture) => (sound.params.imported ? String(sound.params.imported) : String(sound.params.seed ?? ''))
 
-const GRID = 'grid grid-cols-[2.25rem_6rem_minmax(0,1fr)_5.5rem_2rem] items-center gap-3 px-4 max-[1100px]:grid-cols-[2.25rem_4.5rem_minmax(0,1fr)_5.5rem_2rem] max-[1100px]:gap-2'
+const GRID = 'grid grid-cols-[2.25rem_6rem_minmax(0,1fr)_5.5rem_4rem] items-center gap-3 px-4 max-[1100px]:grid-cols-[2.25rem_4.5rem_minmax(0,1fr)_5.5rem_4rem] max-[1100px]:gap-2'
+const ROW_BUTTON = 'flex size-8 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
-function SoundRow({ sound, longest, tall, player }: { sound: Picture; longest: number; tall: boolean; player: SoundPlayer }) {
+function SoundRow({ sound, longest, tall, player, onVoice }: { sound: Picture; longest: number; tall: boolean; player: SoundPlayer; onVoice?: (sound: Picture) => void }) {
   const wave = useWave(sound.id)
   const seconds = sound.audio?.seconds ?? 0
   const current = player.id === sound.id
@@ -247,21 +257,41 @@ function SoundRow({ sound, longest, tall, player }: { sound: Picture; longest: n
         </div>
       </div>
       <span className="text-right text-xs tabular-nums text-muted-foreground" title={t('{0} s', seconds.toFixed(1))}>{current ? `${clock(at)} / ${clock(seconds)}` : clock(seconds)}</span>
+      <div className="flex justify-end">
+        {onVoice && (
+          <button type="button" aria-label={t('Speak in this voice')} title={t('Speak in this voice')} onClick={() => onVoice(sound)} className={ROW_BUTTON}>
+            <MicVocal className="size-4" aria-hidden />
+          </button>
+        )}
       <a href={api.soundUrl(sound.id)} download={imported ? `${imported.replace(/\.[^.]*$/, '')}.flac` : `sound-${sound.params.seed ?? ''}.flac`}
         aria-label={t('Save the file')} title={t('Save the file')}
-        className="flex size-8 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+        className={ROW_BUTTON}>
         <Download className="size-4" aria-hidden />
       </a>
+      </div>
     </li>
   )
 }
 
 /** The sounds of one batch, the longest as wide as the scale over them. */
-export function SoundBatch({ sheet, newest, player }: { sheet: Sheet; newest: boolean; player: SoundPlayer }) {
+export function SoundBatch({ sheet, newest, player, onVoice, voiceOf }: {
+  sheet: Sheet
+  newest: boolean
+  player: SoundPlayer
+  /** Take the voice of a sound for the next text; left out where nothing can speak. */
+  onVoice?: (sound: Picture) => void
+  /** The title of the sound another one took its voice from. */
+  voiceOf?: (id: string) => string
+}) {
+  const { voice, sample } = (sheet.pictures[0]?.params ?? {}) as { voice?: string; sample?: string }
+  const said = [sample && (voiceOf?.(sample) ? t('Voice from: {0}', voiceOf(sample)) : t('Voice from a sound no longer here')), voice && t('Voice: {0}', voice)].filter(Boolean).join(' · ')
+  const unended = sheet.pictures.filter((one) => Number(one.params.unended ?? 0) > 0).length
   const longest = Math.max(0, ...sheet.pictures.map((one) => one.audio?.seconds ?? 0))
   return (
     <section aria-label={t('Batch of sounds')}>
       <h2 className="line-clamp-2 px-4 pb-2 pt-4 text-sm font-semibold">{sheet.pictures[0]?.params.prompt}</h2>
+      {said && <p className="-mt-1 line-clamp-1 px-4 pb-2 text-xs text-muted-foreground" title={said}>{said}</p>}
+      {unended > 0 && <p className="-mt-1 px-4 pb-2 text-xs text-warning">{t('The model did not finish a phrase cleanly in {0} {0|sound|sounds}: listen to them, or try another seed.', unended)}</p>}
       {longest > 0 && (
         <div className={cn(GRID, 'h-7 border-y bg-card text-2xs tabular-nums text-muted-foreground')} aria-hidden>
           <span />
@@ -277,7 +307,7 @@ export function SoundBatch({ sheet, newest, player }: { sheet: Sheet; newest: bo
         </div>
       )}
       <ul className={longest > 0 ? '' : 'border-t'}>
-        {sheet.pictures.map((one) => <SoundRow key={one.id} sound={one} longest={longest} tall={newest} player={player} />)}
+        {sheet.pictures.map((one) => <SoundRow key={one.id} sound={one} longest={longest} tall={newest} player={player} onVoice={onVoice} />)}
       </ul>
     </section>
   )

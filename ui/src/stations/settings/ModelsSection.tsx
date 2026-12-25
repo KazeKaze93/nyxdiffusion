@@ -17,7 +17,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Editing pictures'), ids: ['colour', 'edit', 'cutout', 'masks', 'erase'] },
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags'] },
   { title: t('Animation'), ids: ['face'] },
-  { title: t('Generation'), ids: ['control', 'transparent'] },
+  { title: t('Generation'), ids: ['control', 'transparent', 'speech'] },
 ]
 /** How many of the three columns a group takes, so that two small ones stand side by side. */
 const WIDTH: Record<number, [string, string]> = { 1: ['xl:col-span-1', 'xl:grid-cols-1'], 2: ['xl:col-span-2', 'xl:grid-cols-2'], 3: ['xl:col-span-3', 'xl:grid-cols-3'] }

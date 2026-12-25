@@ -2791,7 +2791,62 @@ class ComfyHost(Host):
                 family = audio.family_of_names(header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
+        if self._speech_folder():
+            from . import voxcpm
+
+            found.setdefault(voxcpm.NAME, "voxcpm2")
         return found
+
+    def _speech_folder(self):
+        # type: () -> Optional[str]
+        """The folder with VoxCPM2's files (nyxdiffusion.voxcpm), or None."""
+        import folder_paths
+        from . import voxcpm
+
+        try:
+            return voxcpm.folder_in(folder for folder in folder_paths.get_folder_paths("voxcpm") if folder)
+        except KeyError:  # a core started without the engine's own kinds
+            return None
+
+    def _spoken(self, request, path, sample, stopped):
+        """A text said aloud (nyxdiffusion.voxcpm). The model stays loaded for the next one, and
+        ComfyUI's memory management takes it off the card when another model needs the place."""
+        import comfy.model_management
+        import comfy.model_patcher
+        import comfy.utils
+        import torch
+        from . import voxcpm
+
+        name = "speech:" + request["model"]
+        with self._lock:
+            loaded = self._sound
+        if loaded is None or loaded[0] != name:
+            loaded = self._sound = self._loaded = self._video = self._mesh = None
+            folder = self._speech_folder()
+            if folder is None:
+                raise RuntimeError("The files of %s are no longer in the voxcpm folder of the models." % voxcpm.NAME)
+            device = comfy.model_management.get_torch_device()
+            # Outside of inference mode, so that it can be moved by whoever needs the memory.
+            with torch.inference_mode(False), torch.no_grad():
+                speaker = voxcpm.Speaker(folder, lambda file: comfy.utils.load_torch_file(file, safe_load=True))
+                if comfy.model_management.is_device_mps(device):
+                    speaker.float()  # half precision is not steady there, as the authors found
+            loaded = (name, comfy.model_patcher.ModelPatcher(speaker, device, comfy.model_management.unet_offload_device()), None, None)
+            with self._lock:
+                self._sound = loaded
+        patcher = loaded[1]
+        comfy.model_management.load_models_gpu([patcher], memory_required=2 * 1024 ** 3, force_full_load=True)
+        speaker = patcher.model.to(patcher.load_device)
+        heard = speaker.heard(voxcpm.listened(sample, speaker.codec.heard)) if sample else None
+        bar = comfy.utils.ProgressBar(max(1, len(voxcpm.pieces(request["prompt"]))))
+        made = speaker.say(request["prompt"], request.get("voice") or "", heard, request["seed"], request["steps"],
+                           audio.FAMILIES[request["family"]]["cfg"], stopped, lambda: bar.update(1))
+        if made is None:
+            return None
+        wave = made["wave"].float().numpy()
+        audio.write_sound(wave, speaker.rate, path)
+        about = {"cover": audio.waveform(wave), "seconds": round(wave.shape[-1] / float(speaker.rate), 2), "rate": speaker.rate, "channels": 1}
+        return dict(about, unended=made["unended"]) if made["unended"] else about
 
     def _audio_models(self, name, family):
         """(model, text encoder, vae) of an audio model, loaded as ComfyUI's own workflow loads
@@ -2828,12 +2883,15 @@ class ComfyHost(Host):
                 self._sound = loaded
         return loaded[1:]
 
-    def make_sound(self, request, path, stopped):
-        # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+    def make_sound(self, request, path, stopped, sample=None):
+        # type: (Dict[str, Any], str, Callable[[], bool], Optional[str]) -> Optional[Dict[str, Any]]
         """One sound of a request (nyxdiffusion.audio.clean), written to `path` as a .flac: what
         ComfyUI's own workflow for the family does. Gives {"cover": its waveform (PIL), "seconds",
-        "rate", "channels"}; None when it was stopped."""
+        "rate", "channels"}; None when it was stopped. `sample`: the file whose voice speech is said
+        in; "unended" then counts the pieces of the text the model did not end by itself."""
         def work():
+            if audio.FAMILIES[request["family"]].get("speech"):
+                return self._spoken(request, path, sample, stopped)
             return self._made_sound(request, path)
 
         return self._on_queue(work, stopped)
