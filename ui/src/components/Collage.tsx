@@ -3,7 +3,8 @@ import { Dialog } from 'radix-ui'
 import { X } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
+import { NumberStepper } from '@/components/ui/number'
 import { Select, Slider, Switch } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
@@ -15,8 +16,6 @@ import { t } from '@/lib/i18n'
  * removal model) or whole; the canvas becomes a picture of its own, picked, and opens in Redraw,
  * which goes over it at 0.3 to 0.5 so the pieces sit in one light. */
 
-const QUIET =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const VIEW = 480 // the longer side of the canvas on the page, in screen pixels
 const MOST = 12
 
@@ -196,18 +195,11 @@ export function Collage() {
               )}
               <div className="flex gap-2">
                 {(['width', 'height'] as const).map((side) => (
-                  <label key={side} className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                  <span key={side} className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
                     {side === 'width' ? t('Width') : t('Height')}
-                    <input
-                      type="number"
-                      min={256}
-                      max={2048}
-                      step={64}
-                      value={size[side]}
-                      onChange={(event) => setSize({ ...size, [side]: Math.max(256, Math.min(2048, Number(event.target.value) || 256)) })}
-                      className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                    />
-                  </label>
+                    <NumberStepper small whole label={side === 'width' ? t('Width') : t('Height')} min={256} max={2048} step={64} value={size[side]}
+                      onChange={(to) => setSize({ ...size, [side]: to })} className="text-foreground" />
+                  </span>
                 ))}
               </div>
             </div>
@@ -283,15 +275,15 @@ export function Collage() {
                     </label>
                   )}
                   <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-                    <button type="button" className={QUIET} onClick={() => change(piece.key, { flip: !piece.flip })}>
+                    <button type="button" className={QUIET_LINK} onClick={() => change(piece.key, { flip: !piece.flip })}>
                       {t('Mirror')}</button>
-                    <button type="button" className={QUIET} onClick={() => restack(piece.key, 1)}>
+                    <button type="button" className={QUIET_LINK} onClick={() => restack(piece.key, 1)}>
                       {t('Forward')}</button>
-                    <button type="button" className={QUIET} onClick={() => restack(piece.key, -1)}>
+                    <button type="button" className={QUIET_LINK} onClick={() => restack(piece.key, -1)}>
                       {t('Back')}</button>
                     <button
                       type="button"
-                      className={QUIET}
+                      className={QUIET_LINK}
                       onClick={() => {
                         setPieces((list) => list.filter((one) => one.key !== piece.key))
                         setChosen(null)

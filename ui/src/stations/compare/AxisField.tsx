@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { Select, ToggleGroup } from '@/components/ui/controls'
 import { WordsField } from '@/components/WordsField'
@@ -121,7 +122,7 @@ function PromptRows({ label, which, replace }: { label: string; which: AxisKey; 
             put([...rows, ''])
             setGoTo(rows.length)
           }}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          className={SMALL_OUTLINE}
         >
           <Plus className="size-3.5" aria-hidden />
           {t('Add')}
@@ -167,7 +168,7 @@ function Emotions({ label, which }: { label: string; which: AxisKey }) {
   )
 }
 
-/** The fields of a sampling axis (handoff 15c §5): one option at several values, or several options side by side. */
+/** The fields of a sampling axis: one option at several values, or several options side by side. */
 function SamplingAxis({ which, label }: { which: AxisKey; label: string }) {
   const form = useStore((state) => state[which])
   const all = useStore((state) => state.options?.sampling) ?? NO_OPTIONS

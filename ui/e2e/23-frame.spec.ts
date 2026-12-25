@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c, iteration 26: Frame in Fix. Turns and flips, a crop of a shape, straightening, the
+// Frame in Fix. Turns and flips, a crop of a shape, straightening, the
 // crop's handles, a crop fitted to the subject (the fake host has no detector: saliency), Undo,
 // and Keep making a new version at the size shown.
 test.describe.configure({ mode: 'serial' })

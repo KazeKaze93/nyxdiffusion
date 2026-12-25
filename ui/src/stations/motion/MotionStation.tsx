@@ -17,7 +17,7 @@ import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
-/* Motion, a tool of Fix (ROADMAP 6c, iteration 31): a looping film made from the still with no
+/* Motion, a tool of Fix: a looping film made from the still with no
  * model. The camera moves over the picture cut into layers by its depth (Push in, Orbit, Sway),
  * or pans and zooms over it whole. The server makes a small film to loop as the preview
  * (motion.rs, by the app's own ffmpeg); Keep makes it at its size and keeps it as a film of its

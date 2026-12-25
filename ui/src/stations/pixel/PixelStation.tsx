@@ -13,7 +13,7 @@ import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
-/* Pixel art, a tool of Fix (ROADMAP 369): large pixels and few colours, no model. The server
+/* Pixel art, a tool of Fix: large pixels and few colours, no model. The server
  * makes it (pixel.rs): the preview comes back at its small size, one pixel a block, and is drawn
  * large here without smoothing; Keep makes it at full size as a new version. */
 

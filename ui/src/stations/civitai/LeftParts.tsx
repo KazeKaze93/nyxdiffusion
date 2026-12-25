@@ -13,7 +13,7 @@ import { BORDERED, CHIP, QUIET_LINK, chipLook } from './CivitaiStation'
 import { HUB_KIND_WORDS } from './HubStation'
 import { t } from '@/lib/i18n'
 
-/* The Catalog's downloads and updates, and the API key's row (handoff 15d §3.5–3.7). */
+/* The Catalog's downloads and updates, and the API key's row. */
 
 /** Take jobs off the list; the engine keeps its own. */
 const clear = (ids: string[]) => useStore.setState((state) => ({ downloadsCleared: [...state.downloadsCleared, ...ids] }))

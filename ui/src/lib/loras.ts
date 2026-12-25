@@ -3,7 +3,7 @@ import { regionsWords } from '@/lib/regions'
 import { predictionWords } from '@/lib/sampling'
 import { t } from '@/lib/i18n'
 
-/* LoRAs as chips (handoff 15b §4), the lines and bases models are made for (§3.3), a
+/* LoRAs as chips, the lines and bases models are made for (§3.3), a
  * checkpoint's own settings (§5.1–5.3) and the names a model goes by. The tag forms are the
  * server's: nyxdiffusion/lora_steps.py and nyxdiffusion/comfy.py `split_loras`. */
 

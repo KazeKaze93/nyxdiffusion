@@ -15,8 +15,8 @@ import { t } from '@/lib/i18n'
 
 /* The Merge station (nyxdiffusion/merging.py): checkpoints mixed into one by a share for the whole
  * model or for each block, LoRAs baked into one, a LoRA taken out of the difference of two; each on
- * a tab, its results on one seed beside it before anything is saved (critique 2026-12-22, items
- * 1–7). ComfyUI and the app only (options.merge.can). */
+ * a tab, its results on one seed beside it before anything is saved.
+ * ComfyUI and the app only (options.merge.can). */
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const percent = (value: number) => `${value}%`

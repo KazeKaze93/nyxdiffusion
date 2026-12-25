@@ -1,7 +1,10 @@
 /** The theme of the page: dark or light as built in, the system's, or one made by others
  * (nyxdiffusion/themes.py), which sets some colour variables over its base. Kept in this
  * browser; the theme chosen is kept whole beside its choice, so the page opens in it at once,
- * before the server has said which themes there are. */
+ * before the server has said which themes there are. An accent of the user's own (lib/accent.ts)
+ * goes over whichever theme is on. */
+
+import { accentTokens } from './accent'
 
 export interface Theme {
   id: string
@@ -19,6 +22,7 @@ export type ThemeChoice = string
 
 const KEY = 'nyxdiffusion.theme'
 const KEPT = 'nyxdiffusion.theme.own'
+const ACCENT = 'nyxdiffusion.accent'
 const set = new Set<string>()
 let watching: MediaQueryList | null = null
 
@@ -29,6 +33,15 @@ export function storedChoice(): ThemeChoice {
     return window.localStorage.getItem(KEY) || 'dark'
   } catch {
     return 'dark'
+  }
+}
+
+/** The accent kept, '#rrggbb', or '' for the theme's own colours. */
+export function storedAccent(): string {
+  try {
+    return window.localStorage.getItem(ACCENT) ?? ''
+  } catch {
+    return ''
   }
 }
 
@@ -53,7 +66,7 @@ export function currentBase(): 'dark' | 'light' {
 }
 
 /** Put a theme on the page. `own` is the theme of an 'own:' choice, when it is known. */
-export function applyTheme(choice: ThemeChoice, own?: Theme | null) {
+export function applyTheme(choice: ThemeChoice, own?: Theme | null, accent = storedAccent()) {
   const root = document.documentElement
   for (const name of set) root.style.removeProperty(`--${name}`)
   set.clear()
@@ -61,11 +74,9 @@ export function applyTheme(choice: ThemeChoice, own?: Theme | null) {
   const usable = theme && `own:${theme.id}` === choice ? theme : null
   const base = usable ? usable.base : choice === 'light' ? 'light' : choice === 'system' ? system() : 'dark'
   root.classList.toggle('dark', base === 'dark')
-  if (usable) {
-    for (const [name, value] of Object.entries(usable.tokens)) {
-      root.style.setProperty(`--${name}`, value)
-      set.add(name)
-    }
+  for (const [name, value] of Object.entries({ ...usable?.tokens, ...accentTokens(accent, base) })) {
+    root.style.setProperty(`--${name}`, value)
+    set.add(name)
   }
   // The system's theme is followed while it is chosen.
   if (choice === 'system' && !watching && window.matchMedia) {
@@ -91,4 +102,15 @@ export function chooseTheme(choice: ThemeChoice, own?: Theme | null) {
     // A browser that keeps nothing still shows the theme until the page is closed.
   }
   applyTheme(choice, own)
+}
+
+/** Choose an accent, '#rrggbb', or '' for the theme's own: put it on and keep it. */
+export function chooseAccent(accent: string) {
+  try {
+    if (accent) window.localStorage.setItem(ACCENT, accent)
+    else window.localStorage.removeItem(ACCENT)
+  } catch {
+    // As with a theme: shown until the page is closed.
+  }
+  applyTheme(storedChoice(), undefined, accent)
 }

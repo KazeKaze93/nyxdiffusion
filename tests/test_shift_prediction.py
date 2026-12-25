@@ -1,4 +1,4 @@
-"""How the model is sampled, set beside the CFG (ROADMAP §11): a request's "shift" for the flow
+"""How the model is sampled, set beside the CFG: a request's "shift" for the flow
 families that take one, its "prediction" for an SD 1.x or SDXL checkpoint
 (nyxdiffusion.web Works.clean, nyxdiffusion.comfy sampled_as and _for_pass, recipes)."""
 import os

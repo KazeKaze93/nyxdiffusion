@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Popover } from 'radix-ui'
 import { Check, ListPlus, MoveHorizontal, X } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD } from '@/components/Sheet'
 import { numbersOf, rangeOf } from '@/lib/axes'
 import { t } from '@/lib/i18n'
@@ -13,7 +14,7 @@ export interface Known {
 }
 
 const SMALL =
-  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring aria-expanded:bg-accent [&_svg]:size-3.5'
+  cn(SMALL_OUTLINE, 'aria-expanded:bg-accent [&_svg]:size-3.5')
 
 /** The values of an axis, a chip each: typed or pasted into the field at the end, taken from a
  * list of what there is (`known`), or as a range of numbers (`numbers`). */
@@ -114,7 +115,7 @@ export function ValueChips({
           </button>
         )}
         {quick?.map((word) => (
-          <button key={word} type="button" aria-pressed={has(word)} className={cn(SMALL, has(word) && 'bg-accent')} onClick={() => (has(word) ? onChange(values.filter((one) => one.toLowerCase() !== word)) : add([word]))}>
+          <button key={word} type="button" aria-pressed={has(word)} className={cn(SMALL, has(word) && 'border-chosen bg-chosen-soft')} onClick={() => (has(word) ? onChange(values.filter((one) => one.toLowerCase() !== word)) : add([word]))}>
             {word}
           </button>
         ))}

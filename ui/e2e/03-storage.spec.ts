@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { goTo, makeSheet, notice, open, results, sheets } from './helpers'
 
-// Keeping the newest sheets and saying so (the draft pruning, handoff 11). Runs last: it fills
+// Keeping the newest sheets and saying so (the draft pruning). Runs last: it fills
 // the library past what is kept.
 test.describe.configure({ mode: 'serial' })
 

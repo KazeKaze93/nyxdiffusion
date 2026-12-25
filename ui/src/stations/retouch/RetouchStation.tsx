@@ -18,7 +18,7 @@ import { useUnkept } from '@/lib/unkept'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
-/* Retouch, a tool of Fix (ROADMAP 201): frequency separation by hand, with no model. The server
+/* Retouch, a tool of Fix: frequency separation by hand, with no model. The server
  * splits the picture into its tones and its texture (retouch.rs) and each brush changes one of the
  * two: a spot goes, tones are evened out, texture is smoothed. Keep makes a new version. */
 

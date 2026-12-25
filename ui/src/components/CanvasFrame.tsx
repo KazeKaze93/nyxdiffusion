@@ -9,7 +9,7 @@ import { crisp } from '@/lib/fit'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-/* The frame every Fix tool has around its picture (remark 21): the canvas, one bar under it with
+/* The frame every Fix tool has around its picture: the canvas, one bar under it with
  * the views of the tool, the comparison and the zoom, and under that the variants made. */
 
 const ICON =

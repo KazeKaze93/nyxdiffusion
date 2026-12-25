@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c, iteration 28: depth of field in Adjust's Light, and a part by depth. The fake
+// depth of field in Adjust's Light, and a part by depth. The fake
 // host's depth reader gives the picture's brightness as its depth; the server works it out once
 // (POST /adjust/depth) and keeps it. The focus is clicked on the picture, a gradient drawn on it.
 test.describe.configure({ mode: 'serial' })

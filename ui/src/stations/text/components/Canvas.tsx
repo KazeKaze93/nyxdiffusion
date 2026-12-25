@@ -527,7 +527,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
           disabled={comparing || !marked}
           title={t('Outline the areas the search takes for text')}
           onClick={() => useStore.getState().setShowFound(!showFound)}
-          className={cn(VIEW, showFound && marked ? 'bg-accent' : 'text-muted-foreground')}
+          className={cn(VIEW, showFound && marked ? 'bg-chosen-soft' : 'text-muted-foreground')}
         >
           {t('Found areas')}
         </button>
@@ -537,7 +537,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
           disabled={comparing}
           title={t('Show the outlines of the lines over the picture')}
           onClick={() => setMarked(!marked)}
-          className={cn(VIEW, marked ? 'bg-accent' : 'text-muted-foreground')}
+          className={cn(VIEW, marked ? 'bg-chosen-soft' : 'text-muted-foreground')}
         >
           {t('Outlines')}
         </button>

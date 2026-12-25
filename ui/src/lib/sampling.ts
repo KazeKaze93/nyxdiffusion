@@ -2,7 +2,7 @@ import type { Options, SamplingOption, SamplingRequest, SamplingSetting, SheetRe
 import { DIT, familyName } from '@/lib/regions'
 import { t } from '@/lib/i18n'
 
-/* The sampling options of a request (handoff 15c §2, §3): which this model and host can take,
+/* The sampling options of a request: which this model and host can take,
  * what blocks them, and how they are said. What the server takes is in nyxdiffusion/sampling.py
  * `clean()`; the list with its limits comes from `options.sampling`. */
 

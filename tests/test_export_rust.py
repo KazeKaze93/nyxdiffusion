@@ -1,4 +1,4 @@
-"""Export (app/server/src/export.rs and its routes in lib.rs, ROADMAP 6c iteration 27).
+"""Export (app/server/src/export.rs and its routes in lib.rs).
 
 Held through nyxd-serve: each format written and read back by Pillow and by NyxDiffusion's own
 reader (PNG words, the EXIF UserComment of JPEG and WebP as A1111 writes it, or none), WebP

@@ -6,7 +6,7 @@ import { current, goTo, makeSheet, onResults, open, results, settled, station, t
 // request and its button at the right.
 const cards = (page: Page) => page.getByRole('searchbox', { name: 'Find a style' })
 const words = (page: Page) => page.locator('aside').getByLabel('Prompt', { exact: true })
-const count = (page: Page) => page.locator('aside input[type=number]').last()
+const count = (page: Page) => page.locator('aside [role=spinbutton]').last()
 
 // A page still asking when its test ends must not fail it.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))

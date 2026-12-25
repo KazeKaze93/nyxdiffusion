@@ -1,4 +1,4 @@
-//! Presets of cards (remark 38), as Style Grid has them: a named set of chosen cards put into
+//! Presets of cards, as Style Grid has them: a named set of chosen cards put into
 //! the request in one click, with a note; no model or settings (a recipe is the whole request).
 //! Kept in the data folder as `card-presets.json`: [{name, note, cards: [[source, name], ...],
 //! created, used}], the most recently used first. A card is (source, name), never a name alone.

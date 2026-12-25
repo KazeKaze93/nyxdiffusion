@@ -11,7 +11,7 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
-/* The tags offered while typing (ROADMAP 3a): where they come from, and Danbooru's most used
+/* The tags offered while typing: where they come from, and Danbooru's most used
  * tags with their aliases fetched again into the data folder's tags folder. */
 
 const SIZES = ['100000', '50000', '20000']

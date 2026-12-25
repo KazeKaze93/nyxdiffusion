@@ -386,7 +386,7 @@ export async function start(embedded: boolean) {
       options,
       look: { ...LOOK, ...options.defaults.look, ...saved.look },
       levels: { ...LEVELS, ...options.defaults.levels, ...saved.levels },
-      // How many variants: 1 the first time, then the last choice (remark 23).
+      // How many variants: 1 the first time, then the last choice.
       model: { ...MODEL, ...options.defaults.model, ...saved.model, count: readVariants('anatomy') },
       prompts: { ...get().prompts, background: saved.model.background || '' },
     })

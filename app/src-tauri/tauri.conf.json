@@ -16,8 +16,8 @@
         "title": "NyxDiffusion",
         "width": 1440,
         "height": 900,
-        "minWidth": 1000,
-        "minHeight": 700,
+        "minWidth": 960,
+        "minHeight": 520,
         "center": true,
         "backgroundColor": "#13161c"
       }

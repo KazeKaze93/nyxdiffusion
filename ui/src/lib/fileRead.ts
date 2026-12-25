@@ -4,7 +4,7 @@ import { joinWords } from '@/lib/words'
 import type { FileRead, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
-/** The lines of a reading, in the order the window shows them (handoff 28, 3.2). */
+/** The lines of a reading, in the order the window shows them. */
 export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'clipSkip' | 'vae' | 'seed' | 'model' | 'loras'
 
 export interface ReadLine {

@@ -96,7 +96,7 @@ export default function App() {
       const dropped = Array.from(event.dataTransfer?.files ?? [])
       // A recipe file is taken in as a recipe, a setup of the page as a setup; pictures are read
       // first, for what they say of how they were made, and nothing is taken until a choice is
-      // made there (handoff 28).
+      // made there.
       const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
       const pictures = dropped.filter((entry) => entry.type.startsWith('image/'))
       if (recipe)

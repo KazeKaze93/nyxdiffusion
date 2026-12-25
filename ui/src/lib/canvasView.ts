@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { fitScale } from '@/lib/fit'
 import { useStore } from '@/store'
 
-/* How the picture lies on the canvas of a Fix tool (remark 21a): one zoom, one pan and one way
+/* How the picture lies on the canvas of a Fix tool: one zoom, one pan and one way
  * back for every tool. What the user set (the scale and which point of the picture is in the
  * middle) goes with them from tool to tool; a picture that is only fitted is fitted anew by each. */
 

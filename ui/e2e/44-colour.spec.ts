@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// ROADMAP 369: Colour in Fix, a black and white photo coloured by a model (the fake host's tones
+// Colour in Fix, a black and white photo coloured by a model (the fake host's tones
 // it brown). The preview coloured, the strength mixing it with the photo, Keep making a version.
 const panel = (page: Page) => page.locator('aside')
 

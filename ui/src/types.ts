@@ -212,7 +212,7 @@ export interface CheckpointDefaults {
   line?: string
 }
 
-/** The kinds of regions (handoff 17 §2.1): bands, a 2 × 2 grid, or parts painted by hand. */
+/** The kinds of regions: bands, a 2 × 2 grid, or parts painted by hand. */
 export type RegionLayout = 'bands' | 'grid' | 'paint'
 
 /** A frame split into two to four parts, each with words of its own: bands side by side or one
@@ -1112,12 +1112,12 @@ export interface Viewing {
   index: number
   /** A picture kept on the left to compare with, or null. */
   beside: string | null
-  /** A version of the picture on show put beside it as "before" (handoff 25), or null; '' while
+  /** A version of the picture on show put beside it as "before", or null; '' while
    * the one it was made from is being looked up. B and C exclude each other. */
   before?: string | null
 }
 
-/** One version of a picture, as GET /picture/versions lists them (handoff 25). */
+/** One version of a picture, as GET /picture/versions lists them. */
 export interface Version {
   id: string
   kind: 'draft' | 'final'
@@ -1357,7 +1357,7 @@ export interface Lut {
   created: number
 }
 
-/** What a picture file from outside says of how it was made (POST /picture/read, handoff 28). Nothing is written by reading it. */
+/** What a picture file from outside says of how it was made (POST /picture/read). Nothing is written by reading it. */
 export interface FileRead {
   name: string
   format: 'a1111' | 'comfyui' | 'nyxdiffusion' | 'none'

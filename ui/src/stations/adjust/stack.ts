@@ -1,4 +1,4 @@
-/* Adjust's stack as the page holds it (handoff 18 §2): the same JSON the core takes, with an id
+/* Adjust's stack as the page holds it: the same JSON the core takes, with an id
  * on each part that only the page knows. Steps are written in the canonical order and hold only
  * what differs from neutral; a step that is all neutral is left out. */
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star, X } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
@@ -14,7 +15,7 @@ import type { ModelEntry, ModelKind } from '@/types'
 import { NO_CHIPS, TriggerChips } from './LoraChips'
 import { t } from '@/lib/i18n'
 
-/* The models shelf (handoff 15b §3, variant D1): a kind of the host's models chosen in the pack
+/* The models shelf: a kind of the host's models chosen in the pack
  * list, as tiles by folder, with a detail column at the right. The decisions of the owner of
  * 2026-12-07 (§10, 7–10): a checkpoint's line, NoobAI and Illustrious as one line, hiding by
  * line only when both are known, and the hidden ones in a folded group at the bottom. */
@@ -304,7 +305,7 @@ function NoteField({ entry, onNote }: { entry: ModelEntry; onNote: (note: string
 }
 
 const MAIN =
-  'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-input text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  cn(SMALL_OUTLINE, 'h-8 w-full text-sm')
 
 function Detail({
   entry,
@@ -546,7 +547,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const family = !!options.modelDefaults?.[model]?.family
 
   const change = (entry: ModelEntry) => setFound((now) => (now ?? []).map((one) => (one.file === entry.file ? entry : one)))
-  // Under Favourites, a model whose star is taken off leaves the list at once, with Undo (remark 5).
+  // Under Favourites, a model whose star is taken off leaves the list at once, with Undo.
   const star = (entry: ModelEntry) => {
     const starring = !entry.mine.favourite
     void noteModel(kind, entry.file, { favourite: starring ? true : null }).then((mine) => {
@@ -660,7 +661,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               onClick={() => setFavourites(!favourites)}
               className={cn(
                 'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                favourites ? 'border-foreground/60 bg-secondary text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
+                favourites ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
               )}
             >
               <Star className={cn('size-3.5', favourites && 'fill-foreground')} aria-hidden />

@@ -1,6 +1,7 @@
 import { Blend, Brush, ChevronDown, ChevronRight, Eraser, Eye, EyeOff, Layers, SunMedium, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Slider as PageSlider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
@@ -13,7 +14,7 @@ import { MAX_PARTS, PART_SLIDERS, partId, type DepthMask, type LuminanceMask, ty
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
-/* Parts (handoff 18 §4.5): local changes, each with its own mask and its own seven sliders. */
+/* Parts: local changes, each with its own mask and its own seven sliders. */
 
 export const KIND_ICONS = { brush: Brush, gradient: Blend, luminance: SunMedium, depth: Layers } as const
 export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: t('by brightness'), depth: t('by depth') }
@@ -151,7 +152,7 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
       }}
       className={cn(
         'flex h-[34px] cursor-pointer items-center gap-2 rounded-[7px] border px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-        chosen ? 'border-foreground/70 bg-secondary' : 'border-border bg-background hover:bg-accent',
+        chosen ? 'border-chosen bg-chosen-soft' : 'border-border bg-background hover:bg-accent',
         !part.on && 'text-muted-foreground',
       )}
     >
@@ -462,7 +463,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   disabled={full}
                   title={full ? t('Up to 8 parts') : words[kind]?.summary}
                   onClick={() => add(kind)}
-                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+                  className={SMALL_OUTLINE}
                 >
                   <Icon className="size-3.5" aria-hidden />
                   {kind === 'brush' ? t('Brush') : kind === 'gradient' ? t('Gradient') : kind === 'luminance' ? t('By brightness') : t('By depth')}
@@ -477,7 +478,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   disabled={full || finding || !size}
                   title={full ? t('Up to 8 parts') : t('A part on the {0}, found by {1}; paint on it to change it like a brush part', what, cutout)}
                   onClick={() => void addFound(what)}
-                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+                  className={SMALL_OUTLINE}
                 >
                   <Brush className="size-3.5" aria-hidden />
                   {what === 'figure' ? t('Figure') : t('Background')}
@@ -505,7 +506,7 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
       title={label}
       aria-label={label}
       onClick={() => state().setTool(which)}
-      className={cn('grid size-7 place-items-center rounded-md border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', tool === which && 'border-foreground/60 bg-secondary')}
+      className={cn('grid size-7 place-items-center rounded-md border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', tool === which && 'border-chosen bg-chosen-soft')}
     >
       <Icon className="size-3.5" aria-hidden />
     </button>

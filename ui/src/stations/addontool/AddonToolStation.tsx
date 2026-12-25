@@ -4,7 +4,7 @@ import { ToolPanel } from '@/components/ToolPanel'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { Select, Slider, SwitchField } from '@/components/ui/controls'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { VariantStrip } from '@/components/VariantStrip'
@@ -28,8 +28,6 @@ import { Segmented } from '../adjust/controls'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -259,7 +257,7 @@ export function AddonToolStation() {
               )}
             </Labeled>
             <div className="flex justify-end">
-              <button type="button" disabled={!strokes.length} onClick={() => setStrokes([])} className={cn(QUIET, 'px-2.5')}>
+              <button type="button" disabled={!strokes.length} onClick={() => setStrokes([])} className={cn(SMALL_OUTLINE, 'px-2.5')}>
                 {t('Clear the spot')}</button>
             </div>
           </div>

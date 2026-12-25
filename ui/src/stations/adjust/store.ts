@@ -4,7 +4,7 @@ import type { Look, Lut } from '@/types'
 
 import { empty, same, type Channel, type HslField, type HslRange, type Stack } from './stack'
 
-/* Adjust's own state (handoff 18 §4.8): the stack, its history of 100 steps, and what the panel
+/* Adjust's own state: the stack, its history of 100 steps, and what the panel
  * has chosen. One gesture is one step: `begin` before it, `live` while it moves, `end` after. */
 
 const HISTORY = 100

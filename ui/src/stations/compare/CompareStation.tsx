@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownUp, Dices, Grid3x3, Recycle } from 'lucide-react'
+import { ArrowDownUp, Grid3x3 } from 'lucide-react'
 
 import { api } from '@/api'
 import { HintScope, HintNote } from '@/components/Hint'
-import { FIELD } from '@/components/Sheet'
 import { DISABLED, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { Button } from '@/components/ui/button'
+import { SeedField } from '@/components/ui/number'
 import { EmptyState } from '@/components/ui/empty'
 import { WordsField } from '@/components/WordsField'
 import { LORA_WEIGHTS, lasting, numberProblem, paceOf, valuesOfAxis } from '@/lib/axes'
@@ -83,7 +83,6 @@ export function CompareStation() {
   const [keys, setKeys] = useState(false)
   // The form as it was when the last plot was asked for: its preview is not shown again.
   const [last, setLast] = useState('')
-  const [seedText, setSeedText] = useState<string | null>(null)
   const keysInside = useRef<HTMLSpanElement>(null)
   useClosing(keys, () => setKeys(false), keysInside)
   // The room the sheets have, for the size of the tiles.
@@ -291,29 +290,8 @@ export function CompareStation() {
               </div>
             ))}
             <div className="flex flex-col gap-1 border-t pt-3">
-              <label htmlFor="plot-seed" className="text-xs text-muted-foreground">
-                {t('Seed')}
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  id="plot-seed"
-                  inputMode="numeric"
-                  className={cn(FIELD, 'tabular-nums')}
-                  value={seedText ?? String(request.seed)}
-                  onChange={(event) => {
-                    setSeedText(event.target.value)
-                    const typed = Number(event.target.value)
-                    if (/^-?\d+$/.test(event.target.value.trim())) setRequest({ seed: Math.max(-1, Math.min(2 ** 32 - 1, typed)) })
-                  }}
-                  onBlur={() => setSeedText(null)}
-                />
-                <button type="button" aria-label={t('Random seed')} title={t('Random: a new seed for each plot (-1)')} className={ICON} onClick={() => setRequest({ seed: -1 })}>
-                  <Dices aria-hidden />
-                </button>
-                <button type="button" aria-label={t('Reuse the last seed')} title={t('Reuse the last seed')} disabled={lastSeed === undefined} className={ICON} onClick={() => lastSeed !== undefined && setRequest({ seed: lastSeed })}>
-                  <Recycle aria-hidden />
-                </button>
-              </div>
+              <span className="text-xs text-muted-foreground">{t('Seed')}</span>
+              <SeedField value={request.seed} last={lastSeed} onChange={(seed) => setRequest({ seed })} />
             </div>
           </div>
           <div className="flex shrink-0 flex-col gap-2 border-t p-3">

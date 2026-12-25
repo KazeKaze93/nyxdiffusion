@@ -34,6 +34,7 @@
     --selected-foreground: 224 30% 8%;
 
     /* ---- The one main action ---- */
+    --brand: 25 100% 48%;                 /* the moon of the logo: not in TOKENS (themes.rs), so no theme changes it */
     --primary: 25 100% 48%;
     --primary-foreground: 224 45% 7%;     /* dark text on orange: 6.0:1 (white was 2.9:1) */
     --primary-hover: 25 100% 44%;          /* NEW */
@@ -160,6 +161,7 @@
     --selected: 224 12% 23%;
     --selected-foreground: 0 0% 100%;
 
+    --brand: 25 100% 55%;
     --primary: 25 100% 55%;
     --primary-foreground: 224 45% 7%;     /* 7.2:1 */
     --primary-hover: 25 100% 62%;
@@ -229,7 +231,7 @@
     @apply bg-background font-sans text-sm text-foreground antialiased;
   }
 
-  /* A hint in an empty field is never mistaken for typed text (remark 22): the faint colour,
+  /* A hint in an empty field is never mistaken for typed text: the faint colour,
      whatever made the field. */
   input::placeholder,
   textarea::placeholder {
@@ -483,4 +485,26 @@
 .nx-linked [data-tile] img {
   transform-origin: 0 0;
   transform: scale(var(--nx-zoom)) translate(var(--nx-left), var(--nx-top));
+}
+
+/* The bar over the middle of Generate goes by its own room, not by the window's: the words of its
+ * buttons where there is room for them, their signs alone where there is not. */
+.nx-middle {
+  container-type: inline-size;
+}
+.nx-roomy {
+  display: none;
+}
+@container (min-width: 860px) {
+  .nx-roomy {
+    display: inline;
+  }
+  .nx-tight {
+    display: none;
+  }
+}
+@container (max-width: 859px) {
+  .nx-roomy-shrink {
+    flex-shrink: 0;
+  }
 }

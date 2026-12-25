@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// ROADMAP 369: Pixel art in Fix. The preview at its small size drawn large, the size shown as the
+// Pixel art in Fix. The preview at its small size drawn large, the size shown as the
 // settings change, settings refused by the server, the palettes, and Keep making a new version.
 test.describe.configure({ mode: 'serial' })
 

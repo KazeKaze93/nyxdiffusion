@@ -92,7 +92,7 @@ function chooseLut(lut: Lut | null) {
   state.apply(withStep(state.stack, 'lut', { lut: lut.id, name: lut.name, strength }))
 }
 
-/** LUT (handoff 22): a .cube file taken in, chosen, its strength; deleted with Undo. */
+/** LUT: a .cube file taken in, chosen, its strength; deleted with Undo. */
 function LutGroup() {
   const luts = useAdjust((state) => state.luts)
   const step = useAdjust((state) => stepOf(state.stack, 'lut'))

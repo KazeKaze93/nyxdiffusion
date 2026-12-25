@@ -14,8 +14,8 @@ import { changes, empty, fromWire, MAX_PARTS, same, wire, type Stack } from './s
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
-/* Looks (handoff 18 §4.6): a grade saved under a name, put on another picture, on every
- * picture in work or on a folder (handoff 24). Brush parts are never in a look: their mask is of one picture. */
+/* Looks: a grade saved under a name, put on another picture, on every
+ * picture in work or on a folder. Brush parts are never in a look: their mask is of one picture. */
 
 const MENU_ITEM =
   'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
@@ -232,7 +232,7 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
 /** Shared with Finish a folder (Shell.tsx): usually the same output folder. */
 const LAST_FOLDER = 'nyxdiffusion.finishFolder'
 
-/** A look on every picture of a folder on the host's machine (handoff 24): taken in as one
+/** A look on every picture of a folder on the host's machine: taken in as one
  * new sheet on Pick, each with a new version. The path is typed: a browser cannot hand a
  * folder over. */
 function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => void }) {

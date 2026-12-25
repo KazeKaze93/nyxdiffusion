@@ -67,7 +67,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await finer.click()
   await expect(page.getByRole('option')).toHaveText(['Off', 'A little', 'More'])
   await page.getByRole('option', { name: 'More' }).click()
-  await form.getByRole('button', { name: 'One variant more' }).click()
+  await form.getByRole('button', { name: 'Variants: more' }).click()
   await form.getByRole('button', { name: 'Generate 2 3D models' }).click()
   await settled(request)
   const tiles = page.locator('[data-shape]')

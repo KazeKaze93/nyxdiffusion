@@ -42,7 +42,7 @@ test('which frame stands on which tile: a new picture, one skipped, another job'
 /** Ask for a batch on the page. */
 async function generate(page: Page, prompt: string, count: number) {
   await page.locator('aside textarea').first().fill(prompt)
-  await page.locator('aside input[type=number]').last().fill(String(count))
+  await page.locator('aside [role=spinbutton]').last().fill(String(count))
   await page.locator('aside').getByRole('button', { name: /^(Generate|Add) \d+/ }).click()
 }
 

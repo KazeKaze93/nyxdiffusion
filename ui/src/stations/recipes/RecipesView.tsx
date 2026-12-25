@@ -3,7 +3,7 @@ import { BookOpen, Check, ChevronDown, Ellipsis, TriangleAlert } from 'lucide-re
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { CardName, useCardMarks } from '@/components/CardMark'
@@ -129,7 +129,6 @@ function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
   )
 }
 
-const QUIET = 'inline-flex h-[30px] items-center gap-1 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const MENU_ROW = 'flex h-8 w-full items-center rounded-sm px-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent'
 const PANEL = 'z-50 rounded-panel border bg-popover p-1.5 text-sm text-popover-foreground shadow-elevation-3 outline-none'
 
@@ -146,7 +145,7 @@ function UseParts({ recipe, held }: { recipe: Recipe; held: Content[] }) {
       }}
     >
       <Popover.Trigger asChild>
-        <button type="button" className={QUIET} title={t('Fill in only some of it, over what the form has now')}>
+        <button type="button" className={SMALL_OUTLINE} title={t('Fill in only some of it, over what the form has now')}>
           {t('Use parts')}
           <ChevronDown className="size-3.5" aria-hidden />
         </button>

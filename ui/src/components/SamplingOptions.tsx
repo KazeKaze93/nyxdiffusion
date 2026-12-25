@@ -138,7 +138,7 @@ function OptionRow({
   )
 }
 
-/** The request form's last block: the sampling options this model and host can take (handoff 15c §2). */
+/** The request form's last block: the sampling options this model and host can take. */
 export function SamplingOptions() {
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)

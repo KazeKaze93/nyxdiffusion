@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test'
 
 import { goTo, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c, iteration 27: Export. From the library, the pictures shown as a zip: the settings
+// Export. From the library, the pictures shown as a zip: the settings
 // asked about once, the choices kept for the next time, the preview at the size it will have;
 // from the large view, one picture into a folder of this computer.
 test.describe.configure({ mode: 'serial' })

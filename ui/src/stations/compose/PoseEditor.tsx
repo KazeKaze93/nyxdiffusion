@@ -324,7 +324,7 @@ export function PoseEditor({
                         onClick={() => setChosen(number)}
                         className={cn(
                           'h-7 min-w-7 rounded-md border px-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                          number === chosen ? 'border-chosen bg-chosen/15' : 'border-input hover:bg-accent',
+                          number === chosen ? 'border-chosen bg-chosen-soft' : 'border-input hover:bg-accent',
                         )}
                       >
                         {number + 1}

@@ -12,7 +12,7 @@ import { BORDERED, QUIET_LINK } from './CivitaiStation'
 import { useHoverClip } from './HoverClip'
 import { t } from '@/lib/i18n'
 
-/* The right column of the Civitai station (handoff 15d §3.3, §3.4): a model's page, its
+/* The right column of the Civitai station: a model's page, its
  * versions, examples with how they were made, trigger words and files to download. */
 
 export function ModelPage({ id, version, name, adult, index }: { id: number; version: number | null; name: string; adult: boolean; index: ModelEntry[] }) {

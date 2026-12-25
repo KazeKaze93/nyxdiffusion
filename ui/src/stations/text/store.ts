@@ -274,7 +274,7 @@ export const useStore = create<State>((set, get) => {
           ...options.settings.model,
           // A ControlNet model kept from before that the host no longer has is dropped.
           guide: (options.controlnets ?? []).includes(options.settings.model.guide ?? '') ? options.settings.model.guide : '',
-          // How many variants: 1 the first time, then the last choice (remark 23).
+          // How many variants: 1 the first time, then the last choice.
           variants: readVariants('text'),
         },
         reach: options.settings.reach,
