@@ -43,7 +43,7 @@ const KIND_ICONS = { checkpoints: Box, loras: Layers, embeddings: Hash }
 const baseLine = (entry: ModelEntry) => [entry.base || t('base unknown'), entry.line].filter(Boolean).join(' · ')
 
 /** How often a model was used, a line of its own under a tile's base. */
-const useLine = (entry: ModelEntry) => (entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : t('No generations yet')) : '')
+const useLine = (entry: ModelEntry) => (entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : '') : '')
 
 /** A model's picture; without one, what kind of model it is, its base and its size. */
 function Picture({ entry, className, whole, onBroken }: { entry: ModelEntry; className: string; whole?: boolean; onBroken?: () => void }) {
@@ -664,7 +664,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               )}
             >
               <Star className={cn('size-3.5', favourites && 'fill-foreground')} aria-hidden />
-              {t('Favourites')}</button>
+              {t('Favourites only')}</button>
             <Select small label={t('Sort')} className="w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
           </div>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">

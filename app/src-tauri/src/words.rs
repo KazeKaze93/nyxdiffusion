@@ -19,11 +19,39 @@ pub struct Words {
     places: Places,
 }
 
+/// The language the app begins in on a system in `system` ("ru-RU"): a translation that comes with
+/// it, else English. The page chooses the same way (ui/src/lib/i18n.ts systemLanguage()).
+fn first_language(system: &str) -> &'static str {
+    match system.split(['-', '_', '.']).next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "ru" => "ru",
+        "zh" => "zh-CN",
+        _ => "en",
+    }
+}
+
+/// The language Windows shows its own windows in; elsewhere the one the environment names.
+#[cfg(windows)]
+fn system_language() -> String {
+    use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let (mut count, mut length, mut names) = (0u32, 128u32, [0u16; 128]);
+    // SAFETY: the buffer is as long as `length` says, and the names in it end with a zero.
+    let told = unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, names.as_mut_ptr(), &mut length) };
+    if told == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(names.split(|unit| *unit == 0).next().unwrap_or_default())
+}
+#[cfg(not(windows))]
+fn system_language() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty())).unwrap_or_default()
+}
+
 impl Words {
     /// `built_in` the folder of the locales that come with the app, `data` the data folder (its
     /// locales/ and add-ons), `kept` where the language chosen is kept.
     pub fn new(built_in: PathBuf, data: PathBuf, kept: PathBuf) -> Words {
-        let code = std::fs::read_to_string(&kept).map(|text| text.trim().to_string()).unwrap_or_default();
+        // Nothing chosen yet: the system's language, where there is a translation of it.
+        let code = std::fs::read_to_string(&kept).map(|text| text.trim().to_string()).unwrap_or_else(|_| first_language(&system_language()).to_string());
         let words = Words { code: Mutex::new(String::new()), strings: Mutex::new(HashMap::new()), kept, places: Places { built_in, data } };
         words.load(if is_code(&code) { &code } else { "en" });
         words
@@ -79,6 +107,13 @@ mod tests {
     }
 
     #[test]
+    fn the_first_language_is_the_system_s_where_there_is_a_translation() {
+        for (system, code) in [("ru-RU", "ru"), ("ru", "ru"), ("RU_ru.UTF-8", "ru"), ("zh-Hans-CN", "zh-CN"), ("zh-TW", "zh-CN"), ("en-US", "en"), ("de-DE", "en"), ("", "en"), ("C.UTF-8", "en"), ("rue-UA", "en")] {
+            assert_eq!(first_language(system), code, "{system}");
+        }
+    }
+
+    #[test]
     fn own_over_built_in_and_kept() {
         let root = std::env::temp_dir().join(format!("nyxdiffusion-words-{}", std::process::id()));
         let (built_in, data) = (root.join("built"), root.join("data"));
@@ -88,6 +123,7 @@ mod tests {
         std::fs::write(built_in.join("ru.json"), r#"{"code": "ru", "strings": {"Quit": "Выйти", "Stay": "Остаться"}}"#).unwrap();
         std::fs::write(own.join("ru.json"), "\u{feff}{\"code\": \"ru\", \"strings\": {\"Stay\": \"Остаюсь\", \"Show\": \" \"}}").unwrap();
         let kept = root.join("language.txt");
+        std::fs::write(&kept, "en").unwrap();
         let words = Words::new(built_in.clone(), data.clone(), kept.clone());
         assert_eq!((words.code(), words.tr("Quit")), ("en".to_string(), "Quit".to_string()));
         assert!(words.choose("ru"));

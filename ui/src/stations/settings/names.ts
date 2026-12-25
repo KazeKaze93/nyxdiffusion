@@ -35,7 +35,6 @@ export const names = (): Record<string, [string, string]> => ({
   guides: [t('ControlNet'), t('Pose, depth, outline and the rest the pictures follow')],
   regions: [t('Regional Prompter'), t('The frame split into regions, each with its own prompt')],
   prompt: [t('Full prompt'), t('The prompt and the styles put together, each tag once')],
-  held: [t('Full negative prompt'), t('The full negative prompt, and the tags left out of it')],
   tool: [t('Tool'), t('What the chosen tool adds to the picture: bones, a model or a mask')],
   guide: [t('ControlNet'), t('Depth, skeleton or outline from the same marks')],
   draft: [t('Draft'), t('Colour, roundness and light of what is drawn')],

@@ -172,7 +172,7 @@ export function CardMenu({
                 {hidden && !shows ? (
                   <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{t('Style Grid’s picture is hidden')}</p>
                 ) : (
-                  shows && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
+                  shows && shows !== 'stylegrid' && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
                 )}
                 <button type="button" role="menuitem" className={ITEM} onClick={() => void make()}>
                   <span className="flex-1">{card.made ? t('Make a new one') : t('Make its preview')}</span>
@@ -237,7 +237,6 @@ export function CardMenu({
                       {t('Remove this picture')}</button>
                   </>
                 )}
-                {!shows && !hidden && <p className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">{t('It has no picture yet')}</p>}
               </div>
             )}
           </Popover.Content>

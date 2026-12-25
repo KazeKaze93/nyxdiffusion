@@ -2,7 +2,7 @@ import { deflateSync } from 'node:zlib'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { after, frameAt, wanted, type LiveWork } from '../src/lib/liveFrames'
+import { after, wanted, type LiveWork } from '../src/lib/liveFrames'
 import { makeSheet, open, results, settled, sheets } from './helpers'
 
 const list = (page: Page) => page.locator('main .scroll-thin').first()
@@ -37,16 +37,6 @@ test('which frame stands on which tile: a new picture, one skipped, another job'
   live = after(live, { seq: 9, job: '' } as LiveWork)
   expect(live).toEqual({ work: null, job: 'j', frames: { 0: 'b1' } })
   expect(after(live, work({ job: 'k' })).frames).toEqual({})
-})
-
-test('the way across a tile: the first step at the left, the picture itself at the right', () => {
-  expect(frameAt(0, 25)).toBe(0)
-  expect(frameAt(-0.1, 25)).toBe(0)
-  expect(frameAt(0.849, 25)).toBe(24)
-  expect(frameAt(0.851, 25)).toBeNull()
-  expect(frameAt(1, 25)).toBeNull()
-  expect(frameAt(0, 1)).toBe(0)
-  expect(frameAt(0, 0)).toBeNull()
 })
 
 /** Ask for a batch on the page. */
@@ -98,42 +88,6 @@ test('with the steps off the tile only says how far it is', async ({ page, reque
   expect(asked).toBeGreaterThan(0)
   await page.waitForTimeout(900)
   expect(seen.length).toBe(asked)
-})
-
-test('the mouse runs through the steps of a finished picture; its buttons and passing over do not', async ({ page, request }) => {
-  await makeSheet(request, 'to run back', 2)
-  await open(page)
-  await results(page)
-  const tile = list(page).locator('section').first().locator('.tile-box').first()
-  const rewind = tile.locator('[data-rewind]')
-  const box = (await tile.boundingBox())!
-  const at = (share: number, down = 0.4) => page.mouse.move(box.x + box.width * share, box.y + box.height * down)
-  await at(0.5)
-  await at(0.4)
-  expect(await rewind.count(), 'passing over does nothing').toBe(0)
-  await page.waitForTimeout(400)
-  await at(0.02)
-  await expect(rewind).toHaveAttribute('data-rewind', '1')
-  await expect(rewind).toHaveText('1 / 4')
-  await at(0.8)
-  await expect(rewind).toHaveAttribute('data-rewind', '4')
-  await at(0.95)
-  await expect(rewind).toHaveCount(0)
-  await at(0.1)
-  await expect(rewind).toHaveCount(1)
-  await tile.getByRole('button', { name: /view large/ }).hover()
-  await expect(rewind).toHaveCount(0)
-  await at(0.1)
-  await expect(rewind).toHaveCount(1)
-  await page.mouse.move(2, 2)
-  await expect(rewind).toHaveCount(0)
-  // Turned off in Settings.
-  await page.evaluate(() => localStorage.setItem('nyxdiffusion.livePath', '0'))
-  await at(0.5)
-  await page.waitForTimeout(400)
-  await at(0.1)
-  await page.waitForTimeout(200)
-  await expect(rewind).toHaveCount(0)
 })
 
 /** A flat picture as a data URL. */
@@ -232,17 +186,16 @@ test('with no motion the frames are stills, none sooner than 0.8 s after another
   expect(Math.min(...gaps)).toBeGreaterThan(750)
 })
 
-test('Settings: both switches are kept', async ({ page }) => {
+test('Settings: the switch is kept, and there is no replay of the steps any more', async ({ page }) => {
   await open(page)
   await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('searchbox').or(page.getByPlaceholder(/setting/i)).first().fill('live preview')
   await page.getByRole('button', { name: /Live preview/ }).first().click()
   const area = page.locator('[data-setting="live"]')
-  for (const [name, key] of [['Show each step on the tile', 'livePicture'], ['Replay the steps under the mouse', 'livePath']]) {
-    const toggle = area.locator('label', { hasText: name }).getByRole('switch')
-    await expect(toggle).toBeChecked()
-    await toggle.click()
-    await expect(toggle).not.toBeChecked()
-    expect(await page.evaluate((id) => localStorage.getItem(`nyxdiffusion.${id}`), key)).toBe('0')
-  }
+  const toggle = area.getByRole('switch')
+  await expect(toggle).toHaveCount(1)
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('nyxdiffusion.livePicture'))).toBe('0')
 })

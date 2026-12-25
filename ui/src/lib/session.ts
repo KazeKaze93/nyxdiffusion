@@ -1,0 +1,157 @@
+import { t } from '@/lib/i18n'
+import type { CardRef, Options, SheetRequest } from '@/types'
+
+/** What stands in the prompt panel, kept in the browser from one start to the next: the prompt,
+ * styles, LoRAs, ControlNet, regions, reference images and the generation settings. */
+
+const KEY = 'nyxdiffusion.session'
+const ON_KEY = 'nyxdiffusion.restoreSession'
+
+/** On unless turned off. */
+export const storedRestore = () => {
+  try {
+    return window.localStorage.getItem(ON_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+/** Off: what was kept is forgotten at once. */
+export const chooseRestore = (on: boolean, request: SheetRequest | null) => {
+  try {
+    window.localStorage.setItem(ON_KEY, on ? '1' : '0')
+    if (on && request) keepSession(request)
+    else window.localStorage.removeItem(KEY)
+  } catch {
+    // A browser that keeps nothing: every start is a fresh one.
+  }
+}
+
+export const keepSession = (request: SheetRequest) => {
+  // A trial of the Merge station and the recipe a form was set from are not the person's own form.
+  const { merge: _merge, recipe: _recipe, ...kept } = request
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(kept))
+  } catch {
+    // No room, or no storage: the last form kept stays.
+  }
+}
+
+export const readSession = (): Record<string, unknown> | null => {
+  if (!storedRestore()) return null
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? 'null')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/** What there is on the disk now, for what the form names. */
+export interface Here {
+  options: Pick<Options, 'models' | 'loras' | 'samplers' | 'schedulers' | 'controls' | 'limits'> & { vaes?: string[] }
+  /** The ids of the reference pictures. */
+  references: Set<string>
+  /** Whether a style is in the packs. */
+  hasCard: (card: CardRef) => boolean
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const isCard = (value: unknown): value is CardRef => isObject(value) && typeof value.source === 'string' && typeof value.name === 'string'
+const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
+
+/** Every style a kept form names, its regions' too. */
+export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
+  const regions = isObject(kept.regions) && Array.isArray(kept.regions.cards) ? kept.regions.cards.flat() : []
+  return [...(Array.isArray(kept.cards) ? kept.cards : []), ...regions].filter(isCard)
+}
+
+/** The kept form over the one a start begins with: each field only where it is still what the
+ * page can use, and the names of what is gone. */
+export function restored(kept: Record<string, unknown>, base: SheetRequest, here: Here): { request: SheetRequest; missing: string[] } {
+  const request = { ...base }
+  const missing: string[] = []
+  const gone = (name: string) => {
+    if (!missing.includes(name)) missing.push(name)
+  }
+  for (const key of ['prompt', 'negative'] as const) if (typeof kept[key] === 'string') request[key] = kept[key]
+  for (const key of ['width', 'height', 'steps', 'cfg', 'count'] as const) {
+    const value = kept[key]
+    const limits = here.options.limits?.[key]
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0 && (!limits || (value >= limits[0] && value <= limits[1]))) request[key] = value
+  }
+  if (Number.isInteger(kept.seed) && (kept.seed as number) >= -1) request.seed = kept.seed as number
+  if (typeof kept.sampler === 'string' && here.options.samplers.includes(kept.sampler)) request.sampler = kept.sampler
+  if (typeof kept.scheduler === 'string' && here.options.schedulers.includes(kept.scheduler)) request.scheduler = kept.scheduler
+  const model = (name: unknown) => typeof name === 'string' && here.options.models.includes(name)
+  let sameModel = kept.model === ''
+  if (typeof kept.model === 'string') {
+    if (sameModel || model(kept.model)) {
+      request.model = kept.model
+      sameModel = true
+    } else gone(kept.model)
+  }
+  for (const key of ['batch', 'clipSkip'] as const) if (Number.isInteger(kept[key]) && (kept[key] as number) >= 0) request[key] = kept[key] as number
+  if (typeof kept.transparent === 'boolean') request.transparent = kept.transparent
+  if (typeof kept.seamless === 'boolean' || kept.seamless === 'across') request.seamless = kept.seamless
+  if (typeof kept.vae === 'string') {
+    if (!kept.vae || here.options.vaes?.includes(kept.vae)) request.vae = kept.vae
+    else gone(kept.vae)
+  }
+  // What goes with one model only comes back with that model.
+  if (sameModel) {
+    if (typeof kept.shift === 'number' && Number.isFinite(kept.shift)) request.shift = kept.shift
+    if (kept.prediction === 'eps' || kept.prediction === 'v' || kept.prediction === 'vz') request.prediction = kept.prediction
+    if (isObject(kept.sampling)) request.sampling = kept.sampling as SheetRequest['sampling']
+    for (const [key, share] of [['switch', 'at'], ['mix', 'ratio']] as const) {
+      const second = kept[key]
+      if (!isObject(second) || typeof second[share] !== 'number') continue
+      if (model(second.model)) Object.assign(request, { [key]: second })
+      else if (typeof second.model === 'string') gone(second.model)
+    }
+  }
+  const cards = (list: unknown): CardRef[] =>
+    (Array.isArray(list) ? list : []).filter(isCard).filter((card) => {
+      const there = here.hasCard(card)
+      if (!there) gone(card.name)
+      return there
+    })
+  request.cards = cards(kept.cards)
+  const loras = (Array.isArray(kept.loras) ? kept.loras : []).filter(
+    (chip) => isObject(chip) && typeof chip.name === 'string' && (chip.weight === null || typeof chip.weight === 'number') && typeof chip.text === 'string' && texts(chip.triggers),
+  ) as NonNullable<SheetRequest['loras']>
+  request.loras = loras.filter((chip) => {
+    const there = here.options.loras.some((name) => name.toLowerCase() === chip.name.toLowerCase())
+    if (!there) gone(chip.name)
+    return there
+  })
+  let pictures = 0
+  const picture = (id: unknown): id is string => {
+    const there = typeof id === 'string' && here.references.has(id)
+    if (!there) pictures += 1
+    return there
+  }
+  request.refs = (Array.isArray(kept.refs) ? kept.refs : [])
+    .filter((pick) => isObject(pick) && typeof pick.kind === 'string' && typeof pick.weight === 'number' && picture(pick.id))
+    .slice(0, 3) as SheetRequest['refs']
+  const types = here.options.controls?.types ?? {}
+  request.controls = (Array.isArray(kept.controls) ? kept.controls : [])
+    .filter((guide) => {
+      if (!isObject(guide) || typeof guide.type !== 'string' || typeof guide.weight !== 'number' || typeof guide.start !== 'number' || typeof guide.end !== 'number') return false
+      if (!picture(guide.ref)) return false
+      const kind = types[guide.type]
+      if (kind && (kind.models.length === 0 || kind.models.includes(String(guide.model)))) return true
+      gone(String(guide.model || guide.type))
+      return false
+    })
+    .slice(0, here.options.controls?.max ?? 4)
+    .map((guide) => (guide.mask && !picture(guide.mask) ? { ...guide, mask: undefined } : guide)) as SheetRequest['controls']
+  const regions = kept.regions
+  if (isObject(regions) && texts(regions.prompts) && regions.prompts.length >= 2 && regions.prompts.length <= 4 && texts(regions.negatives) && Array.isArray(regions.ratios) && regions.ratios.every((one) => typeof one === 'number'))
+    request.regions = {
+      ...(regions as unknown as NonNullable<SheetRequest['regions']>),
+      ...(Array.isArray(regions.cards) ? { cards: regions.cards.map(cards) } : {}),
+    }
+  if (pictures) gone(t('{0} reference {0|image|images}', pictures))
+  return { request, missing }
+}

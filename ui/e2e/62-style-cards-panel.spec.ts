@@ -21,7 +21,7 @@ test('tiles: the category is said once, over its group; making previews stands a
     expect(await main(page).locator('h3 [aria-hidden][style*="background"]').count()).toBeGreaterThan(0)
   }
   // The random style beside the name, the previews at the far end of the line.
-  const random = (await heading.getByRole('button', { name: /^(Random style per image|In the prompt)$/ }).boundingBox())!
+  const random = (await heading.getByRole('button', { name: /^Random style per image/ }).boundingBox())!
   const make = heading.getByRole('button', { name: /^Make (the missing previews \(\d+\)|previews…)$/ })
   const far = (await make.boundingBox())!
   const line = (await heading.boundingBox())!
@@ -147,7 +147,8 @@ test('remark 2a: a style with a picture is a tall tile, one without a low one un
     const next = (await main(page).locator('h3').filter({ hasText: /^Creature/ }).locator('xpath=following-sibling::h3[1]').boundingBox())!
     expect(next.y).toBeGreaterThan(low.y + low.height)
   }
-  // A choice still numbers the tile, beside its name.
+  // One chosen style has a check, its place in the prompt is told once there are two.
   await tile('Dragon').getByRole('button', { name: 'Dragon', exact: true }).click()
-  await expect(tile('Dragon').locator('span', { hasText: /^1$/ }).first()).toBeVisible()
+  await expect(tile('Dragon').locator('span', { hasText: /^1$/ })).toHaveCount(0)
+  await expect(tile('Dragon').getByRole('button', { name: 'Dragon', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })

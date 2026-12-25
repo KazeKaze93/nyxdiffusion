@@ -28,7 +28,7 @@ let rules: Intl.PluralRules | null = null
 
 /** The form of a word for a number: `forms` in the order of the language's own kinds of number. */
 function formOf(value: unknown, forms: string[]): string {
-  rules ??= new Intl.PluralRules(document.documentElement.lang || 'en')
+  rules ??= new Intl.PluralRules((typeof document !== 'undefined' && document.documentElement.lang) || 'en')
   const kinds = ORDER.filter((kind) => rules!.resolvedOptions().pluralCategories.includes(kind as Intl.LDMLPluralRule))
   // English-like rules have "one" and "other"; a text with two forms for a language with "zero"
   // or "two" still means one and the rest.
@@ -55,9 +55,20 @@ function fill(found: string, values: unknown[]): string {
     })
 }
 
+/** Before a language is chosen: the one of the system, where the app comes with a translation of it. */
+export function systemLanguage(asked: readonly string[]): string {
+  for (const code of asked) {
+    const language = code.toLowerCase().split('-')[0]
+    if (language === 'en') return 'en'
+    if (language === 'ru') return 'ru'
+    if (language === 'zh') return 'zh-CN'
+  }
+  return 'en'
+}
+
 export function storedLanguage(): string {
   try {
-    return window.localStorage.getItem(KEY) || 'en'
+    return window.localStorage.getItem(KEY) || systemLanguage(navigator.languages)
   } catch {
     return 'en'
   }
@@ -150,8 +161,9 @@ export function translateAnswer<T>(value: T): T {
   }
   return walk(value) as T
 }
-
-startLanguage()
+
+// Not in the tests, which read a module of the page outside a browser.
+if (typeof document !== 'undefined') startLanguage()
 
 /** Choose a language: kept, and the page drawn anew in it. */
 export function chooseLanguage(code: string) {

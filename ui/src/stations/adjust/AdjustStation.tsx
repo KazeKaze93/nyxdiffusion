@@ -9,6 +9,7 @@ import { useCanvasView } from '@/lib/canvasView'
 import { setCompare, useCompare, useCompareStore } from '@/lib/compare'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -593,7 +594,7 @@ function Adjusting({ picture }: { picture: Picture }) {
       if (typing(event.target) || document.querySelector('[role="dialog"]')) return
       const state = useAdjust.getState()
       const control = event.ctrlKey || event.metaKey
-      const key = event.key.toLowerCase()
+      const key = keyOf(event)
       if (control && key === 'z') {
         event.preventDefault()
         if (event.shiftKey) state.redo()
@@ -613,8 +614,8 @@ function Adjusting({ picture }: { picture: Picture }) {
       } else if (state.stack.parts.find((entry) => entry.id === state.chosen)?.mask.kind === 'brush') {
         if (key === 'b') state.setTool('brush')
         else if (key === 'e') state.setTool('erase')
-        else if (event.key === '[') state.setSize(state.size - Math.max(2, state.size * 0.1))
-        else if (event.key === ']') state.setSize(state.size + Math.max(2, state.size * 0.1))
+        else if (key === '[') state.setSize(state.size - Math.max(2, state.size * 0.1))
+        else if (key === ']') state.setSize(state.size + Math.max(2, state.size * 0.1))
       }
     }
     window.addEventListener('keydown', onKey)
