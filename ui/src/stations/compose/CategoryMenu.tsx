@@ -137,7 +137,7 @@ export function PickStyles({ category, read, onClose, onToken }: { category: str
             placeholder={t('Find a style')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
           <div className="scroll-thin grid min-h-[120px] flex-1 grid-cols-2 content-start gap-x-3 overflow-y-auto">
             {failed && <p className="col-span-2 text-sm text-destructive">{failed}</p>}

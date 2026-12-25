@@ -6,7 +6,7 @@ import { storedLanguage, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 /** The look of a filter's button: quiet when it lets everything through, `chosen` when in use. */
-const CHIP = 'flex h-8 min-w-0 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const CHIP = 'flex h-8 min-w-0 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const chipLook = (on: boolean) => (on ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input bg-sunken text-muted-foreground hover:border-foreground/40 hover:text-foreground')
 
 const POPOVER = 'z-50 rounded-panel border bg-popover p-1.5 text-sm text-popover-foreground shadow-elevation-3 outline-none'
@@ -25,7 +25,7 @@ function ClearFilter({ name, onClear }: { name: string; onClear: () => void }) {
       aria-label={t('Clear the filter {0}', name)}
       title={t('Clear the filter {0}', name)}
       onClick={onClear}
-      className="-ml-px flex h-8 w-7 shrink-0 items-center justify-center rounded-r-md border border-chosen bg-chosen-soft text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="-ml-px flex h-8 w-7 shrink-0 items-center justify-center rounded-r-md border border-chosen bg-chosen-soft text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       <X className="size-3.5" aria-hidden />
     </button>
@@ -173,10 +173,10 @@ export function DateRangeChip({
           <Popover.Content align="start" sideOffset={4} className={cn(POPOVER, 'w-[288px] p-3')}>
             <div className="mb-2 flex items-center">
               <span className="flex-1 text-sm font-semibold">{month.toLocaleDateString(language, { month: 'long', year: 'numeric' })}</span>
-              <button type="button" aria-label={t('The month before')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+              <button type="button" aria-label={t('The month before')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                 <ChevronLeft className="size-4" aria-hidden />
               </button>
-              <button type="button" aria-label={t('The month after')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+              <button type="button" aria-label={t('The month after')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                 <ChevronRight className="size-4" aria-hidden />
               </button>
             </div>
@@ -199,8 +199,8 @@ export function DateRangeChip({
                     aria-pressed={end}
                     onClick={() => pick(key)}
                     className={cn(
-                      'mx-auto flex size-8 items-center justify-center rounded-md text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                      end ? 'bg-chosen font-semibold text-background' : inside ? 'bg-chosen-soft text-foreground' : 'hover:bg-accent',
+                      'mx-auto flex size-8 items-center justify-center rounded-md text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                      end ? 'bg-chosen font-semibold text-chosen-foreground' : inside ? 'bg-chosen-soft text-foreground' : 'hover:bg-accent',
                       away && !end && !inside && 'text-faint',
                       key === today && !end && 'font-semibold underline underline-offset-2',
                     )}
@@ -228,4 +228,4 @@ export function DateRangeChip({
   )
 }
 
-const QUICK = 'h-7 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+const QUICK = 'h-7 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'

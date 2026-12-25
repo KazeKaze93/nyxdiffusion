@@ -96,7 +96,7 @@ function SectionBox({ section }: { section: Section }) {
               const state = useAdjust.getState()
               state.apply(withSteps(state.stack, section.ops, off))
             }}
-            className="grid size-6 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none"
+            className="grid size-6 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none"
           >
             {off ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
           </button>

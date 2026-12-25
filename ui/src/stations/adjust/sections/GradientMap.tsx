@@ -84,7 +84,7 @@ export function GradientMap() {
             aria-pressed={same(stops, preset)}
             onClick={() => apply(preset)}
             className={cn(
-              'flex items-center gap-1.5 rounded-md border border-input px-2 py-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              'flex items-center gap-1.5 rounded-md border border-input px-2 py-0.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
               same(stops, preset) ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >

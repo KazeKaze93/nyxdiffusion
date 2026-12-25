@@ -36,9 +36,9 @@ export const STATIONS: Record<StationId | 'settings', { label: string; hint: str
 export const FOLD_HEIGHT = 860
 
 const ITEM =
-  'relative flex w-[78px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60'
-/** The station on the page: a raised pill and an orange bar at the rail's edge. */
-const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-primary before:content-['']"
+  'relative flex w-[78px] flex-col items-center gap-0.5 rounded-lg px-0 pb-1 pt-1.5 text-center text-2xs outline-none transition-colors duration-instant focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+/** The station on the page: a raised pill and a bar at the rail's edge, grey as every place one is at. */
+const HERE = "bg-selected text-selected-foreground shadow-elevation-1 before:absolute before:-left-[3px] before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r before:bg-muted-foreground before:content-['']"
 const AWAY = 'text-muted-foreground hover:bg-accent hover:text-foreground'
 
 /** Whether the window is lower than `height`, followed as it changes. */
@@ -77,7 +77,7 @@ export function Rail() {
     (id) => (id !== 'merge' || canMerge) && (id !== 'audio' || hasSounds) && (id !== 'mesh' || hasShapes),
   ) as StationId[]
   const group = (name: 'path' | 'beside' | 'side') => ids.filter((id) => STATION_GROUP[id] === name)
-  const dot = <span aria-label={t('downloading')} className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-primary" />
+  const dot = <span aria-label={t('downloading')} className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-progress" />
 
   const item = (id: StationId | 'settings') => {
     const { label, hint, icon: Icon } = STATIONS[id]
@@ -102,7 +102,7 @@ export function Rail() {
         {id === 'civitai' && downloading && dot}
         {/* Not in the button's name: a name that changes with each step is read out anew. */}
         {share !== null && (
-          <span aria-hidden className="absolute right-1 top-0.5 rounded-full bg-primary px-1 text-2xs font-semibold leading-[14px] tabular-nums text-primary-foreground">
+          <span aria-hidden className="absolute right-1 top-0.5 rounded-full bg-chosen px-1 text-2xs font-semibold leading-[14px] tabular-nums text-chosen-foreground">
             {share}%
           </span>
         )}
@@ -198,7 +198,7 @@ export function Rail() {
                   goTo(id)
                 }}
                 className={cn(
-                  'flex items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+                  'flex items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                   station === id && 'bg-selected',
                 )}
               >

@@ -66,7 +66,7 @@ function SoundRow({ sound }: { sound: Picture }) {
         <a
           href={api.soundUrl(sound.id)}
           download={imported ? `${imported.replace(/\.[^.]*$/, '')}.flac` : `sound-${sound.params.seed ?? ''}.flac`}
-          className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           {t('Save the file')}
         </a>

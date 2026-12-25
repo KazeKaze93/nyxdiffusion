@@ -85,7 +85,7 @@ function PromptRows({ label, which, replace }: { label: string; which: AxisKey; 
                 rows={row.length > 30 ? 2 : 1}
                 spellCheck={false}
                 areaRef={(element) => void (areas.current[index] = element)}
-                className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 value={row}
                 placeholder={replace ? (index === 0 ? t('Find in the prompt') : t('Replace with')) : ['from above', 'from below', 'from side'][index % 3]}
                 onChange={(text) => put([...rows.slice(0, index), ...text.replace(/\r/g, '').split('\n'), ...rows.slice(index + 1)])}
@@ -107,7 +107,7 @@ function PromptRows({ label, which, replace }: { label: string; which: AxisKey; 
               aria-label={t('Remove prompt {0}', index + 1)}
               disabled={rows.length === 1 && !row}
               onClick={() => put(rows.filter((_, at) => at !== index))}
-              className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:invisible"
+              className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:invisible"
             >
               <X className="size-3.5" aria-hidden />
             </button>
@@ -121,7 +121,7 @@ function PromptRows({ label, which, replace }: { label: string; which: AxisKey; 
             put([...rows, ''])
             setGoTo(rows.length)
           }}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <Plus className="size-3.5" aria-hidden />
           {t('Add')}
@@ -150,7 +150,7 @@ function Emotions({ label, which }: { label: string; which: AxisKey }) {
             aria-pressed={has(name)}
             title={name}
             onClick={() => put(has(name) ? values.filter((value) => value.toLowerCase() !== name) : [...values, name])}
-            className="flex min-w-0 flex-col items-center gap-0.5 rounded-md border border-input px-0.5 py-1.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-foreground"
+            className="flex min-w-0 flex-col items-center gap-0.5 rounded-md border border-input px-0.5 py-1.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring aria-pressed:border-chosen aria-pressed:bg-accent aria-pressed:text-foreground"
           >
             <EmotionFace name={name} />
             <span className="w-full truncate text-center">{EMOTIONS[name] ?? name}</span>

@@ -13,8 +13,8 @@ import type { FileRead } from '@/types'
 import { t } from '@/lib/i18n'
 
 /** A text button that takes one line (handoff 28, 3.2). */
-const TAKE = 'text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
-const QUIET = 'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60'
+const TAKE = 'text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+const QUIET = 'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const sizeOf = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
@@ -168,7 +168,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
       )}
       {read.other.length > 0 && (
         <div className="flex flex-col gap-2 pt-3">
-          <button type="button" className="flex items-baseline gap-2 self-start text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setMore(!more)}>
+          <button type="button" className="flex items-baseline gap-2 self-start text-left outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" onClick={() => setMore(!more)}>
             {more ? <ChevronLeft className="size-3.5 -rotate-90 self-center" aria-hidden /> : <ChevronRight className="size-3.5 self-center" aria-hidden />}
             <span className="text-sm font-medium">{t('Also in the file ·')}{' '}{read.other.length}</span>
             <span className="text-xs text-muted-foreground">{t('no such setting here: read but not applied')}</span>
@@ -263,7 +263,7 @@ export function FileReading() {
                 </Button>
               </span>
             )}
-            <Dialog.Close className="flex items-center gap-2 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Dialog.Close className="flex items-center gap-2 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               <Key>{t('Esc')}</Key>
               {t('Close')}</Dialog.Close>
           </div>

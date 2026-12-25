@@ -22,10 +22,10 @@ import { AxisField } from './AxisField'
 import { PlotBlock, type Size } from './PlotBlock'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
-const LINK = 'rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+const LINK = 'rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const ICON =
-  'flex size-8 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:text-disabled-foreground [&_svg]:size-4'
+  'flex size-8 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:text-disabled-foreground [&_svg]:size-4'
 
 const SIZE_KEY = 'nyxdiffusion.compare.tiles'
 const storedSize = (): Size => {
@@ -214,7 +214,7 @@ export function CompareStation() {
             aria-pressed={size === entry}
             title={entry === 'whole' ? t('The whole plot in view at once') : t('Tiles as wide as the columns allow; the plot scrolls')}
             onClick={() => choose(entry)}
-            className={cn('h-6 rounded px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60', size === entry ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('h-6 rounded px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', size === entry ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground')}
           >
             {entry === 'whole' ? t('Whole plot') : t('Large')}
           </button>
@@ -227,7 +227,7 @@ export function CompareStation() {
           aria-expanded={keys}
           title={t('Keyboard shortcuts')}
           onClick={() => setKeys(!keys)}
-          className={cn('flex size-7 items-center justify-center rounded-md border border-input text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', keys && 'bg-accent')}
+          className={cn('flex size-7 items-center justify-center rounded-md border border-input text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', keys && 'bg-accent')}
         >
           ?
         </button>
@@ -346,7 +346,7 @@ export function CompareStation() {
                     </span>
                   )}
                 </span>
-                <button type="button" onClick={() => void cancel(job.id)} className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
+                <button type="button" onClick={() => void cancel(job.id)} className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                   {t('Cancel')}
                 </button>
               </div>

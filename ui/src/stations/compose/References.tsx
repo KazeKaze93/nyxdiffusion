@@ -90,7 +90,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
           <button
             type="button"
             onClick={picking.onBack}
-            className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <ArrowLeft className="size-3.5" aria-hidden />
             {t('Back')}</button>
@@ -127,7 +127,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
           type="button"
           onClick={() => file.current?.click()}
           className={cn(
-            'flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            'flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
             !cards.length && 'flex-col gap-3 px-6 py-4',
           )}
         >
@@ -138,7 +138,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
             <button
               type="button"
               onClick={() => setFinding(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               <Search className="size-3.5" aria-hidden />
               {t('Find on Openverse')}</button>
@@ -148,7 +148,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
             aria-expanded={qr !== null}
             onClick={() => setQr(qr === null ? '' : null)}
             title={t('A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned')}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <QrCode className="size-3.5" aria-hidden />
             {t('A QR code')}</button>
@@ -170,12 +170,12 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
             value={qr}
             maxLength={1000}
             onChange={(event) => setQr(event.target.value)}
-            className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
           <div className="flex gap-1.5">
-            <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground">
+            <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md border border-input text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:bg-disabled disabled:text-disabled-foreground">
               {t('Make the QR code')}</button>
-            <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
+            <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               {t('Cancel')}</button>
           </div>
         </form>
@@ -197,7 +197,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
                 title={!picking && !on && full ? t('Up to three reference images at a time') : card.name}
                 onClick={() => (picking ? picking.onPick(card.id) : toggleRef(card.id))}
                 className={cn(
-                  'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
+                  'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:opacity-50',
                   on ? 'border-chosen ring-1 ring-chosen' : 'hover:border-input',
                 )}
               >
@@ -206,7 +206,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
               </button>
               <Attribution card={card} className="px-1 pt-0.5" />
               {on && (
-                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-2xs font-medium text-black">
+                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-2xs font-medium text-chosen-foreground">
                   {t('Chosen')}</span>
               )}
               {sure === card.id ? (
@@ -280,7 +280,7 @@ export function ChosenReferences() {
                   aria-label={t('Remove {0}', card?.name || t('the reference picture'))}
                   title={t('Stop using')}
                   onClick={() => toggleRef(pick.id)}
-                  className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                   ×
                 </button>
@@ -307,7 +307,7 @@ export function ChosenReferences() {
                   disabled={anima}
                   title={anima ? t('An Anima model follows the outline of the picture, not a skeleton.') : t('Move its joints, mirror it, add a figure')}
                   onClick={() => setEditing(pick.id)}
-                  className="h-7 self-start rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+                  className="h-7 self-start rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
                 >
                   {card?.pose ? t('Edit the pose') : t('Set the pose by hand')}
                 </button>

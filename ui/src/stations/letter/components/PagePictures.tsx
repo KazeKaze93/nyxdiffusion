@@ -15,7 +15,7 @@ import { TRAY_DRAG } from './PagePanels'
 /* The pictures for the panels, in one place: those in work, the whole library, and files. A click
  * puts one into the picked panel (or the first empty one), a drag into the panel it is dropped on. */
 
-const THUMB = 'relative block aspect-square w-full overflow-hidden rounded border bg-cl-raised outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const THUMB = 'relative block aspect-square w-full overflow-hidden rounded border bg-cl-raised outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const PAGE = 48
 
 /** The numbers of the panels the library's pictures are in. */
@@ -181,7 +181,7 @@ function FromFiles() {
                 aria-label={t('Remove {0} from Images', image.name)}
                 title={t('Remove from here (panels keep it)')}
                 onClick={() => removeFromTray(image.session)}
-                className="absolute right-0.5 top-0.5 flex size-5 items-center justify-center rounded-full bg-cl-bg/85 text-xs leading-none text-cl-text opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100"
+                className="absolute right-0.5 top-0.5 flex size-5 items-center justify-center rounded-full bg-cl-bg/85 text-xs leading-none text-cl-text opacity-0 outline-none focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100"
               >
                 ×
               </button>

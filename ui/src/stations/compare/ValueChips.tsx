@@ -13,7 +13,7 @@ export interface Known {
 }
 
 const SMALL =
-  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 aria-expanded:bg-accent [&_svg]:size-3.5'
+  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring aria-expanded:bg-accent [&_svg]:size-3.5'
 
 /** The values of an axis, a chip each: typed or pasted into the field at the end, taken from a
  * list of what there is (`known`), or as a range of numbers (`numbers`). */
@@ -57,7 +57,7 @@ export function ValueChips({
   return (
     <div className="flex flex-col gap-1.5">
       <div
-        className="flex min-h-9 flex-wrap items-center gap-1 rounded-md border border-input bg-background p-1 focus-within:ring-2 focus-within:ring-ring/60"
+        className="flex min-h-9 flex-wrap items-center gap-1 rounded-md border border-input bg-background p-1 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
         onClick={(event) => event.target === event.currentTarget && field.current?.focus()}
       >
         {values.map((value) => {
@@ -75,7 +75,7 @@ export function ValueChips({
                 type="button"
                 aria-label={t('Remove {0}', said)}
                 onClick={() => onChange(values.filter((one) => one !== value))}
-                className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 <X className="size-3" aria-hidden />
               </button>
@@ -119,7 +119,7 @@ export function ValueChips({
           </button>
         ))}
         {values.length > 1 && (
-          <button type="button" className="ml-auto h-7 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => onChange([])}>
+          <button type="button" className="ml-auto h-7 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" onClick={() => onChange([])}>
             {t('Clear')}
           </button>
         )}

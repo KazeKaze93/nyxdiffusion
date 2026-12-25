@@ -231,7 +231,7 @@ function PresetRow({ preset, taken }: { preset: CardPreset; taken: string[] }) {
           {t('Use it')}
         </Button>
         <Popover.Root open={menu} onOpenChange={setMenu}>
-          <Popover.Trigger aria-label={t('More for {0}', preset.name)} className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+          <Popover.Trigger aria-label={t('More for {0}', preset.name)} className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
             <MoreHorizontal className="size-4" aria-hidden />
           </Popover.Trigger>
           <Popover.Portal>

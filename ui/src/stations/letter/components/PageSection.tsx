@@ -127,7 +127,7 @@ function Layouts() {
               title={t('{0}: the images stay, in reading order', template.name)}
               aria-label={template.name}
               onClick={() => useStore.getState().useTemplate(template.layout)}
-              className={`flex h-[78px] items-center justify-center rounded border outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
+              className={`flex h-[78px] items-center justify-center rounded border outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring ${
                 chosen ? 'border-cl-accent bg-cl-accent/15 text-cl-accent-text ring-1 ring-cl-accent' : 'border-cl-border bg-cl-raised text-cl-muted hover:border-cl-muted hover:text-cl-text'
               }`}
             >

@@ -269,7 +269,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
             {picker.map((source) => (
               <button key={source.id} type="button" data-add={source.id} onClick={() => add(source)} disabled={edit.clips.length >= MOST_CLIPS}
                 aria-label={t('Add to timeline')} title={t('Add to timeline')}
-                className="relative h-16 shrink-0 overflow-hidden rounded-[5px] border outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
+                className="relative h-16 shrink-0 overflow-hidden rounded-[5px] border outline-none hover:ring-2 hover:ring-ring/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
                 style={{ aspectRatio: `${source.width || 16} / ${source.height || 9}` }}>
                 <img src={api.imageUrl(source.id, 'thumb')} alt="" className="size-full object-cover" />
                 <span className="absolute bottom-0 right-0 bg-[hsl(var(--canvas)/0.7)] px-1 text-2xs tabular-nums text-foreground">{t('{0} s', source.seconds.toFixed(1))}</span>
@@ -380,7 +380,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
                   [api.gifUrl(made.id), 'gif', t('Save as GIF'), t('A looping GIF without sound, 480 pixels at most on its long side')],
                 ].map(([href, ending, label, hint]) => (
                   <a key={ending} href={href} download={`film-edit.${ending}`} title={hint}
-                    className="inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
+                    className="inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     {label}
                   </a>
                 ))}

@@ -2093,6 +2093,32 @@ class TwoHostsTest(Temp):
         self.assertEqual(len(Library(self.folder).records()), 1)
 
     @unittest.skipUnless(os.name == "nt", "a file deleted while open is a Windows matter")
+    def test_a_lock_refused_twice_apart_is_still_waited_for(self):
+        """[STORAGE-002] Under load the lock is seen being taken away more than once while it is
+        waited for: the two moments do not add up to a folder that cannot be written to."""
+        from unittest import mock
+
+        from nyxdiffusion import shared
+
+        os.makedirs(self.folder, exist_ok=True)
+        path = os.path.join(self.folder, "settings.json")
+        open(path + ".lock", "w").close()
+        guard = shared.Guard(path, lambda: None)
+        real, started, refused = os.open, time.time(), []
+
+        def opened(name, *rest, **more):
+            if name == path + ".lock":
+                if not refused or (len(refused) == 1 and time.time() - started > shared.DENIED + 0.2):
+                    refused.append(1)
+                    raise PermissionError(13, "being taken away")
+                if len(refused) == 2:
+                    os.remove(name)
+                    refused.append(1)
+            return real(name, *rest, **more)
+        with mock.patch.object(shared.os, "open", opened):
+            self.assertTrue(guard._take())
+        os.remove(path + ".lock")
+
     def test_a_lock_being_taken_away_is_waited_for(self):
         """On Windows a lock file another program is just taking away cannot be made for that
         moment (access denied): the Guard waits for it instead of going on without the lock."""

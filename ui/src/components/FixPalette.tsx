@@ -110,7 +110,7 @@ export function FixPalette() {
                 title={narrow ? undefined : waits[id] ? `${hint}\n${t('Its model is not installed yet.')}` : hint}
                 onClick={() => setFixTool(id)}
                 className={cn(
-                  'flex h-8 shrink-0 items-center gap-2 rounded-md text-sm outline-none transition-colors duration-instant focus-visible:ring-2 focus-visible:ring-ring/60',
+                  'flex h-8 shrink-0 items-center gap-2 rounded-md text-sm outline-none transition-colors duration-instant focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                   narrow ? 'w-9 justify-center' : 'w-full px-2 text-left',
                   pressed ? 'bg-selected font-medium text-selected-foreground shadow-elevation-1' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
@@ -133,7 +133,7 @@ export function FixPalette() {
     </div>
       {!small && (
         <button type="button" aria-expanded={!folded} aria-label={folded ? t('Show the names of the tools') : t('Fold the list of tools')} title={folded ? t('Show the names of the tools') : t('Fold the list of tools')} onClick={fold}
-          className={cn('m-2 flex h-7 shrink-0 items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60', narrow ? 'w-9 justify-center' : 'w-7 justify-center self-end')}>
+          className={cn('m-2 flex h-7 shrink-0 items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', narrow ? 'w-9 justify-center' : 'w-7 justify-center self-end')}>
           {folded ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
         </button>
       )}

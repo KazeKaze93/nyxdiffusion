@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import type { Job } from '@/types'
 
 /** Also for the small pictures of a tool's own lists. */
-export const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+export const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 export const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 
 /** The variants a tool made, under its canvas: the picture itself first, then each variant, then

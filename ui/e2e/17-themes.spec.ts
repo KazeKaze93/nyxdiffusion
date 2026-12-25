@@ -35,7 +35,7 @@ test('the theme: dark at first, light, one of your own, and the system’s, kept
   // Back to a built-in one: its colours are its own again.
   await choose('Dark')
   expect(await dark(page)).toBe(true)
-  expect(await variable(page, '--primary')).toBe('24 95% 56%')
+  expect(await variable(page, '--primary')).toBe('25 100% 55%')
 
   // The system's, followed while it changes.
   await page.emulateMedia({ colorScheme: 'light' })
@@ -52,4 +52,19 @@ test('with no theme of its own, Appearance says there is none and where one goes
   await expect(page.locator('[data-no-own-theme]')).toHaveText('No theme of your own yet.')
   await expect(page.getByRole('button', { name: 'About: Theme' })).toHaveAttribute('title', 'A theme of your own is a .json file of colours in D:/Data/themes, or in an add-on’s themes folder. It shows here under the others.')
   await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio')).toHaveCount(3)
+})
+
+test('a theme of one’s own changes the focus, what is chosen and the main action, each apart', async ({ page }) => {
+  const theme = { id: 'berry', from: '', sounds: [], name: 'Berry', base: 'dark', tokens: { primary: '300 80% 60%', chosen: '120 60% 50%', ring: '60 90% 60%' } }
+  await page.route('**/nyxdiffusion/themes', (route) => route.fulfill({ json: { themes: [theme], folder: 'D:/Data/themes' } }))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /^Berry/ }).click()
+  await expect(page.getByRole('switch', { checked: true }).first()).toHaveCSS('background-color', 'rgb(51, 204, 51)')
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate('getComputedStyle(document.activeElement).outlineColor')).toBe('rgb(245, 245, 61)')
+  await goTo(page, 'Generate')
+  await page.locator('aside').last().getByLabel('Prompt', { exact: true }).fill('a harbour')
+  await expect(page.locator('aside').last().getByRole('button', { name: /^Generate/ }).last()).toHaveCSS('background-color', 'rgb(235, 71, 235)')
 })

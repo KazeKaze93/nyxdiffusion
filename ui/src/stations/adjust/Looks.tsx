@@ -19,7 +19,7 @@ import { t } from '@/lib/i18n'
 
 const MENU_ITEM =
   'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
-const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const brushesOf = (stack: Stack) => stack.parts.filter((part) => part.mask.kind === 'brush')
@@ -375,7 +375,7 @@ export function LookRow() {
         <Popover.Trigger asChild>
           <button
             type="button"
-            className="flex h-[30px] min-w-0 flex-1 items-center justify-between gap-1 rounded-md border border-input bg-background pl-2.5 pr-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="flex h-[30px] min-w-0 flex-1 items-center justify-between gap-1 rounded-md border border-input bg-background pl-2.5 pr-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <span className={cn('truncate', !look && 'text-muted-foreground')}>{shown}</span>
             <ChevronDown className="size-3.5 shrink-0" aria-hidden />

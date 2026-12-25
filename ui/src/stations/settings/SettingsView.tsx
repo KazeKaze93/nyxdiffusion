@@ -31,9 +31,9 @@ import { t } from '@/lib/i18n'
 type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'storage' | 'updates' | 'developer'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const ARROW =
-  'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 
 /** What is dragged now: a row of one list may be let go only on a row of its own group. */
 let dragged: { place: PlaceName; id: string } | null = null
@@ -339,7 +339,7 @@ function BuiltInLayouts() {
             type="button"
             aria-pressed={now === name}
             onClick={() => now !== name && takeLayout(name)}
-            className={cn('flex w-full flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', now === name && 'border-primary')}
+            className={cn('flex w-full flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', now === name && 'border-chosen')}
           >
             <MiniWindow setup={LAYOUTS[name]} />
             <span className="text-sm font-medium">{LAYOUT_WORDS[name][0]}</span>
@@ -562,7 +562,7 @@ export function SettingsView() {
                       setSection(id)
                       setTarget(at)
                     }}
-                    className="flex w-full flex-col rounded-md px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                    className="flex w-full flex-col rounded-md px-2 py-1 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                   >
                     <span className="text-sm">{label}</span>
                     <span className="text-2xs text-muted-foreground">{sections.find(([one]) => one === id)?.[1]}</span>
@@ -582,7 +582,7 @@ export function SettingsView() {
                   aria-current={section === id ? 'page' : undefined}
                   onClick={() => setSection(id)}
                   className={cn(
-                    'relative flex h-8 items-center rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                    'relative flex h-8 items-center rounded-md px-2 text-left text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                     section === id ? 'bg-selected font-semibold text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >

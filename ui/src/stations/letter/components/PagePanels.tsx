@@ -186,7 +186,7 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
               useStore.setState({ picturesFrom: state.picturesFrom === 'tray' && !useWorks.getState().tray.some(pageable) ? 'library' : state.picturesFrom })
               document.getElementById('cl-pictures-body')?.scrollIntoView({ block: 'nearest' })
             }}
-            className="rounded px-2 py-1 text-sm font-semibold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="rounded px-2 py-1 text-sm font-semibold outline-none hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             {t('+ Add image')}</button>
           {panelW * scale > 150 && panelH * scale > 90 && <span className="text-xs opacity-70">{t('drop it here or choose on the right')}</span>}

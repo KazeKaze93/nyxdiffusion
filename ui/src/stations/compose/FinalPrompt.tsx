@@ -36,7 +36,7 @@ function CopyButton({ label, title, onClick }: { label: string; title: string; o
       type="button"
       title={title}
       onClick={onClick}
-      className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       <Copy className="size-3" aria-hidden />
       {label}
@@ -89,7 +89,7 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
               aria-checked={(shown ? 'picture' : 'next') === one}
               onClick={() => setOf(one)}
               className={cn(
-                'h-6 rounded-md px-2 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                'h-6 rounded-md px-2 text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 (shown ? 'picture' : 'next') === one ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
