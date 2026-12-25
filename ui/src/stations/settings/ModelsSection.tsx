@@ -6,7 +6,7 @@ import { ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, STARTERS, kitState } from '@/lib/kits'
+import { KIT_WORDS, SPEECH_KITS, STARTERS, kitState } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 import { useStore } from '@/store'
@@ -18,7 +18,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags'] },
   { title: t('Animation'), ids: ['face'] },
   { title: t('Generation'), ids: ['control', 'transparent'] },
-  { title: t('Audio'), ids: ['speech'] },
+  { title: t('Audio'), ids: [...SPEECH_KITS] },
 ]
 /** How many of the three columns a group takes, so that two small ones stand side by side. */
 const WIDTH: Record<number, [string, string]> = { 1: ['xl:col-span-1', 'xl:grid-cols-1'], 2: ['xl:col-span-2', 'xl:grid-cols-2'], 3: ['xl:col-span-3', 'xl:grid-cols-3'] }

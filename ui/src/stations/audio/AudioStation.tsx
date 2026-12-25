@@ -5,19 +5,26 @@ import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import { Field, Select, SliderField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { t } from '@/lib/i18n'
+import { SPEECH_KITS } from '@/lib/kits'
+import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AudioOptions, Picture, Sheet } from '@/types'
-import { soundTitle, SoundBatch, useSoundPlayer, Volume } from './SoundTable'
+import { readyVoice, soundTitle, SoundBatch, useSoundPlayer, Volume } from './SoundTable'
 
 const FORM_KEY = 'nyxdiffusion.audio.form'
 
 type Mode = 'sound' | 'speech'
+/** What a speech engine knows, said under its text. */
+const KNOWS: Record<string, string> = {
+  voxcpm2: t('30 languages, told by the text itself: English, Russian, Chinese and others. A long text is said in pieces, in one voice.'),
+  supertonic3: t('31 languages, told by the text itself: English, Russian, German and others, but not Chinese. A long text is said in pieces.'),
+}
 /** The Select's value for "no sample" (a Select has no empty value). */
 const NO_SAMPLE = 'none'
 
@@ -29,6 +36,8 @@ interface Form {
   /** What is said, how, and the sound whose voice it is, '' for none. */
   text: string
   voice: string
+  /** The ready voice chosen for each engine that has them, by its family. */
+  ready: Record<string, string>
   sample: string
   prompt: string
   lyrics: string
@@ -40,13 +49,17 @@ interface Form {
   meter: string
 }
 
-const modelsOf = (sound: AudioOptions, mode: Mode) => sound.models.filter((one) => sound.families[one.family].speech === (mode === 'speech'))
+const modelsOf = (sound: AudioOptions, mode: Mode) => {
+  const those = sound.models.filter((one) => sound.families[one.family].speech === (mode === 'speech'))
+  // The first is the usual one: of the speech engines one that can take any voice.
+  return mode === 'speech' ? those.sort((a, b) => Number(sound.families[b.family].hears) - Number(sound.families[a.family].hears)) : those
+}
 
 function startForm(sound: AudioOptions): Form {
   const [model, speaker] = (['sound', 'speech'] as const).map((mode) => modelsOf(sound, mode)[0])
   const defaults = model ? sound.families[model.family].defaults : { seconds: 10 } as AudioOptions['families'][string]['defaults']
   const usual: Form = {
-    mode: model || !speaker ? 'sound' : 'speech', model: model?.name ?? '', speaker: speaker?.name ?? '', text: '', voice: '', sample: '', prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
+    mode: model || !speaker ? 'sound' : 'speech', model: model?.name ?? '', speaker: speaker?.name ?? '', text: '', voice: '', ready: {}, sample: '', prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
     bpm: defaults.bpm ?? 120, key: defaults.key ?? 'C major', language: defaults.language ?? 'en', meter: defaults.meter ?? '4',
   }
   try {
@@ -67,7 +80,7 @@ export const SOUND_FILES = 'audio/*,video/*,.flac,.ogg,.opus,.m4a,.wav,.mp3,.mkv
 export function AudioStation() {
   const sound = useStore((state) => state.options?.audio)
   const jobs = useStore((state) => state.jobs)
-  const { watchJobs, cancel, setStationModel } = useStore.getState()
+  const { watchJobs, cancel, setStationModel, showSettings } = useStore.getState()
   const [count, setCount] = useVariants('audio', sound?.most)
 
   const [form, setFormState] = useState<Form | null>(() => (sound ? startForm(sound) : null))
@@ -114,6 +127,7 @@ export function AudioStation() {
   const model = here.find((one) => one.name === modelName) ?? here[0]
   const family = model && sound.families[model.family]
   const [shortest, longest] = family?.seconds ?? [1, 1]
+  const ready = family?.voices.find((one) => one === form.ready[model.family]) ?? family?.voices[0]
   const seconds = Math.min(longest, Math.max(shortest, form.seconds))
   const sheets = found ?? []
   const nameOf = (id: string) => { const one = heard.get(id); return one ? soundTitle(one) : '' }
@@ -135,14 +149,22 @@ export function AudioStation() {
       if (voiceFile.current) voiceFile.current.value = ''
     }
   }
-  const takeVoice = (one: Picture) => setForm({ mode: 'speech', sample: one.id })
+  // The engine in use may not listen to a sample: then the first that does takes its place.
+  const hearing = modelsOf(sound, 'speech').filter((one) => sound.families[one.family].hears)
+  const takeVoice = (one: Picture) =>
+    setForm({ mode: 'speech', sample: one.id, ...(hearing.some((engine) => engine.name === form.speaker) ? {} : { speaker: hearing[0].name }) })
   const soundJobs = jobs.filter((job) => job.kind === 'audio' && (job.state === 'waiting' || job.state === 'running'))
   const now = soundJobs.find((job) => job.state === 'running') ?? soundJobs[0]
   const make = async () => {
     if (!model || !family) return
     setError('')
     try {
-      await api.makeAudio(speaking ? { model: model.name, prompt: form.text, voice: form.voice, sample, count, seed: form.seed } : {
+      await api.makeAudio(speaking ? {
+        model: model.name, prompt: form.text, count, seed: form.seed,
+        ...(family.told ? { voice: form.voice } : {}),
+        ...(family.hears ? { sample } : {}),
+        ...(ready ? { speaker: ready } : {}),
+      } : {
         model: model.name, prompt: form.prompt, seconds, count, seed: form.seed,
         ...(family.lyrics ? { lyrics: form.lyrics } : {}),
         ...(family.tune ? { bpm: form.bpm, key: form.key, language: form.language, meter: form.meter } : {}),
@@ -159,7 +181,7 @@ export function AudioStation() {
           items={[{ value: 'sound', label: t('Sounds and music') }, { value: 'speech', label: t('Speech') }]} />
         {error && !family && <p role="alert" className="text-xs text-destructive">{error}</p>}
         {!family ? (
-          speaking ? <KitInstall id="speech" /> : (
+          speaking ? SPEECH_KITS.map((id) => <KitInstall key={id} id={id} />) : (
             <div className="flex flex-col gap-2 text-xs text-muted-foreground">
               <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
               <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
@@ -170,10 +192,17 @@ export function AudioStation() {
         <>
         {speaking ? (
           <>
-            <Field label={t('Text')} hint={t('30 languages, told by the text itself: English, Russian, Chinese and others. A long text is said in pieces, in one voice.')}>
+            <Field label={t('Text')} hint={KNOWS[model.family]}>
               <Textarea aria-label={t('Text')} value={form.text} maxLength={sound.mostSpeech} rows={8} onChange={(event) => setForm({ text: event.target.value })}
                 placeholder={t('e.g. {0}', t('Good evening. Tonight we go up to the lighthouse.'))} />
             </Field>
+            {ready && (
+              <Field label={t('Voice')}>
+                <Select label={t('Voice')} value={ready} options={family.voices} renderOption={readyVoice}
+                  onValueChange={(voice) => setForm({ ready: { ...form.ready, [model.family]: voice } })} />
+              </Field>
+            )}
+            {family.hears && (
             <Field label={t('Voice sample')} hint={t('The text is said in the voice of this sound: its first 30 seconds are listened to. Take only a voice you may use.')}>
               <Select label={t('Voice sample')} value={sample || NO_SAMPLE} options={[NO_SAMPLE, ...heard.keys()]}
                 renderOption={(id) => (id === NO_SAMPLE ? t('None') : nameOf(id))}
@@ -183,11 +212,14 @@ export function AudioStation() {
                 {taking ? t('Adding the sound…') : t('A voice from a file…')}
               </Button>
             </Field>
+            )}
+            {family.told && (
             <Field label={sample ? t('How to speak') : t('Voice')}
               hint={sample ? t('The mood and the pace, in your own words. Empty: as in the sample.') : t('Who speaks and how, in your own words. Empty: the model picks a voice, another one for each seed.')}>
               <Textarea aria-label={sample ? t('How to speak') : t('Voice')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
                 placeholder={t('e.g. {0}', sample ? t('a little faster, cheerful') : t('an old man, warm and slow'))} />
             </Field>
+            )}
           </>
         ) : (
           <>
@@ -239,6 +271,7 @@ export function AudioStation() {
         )}
         <Field label={t('Model')}>
           <Select label={t('Model')} value={model.name} options={here.map((one) => one.name)} onValueChange={(name) => setForm(speaking ? { speaker: name } : { model: name })} />
+          {speaking && <button type="button" className={cn(QUIET_LINK, 'mt-1.5 text-xs')} onClick={() => showSettings('models')}>{t('More speech engines')}</button>}
         </Field>
         <Field label={t('Seed')} hint={t('Empty: a new one each time. Each sound of a batch takes the next one.')}>
           <SeedField value={form.seed} last={lastSeedOf(sheets)} onChange={(seed) => setForm({ seed })} />
@@ -272,7 +305,7 @@ export function AudioStation() {
           <EmptyState icon={AudioLines} title={t('No sounds yet')}>{t('The sounds you make come here, newest first.')}</EmptyState>
         ) : (
           sheets.map((sheet, index) => <SoundBatch key={sheet.id} sheet={sheet} newest={index === 0} player={player}
-            onVoice={modelsOf(sound, 'speech').length ? takeVoice : undefined} voiceOf={nameOf} />)
+            onVoice={hearing.length ? takeVoice : undefined} voiceOf={nameOf} />)
         )}
         <audio ref={player.element} hidden />
       </main>

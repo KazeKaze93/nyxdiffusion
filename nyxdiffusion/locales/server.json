@@ -763,7 +763,7 @@
  "The file is not on Civitai's own server.",
  "The file “{0}” is damaged or was not downloaded whole. Download it again.",
  "The files have changed since they were shown. Look at the list again.",
- "The files of {0} are no longer in the voxcpm folder of the models.",
+ "The files of {0} are no longer in the {1} folder of the models.",
  "The focus could not be found.",
  "The folder can be opened only on the machine running the engine.",
  "The folder could not be opened.",

@@ -15,7 +15,14 @@ A family:
              none when they are inside the checkpoint
   clip_type  what ComfyUI's CLIP loader is told for them
   vae        parts of the names of its VAE file, when it is not inside the checkpoint
-  speech     it says a text: the prompt is what is said, "voice" how, "sample" in whose voice
+  speech     it says a text: the prompt is what is said. Its engine is the module of this package
+             named by it (speech.py says what one has), its files are in a folder of their own
+             of the kind `folder`, which is how ComfyHost.audio_models finds it, not `tell`
+  name       what a speech engine is called on the page
+  hears      whether speech can be said in the voice of a sound: the request's "sample"
+  told       whether it is told in words how to speak: the request's "voice"
+  voices     its ready voices, the usual one first: the request's "speaker"
+  card       whether it runs on the graphics card; else it does on the processor
   lyrics     it sings words given apart from the description (a song)
   tune       it is told the beats a minute, key, language and meter (else it plans them itself)
   instrumental
@@ -51,10 +58,13 @@ FAMILIES = {
                         "seconds": (10.0, 600.0), "sampler": "ab3", "scheduler": "simple", "cfg": 1.0,
                         "defaults": {"steps": 15, "seconds": 60.0}},
     # VoxCPM2: a text said aloud, in a voice told in words or taken from a sample, 48 kHz, as long
-    # as the text. No graph of ComfyUI's: its networks are in voxcpm.py, its files in a folder of
-    # its own (ComfyHost.audio_models finds it, not `tell`).
-    "voxcpm2": {"graph": "voxcpm2", "tell": [], "speech": True, "lyrics": False, "seconds": (0.0, 0.0), "cfg": 2.0,
-                "defaults": {"steps": 10, "seconds": 0.0}},
+    # as the text.
+    "voxcpm2": {"tell": [], "speech": "voxcpm", "name": "VoxCPM2", "folder": "voxcpm", "hears": True, "told": True, "voices": [], "card": True,
+                "lyrics": False, "seconds": (0.0, 0.0), "cfg": 2.0, "defaults": {"steps": 10, "seconds": 0.0}},
+    # Supertonic 3: 31 languages in ten ready voices, 44.1 kHz, on the processor.
+    "supertonic3": {"tell": [], "speech": "supertonic", "name": "Supertonic 3", "folder": "speech", "hears": False, "told": False,
+                    "voices": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"], "card": False,
+                    "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 8, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
 
 MAX_COUNT = 64           # sounds of one sheet
@@ -110,10 +120,12 @@ def clean(body, family, seed=None):
     low, high = parts["seconds"]
     if parts.get("speech"):
         request = {"prompt": str(body.get("prompt") or "")[:MAX_SPEECH], "model": str(body.get("model") or ""), "family": family,
-                   "voice": " ".join(str(body.get("voice") or "").split())[:MAX_VOICE], "sample": str(body.get("sample") or ""),
+                   "voice": " ".join(str(body.get("voice") or "").split())[:MAX_VOICE] if parts["told"] else "",
+                   "sample": str(body.get("sample") or "") if parts["hears"] else "",
+                   "speaker": choice("speaker", parts["voices"], parts["voices"][0]) if parts["voices"] else "",
                    "steps": number("steps", 1, 200, defaults["steps"], int), "seed": int(given_seed),
                    "count": number("count", 1, MAX_COUNT, 1, int)}
-        return dict((key, value) for key, value in request.items() if key not in ("voice", "sample") or value)
+        return dict((key, value) for key, value in request.items() if key not in ("voice", "sample", "speaker") or value)
     request = {
         "prompt": str(body.get("prompt") or "")[:MAX_TEXT],
         "model": str(body.get("model") or ""),
@@ -144,7 +156,7 @@ def describe(request):
     settings = [("Steps", request.get("steps")), ("Seed", request.get("seed")), ("Model", request.get("model")),
                 ("Seconds", request.get("seconds")), ("BPM", request.get("bpm")), ("Key", request.get("key")),
                 ("Language", request.get("language")), ("Meter", request.get("meter")),
-                ("Voice", quoted(request.get("voice"))), ("Voice sample", request.get("sample"))]
+                ("Speaker", request.get("speaker")), ("Voice", quoted(request.get("voice"))), ("Voice sample", request.get("sample"))]
     line = ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
     words = str(request.get("prompt") or "")
     if request.get("lyrics"):
@@ -208,7 +220,8 @@ def options(models):
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
-        families[family] = {"speech": bool(parts.get("speech")), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
+        families[family] = {"speech": bool(parts.get("speech")), "hears": bool(parts.get("hears")), "told": bool(parts.get("told")),
+                            "voices": list(parts.get("voices") or []), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT,
             "mostSpeech": MAX_SPEECH}

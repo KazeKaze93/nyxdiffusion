@@ -992,8 +992,11 @@ export interface VideoOptions {
 }
 
 export interface AudioFamily {
-  /** Says a text aloud, in a voice told in words or taken from a sample. */
+  /** Says a text aloud: in the voice of a sound (`hears`), one told in words (`told`), one of its `voices`. */
   speech: boolean
+  hears: boolean
+  told: boolean
+  voices: string[]
   lyrics: boolean
   /** Told the beats a minute, key, language and meter; else the model plans them from the style. */
   tune: boolean
@@ -1302,7 +1305,7 @@ export interface CivitaiDownload {
 }
 
 /** The sets of models of the optional tools (app/server/src/kits.json). */
-export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'anime' | 'photo' | 'light'
+export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'favourites' | 'models'

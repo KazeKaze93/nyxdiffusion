@@ -16,10 +16,14 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   tags: { title: t('Read tags off a picture'), about: t('Booru tags of a picture for the prompt, and the check of regions.') },
   transparent: { title: t('Generate on a transparent background'), about: t('For SDXL checkpoints: pictures without a background from the start.') },
   speech: { title: t('Say a text aloud'), about: t('Audio › Speech reads a text in 30 languages, in a voice you describe or in the voice of a recording.') },
+  'speech-supertonic': { title: t('Say a text aloud: fast'), about: t('Ten ready voices, 31 languages. Runs on the processor and leaves the video card free.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },
 }
+
+/** The speech engines, in the order they are offered. */
+export const SPEECH_KITS = ['speech', 'speech-supertonic'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'edit', 'light'] as const satisfies readonly KitId[]

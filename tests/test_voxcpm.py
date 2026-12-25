@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
     import torch
 
-    from nyxdiffusion import audio, voxcpm
+    from nyxdiffusion import audio, speech, voxcpm
 except ImportError:
     torch = None
 
@@ -22,7 +22,7 @@ except ImportError:
 @unittest.skipIf(torch is None, "needs torch")
 class PiecesTest(unittest.TestCase):
     def cut(self, text, most=300):
-        return [part for part, _pause in voxcpm.pieces(text, most)]
+        return [part for part, _pause in speech.pieces(text, most)]
 
     def test_sentences_stay_whole_and_nothing_is_lost(self):
         text = "One two three. Four five six! Seven eight, nine ten? \u00abEleven.\u00bb Twelve."
@@ -43,7 +43,7 @@ class PiecesTest(unittest.TestCase):
         self.assertEqual(self.cut("?!"), [])
 
     def test_a_paragraph_ends_with_a_longer_pause(self):
-        self.assertEqual([pause for _part, pause in voxcpm.pieces("One.\nTwo. Three.", 5)][0], voxcpm.PARAGRAPH)
+        self.assertEqual([pause for _part, pause in speech.pieces("One.\nTwo. Three.", 5)][0], speech.PARAGRAPH)
 
     def test_AUDIO_004_every_piece_is_as_loud_and_has_no_long_silence(self):
         """[AUDIO-004] The model says a text at -10 or at -48 dB and may stay silent after it."""
@@ -52,16 +52,16 @@ class PiecesTest(unittest.TestCase):
         levels = []
         for loud in (0.9, 0.05, 0.006):
             tone = torch.sin(at * 2764.6) * loud
-            made = voxcpm.evened(torch.cat((torch.zeros(rate), tone, torch.zeros(2 * rate))), rate)
+            made = speech.evened(torch.cat((torch.zeros(rate), tone, torch.zeros(2 * rate))), rate)
             self.assertAlmostEqual(made.shape[0] / rate, 1.2, delta=0.05)
             levels.append(float(made[rate // 4:rate].pow(2).mean().sqrt()))
         for level in levels:
-            self.assertAlmostEqual(level, voxcpm.LOUD, delta=0.01)
+            self.assertAlmostEqual(level, speech.LOUD, delta=0.01)
         # Nothing at all stays nothing, and a peak does not go over the top.
-        self.assertEqual(float(voxcpm.evened(torch.zeros(rate), rate).abs().max()), 0)
+        self.assertEqual(float(speech.evened(torch.zeros(rate), rate).abs().max()), 0)
         click = torch.sin(at * 2764.6) * 0.01
         click[rate // 2] = 0.9
-        self.assertLessEqual(float(voxcpm.evened(click, rate).abs().max()), 0.96)
+        self.assertLessEqual(float(speech.evened(click, rate).abs().max()), 0.96)
 
     def test_the_voice_cannot_close_its_own_brackets(self):
         self.assertEqual(voxcpm.told("old (very)\n man", "Hi"), "(old very man)Hi")
@@ -99,7 +99,7 @@ class SayTest(unittest.TestCase):
         """[AUDIO-005] The progress of a text stood at nothing until its end."""
         shares = []
         made = self.speaker().say(self.TEXT, "", None, 1, 10, 2.0, lambda: False, shares.append)
-        self.assertEqual(len(shares), len(voxcpm.pieces(self.TEXT)))
+        self.assertEqual(len(shares), len(speech.pieces(self.TEXT)))
         self.assertGreater(shares[0], 0)
         self.assertEqual((shares, shares[-1]), (sorted(shares), 1.0))
         self.assertEqual(made["unended"], 0)
@@ -144,16 +144,16 @@ class FilesTest(unittest.TestCase):
             audio.write_sound(np.stack([np.sin(at * 2764.6) * loud] * 2), 44100, path)
 
         written(2, 0.5)
-        wave = voxcpm.listened(path, 16000)
+        wave = speech.listened(path, 16000)
         self.assertEqual(wave.dim(), 1)
         self.assertAlmostEqual(wave.shape[0] / 16000.0, 2, delta=0.01)
         self.assertAlmostEqual(float(wave[4000:8000].abs().max()), 0.5, delta=0.02)
-        written(voxcpm.SAMPLE_SECONDS + 5, 0.5)
-        self.assertEqual(voxcpm.listened(path, 16000).shape[0], voxcpm.SAMPLE_SECONDS * 16000)
+        written(speech.SAMPLE_SECONDS + 5, 0.5)
+        self.assertEqual(speech.listened(path, 16000).shape[0], speech.SAMPLE_SECONDS * 16000)
         for seconds, loud in ((0.5, 0.5), (3, 0)):
             written(seconds, loud)
             with self.assertRaisesRegex(RuntimeError, "too short or silent"):
-                voxcpm.listened(path, 16000)
+                speech.listened(path, 16000)
 
 
 if __name__ == "__main__":
