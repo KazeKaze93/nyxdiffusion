@@ -2236,12 +2236,12 @@ ${one.name}`, one])) } }))
         if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
         if (!picture) return
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
-        const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, sheet.deletable]))
+        const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, { deletable: sheet.deletable, deletes: sheet.deletes }]))
         set({
           tray,
           sheets: get().sheets.map((sheet) => ({
             ...sheet,
-            deletable: deletable.has(sheet.id) ? deletable.get(sheet.id) : sheet.deletable,
+            ...deletable.get(sheet.id),
             pictures: sheet.pictures.map((entry) => (entry.id === picture.id ? picture : entry)),
           })),
         })

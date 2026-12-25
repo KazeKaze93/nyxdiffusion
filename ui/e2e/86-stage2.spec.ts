@@ -15,6 +15,8 @@ const reference = async (request: APIRequestContext) => {
   const answer = await request.post('/nyxdiffusion/references/add?name=pose.png', { data: PICTURE })
   return ((await answer.json()) as { card: { name: string } }).card.name
 }
+/** The picker on its reference pictures: it opens on the tray when the tests before left pictures there. */
+const fromReferences = (page: Page) => main(page).getByRole('radiogroup', { name: 'Pictures from' }).getByRole('radio', { name: 'Reference images' }).click()
 /** The options as the server gives them, changed. */
 const withOptions = (page: Page, change: (options: Record<string, never>) => void) =>
   page.route('**/nyxdiffusion/options', async (route) => {
@@ -57,9 +59,11 @@ test('[CN-007] the picture of a ControlNet deleted and another added: its settin
   await open(page)
   await goTo(page, 'Generate')
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
+  await fromReferences(page)
   await main(page).getByRole('button', { name, exact: false }).first().click()
   await expect(main(page).getByText('ControlNet 1 ·')).toBeVisible()
   await main(page).getByRole('button', { name: 'Replace the picture' }).click()
+  await fromReferences(page)
   await main(page).getByRole('button', { name: `Delete ${name}` }).click()
   await main(page).getByRole('button', { name: 'Delete for good' }).click()
   await expect(panel(page).getByRole('button', { name: /^Open ControlNet 1/ })).toHaveCount(0)
@@ -81,6 +85,7 @@ test('[CN-008] a ControlNet model for another base is said, and stops Generate w
   await goTo(page, 'Generate')
   await prompt(page).fill('a dancer')
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
+  await fromReferences(page)
   await main(page).getByRole('button', { name, exact: false }).first().click()
   await main(page).getByRole('combobox').first().click()
   await page.getByRole('option', { name: 'Depth' }).click()
@@ -98,6 +103,7 @@ test('[CN-009] a picture made with ControlNet says so on its tile and in How it 
   await open(page)
   await goTo(page, 'Generate')
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
+  await fromReferences(page)
   await main(page).getByRole('button', { name, exact: false }).first().click()
   await generated(page, 'a dancer on a roof')
   const tile = main(page).locator('.tile-box').first()
@@ -165,13 +171,14 @@ test('[UI-019] cleared results say so and come back by one button', async ({ pag
 test('[UI-020] the drafts the next batch deletes are shown, and kept by one button', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
+  await panel(page).getByRole('spinbutton', { name: 'Pictures' }).fill('2')
   await generated(page, 'a gate')
   await expect(panel(page).getByRole('button', { name: 'Cancel' })).toHaveCount(0, { timeout: 30_000 })
   // As if the history were full.
   await page.route('**/nyxdiffusion/library', async (route) => {
     const answer = await route.fetch()
     const body = await answer.json()
-    await route.fulfill({ response: answer, json: { ...body, keep: body.sheets.length } })
+    await route.fulfill({ response: answer, json: { ...body, sheets: body.sheets.slice(0, 1), keep: 1 } })
   })
   await page.reload()
   await goTo(page, 'Generate')
@@ -179,7 +186,12 @@ test('[UI-020] the drafts the next batch deletes are shown, and kept by one butt
   await main(page).getByRole('button', { name: /^Batch history/ }).click()
   const box = page.getByRole('dialog', { name: 'Batch history' })
   const thumbs = box.locator('[data-leaving] img')
-  expect(await thumbs.count()).toBeGreaterThan(0)
+  await expect(thumbs).toHaveCount(2)
+  // One picked on its tile leaves the list, the other stays in it.
+  await page.keyboard.press('Escape')
+  await main(page).locator('[data-tile]').first().click()
+  await main(page).getByRole('button', { name: /^Batch history/ }).click()
+  await expect(thumbs).toHaveCount(1)
   await box.getByRole('button', { name: 'Keep them' }).click()
   await expect(box.locator('[data-leaving]')).toHaveCount(0)
 })
@@ -228,6 +240,7 @@ test('[UI-023] in the smallest window the settings of a ControlNet stand under i
   await open(page)
   await goTo(page, 'Generate')
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
+  await fromReferences(page)
   await main(page).getByRole('button', { name, exact: false }).first().click()
   const mask = await main(page).getByRole('button', { name: 'Choose a mask' }).boundingBox()
   const type = await main(page).getByText('Control type').boundingBox()
