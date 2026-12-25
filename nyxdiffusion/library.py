@@ -391,9 +391,14 @@ class Library(object):
         return record if record is not None and not record.get("gone") else None
 
     def _parents(self):
-        """The pictures something was finished, fixed or offered from; the caller holds the lock."""
-        return set(record.get("parent") for record in self._records.values()
+        """The pictures something was finished, fixed or offered from, and the sounds a text was said in
+        the voice of; the caller holds the lock."""
+        made = set(record.get("parent") for record in self._records.values()
                    if record.get("kind") in ("final", "variant") and record.get("parent"))
+        # Of a sound thrown away too: its voice is still chosen on the page.
+        made.update(record["params"]["sample"] for record in self._records.values()
+                    if medium_of(record) == "sound" and (record.get("params") or {}).get("sample"))
+        return made
 
     def _prune(self):
         # type: () -> int

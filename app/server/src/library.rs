@@ -198,6 +198,8 @@ struct Rec {
     seq: i64,
     kind: String,
     parent: String,
+    /// The sound a text was said in the voice of, for a sound.
+    voice: String,
     sheet: Value,
     created: f64,
     gone: bool,
@@ -286,6 +288,10 @@ impl Rec {
             picked: truthy(record.get("picked")),
             rejected: truthy(record.get("rejected")),
             medium: medium_of(&record),
+            voice: match params.get("sample") {
+                Some(Value::String(sample)) if medium_of(&record) == "sound" => sample.clone(),
+                _ => String::new(),
+            },
             imported: params.contains_key("imported"),
             model: params.get("model").cloned(),
             settings: ["sampler", "scheduler", "steps", "cfg"].map(|key| params.get(key).cloned()),
@@ -436,8 +442,9 @@ impl State {
         self.order
             .values()
             .map(|(_, rec)| rec)
-            .filter(|rec| (rec.kind == "final" || rec.kind == "variant") && !rec.parent.is_empty())
-            .map(|rec| rec.parent.clone())
+            .flat_map(|rec| [if rec.kind == "final" || rec.kind == "variant" { &rec.parent } else { "" }, &rec.voice])
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
             .collect()
     }
 }
