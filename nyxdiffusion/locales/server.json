@@ -733,6 +733,7 @@
  "The checkpoint {0} to go on with is not in ComfyUI's checkpoints folder.",
  "The checkpoint {0} to mix in is not here: left out.",
  "The checkpoint {0} to mix in is not in ComfyUI's checkpoints folder.",
+ "The checkpoint “{0}” is no longer there. Choose another one.",
  "The choice could not be saved.",
  "The colour the dark tones take.",
  "The colour the light tones take.",

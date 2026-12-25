@@ -4992,6 +4992,7 @@
   "Steps and CFG": "Шаги и CFG",
   "Storage": "Хранилище",
   "the checkpoint": "чекпоинт",
+  "The checkpoint “{0}” is no longer there. Choose another one.": "Чекпоинта «{0}» больше нет. Выберите другой.",
   "the current one is used": "возьмётся текущий",
   "the day it was made": "день создания",
   "The folder and what is deleted by itself: in Settings": "Папка и что удаляется само: в настройках",

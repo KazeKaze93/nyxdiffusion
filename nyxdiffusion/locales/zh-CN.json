@@ -4992,6 +4992,7 @@
   "Steps and CFG": "步数和 CFG",
   "Storage": "存储",
   "the checkpoint": "大模型",
+  "The checkpoint “{0}” is no longer there. Choose another one.": "大模型“{0}”已不存在，请选择另一个。",
   "the current one is used": "使用当前的",
   "the day it was made": "生成日期",
   "The folder and what is deleted by itself: in Settings": "文件夹和自动删除的内容：在设置中",

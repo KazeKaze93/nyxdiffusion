@@ -4419,6 +4419,7 @@
   "The character sheet is a picture of its own, in the tray.": "",
   "The check could not run on this picture:": "",
   "the checkpoint": "",
+  "The checkpoint “{0}” is no longer there. Choose another one.": "",
   "The checkpoint {0} is mixed in.": "",
   "The checkpoint {0} is not here: the one that is loaded is used.": "",
   "The checkpoint {0} is not here.": "",

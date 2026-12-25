@@ -806,6 +806,18 @@ class FixTest(Temp):
         picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
         self.assertEqual(works.library.get(picture["id"])["params"]["mix"], {"model": "fake-b", "ratio": 0.25})
 
+    def test_a_checkpoint_that_is_gone_is_said_and_never_replaced(self):
+        """[GEN-010] A file deleted since it was chosen: refused by name, for a batch and for a plot."""
+        works = Works(FakeHost(), self.folder)
+        asked = {"prompt": "a cat", "count": 1, "seed": 5, "model": "gone.safetensors"}
+        why = {"error": "The checkpoint “gone.safetensors” is no longer there. Choose another one."}
+        self.assertEqual(works.answer_sheet({"request": asked}), (400, why))
+        self.assertEqual(works.answer_matrix({"request": asked, "x": {"kind": "steps", "values": [10, 12]}}), (400, why))
+        self.assertEqual(works.answer_jobs()[1]["jobs"], [])
+        for model in ("", "fake-b"):
+            self.assertEqual(works.answer_sheet({"request": dict(asked, model=model, width=256, height=256)})[0], 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+
     def test_going_on_with_a_second_checkpoint_alone_and_only_with_what_it_keeps(self):
         from nyxdiffusion.web import switch_conflict
 

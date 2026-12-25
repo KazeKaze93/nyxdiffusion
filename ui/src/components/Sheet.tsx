@@ -32,7 +32,7 @@ import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type 
 import { alongside } from '@/lib/sizes'
 import type { Job, Matrix, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 import { headingOf, lasting, plotName } from '@/lib/axes'
-import { t } from '@/lib/i18n'
+import { storedLanguage, t } from '@/lib/i18n'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -1046,7 +1046,12 @@ function naming(sheet: SheetData): { what: string; more: string } {
   return styles.length ? { what: [...new Set(styles)].join(', '), more: '' } : { what: '', more: t('empty prompt') }
 }
 
-const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+/** When it was made: the time alone for today, the day beside it for any other. */
+const time = (seconds: number) => {
+  const at = new Date(seconds * 1000)
+  const today = at.toDateString() === new Date().toDateString()
+  return at.toLocaleString(storedLanguage(), { ...(today ? {} : { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' })
+}
 
 /** The jobs that make a batch: how far they are is said on the tile being made. */
 export const onTiles = (job: Job) => !!job.sheet && (job.kind === 'sheet' || job.kind === 'like' || job.kind === 'matrix')
