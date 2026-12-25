@@ -185,11 +185,12 @@ def _dot(draw, x, y, radius, colour):
     draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=colour)
 
 
-def draw(figures, width, height):
-    # type: (List[Dict[str, Any]], int, int) -> Any
+def draw(figures, width, height, wide=None):
+    # type: (List[Dict[str, Any]], int, int, Optional[int]) -> Any
     """The skeleton of the figures on black, width × height, as controlnet_aux's OpenPose
     preprocessor draws a pose it found: the body's bones and points in their colours, each
-    hand's edges in the colours of the rainbow and its points in blue, the face in white dots."""
+    hand's edges in the colours of the rainbow and its points in blue, the face in white
+    dots. `wide`: half a bone, else by the picture (stick())."""
     from PIL import Image, ImageDraw
 
     width, height = int(width), int(height)
@@ -199,7 +200,7 @@ def draw(figures, width, height):
     def at(point):
         return point[0] * width, point[1] * height
 
-    wide = stick(width, height)
+    wide = wide or stick(width, height)
     for figure in figures:
         body = figure["body"]
         for (first, second), colour in zip(LIMBS, COLOURS):

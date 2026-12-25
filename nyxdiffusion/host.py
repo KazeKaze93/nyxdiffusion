@@ -526,6 +526,12 @@ class Host(object):
         size. Returns (image, infotext)."""
         raise RuntimeError("Editing with a prompt runs on NyxDiffusion's own engine.")
 
+    def plain_pose(self, model):
+        # type: (str) -> bool
+        """Whether an edit model is shown a pose as a plain thick figure (outfit.stick_figure), not as
+        the thin skeleton OpenPose draws."""
+        return False
+
     def relight_models(self):
         # type: () -> List[str]
         """The IC-Light files Light can finish with (an SD 1.5 checkpoint to put them on

@@ -4410,7 +4410,7 @@ class Works(object):
             made["pose_ref"] = card
         return made or (400, {"error": "Choose a picture for the clothes, for the pose or for both."})
 
-    def _skeleton_for(self, dressed, size):
+    def _skeleton_for(self, dressed, size, model):
         """The skeleton an edit model is shown for a pose: that of a card set by hand or of a ready
         pose, or the one read from the picture, whole in a frame of `size`."""
         from PIL import ImageOps
@@ -4429,7 +4429,9 @@ class Works(object):
         figure = outfit.largest(figures)
         if figure is None:
             raise RuntimeError("No person was found in the picture the pose is taken from. Take another picture, or a ready pose.")
-        return outfit.stick_figure(figure, width, height)
+        if self.host.plain_pose(model):
+            return outfit.stick_figure(figure, width, height)
+        return pose_edit.draw([figure], width, height, pose_edit.STICK)
 
     def _without_head(self, image):
         """A picture of clothes from the chin of its wearer down (outfit.below_the_head); as it is
@@ -4474,7 +4476,7 @@ class Works(object):
             others.append(other)
         dressed, shown = request.get("outfit") or {}, {}
         if dressed.get("pose") or dressed.get("pose_ref"):
-            shown["pose"] = self._skeleton_for(dressed, image.size)
+            shown["pose"] = self._skeleton_for(dressed, image.size, request["model"])
         if dressed.get("clothes"):
             shown["clothes"] = self.library.open(dressed["clothes"])
             if shown["clothes"] is None:
