@@ -251,8 +251,8 @@ export const api = {
     post<{ job: Job }>('/fix/instruct', body),
   /** The views of a character sheet, each with the words Change tells an edit model for it. */
   characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),
-  /** These views (Change's variants) laid side by side as a character sheet, a picture of its own, picked; the tray as it is then. */
-  characterSheet: (ids: string[]) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids }),
+  /** These views (Change's variants) laid side by side as a character sheet (with `palette` its colours under them), a picture of its own, picked; the tray as it is then. */
+  characterSheet: (ids: string[], palette: boolean) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids, palette }),
   /** Mark a card a favourite, or take the mark off. */
   presets: () => get<{ presets: CardPreset[] }>('/cards/presets'),
   savePreset: (body: { name: string; note: string; cards: CardRef[]; replace: boolean }) => post<{ name: string; count: number }>('/cards/presets/save', body),

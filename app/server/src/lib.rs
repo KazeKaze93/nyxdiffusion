@@ -3931,12 +3931,15 @@ async fn character_views() -> Response {
 /// POST /character/sheet {ids}: the views of a character sheet (Change's variants, or pictures of
 /// sheets, the newest version of each) laid side by side on one light canvas
 /// (character_sheet::layout, collage::compose): a new sheet of one, picked, its words and settings
-/// those of the first view. Answers with the picture and the tray.
+/// those of the first view; with {palette: true} the character's colours in a row under them
+/// (character_sheet::palette_of), kept as `palette`. Answers with the picture and the tray.
 async fn character_sheet_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    let ids: Vec<String> = match object_of(&body).get("ids") {
+    let body = object_of(&body);
+    let ids: Vec<String> = match body.get("ids") {
         Some(Value::Array(given)) => given.iter().filter_map(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string).collect(),
         _ => Vec::new(),
     };
+    let coloured = body.get("palette") == Some(&json!(true));
     let answer = ask_library(&shared, move |library, packs| {
         let mut sources = Vec::new();
         let mut records = Vec::new();
@@ -3958,7 +3961,11 @@ async fn character_sheet_make(State(shared): State<Shared>, body: axum::body::By
         }
         let side = |record: &serde_json::Map<String, Value>, key: &str| record.get(key).and_then(Value::as_u64).unwrap_or(1) as u32;
         let sizes: Vec<(u32, u32)> = records.iter().map(|record| (side(record, "width"), side(record, "height"))).collect();
-        let laid = match character_sheet::layout(&sources, &sizes) {
+        let palette = match sources.first().filter(|_| coloured) {
+            Some(first) => library.open(first)?.map(|view| character_sheet::palette_of(&view)).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let laid = match character_sheet::layout(&sources, &sizes, !palette.is_empty()) {
             Ok(laid) => laid,
             Err(why) => return Ok((400, json!({"error": why}))),
         };
@@ -3978,7 +3985,7 @@ async fn character_sheet_make(State(shared): State<Shared>, body: axum::body::By
         if let Some(trouble) = troubles.pop() {
             return Err(trouble);
         }
-        let made = match made {
+        let mut made = match made {
             Ok(made) => made,
             Err(_) => return Ok((404, json!({"error": "A view of the sheet is not in the library any more."}))),
         };
@@ -3986,6 +3993,10 @@ async fn character_sheet_make(State(shared): State<Shared>, body: axum::body::By
         let words = importing::text_or_empty(first.get("prompt"));
         let mut params = collage::params_of(&first, &words, &asked);
         params.insert("character_sheet".into(), json!(sources.len()));
+        if !palette.is_empty() {
+            character_sheet::paint_palette(&mut made, &palette);
+            params.insert("palette".into(), json!(palette.iter().map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}")).collect::<Vec<_>>()));
+        }
         let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "", took: None };
         let record = library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         let id = importing::text_or_empty(record.get("id"));

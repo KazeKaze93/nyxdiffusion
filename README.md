@@ -303,7 +303,7 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Retouch** | Spots, blotches and rough skin mended by brush with no model: tones and texture are treated apart. |
 | **Outpaint** | New margins on any side, up to 1024 px each and 4096 px in all. |
 | **img2img** | The whole picture redrawn by a prompt. About 0.4 keeps it with new light and colours, about 0.75 draws the scene anew. |
-| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, and a character sheet drawn from four sides. |
+| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, the person can be put into the clothes of one picture and the pose of another, and a character sheet is drawn: four sides, the clothes laid out, the main colours. |
 | **Relight** | Up to three lights set on a sphere, or light painted by hand, shown at once; an edit model or IC-Light then makes it believable. |
 | **Colorize** | Colour for a black and white photo by DDColor. Line art coloured by a few strokes, with no model, or after another picture by an edit model. |
 | **Adjust** | Colour, tone and sharpness with no model, see [below](#adjust). |

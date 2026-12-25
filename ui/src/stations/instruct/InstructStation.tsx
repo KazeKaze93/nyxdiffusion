@@ -7,7 +7,7 @@ import { api } from '@/api'
 import { EditModel } from '@/components/EditModel'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Field, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
+import { Field, SwitchField, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -16,13 +16,40 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
 import { useCanvasView } from '@/lib/canvasView'
+import { outfitOf } from '@/lib/outfit'
 import { useCompare } from '@/lib/compare'
 import { usePictureSize } from '@/lib/pictureSize'
+import type { Picture } from '@/types'
 
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')
+}
+
+/** Pictures of the tray to press; `badge` is the number of one that is chosen. */
+function TrayThumbs({ label, pictures, badge, full, onPress }: { label: string; pictures: Picture[]; badge: (id: string) => number | null; full?: boolean; onPress: (id: string) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {pictures.map((entry, index) => {
+        const number = badge(entry.id)
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            aria-label={t('Tray picture {0}', index + 1)}
+            aria-pressed={number !== null}
+            disabled={full && number === null}
+            onClick={() => onPress(entry.id)}
+            className={cn(THUMB, 'h-14 w-11 disabled:opacity-40', number !== null && 'ring-2 ring-chosen')}
+          >
+            <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
+            {number !== null && <span className={LABEL}>{number}</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 /** The Change tool of the Fix station: the picture changed as words say, as to a person ("make
@@ -66,8 +93,19 @@ export function InstructStation() {
   const [views, setViews] = useState<{ key: string; label: string; words: string }[]>([])
   const [sheetJob, setSheetJob] = useState<string | null>(null)
   const [laying, setLaying] = useState(false)
-  // What is made: the picture changed by words, or the character from each side.
-  const [mode, setMode] = useState<'change' | 'sheet'>('change')
+  // The views left out of it, and whether the character's colours are laid under them.
+  const [left, setLeft] = useState<string[]>([])
+  const [palette, setPalette] = useState(true)
+  const names: Record<string, string> = { front: t('From the front'), three_quarter: t('Three-quarter'), side: t('From the side'), back: t('From behind'), clothes: t('Clothes laid out') }
+  const wanted = views.filter((one) => !left.includes(one.key))
+  // The person of this picture in the clothes of one of the tray and the pose of another.
+  const [clothes, setClothes] = useState<string | null>(null)
+  const [pose, setPose] = useState<string | null>(null)
+  const [more, setMore] = useState('')
+  const there = (id: string | null) => (besides.some((entry) => entry.id === id) ? id : null)
+  const outfit = outfitOf(there(clothes), there(pose), more)
+  // What is made: the picture changed by words, the person dressed and posed, or the character from each side.
+  const [mode, setMode] = useState<'change' | 'outfit' | 'sheet'>('change')
   useEffect(() => {
     api.characterViews().then((answer) => setViews(answer.views)).catch(() => setViews([]))
   }, [])
@@ -90,14 +128,15 @@ export function InstructStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variants.length])
 
-  const ready = !!source && words.trim().length > 0 && !!chosen && !running
+  const dressing = mode === 'outfit'
+  const ready = !!source && (dressing ? !!outfit : words.trim().length > 0) && !!chosen && !running
   const sheetDone = !!sheetJob && sheetJob === jobId && job?.state === 'done' && variants.length >= 2
 
   const makeSheet = async () => {
-    if (!source || !chosen || running || !views.length) return
+    if (!source || !chosen || running || wanted.length < 2) return
     setShown(null)
-    setAsked(views.length)
-    const started = await useStore.getState().instruct(views[0].words, chosen, views.length, chosenOthers, views.map((one) => one.words))
+    setAsked(wanted.length)
+    const started = await useStore.getState().instruct(wanted[0].words, chosen, wanted.length, [], wanted.map((one) => one.words))
     setJobId(started)
     setSheetJob(started)
     if (started === null) setAsked(0)
@@ -106,8 +145,9 @@ export function InstructStation() {
   const laySheet = async () => {
     setLaying(true)
     try {
-      const made = await api.characterSheet(variants)
-      useStore.setState({ tray: made.tray, notice: t('The character sheet is a picture of its own, in the tray.') })
+      const made = await api.characterSheet(variants, palette)
+      const colours = made.picture.params.palette
+      useStore.setState({ tray: made.tray, notice: `${t('The character sheet is a picture of its own, in the tray.')}${colours?.length ? ` ${t('Its colours: {0}', colours.join(', '))}` : ''}` })
       setSheetJob(null)
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
@@ -123,7 +163,9 @@ export function InstructStation() {
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
     setAsked(count)
-    const started = await useStore.getState().instruct(words.trim(), chosen, count, chosenOthers)
+    const started = dressing && outfit
+      ? await useStore.getState().instruct(outfit.words, chosen, count, outfit.pictures)
+      : await useStore.getState().instruct(words.trim(), chosen, count, chosenOthers)
     setJobId(started)
     setSheetJob(null)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
@@ -157,7 +199,7 @@ export function InstructStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, words, chosen, count, chosenOthers.join(), sheet, running, views.length])
+  }, [ready, words, chosen, count, chosenOthers.join(), sheet, running, wanted.length, outfit?.words, outfit?.pictures.join()])
 
   const compare = useCompare(!!shown)
   // An edit model draws at a size of its own: the canvas takes that of what is shown.
@@ -174,22 +216,48 @@ export function InstructStation() {
         <Compared view={view} compare={compare} before={api.imageUrl(source, 'full')} after={shown && api.imageUrl(shown, 'full')} />
       </CanvasFrame>
       <ToolPanel aria-label={t('Change')} className="gap-3 overflow-y-auto p-3.5">
-        {views.length > 0 && (
-          <ToggleGroup
-            label={t('What is made')}
-            value={mode}
-            onValueChange={setMode}
-            columns={2}
-            items={[
-              { value: 'change', label: t('Change the picture') },
-              { value: 'sheet', label: t('Character sheet'), hint: t('The same character from each side, one variant per side, laid out side by side as one picture') },
-            ]}
-          />
-        )}
+        <ToggleGroup
+          label={t('What is made')}
+          value={mode}
+          onValueChange={setMode}
+          columns={3}
+          items={[
+            { value: 'change', label: t('By words'), hint: t('Change the picture') },
+            { value: 'outfit', label: t('Clothes, pose'), hint: t('The person of this picture in the clothes of one picture of the tray and the pose of another') },
+            { value: 'sheet', label: t('Character sheet'), hint: t('The same character from each side, one variant per side, laid out side by side as one picture') },
+          ]}
+        />
         {sheet ? (
-          <p className="text-xs leading-snug text-muted-foreground">
-            {t('The character is drawn from each side, a variant for each: {0}. Then the views are laid out as one picture.', views.map((view) => view.label).join(', '))}
-          </p>
+          <>
+            <Field label={t('Views')} hint={t('Each is drawn as a variant of its own; then they are laid out as one picture.')}>
+              <div role="group" aria-label={t('Views')} className="flex flex-wrap gap-1">
+                {views.map((view) => (
+                  <Button key={view.key} type="button" size="sm" variant="outline" aria-pressed={!left.includes(view.key)}
+                    disabled={running} onClick={() => setLeft(left.includes(view.key) ? left.filter((one) => one !== view.key) : [...left, view.key])}>
+                    {names[view.key] ?? view.label}
+                  </Button>
+                ))}
+              </div>
+            </Field>
+            <SwitchField label={t('Colours of the character')} hint={t('Up to five main colours in a row under the views')} checked={palette} onChange={setPalette} />
+          </>
+        ) : dressing ? (
+          besides.length ? (
+            <>
+              <p className="text-xs leading-snug text-muted-foreground">{t('The face, the hair and the background stay those of this picture.')}</p>
+              <Field label={t('Clothes from')}>
+                <TrayThumbs label={t('Clothes from')} pictures={besides} badge={(id) => (id === clothes && outfit ? outfit.pictures.indexOf(id) + 2 : null)} onPress={(id) => setClothes(id === clothes ? null : id)} />
+              </Field>
+              <Field label={t('Pose from')}>
+                <TrayThumbs label={t('Pose from')} pictures={besides} badge={(id) => (id === pose && outfit ? outfit.pictures.indexOf(id) + 2 : null)} onPress={(id) => setPose(id === pose ? null : id)} />
+              </Field>
+              <Field label={t('Also')}>
+                <WordsField className={TEXTAREA} aria-label={t('Also')} rows={2} value={more} spellCheck={false} placeholder={t('For example: without the hat')} onChange={setMore} />
+              </Field>
+            </>
+          ) : (
+            <p className="text-xs leading-snug text-muted-foreground">{t('Put a picture with the clothes or with the pose into the tray first: it is chosen here.')}</p>
+          )
         ) : (
           <div ref={field} className="flex flex-col gap-1.5">
             <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
@@ -216,31 +284,14 @@ export function InstructStation() {
             </div>
           </div>
         )}
-        {most > 0 && besides.length > 0 && models.length > 0 && (
+        {mode === 'change' && most > 0 && besides.length > 0 && models.length > 0 && (
           <Field
             label={t('Other pictures')}
             hint={t('The picture itself is picture 1. Pick up to {0} more from the tray and say in the prompt what to take from them: "put her in the room of picture 2".', most)}
           >
-            <div role="group" aria-label={t('Other pictures')} className="flex flex-wrap gap-1.5">
-              {besides.map((entry, index) => {
-                const place = chosenOthers.indexOf(entry.id)
-                const full = place < 0 && chosenOthers.length >= most
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    aria-label={t('Tray picture {0}', index + 1)}
-                    aria-pressed={place >= 0}
-                    disabled={full}
-                    onClick={() => setOthers(place >= 0 ? chosenOthers.filter((id) => id !== entry.id) : [...chosenOthers, entry.id])}
-                    className={cn(THUMB, 'h-14 w-11 disabled:opacity-40', place >= 0 && 'ring-2 ring-chosen')}
-                  >
-                    <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
-                    {place >= 0 && <span className={LABEL}>{place + 2}</span>}
-                  </button>
-                )
-              })}
-            </div>
+            <TrayThumbs label={t('Other pictures')} pictures={besides} full={chosenOthers.length >= most}
+              badge={(id) => (chosenOthers.includes(id) ? chosenOthers.indexOf(id) + 2 : null)}
+              onPress={(id) => setOthers(chosenOthers.includes(id) ? chosenOthers.filter((one) => one !== id) : [...chosenOthers, id])} />
           </Field>
         )}
         <EditModel models={models} value={chosen} onChange={setModel} />
@@ -260,8 +311,8 @@ export function InstructStation() {
             </div>
           )}
           {sheet ? (
-            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void makeSheet()} disabled={!source || !chosen || running} title="Ctrl+Enter">
-              {t('Character sheet · {0} views', views.length)}
+            <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full', DISABLED)} onClick={() => void makeSheet()} disabled={!source || !chosen || running || wanted.length < 2} title="Ctrl+Enter">
+              {t('Character sheet · {0} views', wanted.length)}
             </Button>
           ) : (
             <div className="flex flex-col gap-1.5">
@@ -271,7 +322,9 @@ export function InstructStation() {
               </Button>
             </div>
           )}
-          {!sheet && !words.trim() && models.length > 0 && <p className="text-2xs text-muted-foreground">{t('Write what to change.')}</p>}
+          {sheet && wanted.length < 2 && <p className="text-2xs text-muted-foreground">{t('A sheet needs two views at least.')}</p>}
+          {dressing && !outfit && besides.length > 0 && <p className="text-2xs text-muted-foreground">{t('Choose a picture for the clothes, for the pose or for both.')}</p>}
+          {mode === 'change' && !words.trim() && models.length > 0 && <p className="text-2xs text-muted-foreground">{t('Write what to change.')}</p>}
           {sheetDone && (
             <Button className="h-9 w-full shrink-0" onClick={() => void laySheet()} disabled={laying}>
               {laying ? t('Laying out…') : t('Lay the views out as one sheet')}

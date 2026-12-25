@@ -13,6 +13,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -524,7 +525,7 @@ class CharacterSheetTest(Both):
         ids = BASE["ids"]
         status, answer = self.call("/character/views")
         self.assertEqual(status, 200)
-        self.assertEqual([one["key"] for one in answer["views"]], ["front", "three_quarter", "side", "back"])
+        self.assertEqual([one["key"] for one in answer["views"]], ["front", "three_quarter", "side", "back", "clothes"])
         self.assertEqual(answer["views"][0]["label"], "Front")
         self.assertIn("from behind", answer["views"][3]["words"])
         # "wide" is laid as its newest version (310 x 100), "tall" as it is (90 x 260): as tall as 1024
@@ -542,6 +543,13 @@ class CharacterSheetTest(Both):
         # The light canvas around the views, the first view where it was laid.
         self.assertEqual(tuple(pixels[2, 2]), (0xE6, 0xE6, 0xE6))
         self.assertNotEqual(tuple(pixels[24 + tall // 2, 30]), (0xE6, 0xE6, 0xE6))
+        self.assertNotIn("palette", picture["params"])
+        # With its colours: taller by their row, and they are kept.
+        status, coloured = self.call("/character/sheet", {"ids": [ids["wide"], ids["tall"]], "palette": True})
+        self.assertEqual(status, 200, coloured)
+        colours = coloured["picture"]["params"]["palette"]
+        self.assertTrue(1 <= len(colours) <= 5 and all(re.fullmatch("#[0-9a-f]{6}", one) for one in colours), colours)
+        self.assertEqual(coloured["picture"]["height"] - picture["height"], 96)
         for body, wanted in [
             ({"ids": [ids["wide"]]}, (400, {"error": "A character sheet lays out 2 to 6 views."})),
             ({"ids": []}, (400, {"error": "A character sheet lays out 2 to 6 views."})),

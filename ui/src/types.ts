@@ -871,6 +871,8 @@ export interface Picture {
   params: Partial<SheetRequest> & {
     subseed?: number
     variation?: number
+    /** A character sheet: the colours laid under its views, `#rrggbb`. */
+    palette?: string[]
     /** Speech: the voice in words, the sound it was taken from, and the phrases that did not end by themselves. */
     voice?: string
     sample?: string
