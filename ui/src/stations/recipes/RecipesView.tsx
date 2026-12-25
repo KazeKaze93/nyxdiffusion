@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, Check, ChevronDown, Ellipsis, TriangleAlert } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { CardName, useCardMarks } from '@/components/CardMark'
@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AxisForm, LoraChip, Options, Recipe, RecipePart } from '@/types'
 import { axisSet } from '@/lib/axes'
-import { t } from '@/lib/i18n'
+import { storedLanguage, t } from '@/lib/i18n'
 import { KIND_LABELS } from '@/stations/compare/axisKinds'
 
 const AREA =
@@ -134,39 +134,27 @@ const PANEL = 'z-50 rounded-panel border bg-popover p-1.5 text-sm text-popover-f
 
 /** Only some of a recipe over what the form has now. */
 function UseParts({ recipe, held }: { recipe: Recipe; held: Content[] }) {
-  const [open, setOpen] = useState(false)
   const [chosen, setChosen] = useState<RecipePart[]>([])
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (next) setChosen([])
-      }}
-    >
-      <Popover.Trigger asChild>
-        <button type="button" className={SMALL_OUTLINE} title={t('Fill in only some of it, over what the form has now')}>
-          {t('Use parts')}
-          <ChevronDown className="size-3.5" aria-hidden />
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content align="start" sideOffset={4} aria-label={t('Use parts')} className={cn(PANEL, 'flex w-[260px] flex-col gap-1 p-3')}>
-          {held.map(({ part, label }) => (
-            <label key={part} className="flex h-7 cursor-pointer items-center gap-2">
-              <input type="checkbox" checked={chosen.includes(part)} onChange={(event) => setChosen(event.target.checked ? [...chosen, part] : chosen.filter((one) => one !== part))} />
-              {label}
-            </label>
-          ))}
-          <Button size="sm" className={cn('mt-1', DISABLED)} disabled={!chosen.length} onClick={() => void useStore.getState().useRecipe(recipe.id, chosen)}>
-            {t('Use the chosen')}</Button>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+    <div role="group" aria-label={t('Use parts')} title={t('Fill in only some of it, over what the form has now')} className="flex flex-col gap-0.5 text-sm">
+      <p className="mb-1 text-xs font-semibold">{t('Use parts')}</p>
+      {held.map(({ part, label }) => (
+        <label key={part} className="flex min-h-7 cursor-pointer items-center gap-2">
+          <input type="checkbox" checked={chosen.includes(part)} onChange={(event) => setChosen(event.target.checked ? [...chosen, part] : chosen.filter((one) => one !== part))} />
+          {label}
+        </label>
+      ))}
+      <Button size="sm" variant="outline" className={cn('mt-2 h-8', DISABLED)} disabled={!chosen.length} onClick={() => void useStore.getState().useRecipe(recipe.id, chosen)}>
+        {t('Use the chosen')}</Button>
+    </div>
   )
 }
 
-function RecipeCard({ recipe, fresh }: { recipe: Recipe; fresh: boolean }) {
+/** The columns of the table; a small window keeps one picture and leaves the checkpoint to the unfolded row. */
+const COLUMNS = 'grid grid-cols-[1.75rem_11.75rem_minmax(8rem,1.2fr)_minmax(6rem,1fr)_minmax(8rem,1.2fr)_9rem] items-center gap-x-4 px-4 max-xl:grid-cols-[1.75rem_2.75rem_minmax(0,1.2fr)_minmax(0,1fr)_9rem] max-xl:gap-x-2.5'
+
+/** A recipe as a row of the table; unfolded, everything it holds and which of it to take. */
+function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boolean; open: boolean; onOpen: (open: boolean) => void }) {
   const { useRecipe, renameRecipe, deleteRecipe, copyRecipe, saveRecipe } = useStore.getState()
   const [name, setName] = useState(recipe.name)
   const [sure, setSure] = useState<'' | 'delete' | 'update'>('')
@@ -175,95 +163,78 @@ function RecipeCard({ recipe, fresh }: { recipe: Recipe; fresh: boolean }) {
   const markOf = useCardMarks(recipe.request.cards)
   const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
   const held = contents(recipe, detail)
+  const options = useStore((state) => state.options)
+  const needs = options ? needsOf(recipe, options) : []
+  const missing = needs.filter((need) => !need.here).length
+  const model = recipe.request.model ? modelFile(recipe.request.model) : ''
   const rename = () => {
     const next = name.trim()
     if (next && next !== recipe.name) void renameRecipe(recipe.id, next, recipe.note)
     else setName(recipe.name)
   }
   return (
-    <article className="flex flex-col gap-2.5 rounded-lg border bg-card p-3.5">
-      {/* The newest pictures made from it, when there are any: a click opens them large. */}
-      {!!recipe.pictures?.length && (
-        <div role="group" aria-label={t('Pictures made from it')} className="grid grid-cols-4 gap-1.5">
-          {recipe.pictures.map((id, index) => (
+    <article className={cn('border-b', open && 'bg-card')}>
+      <div
+        className={cn(COLUMNS, 'min-h-[60px] py-2', open && 'bg-selected')}
+        onClick={(event) => {
+          if (event.target instanceof Element && event.currentTarget.contains(event.target) && !event.target.closest('button, input, a')) onOpen(!open)
+        }}
+      >
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={t('What it holds')}
+          title={t('What it holds')}
+          onClick={() => onOpen(!open)}
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+        >
+          <ChevronRight className={cn('size-4', open && 'rotate-90')} aria-hidden />
+        </button>
+        {/* The newest pictures made from it, when there are any: a click opens them large. */}
+        <div role={recipe.pictures?.length ? 'group' : undefined} aria-label={recipe.pictures?.length ? t('Pictures made from it') : undefined} className="flex gap-1">
+          {(recipe.pictures ?? []).map((id, index) => (
             <button
               key={id}
               type="button"
               aria-label={t('Picture {0} of {1}, large', index + 1, recipe.pictures!.length)}
               onClick={() => useStore.getState().view({ ids: recipe.pictures!, index, beside: null })}
-              className="aspect-square overflow-hidden rounded-md bg-canvas outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+              className={cn('size-11 shrink-0 overflow-hidden rounded bg-canvas outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', index > 0 && 'max-xl:hidden')}
             >
               <img src={api.imageUrl(id, 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
-      )}
-      <div className="flex items-center gap-2">
-        <input
-          aria-label={t('Name of the recipe')}
-          className="-mx-1 min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-bold outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          value={name}
-          maxLength={80}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={rename}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur()
-          }}
-        />
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {recipe.addon ? t('From the add-on “{0}”', recipe.addon) : new Date(recipe.created * 1000).toLocaleDateString()}
-        </span>
-      </div>
-      {recipe.note && <p className="text-xs text-muted-foreground">{recipe.note}</p>}
-      <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1 text-xs">
-        {held.map(({ part, label, text }) => (
-          <div key={part} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="line-clamp-2 min-w-0 break-words" title={text}>
-              {part === 'styles'
-                ? recipe.request.cards.map((card, index) => (
-                    <span key={`${card.source}\n${card.name}`}>
-                      {index > 0 && ' · '}
-                      <CardName card={markOf(card)}>{card.title || card.name}</CardName>
-                    </span>
-                  ))
-                : text}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <Needs recipe={recipe} whole={fresh} />
-      {sure ? (
-        <div role="group" aria-label={sure === 'delete' ? t('Delete the recipe?') : t('Update the recipe?')} className="flex items-center gap-2">
-          <p className="min-w-0 flex-1 text-xs">{sure === 'delete' ? t('Delete this recipe for good?') : t('Put the current prompt and settings in place of what it holds?')}</p>
-          <Button variant="ghost" size="sm" onClick={() => setSure('')}>
-            {t('Keep')}</Button>
-          {sure === 'delete' ? (
-            <Button variant="destructive" size="sm" onClick={() => void deleteRecipe(recipe.id)}>
-              {t('Delete for good')}</Button>
-          ) : (
-            <Button
-              size="sm"
-              onClick={() => {
-                setSure('')
-                void saveRecipe(recipe.name, recipe.note, recipe.parts ?? RECIPE_PARTS.filter((part) => part !== 'axes' || !!recipe.axes), recipe.id)
-              }}
-            >
-              {t('Update')}</Button>
-          )}
+        <div className="min-w-0">
+          <input
+            aria-label={t('Name of the recipe')}
+            className="-mx-1 w-full min-w-0 text-ellipsis rounded bg-transparent px-1 py-0.5 text-sm font-semibold outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            value={name}
+            title={name}
+            maxLength={80}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={rename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}
+          />
+          <p className="truncate text-xs text-muted-foreground">
+            {recipe.addon ? t('From the add-on “{0}”', recipe.addon) : new Date(recipe.created * 1000).toLocaleDateString(storedLanguage())}
+          </p>
         </div>
-      ) : (
-        <div className="flex items-center gap-2">
+        <span className="truncate text-sm max-xl:hidden" title={model}>{model || '—'}</span>
+        <span className={cn('flex min-w-0 items-center gap-1.5 text-xs', !missing && 'text-muted-foreground')}>
+          {missing > 0 && <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />}
+          <span className="min-w-0">{missing ? t('{0} of {1} files are missing here', missing, needs.length) : t('Everything it needs is here')}</span>
+        </span>
+        <div className="flex items-center justify-end gap-1">
           {/* Not the page's main button: that one is Save as a recipe, in the form. */}
           <button
             type="button"
             onClick={() => void useRecipe(recipe.id)}
             title={t('Fills in the prompt and settings. Nothing is generated until you ask.')}
-            className="h-[30px] rounded-md bg-foreground px-3 text-sm font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            className="h-8 rounded-md bg-foreground px-3 text-sm font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
             {t('Use')}</button>
-          {held.length > 1 && <UseParts recipe={recipe} held={held} />}
-          <span className="flex-1" />
           <Popover.Root open={menu} onOpenChange={setMenu}>
             <Popover.Trigger asChild>
               <button type="button" aria-label={t('More for this recipe')} title={t('More for this recipe')} className="flex size-[30px] items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
@@ -312,10 +283,59 @@ function RecipeCard({ recipe, fresh }: { recipe: Recipe; fresh: boolean }) {
             </Popover.Portal>
           </Popover.Root>
         </div>
+      </div>
+      {sure && (
+        <div role="group" aria-label={sure === 'delete' ? t('Delete the recipe?') : t('Update the recipe?')} className="flex items-center gap-2 border-t py-2 pl-[3.75rem] pr-4">
+          <p className="min-w-0 flex-1 text-xs">{sure === 'delete' ? t('Delete this recipe for good?') : t('Put the current prompt and settings in place of what it holds?')}</p>
+          <Button variant="ghost" size="sm" onClick={() => setSure('')}>
+            {t('Keep')}</Button>
+          {sure === 'delete' ? (
+            <Button variant="destructive" size="sm" onClick={() => void deleteRecipe(recipe.id)}>
+              {t('Delete for good')}</Button>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => {
+                setSure('')
+                void saveRecipe(recipe.name, recipe.note, recipe.parts ?? RECIPE_PARTS.filter((part) => part !== 'axes' || !!recipe.axes), recipe.id)
+              }}
+            >
+              {t('Update')}</Button>
+          )}
+        </div>
+      )}
+      {open && (
+        <div className="grid grid-cols-[minmax(0,1fr)_240px] gap-x-8 gap-y-4 border-t py-4 pl-[3.75rem] pr-4 max-xl:pl-4 max-xl:gap-x-4 max-xl:grid-cols-[minmax(0,1fr)_200px]">
+          <div className="flex min-w-0 flex-col gap-3">
+            {recipe.note && <p className="text-sm">{recipe.note}</p>}
+            <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-2 text-sm max-xl:grid-cols-1 max-xl:gap-y-0.5">
+              {held.map(({ part, label, text }) => (
+                <div key={part} className="contents">
+                  <dt className="max-w-44 text-muted-foreground max-xl:text-xs">{label}</dt>
+                  <dd className="line-clamp-4 min-w-0 break-words max-xl:mb-1.5" title={text}>
+                    {part === 'styles'
+                      ? recipe.request.cards.map((card, index) => (
+                          <span key={`${card.source}\n${card.name}`}>
+                            {index > 0 && ' · '}
+                            <CardName card={markOf(card)}>{card.title || card.name}</CardName>
+                          </span>
+                        ))
+                      : text}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <Needs recipe={recipe} whole={fresh} />
+          </div>
+          {held.length > 1 && <UseParts recipe={recipe} held={held} />}
+        </div>
       )}
     </article>
   )
 }
+
+// The row left unfolded, for coming back from another station.
+let lastOpen = ''
 
 /** Recipes: the way of working kept as files, to use again and to hand to others. */
 export function RecipesView() {
@@ -332,7 +352,22 @@ export function RecipesView() {
   // What is left out of the recipe; the axes until asked for, as they are another station's.
   const [left, setLeft] = useState<RecipePart[]>(['axes'])
   const [before, setBefore] = useState<string[] | null>(null) // the recipes there were before a file was opened
+  const [open, setOpenNow] = useState(lastOpen)
   const file = useRef<HTMLInputElement>(null)
+  const setOpen = (id: string) => {
+    lastOpen = id
+    setOpenNow(id)
+  }
+  // A recipe just saved or opened from a file is unfolded: what came of it is seen at once.
+  const known = useRef<Set<string> | null>(null)
+  const awaited = useRef(false)
+  useEffect(() => {
+    const come = known.current && recipes.find((one) => !known.current!.has(one.id))
+    known.current = new Set(recipes.map((one) => one.id))
+    if (!come || !awaited.current) return
+    awaited.current = false
+    setOpen(come.id)
+  }, [recipes])
 
   useEffect(() => {
     void useStore.getState().loadRecipes()
@@ -350,6 +385,7 @@ export function RecipesView() {
   const parts = now.map((one) => one.part).filter((part) => !left.includes(part))
   const worthIt = parts.length > 0 && (!!request.prompt.trim() || request.cards.length > 0 || !!request.loras?.length)
   const save = async () => {
+    awaited.current = true
     if (await saveRecipe(name.trim() || t('Recipe'), note, parts)) {
       setName('')
       setNote('')
@@ -359,7 +395,7 @@ export function RecipesView() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
+      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <h2 className="text-sm font-medium">{t('Save the current settings')}</h2>
         <Labeled label={t('Name')}>
           {(id) => (
@@ -383,8 +419,6 @@ export function RecipesView() {
             </label>
           ))}
         </fieldset>
-        <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!worthIt} title={worthIt ? undefined : t('Nothing to save yet: the prompt is empty.')} onClick={() => void save()}>
-          {t('Save as a recipe')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">{t('A recipe holds the text of its styles and no pictures: it shows the newest four made from it.')}</p>
         <hr />
         <input
@@ -396,6 +430,7 @@ export function RecipesView() {
             const picked = event.target.files?.[0]
             if (picked) {
               setBefore(recipes.map((recipe) => recipe.id))
+              awaited.current = true
               void importRecipe(picked)
             }
             event.target.value = ''
@@ -405,8 +440,12 @@ export function RecipesView() {
           {t('Open a recipe file')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
           {t('Or drop a')}{' '}<code>.nyxd.json</code> {' '}{t('file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by itself.')}</p>
+        <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col border-t bg-background p-3">
+        <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!worthIt} title={worthIt ? undefined : t('Nothing to save yet: the prompt is empty.')} onClick={() => void save()}>
+          {t('Save as a recipe')}</Button>
+        </div>
       </aside>
-      <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
+      <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
         {recipes.length === 0 ? (
           <EmptyState
             className="h-full"
@@ -427,15 +466,16 @@ export function RecipesView() {
           </EmptyState>
         ) : (
           <>
-            <p className="mb-2 text-xs tabular-nums text-muted-foreground">
-              {t('{0} {0|recipe|recipes}', recipes.length)}
-            </p>
-            {/* A card is as tall as its own content: the cards of a row stand at their tops. */}
-            <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
-              {recipes.map((recipe) => (
-                <RecipeCard key={`${recipe.id}:${recipe.name}`} recipe={recipe} fresh={!!before && !before.includes(recipe.id)} />
-              ))}
+            <div className={cn(COLUMNS, 'sticky top-0 z-10 min-h-9 border-b bg-secondary text-xs font-semibold')}>
+              <span className="col-span-2 font-normal tabular-nums text-muted-foreground max-xl:sr-only">{t('{0} {0|recipe|recipes}', recipes.length)}</span>
+              <span className="max-xl:col-start-3">{t('Name')}</span>
+              <span className="max-xl:hidden">{t('Checkpoint')}</span>
+              <span>{t('What it needs')}</span>
+              <span />
             </div>
+            {recipes.map((recipe) => (
+              <RecipeRow key={`${recipe.id}:${recipe.name}`} recipe={recipe} fresh={!!before && !before.includes(recipe.id)} open={open === recipe.id} onOpen={(next) => setOpen(next ? recipe.id : '')} />
+            ))}
           </>
         )}
       </main>

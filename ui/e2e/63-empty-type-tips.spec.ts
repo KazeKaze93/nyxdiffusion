@@ -248,7 +248,8 @@ for (const language of ['en', 'ru', 'zh-CN']) {
           if (!field.offsetParent) return false
           const style = getComputedStyle(field)
           pen.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily
-          const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - (field.type === 'search' ? parseFloat(style.fontSize) + 2 : 0)
+          // Its own width: a field's clientWidth may already be without the padding.
+          const room = field.offsetWidth - 2 - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - (field.type === 'search' ? parseFloat(style.fontSize) + 2 : 0)
           return pen.measureText(field.placeholder).width > room + 0.5
         }).map((field) => field.placeholder)
       })()`)

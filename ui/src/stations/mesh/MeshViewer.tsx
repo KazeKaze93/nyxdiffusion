@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { Grid3x3, Rotate3d, RotateCcw } from 'lucide-react'
+
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
@@ -32,6 +34,8 @@ function token(element: Element, name: string) {
 interface View {
   controls: OrbitControls
   reset: () => void
+  /** Something in the scene changed: draw it once more. */
+  redraw: () => void
   materials: THREE.MeshStandardMaterial[]
   scene: THREE.Scene
   renderer: THREE.WebGLRenderer
@@ -48,12 +52,16 @@ const freed = (view: View) => {
 
 /** A .glb shown in 3D: dragged to turn it, wheel to come closer, right-drag to move it. It turns
  * by itself until touched; Wires shows its faces, Reset brings back the first view. Light: the
- * studio's lamps, or an HDRI from Poly Haven fetched into the data folder. */
-export function MeshViewer({ url, className }: { url: string; className?: string }) {
+ * studio's lamps, or an HDRI from Poly Haven fetched into the data folder. What is chosen here
+ * (turning, wires, light) stays when another model is shown. `actions` stand at the end of the
+ * bar over the model, `below` in the line under it. */
+export function MeshViewer({ url, actions, below }: { url: string; actions?: ReactNode; below?: ReactNode }) {
   const holder = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
   const [faces, setFaces] = useState(0)
-  const [turning, setTurning] = useState(true)
+  const [turning, setTurning] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const turns = useRef(turning)
+  turns.current = turning
   const [wires, setWires] = useState(false)
   const view = useRef<View | null>(null)
   const [light, setLightNow] = useState(storedLight)
@@ -106,20 +114,29 @@ export function MeshViewer({ url, className }: { url: string; className?: string
     scene.add(rim)
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
-    controls.autoRotate = true
+    controls.autoRotate = turns.current
     controls.autoRotateSpeed = 1.5
     controls.addEventListener('start', () => {
       controls.autoRotate = false
       setTurning(false)
     })
+    // Drawn only when something moved: a model that stands still costs the graphics card nothing.
+    let stale = true
+    const redraw = () => {
+      stale = true
+    }
+    controls.addEventListener('change', redraw)
     const materials: THREE.MeshStandardMaterial[] = []
     const first = { position: new THREE.Vector3(0, 0.4, 3), target: new THREE.Vector3() }
+    // As far away as it takes for the whole of it to be seen from any side: its sphere has the radius 1.
     const reset = () => {
-      camera.position.copy(first.position)
+      const upright = THREE.MathUtils.degToRad(camera.fov / 2)
+      const half = Math.min(upright, Math.atan(Math.tan(upright) * camera.aspect))
+      camera.position.copy(first.position).setLength(1.03 / Math.sin(half))
       controls.target.copy(first.target)
       controls.update()
     }
-    view.current = { controls, reset, materials, scene, renderer, lamps: [sky, key, rim], plain, lit: [] }
+    view.current = { controls, reset, redraw, materials, scene, renderer, lamps: [sky, key, rim], plain, lit: [] }
 
     const size = () => {
       const width = element.clientWidth || 1
@@ -129,6 +146,7 @@ export function MeshViewer({ url, className }: { url: string; className?: string
       renderer.domElement.style.height = '100%'
       camera.aspect = width / height
       camera.updateProjectionMatrix()
+      redraw()
     }
     size()
     const watcher = new ResizeObserver(size)
@@ -163,7 +181,9 @@ export function MeshViewer({ url, className }: { url: string; className?: string
         shape.scale.setScalar(2 / extent)
         scene.add(shape)
         first.position.set(1.6, 0.9, 2.4)
+        size()
         reset()
+        redraw()
         setFaces(Math.round(count))
         setState('shown')
       },
@@ -175,6 +195,8 @@ export function MeshViewer({ url, className }: { url: string; className?: string
     const draw = () => {
       frame = requestAnimationFrame(draw)
       controls.update()
+      if (!stale) return
+      stale = false
       renderer.render(scene, camera)
     }
     draw()
@@ -192,6 +214,8 @@ export function MeshViewer({ url, className }: { url: string; className?: string
       })
       if (view.current) freed(view.current)
       renderer.dispose()
+      // A browser holds few of these at once: this one is given back now, not when it is swept up.
+      renderer.forceContextLoss()
       renderer.domElement.remove()
       view.current = null
     }
@@ -201,6 +225,7 @@ export function MeshViewer({ url, className }: { url: string; className?: string
     view.current?.materials.forEach((material) => {
       material.wireframe = wires
     })
+    view.current?.redraw()
   }, [wires, state])
 
   // The light: the studio's lamps, or the HDRI around the model, lighting it and behind it.
@@ -213,6 +238,7 @@ export function MeshViewer({ url, className }: { url: string; className?: string
       current.scene.environment = null
       current.scene.background = current.plain
       current.lamps.forEach((lamp) => (lamp.visible = true))
+      current.redraw()
     }
     if (!hdri) {
       studio()
@@ -237,6 +263,7 @@ export function MeshViewer({ url, className }: { url: string; className?: string
         current.scene.environment = around
         current.scene.background = texture
         current.lamps.forEach((lamp) => (lamp.visible = false))
+        current.redraw()
         setLit('shown')
       },
       undefined,
@@ -252,31 +279,29 @@ export function MeshViewer({ url, className }: { url: string; className?: string
   }, [hdri, state])
 
   return (
-    <div className={className}>
-      <div ref={holder} data-mesh-view={state} data-faces={faces} data-light={lit} className="relative size-full min-h-0 overflow-hidden rounded-md bg-muted">
-        {state !== 'shown' && (
-          <p role={state === 'failed' ? 'alert' : 'status'} className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
-            {state === 'failed' ? t('This 3D model could not be shown.') : t('Loading the 3D model…')}
-          </p>
-        )}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant={turning ? 'secondary' : 'outline'} aria-pressed={turning}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-11 flex-wrap items-center gap-1.5 border-b px-4 py-1.5 max-xl:px-3">
+        <Button size="sm" variant={turning ? 'secondary' : 'outline'} aria-pressed={turning} title={t('Turn')}
           onClick={() => {
             const next = !turning
             setTurning(next)
             if (view.current) view.current.controls.autoRotate = next
           }}>
-          {t('Turn')}
+          <Rotate3d className="xl:hidden" aria-hidden />
+          <span className="max-xl:sr-only">{t('Turn')}</span>
         </Button>
         <Button size="sm" variant={wires ? 'secondary' : 'outline'} aria-pressed={wires} onClick={() => setWires(!wires)}
           title={t('Show the faces of the model as lines')}>
-          {t('Wires')}
+          <Grid3x3 className="xl:hidden" aria-hidden />
+          <span className="max-xl:sr-only">{t('Wires')}</span>
         </Button>
-        <Button size="sm" variant="outline" onClick={() => view.current?.reset()}>{t('Reset the view')}</Button>
+        <Button size="sm" variant="outline" title={t('Reset the view')} onClick={() => view.current?.reset()}>
+          <RotateCcw className="xl:hidden" aria-hidden />
+          <span className="max-xl:sr-only">{t('Reset the view')}</span>
+        </Button>
         <Select
-          label={t('Light')}
-          className="h-8 w-48 text-xs"
+          label={t('Lighting')}
+          className="h-8 w-40 text-xs max-xl:w-28"
           value={hdri || STUDIO}
           options={[STUDIO, ...hdris]}
           renderOption={(value) => (value === STUDIO ? t('Studio lamps') : value.replace(/\.hdr$/, '').replace(/_/g, ' '))}
@@ -287,9 +312,21 @@ export function MeshViewer({ url, className }: { url: string; className?: string
             void readHdris().then(() => setLight(file))
           }}
         />
-        {lit === 'failed' && <span role="alert" className="text-2xs text-destructive">{t('That HDRI could not be read; the studio’s lamps are on.')}</span>}
         {hdri && lit !== 'failed' && <PoweredBy />}
-        <span className="ml-1 text-2xs tabular-nums text-muted-foreground">
+        {lit === 'failed' && <span role="alert" className="text-2xs text-destructive">{t('That HDRI could not be read; the studio’s lamps are on.')}</span>}
+        <span className="flex-1" />
+        {actions}
+      </div>
+      <div ref={holder} data-mesh-view={state} data-faces={faces} data-light={lit} className="relative min-h-0 flex-1 overflow-hidden bg-muted">
+        {state !== 'shown' && (
+          <p role={state === 'failed' ? 'alert' : 'status'} className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
+            {state === 'failed' ? t('This 3D model could not be shown.') : t('Loading the 3D model…')}
+          </p>
+        )}
+      </div>
+      <div className="flex min-h-14 items-center gap-3 border-t px-4 py-1.5 text-xs text-muted-foreground">
+        {below}
+        <span className="ml-auto text-right tabular-nums">
           {state === 'shown' ? t('{0} faces · drag to rotate, scroll to zoom', faces.toLocaleString()) : ''}
         </span>
       </div>

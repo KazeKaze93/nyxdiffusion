@@ -1296,7 +1296,7 @@ fn ranked<K: std::hash::Hash + Eq + Clone>(rows: &(Vec<K>, HashMap<K, Row>)) -> 
 }
 
 fn statistics(state: &State, titles: &HashMap<(String, String), std::sync::Arc<Known>>, names: &Names, query: &Query) -> Value {
-    let every: Vec<&Rec> = state.in_order().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.imported).collect();
+    let every: Vec<&Rec> = state.in_order().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.imported && rec.medium == "picture").collect();
     let drafts: Vec<&Rec> = every.iter().copied().filter(|rec| matches(rec, query, None, "", names)).collect();
     let mut cards: Tally<(String, String)> = (Vec::new(), HashMap::new());
     let keys = ["model", "sampler", "scheduler", "steps", "cfg", "size"];

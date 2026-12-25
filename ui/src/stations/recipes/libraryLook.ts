@@ -14,9 +14,11 @@ export interface LibraryLook {
   /** null: chosen for each picture by what tells it apart. */
   caption: CaptionField[] | null
   sort: string
+  /** The column of filters is open (in a wide window; a small one starts with it folded). */
+  filters: boolean
 }
 const KEY = 'nyxdiffusion.libraryLook'
-const FIRST: LibraryLook = { tiles: 'M', group: 'none', caption: null, sort: 'newest' }
+const FIRST: LibraryLook = { tiles: 'M', group: 'none', caption: null, sort: 'newest', filters: true }
 
 function stored(): LibraryLook {
   try {

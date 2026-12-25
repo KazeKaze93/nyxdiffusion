@@ -302,6 +302,19 @@ class SameAnswersTest(Both):
         self.assertEqual((listed["total"], len(listed["ids"])), (found["total"], found["total"]))
         self.assertEqual(listed["ids"], [one["final"] or one["id"] for one in found["pictures"]])
 
+    def test_statistics_count_pictures_alone(self):
+        """[STATS-001] A film, a sound or a 3D model is no picture made: a row opened its pictures
+        in the library and showed fewer than it had counted."""
+        build_rich(self.engine_folder)
+        self.start()
+        made = [record for record in self.works.library.records()
+                if record.get("kind", "draft") == "draft" and "imported" not in record["params"]]
+        other = [record for record in made if record.get("video") or record.get("audio") or record.get("mesh")]
+        self.assertTrue(other)
+        whole = self.ask_for("/stats")
+        self.assertEqual((whole["pictures"], whole["all"]["pictures"]), (len(made) - len(other), len(made) - len(other)))
+        self.same(self.stats(), "GET", "/stats")
+
     def test_statistics_of_a_part(self):
         build_rich(self.engine_folder)
         self.start()

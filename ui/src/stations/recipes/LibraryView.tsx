@@ -7,7 +7,7 @@ import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { ExportDialog } from '@/components/ExportDialog'
 import { Field, Input, Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
-import { DateRangeChip, dayKey, FilterChip } from '@/components/ui/filter'
+import { ClearFilter, DateRangeChip, dayKey, FilterChip } from '@/components/ui/filter'
 import { CAPTION_FIELDS, captionOf, seedOf, type CaptionField } from '@/lib/captions'
 import { cn } from '@/lib/utils'
 import { storedLanguage, t } from '@/lib/i18n'
@@ -101,6 +101,19 @@ const PRESSED = 'flex h-8 shrink-0 items-center gap-1.5 rounded-md border border
 const PANEL = 'z-50 rounded-panel border bg-popover p-3 text-sm text-popover-foreground shadow-elevation-3 outline-none'
 const EXPORT = cn(SMALL_OUTLINE, 'h-8 px-3')
 
+const WIDE = '(min-width: 1200px)'
+/** Whether the window has room for a column of filters beside the pictures. */
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches)
+  useEffect(() => {
+    const media = window.matchMedia(WIDE)
+    const change = () => setWide(media.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
+  }, [])
+  return wide
+}
+
 /** The library: every picture of the batches still kept, found by its words, styles, checkpoint,
  * LoRAs, date, marks and settings. A picked one shows its newest version, as in the tray. */
 export function LibraryView() {
@@ -111,6 +124,10 @@ export function LibraryView() {
   const [look, setLook] = useLibraryLook()
   const [found, setFound] = useState<LibraryFound | null>(null)
   const [more, setMore] = useState(false)
+  // Folded in a small window until asked for; in a wide one as it was left.
+  const wide = useWide()
+  const [narrow, setNarrow] = useState(false)
+  const open = wide ? look.filters : narrow
   const [failed, setFailed] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const last = useRef('') // the tile a Shift+click counts from
@@ -168,6 +185,19 @@ export function LibraryView() {
   const choices = found?.choices
   const inUse = MORE.filter(({ key }) => filters.more[key])
   const filtered = !!asked || !!filters.model || !!filters.lora || !!filters.card || !!filters.from || !!filters.to || filters.mark !== 'all' || inUse.length > 0
+  const nothing = !!found && found.total === 0 && !filtered && !found.gone
+  const styles = (choices?.cards ?? []).map((one) => ({ value: `${one.source}\n${one.name}`, label: one.title, count: one.count }))
+  const said = (from: string, to: string) => (from && to && from !== to ? `${from} – ${to}` : from || to)
+  // Named over the pictures while the column that holds them is folded.
+  const used = [
+    { name: t('Prompt'), said: asked, off: () => (setWords(''), setAsked('')) },
+    { name: t('Marked as'), said: filters.mark === 'all' ? '' : MARKS.find((one) => one.value === filters.mark)!.label, off: () => change({ mark: 'all' }) },
+    { name: t('Checkpoint'), said: filters.model, off: () => change({ model: '' }) },
+    { name: 'LoRA', said: filters.lora, off: () => change({ lora: '' }) },
+    { name: t('Styles'), said: styles.find((one) => one.value === filters.card)?.label ?? filters.card.split('\n').pop()!, off: () => change({ card: '' }) },
+    { name: t('Date'), said: said(filters.from, filters.to), off: () => change({ from: '', to: '' }) },
+    ...inUse.map(({ key, name, say }) => ({ name, said: say(filters.more[key]!), off: () => changeMore(key, '') })),
+  ].filter((one) => one.said)
   const clear = () => {
     setWords('')
     setAsked('')
@@ -233,59 +263,92 @@ export function LibraryView() {
   let index = 0
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="search" aria-label={t('Search the library')} className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
-        <div className="relative w-[260px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-          <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('Prompt or negative prompt')} aria-label={t('Prompt')} className="pl-8" />
-        </div>
-        <FilterChip
-          name={t('Checkpoint')}
-          value={filters.model}
-          onChange={(model) => change({ model })}
-          options={(choices?.models ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))}
-        />
-        <FilterChip
-          name="LoRA"
-          value={filters.lora}
-          onChange={(lora) => change({ lora })}
-          options={(choices?.loras ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))}
-        />
-        <FilterChip
-          name={t('Styles')}
-          value={filters.card}
-          onChange={(card) => change({ card })}
-          options={(choices?.cards ?? []).map((one) => ({ value: `${one.source}\n${one.name}`, label: one.title, count: one.count }))}
-        />
-        <DateRangeChip name={t('Date')} from={filters.from} to={filters.to} onChange={(from, to) => change({ from, to })} />
-        <MoreFilters filters={filters.more} choices={choices} onChange={changeMore} />
-        <ToggleGroup value={filters.mark} onValueChange={(mark) => change({ mark })} items={MARKS} className="ml-auto" />
-        {(inUse.length > 0 || filtered) && (
-          <div role="group" aria-label={t('Filters in use')} className="flex w-full flex-wrap items-center gap-1.5">
-            {inUse.map(({ key, name, say }) => (
-              <button
-                key={key}
-                type="button"
-                aria-label={t('Clear the filter {0}', name)}
-                title={t('Clear the filter {0}', name)}
-                onClick={() => changeMore(key, '')}
-                className="flex h-6 items-center gap-1 rounded-full border border-chosen bg-chosen-soft px-2 text-xs outline-none hover:border-foreground/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-              >
-                <span className="text-muted-foreground">{name}</span>
-                <span className="font-semibold">{say(filters.more[key]!)}</span>
-                <X className="size-3 text-muted-foreground" aria-hidden />
-              </button>
-            ))}
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={clear}>
-              {t('Reset all')}</Button>
-          </div>
+      <div className="flex min-h-12 flex-wrap items-center gap-2 border-b border-divider px-4 py-2">
+        <button type="button" aria-expanded={open} aria-controls="library-filters" className={cn(PRESSED, open && 'bg-selected text-foreground')} onClick={() => (wide ? setLook({ filters: !open }) : setNarrow(!open))}>
+          <SlidersHorizontal className="size-3.5" aria-hidden />
+          {t('Filters')}
+          {used.length > 0 && <span className="tabular-nums text-chosen-text">{used.length}</span>}
+        </button>
+        <p className="mr-auto min-w-0 text-sm text-muted-foreground" title={found && found.gone > 0 ? t('{0} more matched, but were deleted with their old batches: only picked pictures are kept for good.', found.gone) : undefined}>
+          {found && !nothing && (found.total === 0 ? t('No saved picture matches.') : t('{0} {0|picture|pictures}', found.total))}
+          {found && found.gone > 0 && ` · ${t('{0} deleted with old batches', found.gone)}`}
+        </p>
+        {found && !nothing && (
+          <>
+            <Select label={t('Sort')} value={look.sort} onValueChange={(sort) => setLook({ sort })} items={SORTS} className="w-auto" />
+            <Select label={t('Groups')} value={look.group} onValueChange={(group) => setLook({ group: group as typeof look.group })} items={GROUPS} className="w-auto" />
+            <CaptionMenu fields={look.caption} onChange={(caption) => setLook({ caption })} />
+            <TileSizes label={t('Size of the tiles')} value={look.tiles} sizes={TILES} onChange={(tiles) => setLook({ tiles })} title={(size) => t('Tiles at least {0} pixels wide. Ctrl and the wheel change it too.', TILE_WIDTH[size])} />
+          </>
+        )}
+        {found && pictures.length > 0 && (
+          <ExportDialog
+            ids={() => (found.total === pictures.length ? Promise.resolve(ids) : api.libraryIds(query(0)).then((answer) => answer.ids.slice(0, MOST)))}
+            label={found.total > MOST ? t('Export the first {0} found', MOST) : t('Export all found ({0})', found.total)}
+            hint={t('Export the newest version of every picture found, also those further down. To export a few, select them: click with Ctrl or Shift, or Ctrl+A for all shown.')}
+            row={EXPORT}
+          />
         )}
       </div>
-      <div ref={scroll} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
+      {!open && used.length > 0 && (
+        <div role="group" aria-label={t('Filters in use')} className="flex flex-wrap items-center gap-1.5 border-b border-divider px-4 py-1.5">
+          {used.map(({ name, said, off }) => (
+            <button
+              key={name}
+              type="button"
+              aria-label={t('Clear the filter {0}', name)}
+              title={t('Clear the filter {0}', name)}
+              onClick={off}
+              className="flex h-6 min-w-0 items-center gap-1 rounded-full border border-chosen bg-chosen-soft px-2 text-xs outline-none hover:border-foreground/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            >
+              <span className="shrink-0 text-muted-foreground">{name}</span>
+              <span className="max-w-56 truncate font-semibold">{said}</span>
+              <X className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+          ))}
+          <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={clear}>
+            {t('Reset all')}</Button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+      {open && (
+        <aside id="library-filters" role="search" aria-label={t('Search the library')} className="flex w-72 shrink-0 flex-col border-r border-divider">
+          <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
+              <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('Prompt or negative prompt')} aria-label={t('Prompt')} className="pl-8" />
+            </div>
+            <ToggleGroup value={filters.mark} onValueChange={(mark) => change({ mark })} items={MARKS} columns={2} />
+            <Field label={t('Checkpoint')}>
+              <FilterChip field name={t('Checkpoint')} value={filters.model} onChange={(model) => change({ model })}
+                options={(choices?.models ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))} />
+            </Field>
+            <Field label="LoRA">
+              <FilterChip field name="LoRA" value={filters.lora} onChange={(lora) => change({ lora })}
+                options={(choices?.loras ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))} />
+            </Field>
+            <Field label={t('Styles')}>
+              <FilterChip field name={t('Styles')} value={filters.card} onChange={(card) => change({ card })} options={styles} />
+            </Field>
+            <Field label={t('Date')}>
+              <DateRangeChip field name={t('Date')} from={filters.from} to={filters.to} onChange={(from, to) => change({ from, to })} />
+            </Field>
+            <MoreFilters filters={filters.more} choices={choices} onChange={changeMore} />
+          </div>
+          {filtered && (
+            <div className="border-t border-divider px-3 py-2">
+              <Button variant="ghost" size="sm" onClick={clear}>{t('Reset all')}</Button>
+            </div>
+          )}
+        </aside>
+      )}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={scroll} className={cn('scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pt-4', selected.size > 0 ? 'pb-20' : 'pb-6')}>
         {failed ? (
           <p className="text-sm text-destructive">{failed}</p>
         ) : !found ? (
           <p className="text-sm text-muted-foreground">{t('Looking…')}</p>
-        ) : found.total === 0 && !filtered && !found.gone ? (
+        ) : nothing ? (
           <EmptyState
             className="h-full"
             icon={Library}
@@ -299,40 +362,6 @@ export function LibraryView() {
           </EmptyState>
         ) : (
           <>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <p className="mr-auto min-w-0 text-sm text-muted-foreground" title={found.gone > 0 ? t('{0} more matched, but were deleted with their old batches: only picked pictures are kept for good.', found.gone) : undefined}>
-                {found.total === 0 ? t('No saved picture matches.') : t('{0} {0|picture|pictures}', found.total)}
-                {found.gone > 0 && ` · ${t('{0} deleted with old batches', found.gone)}`}
-              </p>
-              {pictures.length > 0 && (
-                <>
-                  <Select label={t('Sort')} value={look.sort} onValueChange={(sort) => setLook({ sort })} items={SORTS} className="w-auto" />
-                  <Select label={t('Groups')} value={look.group} onValueChange={(group) => setLook({ group: group as typeof look.group })} items={GROUPS} className="w-auto" />
-                  <CaptionMenu fields={look.caption} onChange={(caption) => setLook({ caption })} />
-                  <TileSizes label={t('Size of the tiles')} value={look.tiles} sizes={TILES} onChange={(tiles) => setLook({ tiles })} title={(size) => t('Tiles at least {0} pixels wide. Ctrl and the wheel change it too.', TILE_WIDTH[size])} />
-                  <span className="h-5 w-px bg-border" aria-hidden />
-                  {selected.size > 0 ? (
-                    <>
-                      <ExportDialog
-                        ids={inOrder.filter((one) => selected.has(one.id)).map(shown)}
-                        label={t('Export selected ({0})', selected.size)}
-                        hint={t('Export the newest version of each selected picture')}
-                        row={cn(EXPORT, 'border-foreground/60 font-semibold')}
-                      />
-                      <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                        {t('Clear the selection')}</Button>
-                    </>
-                  ) : (
-                    <ExportDialog
-                      ids={() => (found.total === pictures.length ? Promise.resolve(ids) : api.libraryIds(query(0)).then((answer) => answer.ids.slice(0, MOST)))}
-                      label={found.total > MOST ? t('Export the first {0} found', MOST) : t('Export all found ({0})', found.total)}
-                      hint={t('Export the newest version of every picture found, also those further down. To export a few, select them: click with Ctrl or Shift, or Ctrl+A for all shown.')}
-                      row={EXPORT}
-                    />
-                  )}
-                </>
-              )}
-            </div>
             {groups.map((group) => (
               <section key={group.key} aria-label={group.title || undefined}>
                 {group.title && (
@@ -369,6 +398,20 @@ export function LibraryView() {
           </>
         )}
       </div>
+      {selected.size > 0 && (
+        <div role="toolbar" aria-label={t('Selected pictures')} className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-panel border bg-popover p-2 shadow-elevation-3">
+          <Button variant="ghost" size="sm" className="h-8" onClick={() => setSelected(new Set())}>
+            {t('Clear the selection')}</Button>
+          <ExportDialog
+            ids={inOrder.filter((one) => selected.has(one.id)).map(shown)}
+            label={t('Export selected ({0})', selected.size)}
+            hint={t('Export the newest version of each selected picture')}
+            row={cn(EXPORT, 'border-foreground/60 font-semibold')}
+          />
+        </div>
+      )}
+      </div>
+      </div>
     </div>
   )
 }
@@ -389,41 +432,42 @@ function grouped(pictures: Found[], by: 'none' | 'day' | 'batch'): { key: string
   })
 }
 
-/** The filters that are asked for now and then, behind one button; those in use are chips under the row. */
+/** The filters beyond the first four, two in a row; one in use is blue, with an × beside it. */
 function MoreFilters({ filters, choices, onChange }: { filters: Filters['more']; choices?: LibraryFound['choices']; onChange: (key: MoreKey, value: string) => void }) {
-  const any = { value: '', label: t('Any') }
-  const list = (key: MoreKey, items: { value: string; label: string }[]) => {
-    // One set from Statistics is offered even when the list does not hold it.
+  const field = (key: MoreKey, items?: { value: string; label: string }[]) => {
+    const { name } = MORE.find((one) => one.key === key)!
     const value = filters[key] ?? ''
-    const known = !value || items.some((item) => item.value === value)
-    return <Select label={MORE.find((one) => one.key === key)!.name} value={value} onValueChange={(next) => onChange(key, next)} items={[any, ...items, ...(known ? [] : [{ value, label: value }])]} />
+    const look = value ? 'rounded-r-none border-chosen bg-chosen-soft font-semibold' : undefined
+    // One set from Statistics is offered even when the list does not hold it.
+    const known = !value || !items || items.some((item) => item.value === value)
+    return (
+      <Field key={key} label={name}>
+        <div className="flex min-w-0">
+          {items ? (
+            <Select label={name} value={value} className={look} onValueChange={(next) => onChange(key, next)}
+              items={[{ value: '', label: t('Any') }, ...items, ...(known ? [] : [{ value, label: value }])]} />
+          ) : (
+            <Input value={value} inputMode="decimal" aria-label={name} placeholder={t('Any')} className={look} onChange={(event) => onChange(key, event.target.value.replace(/[^\d.]/g, ''))} />
+          )}
+          {value && <ClearFilter name={name} onClear={() => onChange(key, '')} />}
+        </div>
+      </Field>
+    )
   }
   const words = (table: Record<string, string>) => Object.entries(table).map(([value, label]) => ({ value, label }))
-  const number = (key: 'steps' | 'cfg' | 'seed', name: string) => (
-    <Input value={filters[key] ?? ''} inputMode="decimal" aria-label={name} placeholder={t('Any')} onChange={(event) => onChange(key, event.target.value.replace(/[^\d.]/g, ''))} />
-  )
+  const counted = (list: { name: string; count: number }[] | undefined, say = (name: string) => name) => (list ?? []).map((one) => ({ value: one.name, label: `${say(one.name)} (${one.count})` }))
   return (
-    <Popover.Root>
-      <Popover.Trigger asChild>
-        <button type="button" className={PRESSED}>
-          <SlidersHorizontal className="size-3.5" aria-hidden />
-          {t('More filters')}
-          <ChevronDown className="size-3.5" aria-hidden />
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content align="start" sideOffset={4} aria-label={t('More filters')} className={cn(PANEL, 'grid w-[420px] grid-cols-2 gap-3')}>
-          <Field label={t('Orientation')}>{list('shape', words(SHAPES))}</Field>
-          <Field label={t('Size')}>{list('size', (choices?.sizes ?? []).map((one) => ({ value: one.name, label: `${one.name.replace('x', ' × ')} (${one.count})` })))}</Field>
-          <Field label={t('Stage')}>{list('stage', words(STAGES))}</Field>
-          <Field label={t('Made with')}>{list('source', (choices?.sources ?? []).map((one) => ({ value: one.name, label: `${SOURCE_WORDS[one.name] ?? one.name} (${one.count})` })))}</Field>
-          <Field label={t('Sampler')}>{list('sampler', (choices?.samplers ?? []).map((one) => ({ value: one.name, label: `${one.name} (${one.count})` })))}</Field>
-          <Field label={t('Seed')}>{number('seed', t('Seed'))}</Field>
-          <Field label={t('Steps')}>{number('steps', t('Steps'))}</Field>
-          <Field label="CFG">{number('cfg', 'CFG')}</Field>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+    <div className="grid grid-cols-2 gap-3 border-t border-divider pt-3">
+      {field('shape', words(SHAPES))}
+      {field('size', counted(choices?.sizes, (name) => name.replace('x', ' × ')))}
+      {field('stage', words(STAGES))}
+      {field('source', counted(choices?.sources, (name) => SOURCE_WORDS[name] ?? name))}
+      {field('sampler', counted(choices?.samplers))}
+      {field('seed')}
+      {field('steps')}
+      {field('cfg')}
+      {filters.scheduler && field('scheduler', [])}
+    </div>
   )
 }
 
