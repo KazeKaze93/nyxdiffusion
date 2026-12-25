@@ -3,12 +3,13 @@ import { Check, CircleHelp, RotateCcw, Upload } from 'lucide-react'
 
 import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
-import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
+import { hslOf } from '@/lib/accent'
+import { chooseAccent, chooseTheme, storedAccent, storedChoice, type Theme } from '@/lib/theme'
 import { chooseMotion, storedMotion, type Motion } from '@/lib/motion'
 import { canScale, chooseScale, SCALES, storedScale, watchScale } from '@/lib/scale'
 import { chooseLive, storedLive } from '@/lib/livePicture'
 import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, type Splash } from '@/lib/splash'
-import { Button } from '@/components/ui/button'
+import { Button, FOCUS_OUT } from '@/components/ui/button'
 import { SwitchField } from '@/components/ui/controls'
 import { chooseRestore, storedRestore } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -184,6 +185,47 @@ function ThemeChoice() {
           {t('Import a theme')}</Button>
         <Button variant="outline" className="h-8" onClick={opened}>
           {t('Open the folder')}</Button>
+      </div>
+    </section>
+  )
+}
+
+// None near the orange of the main button or the red of an error.
+const ACCENTS: [string, string][] = [
+  ['#3d9bf5', t('Blue')],
+  ['#17a8a8', t('Teal')],
+  ['#3fae62', t('Green')],
+  ['#9a6cf0', t('Purple')],
+  ['#e061ac', t('Pink')],
+]
+const SWATCH = 'size-7 rounded-full border border-input'
+const PICKED = 'ring-2 ring-chosen ring-offset-2 ring-offset-background'
+
+/** The colour of what is chosen and of progress, over any theme (lib/accent.ts). */
+function AccentChoice() {
+  const [accent, setAccent] = useState(() => (hslOf(storedAccent()) ? storedAccent() : ''))
+  const pick = (next: string) => {
+    setAccent(next)
+    chooseAccent(next)
+  }
+  const own = accent !== '' && !ACCENTS.some(([colour]) => colour === accent)
+  return (
+    <section data-setting="accent" className="flex flex-col gap-2">
+      <Heading hint={t('Its brightness is adjusted to the theme, so that it can always be read. The main button and the logo keep their colours.')}>{t('Accent colour')}</Heading>
+      <p className="max-w-md text-xs text-muted-foreground">{t('For what is chosen or switched on, sliders and progress.')}</p>
+      <div role="group" aria-label={t('Accent colour')} className="flex flex-wrap items-center gap-2.5">
+        <Button variant="outline" aria-pressed={!accent} onClick={() => pick('')}>{t('As in the theme')}</Button>
+        {ACCENTS.map(([colour, name]) => (
+          <button key={colour} type="button" title={name} aria-label={name} aria-pressed={accent === colour} onClick={() => pick(colour)} className={cn(SWATCH, FOCUS_OUT, accent === colour && PICKED)} style={{ background: colour }} />
+        ))}
+        {/* The colours of the wheel until one of its own is chosen, as at the other stations. */}
+        <label
+          title={t('Another colour')}
+          className={cn('relative cursor-pointer overflow-hidden focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring', SWATCH, own && PICKED)}
+          style={{ background: own ? accent : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}
+        >
+          <input type="color" aria-label={t('Another colour')} value={accent || ACCENTS[0][0]} onChange={(event) => pick(event.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+        </label>
       </div>
     </section>
   )
@@ -400,6 +442,7 @@ export function LookSection() {
     <div className="flex flex-col gap-6">
       <LanguageChoice />
       <ThemeChoice />
+      <AccentChoice />
       <ScaleChoice />
       <MotionChoice />
       <LiveChoice />

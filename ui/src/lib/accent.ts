@@ -1,7 +1,7 @@
 /* The accent of the page out of one colour: what is chosen, switched on or filled, progress and
  * the keyboard's focus. A user's pick keeps its hue; its lightness moves only as far as reading
  * needs, on the dark base and on the light one. The logo and the main button are not part of it.
- * Nothing in Settings offers it yet: theme.ts puts a kept accent on over any theme. */
+ * Chosen in Settings, Appearance; theme.ts puts it on over any theme. */
 
 type Rgb = [number, number, number]
 export interface Hsl { h: number; s: number; l: number }
