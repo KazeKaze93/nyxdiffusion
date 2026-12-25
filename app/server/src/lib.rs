@@ -18,6 +18,7 @@ pub mod pyrandom;
 pub mod wildcards;
 pub mod adjust;
 pub mod cards;
+pub mod own_styles;
 pub mod civitai;
 pub mod comics;
 pub mod downloads;
@@ -217,6 +218,8 @@ struct Shared {
     favourites: Arc<std::sync::Mutex<()>>,
     /// Held while card-presets.json is read and written.
     presets: Arc<std::sync::Mutex<()>>,
+    /// One writer of the own styles and the packs taken in at a time.
+    own_styles: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
@@ -252,7 +255,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
-        favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
+        favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
@@ -370,6 +373,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture/use-style-grid"), axum::routing::post(cards_use_style_grid))
         .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
         .route(&format!("{PREFIX}/cards/picture/choose"), axum::routing::post(cards_choose))
+        .route(&format!("{PREFIX}/cards/picture/file"), axum::routing::post(cards_picture_file).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024)))
+        .route(&format!("{PREFIX}/cards/own/save"), axum::routing::post(|state, body| cards_own(state, body, "save")))
+        .route(&format!("{PREFIX}/cards/own/delete"), axum::routing::post(|state, body| cards_own(state, body, "delete")))
+        .route(&format!("{PREFIX}/cards/packs/add"), axum::routing::post(cards_pack_add).layer(axum::extract::DefaultBodyLimit::max(own_styles::PACK_LARGEST + 1024)))
+        .route(&format!("{PREFIX}/cards/packs/remove"), axum::routing::post(|state, body| cards_own(state, body, "remove")))
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
@@ -2032,6 +2040,35 @@ async fn cards_choose(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// A picture file as a card's own picture.
+async fn cards_picture_file(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let (status, answer) = on_files(move || card_answers::answer_file(&shared.library.cards, &shared.card_pictures, &shared.packs(), &query, &body)).await;
+    answered(status, answer)
+}
+
+/// One of the user's own styles saved or deleted, or a pack put aside (own_styles.rs).
+async fn cards_own(State(shared): State<Shared>, body: axum::body::Bytes, what: &'static str) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || {
+        let (cards, places, lock) = (&shared.library.cards, shared.packs(), &shared.own_styles);
+        match what {
+            "save" => own_styles::answer_save(cards, &places, lock, &given),
+            "delete" => own_styles::answer_delete(&places, lock, &given),
+            _ => own_styles::answer_put_aside(&places, lock, &given),
+        }
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// A pack taken in from a file (own_styles.rs).
+async fn cards_pack_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let (status, answer) = on_files(move || own_styles::answer_add(&shared.packs(), &shared.own_styles, &name, &body)).await;
+    answered(status, answer)
 }
 
 /// The picture of NyxDiffusion's own on show taken off (Works.answer_card_picture_remove).

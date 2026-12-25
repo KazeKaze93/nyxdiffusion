@@ -232,15 +232,67 @@ pub fn compose(cards: &Cards, places: &Places, text: &str, negative: &str, picks
     json!({"prompt": positive, "negative": against, "dropped": dropped, "used": used})
 }
 
-/// POST /cards/compose: body {prompt, negative, cards}.
+/// The names a description lists after `Conflicts:`, up to the first full stop outside brackets,
+/// without the notes in brackets.
+fn conflicts_of(description: &str) -> Vec<String> {
+    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let Some(head) = pattern(&CELL, r"(?i)\bconflicts?(?: with)?:").find(description) else { return Vec::new() };
+    let (mut names, mut name, mut depth) = (Vec::new(), String::new(), 0usize);
+    for one in description[head.end()..].chars() {
+        match one {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            '.' => break,
+            ';' | ',' | '+' => names.push(std::mem::take(&mut name)),
+            _ => name.push(one),
+        }
+    }
+    names.push(name);
+    names.iter().map(|name| py::strip(name).to_lowercase()).filter(|name| !name.is_empty()).collect()
+}
+
+/// The pairs of the chosen cards a pack says do not go together: by the whole name, or by a
+/// category written `HAIR_*`.
+fn conflicts(cards: &Cards, places: &Places, picks: Option<&Value>) -> Vec<Value> {
+    let chosen: Vec<(String, String, String, Vec<String>)> = clean_picks(cards, places, picks)
+        .into_iter()
+        .filter_map(|(source, name)| cards.title_of(places, &source, &name).map(|known| (source, name.to_lowercase(), name, conflicts_of(&known.description))))
+        .collect();
+    let against = |names: &[String], other: &str| names.iter().any(|name| name == other || name.strip_suffix('*').is_some_and(|start| !start.is_empty() && other.starts_with(start)));
+    let mut pairs = Vec::new();
+    for (place, one) in chosen.iter().enumerate() {
+        for other in &chosen[place + 1..] {
+            if one.1 != other.1 && (against(&one.3, &other.1) || against(&other.3, &one.1)) {
+                pairs.push(json!([{"source": one.0, "name": one.2}, {"source": other.0, "name": other.2}]));
+            }
+        }
+    }
+    pairs
+}
+
+/// POST /cards/compose: body {prompt, negative, cards}; with `conflicts`, also the pairs of
+/// the cards that a pack says do not go together.
 pub fn answer_compose(cards: &Cards, places: &Places, body: &Map<String, Value>) -> Value {
     let text = |key: &str| py::text(body.get(key), crate::request::MAX_TEXT);
-    compose(cards, places, &text("prompt"), &text("negative"), body.get("cards"))
+    let mut made = compose(cards, places, &text("prompt"), &text("negative"), body.get("cards"));
+    if truthy(body.get("conflicts")) {
+        made["conflicts"] = Value::Array(conflicts(cards, places, body.get("cards")));
+    }
+    made
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_names_a_pack_says_do_not_go_together() {
+        assert_eq!(conflicts_of("A coat. Conflicts: OUTFIT_Bare (v. 2, all); HAIR_*, X + Y. Combos: Z."), ["outfit_bare", "hair_*", "x", "y"]);
+        assert_eq!(conflicts_of("conflict: a"), ["a"]);
+        assert!(conflicts_of("No conflict here. Combos: a.").is_empty());
+        assert!(conflicts_of("Conflicts: .").is_empty());
+    }
 
     #[test]
     fn tags_said_once_as_style_grid_says_them() {

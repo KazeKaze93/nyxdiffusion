@@ -70,6 +70,26 @@ def placeholders(text):
     return text
 
 
+# An error the app's server answers with: `"error": "…"`, `"error": format!("…")`, `no(400, "…")`.
+RUST_ERROR = re.compile(r'(?:"error":\s*(?:format!\()?|\bno\(\d+,\s*)"((?:[^"\\]|\\.)*)"')
+
+
+def rust_errors():
+    # type: () -> Set[str]
+    """The errors only the app's server says: the engine never had them."""
+    found = set()  # type: Set[str]
+    folder = os.path.join(ROOT, "app", "server", "src")
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(".rs"):
+            with io.open(os.path.join(folder, name), encoding="utf-8") as handle:
+                source = handle.read().split("#[cfg(test)]")[0]
+            for text in RUST_ERROR.findall(source):
+                if SENTENCE.match(text) and "\\" not in text:
+                    # Rust may name the value inside the braces.
+                    found.add(placeholders(re.sub(r"\{\w*\}", "%s", text)))
+    return found
+
+
 def sentences():
     # type: () -> List[str]
     found = set()  # type: Set[str]
@@ -89,7 +109,7 @@ def sentences():
                         continue
                     if 12 <= len(text) <= 1200 and SENTENCE.match(text) and not CODE.search(text) and not SQL.match(text) and "\n" not in text:
                         found.add(placeholders(text))
-    return sorted(found, key=lambda one: one.lower())
+    return sorted(found | rust_errors(), key=lambda one: one.lower())
 
 
 def main():

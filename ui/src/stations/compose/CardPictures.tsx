@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog, Popover } from 'radix-ui'
 import { EyeOff, ImagePlus, Loader2 } from 'lucide-react'
 
@@ -8,6 +8,8 @@ import { Chip } from '@/components/ui/chip'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { Select } from '@/components/ui/controls'
 import { pictureFrom, shortModel, useCardMarks } from '@/components/CardMark'
+import { copyText } from '@/lib/parameters'
+import { isOwn } from './OwnStyle'
 import { counted, DISABLED, roughly } from '@/components/Shell'
 import { categoryName } from '@/lib/category'
 import { comboParts, combosOf } from '@/lib/combos'
@@ -108,6 +110,9 @@ export function CardMenu({
   onCategory,
   onClose,
   onMake,
+  onCopyStyle,
+  onEdit,
+  onDelete,
 }: {
   card: Card | null
   anchor: DOMRect | null
@@ -119,7 +124,14 @@ export function CardMenu({
   onClose: () => void
   /** Make its picture with the dialog first (no base words or model kept yet). */
   onMake: (card: Card) => void
+  /** A style of one's own like this one; one's own changed, or deleted. */
+  onCopyStyle: (card: Card) => void
+  onEdit: (card: Card) => void
+  onDelete: (card: Card) => void
 }) {
+  const file = useRef<HTMLInputElement>(null)
+  // The card a picture file is being chosen for: the menu is closed by then.
+  const forFile = useRef<Card | null>(null)
   const [count, setCount] = useState<number | null>(null)
   // Seconds one picture took last; 0 when not known.
   const [each, setEach] = useState(0)
@@ -245,6 +257,17 @@ export function CardMenu({
                     <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM}
+                  onClick={() => {
+                    forFile.current = card
+                    file.current?.click()
+                    onClose()
+                  }}
+                >
+                  {t('Preview from a file…')}</button>
                 {hidden ? (
                   <button
                     type="button"
@@ -291,11 +314,49 @@ export function CardMenu({
                   </>
                 )}
               </div>
+              <hr className="mx-1 my-1 border-border" />
+              <div role="menu" aria-label={t('The style {0}', card.title)} className="flex flex-col gap-0.5">
+                {(card.prompt || card.negative) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={ITEM}
+                    onClick={() => {
+                      void copyText(card.prompt || card.negative, card.prompt ? t('The prompt of {0} is copied.', card.title) : t('The negative prompt of {0} is copied.', card.title))
+                      onClose()
+                    }}
+                  >
+                    {card.prompt ? t('Copy its prompt') : t('Copy its negative prompt')}</button>
+                )}
+                {isOwn(card) && (
+                  <button type="button" role="menuitem" className={ITEM} onClick={() => { onClose(); onEdit(card) }}>
+                    {t('Change the style…')}</button>
+                )}
+                <button type="button" role="menuitem" className={ITEM} title={t('A copy in your own pack, to be changed as you like. The style itself stays as it is.')} onClick={() => { onClose(); onCopyStyle(card) }}>
+                  {t('Copy to my styles…')}</button>
+                {isOwn(card) && (
+                  <button type="button" role="menuitem" className={cn(ITEM, 'text-destructive')} onClick={() => { onClose(); onDelete(card) }}>
+                    {t('Delete the style')}</button>
+                )}
+              </div>
               </>
             )}
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/webp,image/jpeg"
+        hidden
+        aria-label={t('A picture file for the preview')}
+        onChange={(event) => {
+          const picked = event.target.files?.[0]
+          const own = forFile.current
+          event.target.value = ''
+          if (picked && own) void change(() => api.setPictureFile(own, picked), t('This picture is {0}’s preview now.', own.title))
+        }}
+      />
       <Chooser card={choosing} onClose={() => setChoosing(null)} />
     </>
   )

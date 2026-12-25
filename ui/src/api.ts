@@ -591,6 +591,9 @@ export const api = {
   madeWith: (card: CardRef) =>
     get<{ pictures: MadeWith[] }>(`/cards/made-with?source=${encodeURIComponent(card.source)}&name=${encodeURIComponent(card.name)}`),
   choosePicture: (card: CardRef, picture: string) => post<{ card: CardShows }>('/cards/picture/choose', { ...card, picture }),
+  /** A picture file as a card's own picture. */
+  setPictureFile: (card: CardRef, file: Blob) =>
+    fetch(`${BASE}/cards/picture/file?source=${encodeURIComponent(card.source)}&name=${encodeURIComponent(card.name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ card: CardShows }>(response)),
   useStyleGridPicture: (card: CardRef) => post<{ removed: string[]; card: CardShows }>('/cards/picture/use-style-grid', card),
   removePicture: (card: CardRef) => post<{ removed: string; card: CardShows }>('/cards/picture/remove', card),
   undoPicture: () => post<{ put: string[]; card: CardShows }>('/cards/picture/undo', {}),
@@ -609,7 +612,17 @@ export const api = {
   hidePicture: (card: CardRef) => post<{ card: CardShows }>('/cards/picture/hide', card),
   showPicture: (card: CardRef) => post<{ card: CardShows }>('/cards/picture/show', card),
   /** What a text and cards give together, to show before a sheet is asked for. */
-  compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
+  compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards, conflicts: true }),
+  /** A style of the user's own: a new one, or with `name` the one changed. */
+  saveOwnStyle: (style: { name?: string; title: string; category: string; prompt: string; negative: string; description: string }) => post<{ card: Card }>('/cards/own/save', style),
+  /** Deleted; the answer puts it back. */
+  deleteOwnStyle: (name: string) => post<{ cells: string[]; at: number }>('/cards/own/delete', { name }),
+  restoreOwnStyle: (gone: { cells: string[]; at: number }) => post<{ card: Card }>('/cards/own/save', gone),
+  /** A CSV copied into the styles folder; `already` when a pack of the same content is there. */
+  addPack: (file: File) =>
+    fetch(`${BASE}/cards/packs/add?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ source: string; count: number; already: boolean }>(response)),
+  /** Put aside into styles/removed, not deleted. */
+  removePack: (source: string) => post<{ source: string }>('/cards/packs/remove', { source }),
   /** A picture shown half-way (early) has an address of its own, so the whole one is loaded anew once it is there. */
   imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
   videoUrl: (id: string) => `${BASE}/library/${id}/video`,

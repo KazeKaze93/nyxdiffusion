@@ -3,6 +3,7 @@ import { Dices, ImagePlus, ListChecks, Shuffle } from 'lucide-react'
 import { Dialog, DropdownMenu } from 'radix-ui'
 
 import { Button } from '@/components/ui/button'
+import { ToggleGroup } from '@/components/ui/controls'
 import { categoryName } from '@/lib/category'
 import { t } from '@/lib/i18n'
 import { packName } from '@/lib/packName'
@@ -100,7 +101,9 @@ export function PickStyles({ ask, read, onClose, onToken }: { ask: CategoryAsk |
   const [failed, setFailed] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
   const [query, setQuery] = useState('')
+  const [kind, setKind] = useState<'sg' | 'sgd'>('sg')
   useEffect(() => {
+    setKind('sg')
     setNames(null)
     setChosen([])
     setQuery('')
@@ -134,7 +137,17 @@ export function PickStyles({ ask, read, onClose, onToken }: { ask: CategoryAsk |
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(640px,calc(100vh-48px))] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <Dialog.Title className="text-base font-semibold">{t('Random of chosen styles · {0}', [categoryName(category || 'x'), ask?.source && packName(ask.source)].filter(Boolean).join(' · '))}</Dialog.Title>
-          <p className="text-sm text-muted-foreground">{t('Each picture draws one of the styles marked here.')}</p>
+          <ToggleGroup
+            label={t('How the style is drawn')}
+            className="self-start"
+            value={kind}
+            onValueChange={setKind}
+            items={[
+              { value: 'sg', label: t('Random') },
+              { value: 'sgd', label: t('Without repeats') },
+            ]}
+          />
+          <p className="text-sm text-muted-foreground">{kind === 'sg' ? t('Each picture draws one of the styles marked here.') : t('Every style is used once before any comes again')}</p>
           <input
             type="search"
             aria-label={t('Find a style')}
@@ -167,7 +180,7 @@ export function PickStyles({ ask, read, onClose, onToken }: { ask: CategoryAsk |
             <Button
               disabled={!chosen.length}
               onClick={() => {
-                onToken(`{sg:${drawFrom(category, ask?.source ?? '')}:${chosen.map((name) => name.slice(category.length + 1)).join(',')}}`)
+                onToken(`{${kind}:${drawFrom(category, ask?.source ?? '')}:${chosen.map((name) => name.slice(category.length + 1)).join(',')}}`)
                 onClose()
               }}
             >

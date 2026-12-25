@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Dices, GripVertical, ImagePlus, Loader2, MoreHorizontal, Settings2, Shuffle, Star, X } from 'lucide-react'
+import { Check, ChevronDown, Dices, GripVertical, ImagePlus, Loader2, MoreHorizontal, Settings2, Plus, Shuffle, Star, TriangleAlert, Upload, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import { makesPictures, settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
+import { focusTile, moveInTiles } from '@/lib/tileKeys'
 import { cn } from '@/lib/utils'
 import { styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
@@ -26,6 +27,7 @@ import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/type
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
 import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } from './CardPictures'
+import { addPacks, deleteOwn, OWN_PACK, StyleDialog, type StyleAsk } from './OwnStyle'
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
 import { FinalPrompt } from './FinalPrompt'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
@@ -159,6 +161,8 @@ function PackList({
   choose,
   make,
   askCategory,
+  onNewStyle,
+  onAddPack,
 }: {
   packs: Pack[]
   /** The different styles of all packs together, and of each category. */
@@ -174,6 +178,8 @@ function PackList({
   make: (ask: MakeAsk) => void
   /** The menu of a category, on the right button. */
   askCategory: (ask: CategoryAsk) => void
+  onNewStyle: () => void
+  onAddPack: () => void
 }) {
   // How many models of each kind there are, once that kind was read.
   const counts = useStore((state) => state.models)
@@ -239,7 +245,15 @@ function PackList({
         </RowMore>
         {row('presets', t('Presets'), presets, source === PRESETS, () => choose(PRESETS, ''))}
         <hr className="my-1" />
-        <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Styles')}</h3>
+        <div className="flex items-center gap-0.5 pb-1 pt-1.5">
+          <h3 className="mr-auto px-2 text-sm font-semibold text-foreground">{t('Styles')}</h3>
+          <button type="button" aria-label={t('New style…')} title={t('New style from the prompt as it is written')} className={ICON_GHOST} onClick={onNewStyle}>
+            <Plus aria-hidden />
+          </button>
+          <button type="button" aria-label={t('Add a pack from a file…')} title={t('Add a pack: a CSV of styles, copied into the styles folder')} className={ICON_GHOST} onClick={onAddPack}>
+            <Upload aria-hidden />
+          </button>
+        </div>
         {packs.length > 0 && (
           <Select
             label={t('Style pack')}
@@ -895,6 +909,36 @@ export function ComposeStation() {
     setGuideView({ mode: 'edit', index: guideView.index })
   }
 
+  /** The packs read anew after one of them has changed here. */
+  const packsChanged = () => {
+    void api
+      .cards()
+      .then((answer) => {
+        setPacks(answer.packs)
+        setTogether(answer.together)
+        setNamed({})
+        setReread((now) => now + 1)
+      })
+      .catch((error: Error) => setFailed(error.message))
+    void countFavourites()
+  }
+  /** The styles of a pack in the middle, from their top. */
+  const showPack = (of: string, name = '') => {
+    setSource(of)
+    setPack(of)
+    setCategory(name)
+    setQuery('')
+    keepPack(of, name)
+    setShelfSelect('')
+    setMiddle('styles')
+    gridTop.current = 0
+    setRegionsOpen(false)
+    setGuideView({ mode: 'none' })
+  }
+  const [styleAsk, setStyleAsk] = useState<StyleAsk | null>(null)
+  const packFile = useRef<HTMLInputElement>(null)
+  const styleOf = (card: Card) => ({ title: card.title, category: card.category, prompt: card.prompt, negative: card.negative, description: card.description })
+
   useEffect(() => {
     void useStore.getState().loadReferences()
     api
@@ -1055,7 +1099,7 @@ export function ComposeStation() {
     }, 220)
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prompt, negative, cardsKey])
+  }, [prompt, negative, cardsKey, reread])
 
   // Each category of every pack, by its name in lower case (as a token names it): how it is
   // written, and how many different styles all packs have of it, which is what {sg:...} draws from.
@@ -1268,6 +1312,8 @@ export function ComposeStation() {
           source={middle === 'results' || regionsOpen || guideView.mode !== 'none' ? ELSEWHERE : source}
           category={category}
           make={setMakeAsk}
+          onNewStyle={() => setStyleAsk({ title: '', category: category ? categoryName(category) : '', prompt: request.prompt, negative: request.negative, description: '' })}
+          onAddPack={() => packFile.current?.click()}
           askCategory={setCategoryAsk}
           choose={(nextSource, nextCategory) => {
             setSource(nextSource)
@@ -1304,6 +1350,32 @@ export function ComposeStation() {
         onToken={toggleToken}
       />
       <MakeDialog ask={makeAsk} onClose={() => setMakeAsk(null)} />
+      <StyleDialog
+        ask={styleAsk}
+        categories={together.categories.map((one) => one.name)}
+        onClose={() => setStyleAsk(null)}
+        onSaved={() => {
+          packsChanged()
+          // A new one is shown where it lies, unless its place is on show already.
+          if (!styleAsk?.name && source !== '' && source !== OWN_PACK) showPack(OWN_PACK)
+        }}
+      />
+      <input
+        ref={packFile}
+        type="file"
+        accept=".csv,text/csv"
+        multiple
+        hidden
+        aria-label={t('A pack of styles (CSV)')}
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])]
+          event.target.value = ''
+          void addPacks(files, (of) => {
+            packsChanged()
+            showPack(of)
+          })
+        }}
+      />
       <main className="flex min-w-0 flex-1 flex-col">
         {failed && (
           <p role="alert" className="shrink-0 border-b bg-destructive/15 px-4 py-1.5 text-xs text-destructive">
@@ -1379,10 +1451,12 @@ export function ComposeStation() {
               {t('No style packs found.')}{' '}
               {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the engine\'s own')}{' '}
               <code>{t('styles.csv')}</code>{t(', and open this station again. The text on the right works without them.')}</p>
+            <Button variant="outline" className="mt-4" onClick={() => packFile.current?.click()}>
+              {t('Add a pack from a file…')}</Button>
           </div>
         ) : (
           <>
-            <div className="flex shrink-0 items-center gap-3 px-4 pt-[10px]">
+            <div className={cn('flex shrink-0 items-center gap-x-3 gap-y-2 px-4 pt-[10px]', !run && 'flex-wrap')}>
               <input
                 type="search"
                 aria-label={t('Find a style')}
@@ -1391,6 +1465,11 @@ export function ComposeStation() {
                 placeholder={t('Find a style by its name, its description or its tags')}
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowDown') return
+                  event.preventDefault()
+                  focusTile(gridBox.current?.querySelector<HTMLElement>('[data-cell]'))
+                }}
               />
               {/* While pictures are made the run line takes the room: the count keeps its numbers, the hint goes. */}
               <span
@@ -1467,6 +1546,7 @@ export function ComposeStation() {
               aria-busy={waiting}
               className={cn('scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2', waiting && 'opacity-50')}
               onKeyDown={(event) => {
+                if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && moveInTiles(event.currentTarget, event.target, event.key)) return event.preventDefault()
                 // Alt+0 the whole frame, Alt+1 to Alt+4 a part, while the grid has focus.
                 const number = /^Digit([0-4])$/.exec(event.code)?.[1]
                 if (!event.altKey || number === undefined || !request.regions) return
@@ -1500,14 +1580,10 @@ export function ComposeStation() {
               chosen={cards}
               categories={packs?.find((entry) => entry.source === menu?.card.source)?.categories.map((one) => one.name) ?? []}
               onToggle={toggleCard}
-              onCategory={(of, name) => {
-                setSource(of)
-                setPack(of)
-                setCategory(name)
-                setQuery('')
-                keepPack(of, name)
-                gridTop.current = 0
-              }}
+              onCategory={showPack}
+              onCopyStyle={(card) => setStyleAsk(styleOf(card))}
+              onEdit={(card) => setStyleAsk({ ...styleOf(card), name: card.name })}
+              onDelete={(card) => void deleteOwn(card, packsChanged)}
               card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ kind: 'card', card })} />
             {tiles === 'S' && <HoverPicture card={rest?.card ?? null} anchor={rest?.rect ?? null} />}
           </>
@@ -1620,6 +1696,17 @@ export function ComposeStation() {
                           </li>
                         )
                       })}
+                    </ul>
+                  )}
+                  {!!composed?.conflicts?.length && (
+                    <ul aria-label={t('Styles that do not go together')} className="flex flex-col gap-0.5 text-xs leading-snug text-warning">
+                      {composed.conflicts.slice(0, 3).map(([one, other]) => (
+                        <li key={`${keyOf(one)}\n${keyOf(other)}`} className="flex items-start gap-1.5" title={t('Said in the description of the style. The picture can be made all the same.')}>
+                          <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+                          <span className="min-w-0 break-words">{t('{0} and {1} do not go together', title(one)?.title ?? cardTitle(one.name), title(other)?.title ?? cardTitle(other.name))}</span>
+                        </li>
+                      ))}
+                      {composed.conflicts.length > 3 && <li className="pl-5">{t('and {0} more {0|pair|pairs}', composed.conflicts.length - 3)}</li>}
                     </ul>
                   )}
                 </div>
@@ -1735,16 +1822,19 @@ export function ComposeStation() {
                 </>
               ),
               negative: (
-                <Fold keep="nyxdiffusion.panel.negative" label={t('Negative prompt')} summary={request.negative.trim()}>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="compose-negative" className="text-sm font-medium">
+                    {t('Negative prompt')}
+                  </label>
                   <WordsField
-                    aria-label={t('Negative prompt')}
+                    id="compose-negative"
                     rows={3}
                     className={AREA}
                     value={request.negative}
                     spellCheck={false}
                     onChange={(text) => setRequest({ negative: text })}
                   />
-                </Fold>
+                </div>
               ),
               prompt: (
                 <FinalPrompt

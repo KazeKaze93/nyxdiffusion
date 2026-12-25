@@ -208,8 +208,12 @@ fn counted(pack: &Pack, titles: &Titles) -> Vec<(String, usize)> {
 
 /// The cards of one pack, (name, known) in its order; a file that cannot be read gives none.
 pub fn read_pack(path: &Path, source: &str) -> Vec<(String, Known)> {
-    let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    std::fs::read(path).map(|bytes| read_bytes(&bytes, source)).unwrap_or_default()
+}
+
+/// The cards of a pack's file, as `read_pack` gives them.
+pub fn read_bytes(bytes: &[u8], source: &str) -> Vec<(String, Known)> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     if std::str::from_utf8(bytes).is_err() {
         return Vec::new();
     }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, open, results, settled, sheets, unfold } from './helpers'
+import { current, open, results, settled, sheets } from './helpers'
 
 // The Settings page: which stations and tools of Fix are shown, in what order, and setups kept,
 // handed out as files and taken in again. Each test leaves the page as it always is.
@@ -197,7 +197,6 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await open(page)
   await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Generate', exact: true }).click()
   const column = page.locator('aside').last()
-  await unfold(page, 'Negative prompt')
   await column.getByLabel('Negative prompt', { exact: true }).fill('lowres')
 
   await openSettings(page)
