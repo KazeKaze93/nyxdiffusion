@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c, iteration 30: line art and tones in Adjust's Texture, drawn by the app's server only.
+// line art and tones in Adjust's Texture, drawn by the app's server only.
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside')

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ArrowLeft, ImagePlus, QrCode, Search } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, Slider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
@@ -90,7 +91,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
           <button
             type="button"
             onClick={picking.onBack}
-            className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            className={SMALL_OUTLINE}
           >
             <ArrowLeft className="size-3.5" aria-hidden />
             {t('Back')}</button>
@@ -138,7 +139,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
             <button
               type="button"
               onClick={() => setFinding(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+              className={cn(SMALL_OUTLINE, 'h-8')}
             >
               <Search className="size-3.5" aria-hidden />
               {t('Find on Openverse')}</button>
@@ -148,7 +149,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
             aria-expanded={qr !== null}
             onClick={() => setQr(qr === null ? '' : null)}
             title={t('A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned')}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            className={cn(SMALL_OUTLINE, 'h-8')}
           >
             <QrCode className="size-3.5" aria-hidden />
             {t('A QR code')}</button>
@@ -173,9 +174,9 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
             className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           />
           <div className="flex gap-1.5">
-            <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md border border-input text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:bg-disabled disabled:text-disabled-foreground">
+            <button type="submit" disabled={!qr.trim()} className={cn(SMALL_OUTLINE, 'flex-1')}>
               {t('Make the QR code')}</button>
-            <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+            <button type="button" onClick={() => setQr(null)} className={SMALL_OUTLINE}>
               {t('Cancel')}</button>
           </div>
         </form>
@@ -307,7 +308,7 @@ export function ChosenReferences() {
                   disabled={anima}
                   title={anima ? t('An Anima model follows the outline of the picture, not a skeleton.') : t('Move its joints, mirror it, add a figure')}
                   onClick={() => setEditing(pick.id)}
-                  className="h-7 self-start rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+                  className={cn(SMALL_OUTLINE, 'self-start')}
                 >
                   {card?.pose ? t('Edit the pose') : t('Set the pose by hand')}
                 </button>

@@ -3,7 +3,7 @@ import { Dialog } from 'radix-ui'
 import { Check, ExternalLink, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
 import { shortSize } from '@/lib/civitai'
@@ -12,12 +12,10 @@ import { useStore } from '@/store'
 import type { DraftPreview } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* A draft post on Civitai (handoff 15d §6): choose pictures in work and write, see exactly what
+/* A draft post on Civitai: choose pictures in work and write, see exactly what
  * will be sent, then make the draft. Nothing is ever published from here. */
 
 const MOST = 20
-const QUIET =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const KEY_PROBLEM = /api key|key/i
 
 type Step = 'write' | 'look' | 'sending' | 'sent'
@@ -132,9 +130,9 @@ export function DraftPost() {
                   <span className="flex-1 text-muted-foreground">
                     {ids.length >= MOST ? t('{0} of {1} chosen: post limit reached', MOST, MOST) : t('Tray pictures · {0} of {1} chosen', ids.length, MOST)}
                   </span>
-                  <button type="button" className={QUIET} onClick={() => setIds(tray.slice(0, MOST).map((picture) => picture.id))}>
+                  <button type="button" className={QUIET_LINK} onClick={() => setIds(tray.slice(0, MOST).map((picture) => picture.id))}>
                     {t('All')}</button>
-                  <button type="button" className={QUIET} onClick={() => setIds([])}>
+                  <button type="button" className={QUIET_LINK} onClick={() => setIds([])}>
                     {t('None')}</button>
                 </div>
                 <div role="group" aria-label={t('Tray pictures')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
@@ -279,7 +277,7 @@ export function DraftPost() {
             <p role="alert" className="text-xs text-destructive">
               {problem}{' '}
               {KEY_PROBLEM.test(problem) && !/not the one shown/.test(problem) && (
-                <button type="button" className={cn(QUIET, 'text-destructive')} onClick={() => useStore.getState().askKey()}>
+                <button type="button" className={cn(QUIET_LINK, 'text-destructive')} onClick={() => useStore.getState().askKey()}>
                   {t('Set the key')}</button>
               )}
             </p>

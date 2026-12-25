@@ -32,3 +32,10 @@ app/core/
 app/uv/
 app/ffmpeg/
 app/ffmpeg.unpacked/
+# Working notes and the rules of AI helpers are kept outside the repository.
+.claude/
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+docs/ROADMAP.md
+notes/

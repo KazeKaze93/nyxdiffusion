@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { Film, Scissors, Volume2, X } from 'lucide-react'
 import { api } from '@/api'
+import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
+import { SeedField } from '@/components/ui/number'
+import { lastSeedOf } from '@/lib/numbers'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { cn } from '@/lib/utils'
@@ -481,7 +484,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
               aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
               onClick={() => onChange(value === film.id ? '' : film.id)}
               className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                value === film.id ? 'ring-2 ring-foreground' : 'opacity-80 hover:opacity-100')}
+                value === film.id ? 'ring-2 ring-chosen' : 'opacity-80 hover:opacity-100')}
             >
               <img src={api.imageUrl(film.id, 'thumb')} alt="" className="size-full object-cover" />
             </button>
@@ -579,7 +582,7 @@ export function VideoStation() {
         </div>
       )}
       {sheets.length === 0 ? (
-        <p className="mt-6 text-center text-sm text-muted-foreground">{t('The videos you make appear here, newest first.')}</p>
+        <EmptyState icon={Film} title={t('No videos yet')}>{t('The videos you make appear here, newest first.')}</EmptyState>
       ) : (
         <div className="flex flex-col gap-6">
           {sheets.map((sheet, index) => (
@@ -885,8 +888,7 @@ export function VideoStation() {
             format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
         )}
         <Field label={t('Seed')} hint={t('Empty: a new one each time. Each video of a batch takes the next one.')}>
-          <Input aria-label={t('Seed')} type="number" min={0} placeholder={t('random')} value={form.seed < 0 ? '' : form.seed}
-            onChange={(event) => setForm({ seed: event.target.value === '' || Number(event.target.value) < 0 ? -1 : Math.trunc(Number(event.target.value)) })} />
+          <SeedField value={form.seed} last={lastSeedOf(sheets)} onChange={(seed) => setForm({ seed })} />
         </Field>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('Quality')}</span>

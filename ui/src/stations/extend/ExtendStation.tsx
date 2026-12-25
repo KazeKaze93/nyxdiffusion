@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { ToolPanel } from '@/components/ToolPanel'
 import { crisp } from '@/lib/fit'
-import { Minus, Plus } from 'lucide-react'
 
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
+import { NumberStepper } from '@/components/ui/number'
 import { SliderField, Switch, SwitchField } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -22,7 +22,7 @@ import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
 import { modelName } from '@/lib/modelName'
 
-/* Extend (handoff 14): the picture on a larger canvas, its new margins drawn by the model.
+/* Extend: the picture on a larger canvas, its new margins drawn by the model.
  * The frame is the picture with its four margins; an edge is dragged, a side typed, or a
  * shape picked. The server draws one side at a time (/fix/extend). */
 
@@ -69,8 +69,6 @@ function storedKept(): Partial<Kept> {
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 const down8 = (value: number) => Math.max(0, Math.floor(value / STEP) * STEP)
 const near8 = (value: number) => Math.max(0, Math.round(value / STEP) * STEP)
@@ -80,7 +78,7 @@ function typing(target: EventTarget | null) {
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')
 }
 
-/** A side's number field: − and + by 8; typing is rounded to 8 and clamped on Enter or on leaving. */
+/** A side's number field: − and + by 8; what is typed is rounded to 8. */
 function SideField({
   label,
   value,
@@ -98,46 +96,12 @@ function SideField({
   onFocus: () => void
   onBlur: () => void
 }) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
-  const commit = () => {
-    const parsed = Number(text)
-    const next = Number.isNaN(parsed) ? value : Math.min(most, near8(parsed))
-    setText(String(next))
-    onChange(next)
-  }
-  const button = 'flex h-8 w-6 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
   return (
-    <label className="flex min-w-0 flex-col items-center gap-1 text-xs text-muted-foreground">
+    <span className="flex min-w-0 flex-col items-center gap-1 text-xs text-muted-foreground">
       {label}
-      <span className="flex w-full items-center gap-0.5">
-        <button type="button" aria-label={t('{0}: 8 less', label)} className={button} disabled={disabled || value <= 0} onClick={() => onChange(Math.max(0, value - STEP))}>
-          <Minus className="size-3.5" aria-hidden />
-        </button>
-        <input
-          type="number"
-          aria-label={label}
-          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-0.5 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
-          value={text}
-          min={0}
-          max={most}
-          step={STEP}
-          disabled={disabled}
-          onFocus={onFocus}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commit()
-          }}
-          onBlur={() => {
-            commit()
-            onBlur()
-          }}
-        />
-        <button type="button" aria-label={t('{0}: 8 more', label)} className={button} disabled={disabled || value >= most} onClick={() => onChange(Math.min(most, value + STEP))}>
-          <Plus className="size-3.5" aria-hidden />
-        </button>
-      </span>
-    </label>
+      <NumberStepper whole label={label} min={0} max={most} step={STEP} value={value} disabled={disabled} onChange={(to) => onChange(Math.min(most, near8(to)))}
+        onFocus={onFocus} onBlur={onBlur} className="w-full text-foreground" />
+    </span>
   )
 }
 
@@ -464,7 +428,7 @@ export function ExtendStation() {
                   shape.why
                     ? 'border-input bg-secondary text-muted-foreground'
                     : shape.chosen
-                      ? 'border-foreground/60 bg-secondary font-semibold text-foreground'
+                      ? 'border-chosen bg-chosen-soft text-foreground'
                       : 'border-input hover:bg-accent',
                 )}
               >
@@ -520,7 +484,7 @@ export function ExtendStation() {
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>
         )}
-        <button type="button" disabled={!grown} onClick={() => setAll(NONE)} className={cn(QUIET, 'shrink-0')}>
+        <button type="button" disabled={!grown} onClick={() => setAll(NONE)} className={cn(SMALL_OUTLINE, 'shrink-0')}>
           {t('Reset the sides')}</button>
         {grown >= 2 && (
           <p className="text-xs leading-snug text-muted-foreground">

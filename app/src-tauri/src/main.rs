@@ -371,6 +371,37 @@ fn set_look(state: tauri::State<AppState>, theme: String, motion: String, splash
     let _ = std::fs::write(state.places.root.join("look.txt"), format!("{theme} {motion} {splash} {figure}"));
 }
 
+/// Where a window goes that does not fit the free part of its screen (the taskbar taken off):
+/// made smaller to fit and moved inside. None: it fits. `outer` is its place and size with its
+/// frame, `room` that part of the screen, both (left, top, width, height) in the screen's dots.
+fn fitted(outer: (i32, i32, u32, u32), room: (i32, i32, u32, u32)) -> Option<(i32, i32, u32, u32)> {
+    let (left, top, width, height) = outer;
+    if width <= room.2 && height <= room.3 {
+        return None; // it may still hang over an edge, where its owner put it
+    }
+    let (width, height) = (width.min(room.2), height.min(room.3));
+    let inside = |at: i32, size: u32, from: i32, all: u32| at.clamp(from, from + (all - size) as i32);
+    Some((inside(left, width, room.0, room.2), inside(top, height, room.1, room.3), width, height))
+}
+
+/// The window at the start, on a small screen or one Windows enlarges: 1440 by 900 is more than
+/// 1920 by 1080 at 150 % has. A window that was maximized or full screen stays so.
+fn fit_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    if window.is_maximized()? || window.is_fullscreen()? {
+        return Ok(());
+    }
+    let Some(screen) = window.current_monitor()?.or(window.primary_monitor()?) else { return Ok(()) };
+    let (room, at, outer, inner) = (*screen.work_area(), window.outer_position()?, window.outer_size()?, window.inner_size()?);
+    let now = (at.x, at.y, outer.width, outer.height);
+    if let Some((left, top, width, height)) = fitted(now, (room.position.x, room.position.y, room.size.width, room.size.height)) {
+        // The size is set without the frame.
+        let frame = (outer.width - inner.width, outer.height - inner.height);
+        window.set_size(tauri::PhysicalSize::new(width.saturating_sub(frame.0), height.saturating_sub(frame.1)))?;
+        window.set_position(tauri::PhysicalPosition::new(left, top))?;
+    }
+    Ok(())
+}
+
 /// The size of the page the setting allows, as a zoom of the window: 50 to 200 %, else 100.
 fn zoom_of(percent: f64) -> f64 {
     if (50.0..=200.0).contains(&percent) { percent / 100.0 } else { 1.0 }
@@ -623,6 +654,11 @@ fn main() {
                 words,
             });
             build_tray(app)?;
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(error) = fit_window(&window) {
+                    app.state::<AppState>().places.note(&format!("the window could not be fitted to the screen: {error}"));
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -662,7 +698,22 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{look_of, zoom_of};
+    use super::{fitted, look_of, zoom_of};
+
+    #[test]
+    fn a_window_too_big_for_its_screen_is_made_to_fit() {
+        // 1440×900 at 150 % on 1920×1080, its taskbar 72 dots high.
+        let room = (0, 0, 1920, 1008);
+        assert_eq!(fitted((-120, -171, 2160, 1398), room), Some((0, 0, 1920, 1008)));
+        // Only as much as is needed: the width that fits is kept, and the place too.
+        assert_eq!(fitted((100, 50, 1500, 1200), room), Some((100, 0, 1500, 1008)));
+        assert_eq!(fitted((900, 50, 1500, 1200), room), Some((420, 0, 1500, 1008)));
+        // One that fits is left where it is, even half over the edge or on the very size.
+        assert_eq!(fitted((1500, 700, 1200, 800), room), None);
+        assert_eq!(fitted((0, 0, 1920, 1008), room), None);
+        // A second screen to the left, and a taskbar at the top.
+        assert_eq!(fitted((-1366, 0, 2000, 900), (-1366, 40, 1366, 728)), Some((-1366, 40, 1366, 728)));
+    }
 
     #[test]
     fn the_size_of_the_page_stays_in_its_bounds() {

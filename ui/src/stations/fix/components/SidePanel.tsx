@@ -3,6 +3,7 @@ import { Square } from 'lucide-react'
 
 import { ToolPanel } from '@/components/ToolPanel'
 import { Button } from '@/components/ui/button'
+import { NumberStepper, SeedField } from '@/components/ui/number'
 import { KitInstall } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
@@ -314,13 +315,13 @@ function RunSection() {
       </Field>
       <div className="grid grid-cols-1 gap-3">
         <Field label={t('Seed')} hint={t('-1: a random one; the variants take the seeds after it.')}>
-          <Input type="number" value={model.seed} onChange={(e) => setModel({ seed: Number(e.target.value) })} />
+          <SeedField value={model.seed} onChange={(seed) => setModel({ seed })} />
         </Field>
         <Field label={t('Steps')}>
-          <Input type="number" value={model.steps} onChange={(e) => setModel({ steps: Number(e.target.value) || 1 })} />
+          <NumberStepper whole label={t('Steps')} min={1} max={150} value={model.steps} onChange={(steps) => setModel({ steps })} />
         </Field>
         <Field label="CFG">
-          <Input type="number" step={0.5} value={model.cfg} onChange={(e) => setModel({ cfg: Number(e.target.value) || 1 })} />
+          <NumberStepper label="CFG" min={1} max={30} step={0.5} value={model.cfg} onChange={(cfg) => setModel({ cfg })} />
         </Field>
       </div>
       {options && options.samplers.length > 0 && <SamplerField value={model.sampler} samplers={options.samplers} onChange={(sampler) => setModel({ sampler })} />}
@@ -488,7 +489,7 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
   )
 }
 
-/** The pose of a 3D model, its values described in the open list (handoff 15c §4). */
+/** The pose of a 3D model, its values described in the open list. */
 function PoseField({ model }: { model: { id: string; kind: 'hand' | 'foot'; pose: string } }) {
   const words = usePage((state) => state.options?.descriptions?.tools.anatomy?.[model.kind])
   const poses = Object.keys(POSES[model.kind])

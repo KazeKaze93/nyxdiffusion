@@ -3,7 +3,8 @@ import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, Messag
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
+import { NumberStepper } from '@/components/ui/number'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
@@ -145,7 +146,7 @@ export function TopBar() {
           <span className="shrink-0 text-lg font-semibold" title={tool.hint}>{tool.label}</span>
         </>
       )}
-      {/* Where one is, not what the station is for: that is the tooltip of its name (remark 2d). */}
+      {/* Where one is, not what the station is for: that is the tooltip of its name. */}
       <span className="ml-1 min-w-0 truncate text-sm text-muted-foreground" title={place || undefined}>
         {place}
       </span>
@@ -253,7 +254,7 @@ export function Message() {
         <button
           type="button"
           onClick={undo.run}
-          className="-my-0.5 h-6 shrink-0 rounded border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          className={cn(SMALL_OUTLINE, '-my-0.5')}
         >
           {undo.label ?? t('Undo')}
         </button>
@@ -314,22 +315,10 @@ function Finishing({ waiting }: { waiting: number }) {
   const only = !!finish.enlarge_only
   const number = (key: 'scale' | 'denoise', label: string, min: number, max: number, step: number, idle = false) => (
     <Hinted className={cn('min-w-0 flex-1', idle && 'opacity-45')} hint={{ name: label, value: String(finish[key]), entry: fields?.[key] }}>
-    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+    <span className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
       {label}
-      <input
-        type="number"
-        className={cn(FIELD, 'h-8 tabular-nums text-foreground')}
-        disabled={idle}
-        min={min}
-        max={max}
-        step={step}
-        value={finish[key]}
-        onChange={(event) => {
-          const parsed = Number(event.target.value)
-          if (event.target.value !== '' && !Number.isNaN(parsed)) setFinish({ [key]: Math.min(max, Math.max(min, parsed)) })
-        }}
-      />
-    </label>
+      <NumberStepper label={label} disabled={idle} min={min} max={max} step={step} value={finish[key]} onChange={(to) => setFinish({ [key]: to })} className="text-foreground" />
+    </span>
     </Hinted>
   )
   // The size they come out at: of the picked pictures when they are of one size, of the next
@@ -481,21 +470,15 @@ function Finishing({ waiting }: { waiting: number }) {
                 {detail.map((step) => {
                   const now = stepOf(step.name)
                   const field = (key: 'confidence' | 'strength') => (
-                    <input
-                      type="number"
-                      aria-label={`${detailerName(step.name)}: ${key === 'confidence' ? t('Confidence') : t('Denoising strength')}`}
-                      className={cn(FIELD, 'h-[30px] tabular-nums disabled:text-disabled-foreground')}
+                    <NumberStepper
+                      small
+                      label={`${detailerName(step.name)}: ${key === 'confidence' ? t('Confidence') : t('Denoising strength')}`}
                       min={step.limits[key][0]}
                       max={step.limits[key][1]}
                       step={0.05}
                       disabled={!now.on || !finish.detail}
                       value={now[key]}
-                      onChange={(event) => {
-                        const parsed = Number(event.target.value)
-                        if (event.target.value !== '' && !Number.isNaN(parsed)) {
-                          setStep(step.name, { [key]: Math.min(step.limits[key][1], Math.max(step.limits[key][0], parsed)) })
-                        }
-                      }}
+                      onChange={(to) => setStep(step.name, { [key]: to })}
                     />
                   )
                   return [
@@ -728,7 +711,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             event.dataTransfer.effectAllowed = 'copy'
           }}
           // A finished picture opens beside the version it was made from, found once its
-          // versions are known (handoff 25).
+          // versions are known.
           onClick={() => view({ ids: [shown], index: 0, beside: null, before: picture.final ? '' : null })}
           onPointerEnter={() => soon(true)}
           onPointerLeave={() => soon(false)}
@@ -879,7 +862,7 @@ function WithThese() {
 }
 
 const PANEL_BUTTON =
-  'h-7 shrink-0 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  SMALL_OUTLINE
 
 /** The pictures taken into work: always in view, whatever the station. With nothing in work
  * it is one line. They stand in groups by how far along the path they have come, in its

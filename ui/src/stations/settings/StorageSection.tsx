@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Copy } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
@@ -60,7 +61,7 @@ export function StorageSection() {
             <Copy className="size-3.5" aria-hidden />
           </button>
           {disk.open && (
-            <button type="button" onClick={open} className="h-7 shrink-0 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+            <button type="button" onClick={open} className={SMALL_OUTLINE}>
               {t('Open folder')}</button>
           )}
         </dd>

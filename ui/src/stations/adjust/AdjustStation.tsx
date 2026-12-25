@@ -24,7 +24,7 @@ import { changes, empty, fromWire, needsDepth, numberOf, RANGE_CENTRES, RANGES, 
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
-/* The Adjust tool of the Fix station (handoff 18 §4): tone, colour and sharpness of the whole
+/* The Adjust tool of the Fix station: tone, colour and sharpness of the whole
  * picture and of parts of it, without a model. The preview is worked out by the core on a
  * smaller copy; Keep makes the picture at full size as a new version. */
 
@@ -252,7 +252,7 @@ const GLOW_GRAB = 12 // px from the glow's point that take it
 const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 
 /** Whole or Split under the picture, and where Split's line stands: kept for the next time,
- * apart from the large view's own setting (handoff 25 §4.2). */
+ * apart from the large view's own setting. */
 function Adjusting({ picture }: { picture: Picture }) {
   const clean = picture.clean || picture.id
   const graded = picture.adjusted
@@ -631,7 +631,7 @@ function Adjusting({ picture }: { picture: Picture }) {
     if (!canKeep) return
     const state = useAdjust.getState()
     try {
-      // The look's name goes with it only while the look is unchanged (handoff 25).
+      // The look's name goes with it only while the look is unchanged.
       const look = state.look && same(state.look.stack, state.stack) ? state.look.name : ''
       const { tray } = await api.adjustKeep(picture.id, state.source, wire(state.stack), look)
       const notice = lettered ? t('Kept. Its lettering is not on the new version yet.') : t('Kept.')

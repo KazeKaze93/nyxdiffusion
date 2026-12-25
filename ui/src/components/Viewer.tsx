@@ -1,3 +1,4 @@
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { Cutout } from '@/components/Cutout'
 import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
@@ -40,7 +41,7 @@ const STRIP = 40
 const FLOAT = 64
 
 /** Each part of a picture's regions as the outline of its mask, in its colour: bands, a grid
- * and painted parts alike (handoff 17 §5). */
+ * and painted parts alike. */
 function PartOutlines({ regions, width, height }: { regions: Regions; width: number; height: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const painted = layoutOf(regions) === 'paint' ? regions.map : undefined
@@ -74,7 +75,7 @@ function Pane({
   lens: Lens
   onSize?: (width: number, height: number) => void
   parts?: Regions | null
-  /** A name in the pane's top corner (handoff 25). */
+  /** A name in the pane's top corner. */
   tag?: ReactNode
   tagAt?: 'left' | 'right'
 }) {
@@ -194,7 +195,7 @@ function storedMode(): Mode {
   }
 }
 
-/** The list of a picture's versions, to choose the one put beside it (handoff 25 §3.4). */
+/** The list of a picture's versions, to choose the one put beside it. */
 function VersionMenu({
   list,
   names,
@@ -513,7 +514,7 @@ export function Viewer() {
   const [menu, setMenu] = useState(false)
   // The pointer over the section `The regions`: its parts are drawn on the picture.
   const [pointing, setPointing] = useState(false)
-  // Before and after (handoff 25): how the two are shown, the line's place in Split, the menu.
+  // Before and after: how the two are shown, the line's place in Split, the menu.
   const [mode, setMode] = useState<Mode>(storedMode)
   const [at, setAt] = useState(0.5)
   const [choosing, setChoosing] = useState(false)
@@ -714,7 +715,7 @@ export function Viewer() {
       type="button"
       onClick={oneToOne}
       title={t('One pixel of the picture on one pixel of the screen')}
-      className="flex h-6 shrink-0 items-center rounded-md border border-input px-2 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      className={cn(SMALL_OUTLINE, 'text-muted-foreground')}
     >
       1 : 1
     </button>
@@ -748,7 +749,7 @@ export function Viewer() {
       }}
       onWheel={onWheel}
       onClick={(event) => {
-        // A click beside the picture (remark 14) closes the view, as the dark around a picture does
+        // A click beside the picture closes the view, as the dark around a picture does
         // elsewhere; not on the picture, its buttons, a drag that panned, or two pictures side by side.
         const from = press.current
         const moved = !from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 4
@@ -843,7 +844,7 @@ export function Viewer() {
             {current.picked ? t('Picked') : t('Pick')}
             <Key>P</Key>
           </button>
-          <button type="button" onClick={reject} aria-pressed={current.rejected} className={cn(CHIP, current.rejected && 'bg-accent text-muted-foreground')}>
+          <button type="button" onClick={reject} aria-pressed={current.rejected} className={cn(CHIP, current.rejected && 'bg-chosen-soft')}>
             <X className="size-3.5" aria-hidden />
             {current.rejected ? t('Rejected') : t('Reject')}
             <Key>X</Key>
@@ -871,7 +872,7 @@ export function Viewer() {
           onClick={toggleBefore}
           aria-pressed={!!before}
           title={before ? t('Remove the previous version') : t('Put the version before beside it')}
-          className={cn(CHIP, before && 'bg-accent font-semibold')}
+          className={cn(CHIP, before && 'bg-chosen-soft')}
         >
           <History className="size-3.5" aria-hidden />
           {t('Before')}

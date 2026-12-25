@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { Dialog } from 'radix-ui'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
 import { CardMark, shortModel, useCardMarks } from '@/components/CardMark'
 import { Message } from '@/components/Shell'
 import { readLines, type ReadLine } from '@/lib/fileRead'
@@ -12,9 +12,8 @@ import { useStore } from '@/store'
 import type { FileRead } from '@/types'
 import { t } from '@/lib/i18n'
 
-/** A text button that takes one line (handoff 28, 3.2). */
+/** A text button that takes one line. */
 const TAKE = 'text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const QUIET = 'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const sizeOf = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
@@ -60,7 +59,7 @@ function Folded({ text }: { text: string }) {
         {text}
       </p>
       {long && (
-        <button type="button" className={cn(QUIET, 'self-start')} onClick={() => setOpen(!open)}>
+        <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setOpen(!open)}>
           {open ? t('Show less') : t('Show all')}
         </button>
       )}
@@ -197,8 +196,8 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   )
 }
 
-/** The window of a dropped picture: what it says of how it was made, and what of it to take
- * (handoff 28). Nothing is written until a button is pressed. */
+/** The window of a dropped picture: what it says of how it was made, and what of it to take.
+ * Nothing is written until a button is pressed. */
 export function FileReading() {
   const reading = useStore((state) => state.reading)
   const request = useStore((state) => state.request)

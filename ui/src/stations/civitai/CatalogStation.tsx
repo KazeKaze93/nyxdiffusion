@@ -10,7 +10,7 @@ import { HubStation } from './HubStation'
 import { DownloadsPart, UpdatesView } from './LeftParts'
 
 /* The Catalog: models from Civitai and Hugging Face, what is being downloaded, and newer versions
- * of what is here (critique 2026-12-22, items 24–35). The two searches stay as they were left
+ * of what is here. The two searches stay as they were left
  * while another tab is on show. */
 
 type Tab = 'civitai' | 'huggingface' | 'downloads' | 'updates'

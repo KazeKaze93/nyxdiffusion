@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import type { Description } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* The one slider of Adjust (handoff 18 §4.4): label about a third, track, value 40 px. The colours of the
+/* The one slider of Adjust: label about a third, track, value 40 px. The colours of the
  * temperature, tint and hue tracks and of the colour-range dots are colours of what is shown:
  * the only raw colours of the page, all of them here. */
 

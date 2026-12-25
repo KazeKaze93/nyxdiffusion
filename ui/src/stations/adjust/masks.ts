@@ -1,4 +1,4 @@
-/* The masks of Parts on the page (handoff 18 §4.5): the brush map painted in a canvas of its own
+/* The masks of Parts on the page: the brush map painted in a canvas of its own
  * at a quarter of the picture each way, sent as a grey PNG; and the planes of the gradient and
  * brightness masks worked out as the core does (adjust.mask_plane), only to be shown. */
 

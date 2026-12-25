@@ -175,7 +175,7 @@ REMEMBERING = ("deepcache", "spectrum")
 FAMILY_ONLY = {"nag": ("flux2klein",)}  # type: Dict[str, Tuple[str, ...]]
 
 # Where skip-layer guidance starts in each family when the request does not say: where
-# skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
+# skipping three blocks was found harmless at the default scale. Anima has 40
 # blocks; Z-Image 30, falling apart from 4 and from 14 at scale 3, whole from 7; Klein's are
 # its 20 single-stream blocks (the 4B).
 SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7}

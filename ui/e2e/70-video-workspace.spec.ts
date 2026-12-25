@@ -140,7 +140,7 @@ test('more are asked for while one is being made, and as many as 64 at once', as
   await expect.poll(() => posts).toBe(1)
   await expect(form.getByRole('alert')).toHaveText('stopped here')
   // The seed is empty for a new one each time.
-  await expect(form.getByRole('spinbutton', { name: 'Seed' })).toHaveValue('')
+  await expect(form.getByRole('textbox', { name: 'Seed' })).toHaveValue('')
 })
 
 test('the top bar names the model of the station, not the checkpoint', async ({ page }) => {

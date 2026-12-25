@@ -93,7 +93,7 @@ test('panel: the negative prompt and the full prompts are folded, show their sta
   expect(((await sent).postDataJSON() as { request: { negative: string } }).request.negative).toBe('lowres')
 })
 
-test('remark 2a: what a style is, in plain words', () => {
+test('what a style is, in plain words', () => {
   expect(plainPrompt('(abaya:1.4), (loose full-length black robe:1.3), flowing garment')).toBe('abaya, loose full-length black robe, flowing garment')
   expect(plainPrompt('((masterpiece)), [blurry], <lora:ink:0.8>, a cat')).toBe('masterpiece, blurry, a cat')
   // Brackets that are a part of a tag stay; a colon that is no weight too.
@@ -110,7 +110,7 @@ test('remark 2a: what a style is, in plain words', () => {
   expect(styleWords({ description: undefined, prompt: '', negative: '(bare torso:1.2)' })).toBe('bare torso')
 })
 
-test('remark 2a: a style with a picture is a tall tile, one without a low one under them', async ({ page }) => {
+test('a style with a picture is a tall tile, one without a low one under them', async ({ page }) => {
   const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
   await page.route('**/nyxdiffusion/cards/picture?*', (route) => route.fulfill({ contentType: 'image/png', body: dot }))
   await page.route('**/nyxdiffusion/cards/find?*', async (route) => {

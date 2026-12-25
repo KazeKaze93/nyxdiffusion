@@ -1,4 +1,4 @@
-//! Fonts for text put on a picture (ROADMAP 3a): Fontsource's catalogue of Google's fonts to
+//! Fonts for text put on a picture: Fontsource's catalogue of Google's fonts to
 //! choose from, and a family's whole files from Google's own fonts repository, into the data
 //! folder's fonts/<family>/ beside its licence, through the download line (downloads.rs).
 //! GET /fonts/catalog, POST /fonts/download. Letter and the text tool draw with what is there

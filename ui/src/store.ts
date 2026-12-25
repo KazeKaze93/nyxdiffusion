@@ -67,7 +67,7 @@ import { everyStation, movedPin, withPin, type KnownStation, type StationRow } f
 interface State {
   options: Options | null
   request: SheetRequest | null
-  /** Where a click on a card puts it (handoff 17 §4.1): -1 the whole frame, else a part of the
+  /** Where a click on a card puts it: -1 the whole frame, else a part of the
    * regions. Not kept: after a reload it is the whole frame. */
   cardTarget: number
   setCardTarget: (target: number) => void
@@ -87,7 +87,7 @@ interface State {
   jobs: Job[]
   viewing: Viewing | null
   /** The versions of the pictures the large view has shown, by each listed id; kept only while
-   * it is open (handoff 25). An empty list: the picture has none, or the library did not say. */
+   * it is open. An empty list: the picture has none, or the library did not say. */
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
@@ -143,7 +143,7 @@ interface State {
   /** A model Compose's shelf opens on, selected (a finished download's `Show on the shelf`). */
   shelfAsk: { kind: ModelKind; file: string } | null
   showOnShelf: (kind: ModelKind, file: string) => void
-  /** A Civitai example's settings into the request, on Compose, with Undo (handoff 15d §4). */
+  /** A Civitai example's settings into the request, on Compose, with Undo. */
   useExample: (settings: CivitaiPicture['settings']) => void
   /** The reference cards, and the ways this host can follow one. */
   refCards: ReferenceCard[]
@@ -299,7 +299,7 @@ name`. */
   setMiddle: (middle: State['middle']) => void
   /** Compose with its results in the middle: where every way back from a picture leads. */
   showResults: () => void
-  /** The sheet asked for here a moment ago: the results go to it once (remark 15). */
+  /** The sheet asked for here a moment ago: the results go to it once. */
   toSheet: string
   /** The picture whose menu is open (the right button), and where. */
   pictureMenu: { id: string; x: number; y: number } | null
@@ -342,7 +342,7 @@ name`. */
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
   /** The picture files of a drop, read one at a time for what they say of how they were made
-   * (handoff 28); a read is the answer, a sentence when it failed, undefined while it is read. */
+   *; a read is the answer, a sentence when it failed, undefined while it is read. */
   reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[] } | null
   readFiles: (files: File[]) => Promise<void>
   readAt: (at: number) => void
@@ -635,10 +635,10 @@ export const clearable = (request: SheetRequest | null) =>
     !!request.regions ||
     (request.loras?.length ?? 0) > 0)
 
-/** While the pass goes on with a second model: what cannot be put into the request (handoff 15b §5.5). */
+/** While the pass goes on with a second model: what cannot be put into the request. */
 export const GOING_ON = t('Not while continuing with a second model. Set it to None first.')
 
-/** The first thing that stops `Go on with` (handoff 15b §5.5), or ''. */
+/** The first thing that stops `Go on with`, or ''. */
 export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   const { request } = state
   if (!request) return ''
@@ -1539,7 +1539,7 @@ ${one.name}`, one])) } }))
       const request = get().request
       if (!request) return
       const after: SheetRequest = { ...request, regions: regions ?? undefined }
-      // Regions win over sampling options (handoff 15c §3): an option the action makes
+      // Regions win over sampling options: an option the action makes
       // impossible goes off at once, and `Undo` takes the action back with it.
       const clashing = clashingOn(get().options, after)
       if (!clashing.length) return set({ request: after })
@@ -2308,7 +2308,7 @@ ${one.name}`, one])) } }))
         after = { ...after, switch: undefined, mix: undefined }
         notices.push(t('{0} is the model now, so the second model is off.', shortName(second)))
       }
-      // Sampling options this model cannot take go off (handoff 15c §3).
+      // Sampling options this model cannot take go off.
       const dropped = droppedFor(options, after, next)
       if (dropped.length) {
         after = { ...after, sampling: without(after.sampling, dropped.map((option) => option.name)) }

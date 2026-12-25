@@ -108,7 +108,7 @@ for (const [trouble, said] of [
   ['unreadable', 'The new version’s description could not be read. Try again later.'],
   ['other', 'Could not check for a new version.'],
 ] as const) {
-  test(`remark 30: a failed look (${trouble}) says why in plain words; the updater's own words under Details`, async ({ page }) => {
+  test(`a failed look (${trouble}) says why in plain words; the updater's own words under Details`, async ({ page }) => {
     await withShell(page, { error: 'error sending request for url', trouble })
     await openUpdates(page)
     await page.getByRole('button', { name: 'Look now' }).click()
@@ -123,7 +123,7 @@ for (const [trouble, said] of [
   })
 }
 
-test('remark 30: an installer not signed by the author: said so, and Try again installs again', async ({ page }) => {
+test('an installer not signed by the author: said so, and Try again installs again', async ({ page }) => {
   await withShell(page, { found: { version: '0.2.0', notes: '', date: '' }, error: 'the signature is not valid', trouble: 'signature' })
   await openUpdates(page)
   const found = page.getByRole('region', { name: 'The new version' })

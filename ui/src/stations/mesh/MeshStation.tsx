@@ -3,10 +3,13 @@ import { Dialog } from 'radix-ui'
 import { Box, X } from 'lucide-react'
 import { api } from '@/api'
 import { jobLine } from '@/components/Shell'
+import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
+import { SeedField } from '@/components/ui/number'
+import { lastSeedOf } from '@/lib/numbers'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { FrameSlot } from '@/stations/video/Stage'
-import { Field, Input, Select, SwitchField } from '@/components/ui/controls'
+import { Field, Select, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 import type { MeshOptions, Picture, Sheet } from '@/types'
@@ -203,8 +206,7 @@ export function MeshStation() {
             onValueChange={(one) => setForm({ faces: Number(one) })} />
         </Field>
         <Field label={t('Seed')} hint={t('Empty: a new one each time. Each model of a batch takes the next one.')}>
-          <Input aria-label={t('Seed')} type="number" min={0} placeholder={t('random')} value={form.seed < 0 ? '' : form.seed}
-            onChange={(event) => setForm({ seed: event.target.value === '' || Number(event.target.value) < 0 ? -1 : Math.trunc(Number(event.target.value)) })} />
+          <SeedField value={form.seed} last={lastSeedOf(sheets)} onChange={(seed) => setForm({ seed })} />
         </Field>
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
@@ -222,7 +224,7 @@ export function MeshStation() {
           </div>
         )}
         {sheets.length === 0 ? (
-          <p className="mt-16 text-center text-sm text-muted-foreground">{t('The 3D models you make come here, newest first.')}</p>
+          <EmptyState icon={Box} title={t('No 3D models yet')}>{t('The 3D models you make come here, newest first.')}</EmptyState>
         ) : (
           <div className="flex flex-col gap-6">
             {sheets.map((sheet) => (

@@ -1,7 +1,7 @@
 import type { Picture, RegionCheck, Regions, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* Regions: a frame split into parts, each with words of its own (handoff 15a §4), and the check
+/* Regions: a frame split into parts, each with words of its own, and the check
  * of the pictures made so (§5). What the server takes is in nyxdiffusion/regions.py `clean()`. */
 
 export const MOST_PARTS = 4
@@ -118,7 +118,7 @@ const LORA = /<lora:[^>]*>/i
 const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
 
 /** What stops a part from being made, under its words: '' for nothing. `sampling`: the
- * request's sampling options (HyperTile cannot go with a LoRA in a part, handoff 15c §3). */
+ * request's sampling options (HyperTile cannot go with a LoRA in a part). */
 export function partProblem(regions: Regions, index: number, family: string, sampling?: SheetRequest['sampling']): string {
   const words = regions.prompts[index] ?? ''
   const against = regions.negatives[index] ?? ''

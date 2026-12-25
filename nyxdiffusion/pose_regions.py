@@ -1,4 +1,4 @@
-"""Regions of the frame made from the figures of a pose (handoff 17, 2.3).
+"""Regions of the frame made from the figures of a pose.
 
 A pose estimator (DWPose on ComfyUI, the host ControlNet's openpose preprocessor on the
 A1111 family) gives its points as OpenPose JSON: [{"people": [{"pose_keypoints_2d": [x, y,

@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
-/* Colorize, a tool of Fix (ROADMAP 369, 201). Three ways to colour a picture:
+/* Colorize, a tool of Fix. Three ways to colour a picture:
  * - a model guesses the colours of a black and white photo (nyxdiffusion/colour.py);
  * - strokes: a few strokes of colour fill the areas of a line drawing they are in (lineart.rs);
  * - like a picture: an edit model colours the drawing as another picture is coloured (Change's own
@@ -226,14 +226,14 @@ function Colouring({ picture }: { picture: Picture }) {
               <div className="flex flex-wrap items-center gap-1.5">
                 {PALETTE.map((one) => (
                   <button key={one} type="button" aria-label={one} title={one} aria-pressed={!erase && colour === one} onClick={() => { setColour(one); setErase(false) }}
-                    className={cn(SWATCH, !erase && colour === one && 'ring-2 ring-foreground')} style={{ background: one }} />
+                    className={cn(SWATCH, !erase && colour === one && 'ring-2 ring-chosen')} style={{ background: one }} />
                 ))}
-                <label title={t('Another colour')} className={cn('relative cursor-pointer overflow-hidden focus-within:border-ring focus-within:ring-1 focus-within:ring-ring', SWATCH, !erase && own && 'ring-2 ring-foreground')}
+                <label title={t('Another colour')} className={cn('relative cursor-pointer overflow-hidden focus-within:border-ring focus-within:ring-1 focus-within:ring-ring', SWATCH, !erase && own && 'ring-2 ring-chosen')}
                   style={{ background: own ? colour : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}>
                   <input type="color" aria-label={t('Another colour')} value={colour ?? '#808080'} onChange={(event) => { setColour(event.target.value); setErase(false) }} className="absolute inset-0 size-full cursor-pointer opacity-0" />
                 </label>
                 <button type="button" aria-label={t('No colour: leave the area as it is')} title={t('No colour: leave the area as it is')} aria-pressed={!erase && colour === null} onClick={() => { setColour(null); setErase(false) }}
-                  className={cn('grid place-items-center text-muted-foreground', SWATCH, !erase && colour === null && 'ring-2 ring-foreground')}>
+                  className={cn('grid place-items-center text-muted-foreground', SWATCH, !erase && colour === null && 'ring-2 ring-chosen')}>
                   <X className="size-3.5" aria-hidden />
                 </button>
               </div>

@@ -11,7 +11,7 @@ import type { HdriItem } from '@/types'
 
 import { CHIP, chipLook } from '../civitai/CivitaiStation'
 
-/* Poly Haven's HDRIs (ROADMAP 3a): its list to choose from, one fetched at 1k or 2k into the data
+/* Poly Haven's HDRIs: its list to choose from, one fetched at 1k or 2k into the data
  * folder's hdri, and used to light the model. Its terms ask for the credit below the list. */
 
 export const POLY_HAVEN = 'https://polyhaven.com'

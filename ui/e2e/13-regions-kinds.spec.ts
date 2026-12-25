@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { goTo, notice, open } from './helpers'
 
-// Handoff 17: regions as bands, a 2 × 2 grid or painted parts, and cards per part. The fake
+// Regions as bands, a 2 × 2 grid or painted parts, and cards per part. The fake
 // host reads no pose, so From the pose is checked on the hosts themselves.
 test.describe.configure({ mode: 'serial' })
 

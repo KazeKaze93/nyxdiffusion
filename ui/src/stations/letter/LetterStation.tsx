@@ -281,7 +281,7 @@ export function LetterStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fixing, clean])
 
-  // A page asked for from the tray (handoff 16): the dialog's pictures, or a kept page opened
+  // A page asked for from the tray: the dialog's pictures, or a kept page opened
   // again. It runs after the picture above, which puts the editor on that picture first; the
   // page then replaces what Letter's page held, as one step that Undo takes back.
   const pending = useStore((state) => state.pending)
@@ -443,7 +443,7 @@ export function LetterStation() {
   }, [])
 
   // The editor would open a dropped file in place of the picture from the tray. Here dropped
-  // pictures are read first, as anywhere else in NyxDiffusion (handoff 28).
+  // pictures are read first, as anywhere else in NyxDiffusion.
   const takeIn = (event: DragEvent) => {
     if (!Array.from(event.dataTransfer.types).includes('Files') || event.dataTransfer.types.includes(PICTURE_DRAG)) return
     // Onto a panel of the comic page: that panel's picture.

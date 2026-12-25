@@ -3,14 +3,14 @@ import { Dialog } from 'radix-ui'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 import { api, type ExportRun } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { Field, Input, Select, SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
-/* Export (ROADMAP 6c, iteration 27; the server's export.rs): pictures written out as PNG, JPEG
+/* Export: pictures written out as PNG, JPEG
  * or WebP, smaller when asked, their generation settings kept or taken off, a watermark stamped
  * on, to a download (one file, or a zip of many) or into a folder of this computer. The choices
  * are kept for the next time; whether the settings go with the pictures is asked once. */
@@ -118,8 +118,7 @@ const VARIABLES: [string, string][] = [
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const ARROW = 'flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const PRESET = 'flex h-7 items-center rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const QUIET = 'text-2xs text-muted-foreground underline-offset-2 hover:underline'
+const PRESET = SMALL_OUTLINE
 
 /** `ids`: the pictures, or how to ask for them when they are more than the page holds. */
 export function ExportDialog({ ids, label, hint, row, onDone }: { ids: string[] | (() => Promise<string[]>); label: string; hint: string; row: string; onDone?: () => void }) {
@@ -454,7 +453,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                     <Button variant="outline" size="sm" onClick={() => file.current?.click()}>
                       {t('Add a picture…')}</Button>
                     {mark.picture && (
-                      <button type="button" className={QUIET} onClick={() => void dropMark()}>
+                      <button type="button" className={QUIET_LINK} onClick={() => void dropMark()}>
                         {t('Let go')}</button>
                     )}
                     <input ref={file} type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(event) => void addMark(event.target.files?.[0])} />
@@ -488,7 +487,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 </Field>
                 <div role="group" aria-label={t('Variables')} className="flex flex-wrap gap-1">
                   {VARIABLES.map(([variable, what]) => (
-                    <button key={variable} type="button" title={what} onClick={() => change({ names: `${choices.names}${choices.names && !/[_\-. ]$/.test(choices.names) ? '_' : ''}${variable}`.slice(0, 120) })} className="rounded border border-input px-1.5 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                    <button key={variable} type="button" title={what} onClick={() => change({ names: `${choices.names}${choices.names && !/[_\-. ]$/.test(choices.names) ? '_' : ''}${variable}`.slice(0, 120) })} className={cn(SMALL_OUTLINE, 'px-1.5 text-2xs text-muted-foreground')}>
                       {variable}</button>
                   ))}
                 </div>

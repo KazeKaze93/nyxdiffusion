@@ -12,7 +12,7 @@ import type { CivitaiKey, HubFile, HubItem, HubKind, HubModel } from '@/types'
 
 import { BORDERED, CHIP, ClosePage, QUIET_LINK, chipLook } from './CivitaiStation'
 
-/* The Hugging Face tab of the Catalog (ROADMAP 3a; critique 2026-12-22, items 32–34): only what
+/* The Hugging Face tab of the Catalog: only what
  * runs here unless all of the Hub is asked for, as a table; a repository's model files and where
  * each goes; the token. */
 

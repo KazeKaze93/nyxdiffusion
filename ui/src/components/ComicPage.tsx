@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
 import { DISABLED } from '@/components/Shell'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
@@ -14,11 +14,9 @@ import { pageChanged, useStore as useLetter } from '@/stations/letter/store'
 import type { Picture } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* Make a comic page (handoff 16, CP2): pictures in work chosen in order, the order being the
+/* Make a comic page: pictures in work chosen in order, the order being the
  * order of the panels; Letter's layouts for that many; a preview; then Letter opens on the page. */
 
-const QUIET =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const PREVIEW_HEIGHT = 324
 
 /** The version of a picture that goes on a page: its newest one with no lettering. */
@@ -106,7 +104,7 @@ export function ComicPage() {
             <div className="flex w-[344px] shrink-0 flex-col gap-2">
               <div className="flex items-center gap-3 text-xs">
                 <span className="flex-1 text-muted-foreground">{t('Tray pictures ·')}{' '}{count} {' '}{t('chosen')}</span>
-                <button type="button" className={QUIET} onClick={() => setIds([])}>
+                <button type="button" className={QUIET_LINK} onClick={() => setIds([])}>
                   {t('None')}</button>
               </div>
               <div role="group" aria-label={t('Tray pictures')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">

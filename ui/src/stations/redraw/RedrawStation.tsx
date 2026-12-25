@@ -6,7 +6,7 @@ import { VariantStrip } from '@/components/VariantStrip'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { SliderField } from '@/components/ui/controls'
 import { cardTitle, tokensOf } from '@/lib/tokens'
 import { categoryName } from '@/lib/category'
@@ -202,7 +202,7 @@ export function RedrawStation() {
           <div role="group" aria-label={t('Strength presets')} className="grid grid-cols-4 gap-1">
             {PRESETS.map((value) => (
               <button key={value} type="button" aria-pressed={strength === value} onClick={() => setStrength(value)}
-                className={cn('h-7 rounded-md border border-input text-xs tabular-nums outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', strength === value && 'border-chosen bg-accent')}>
+                className={cn(SMALL_OUTLINE, strength === value && 'border-chosen bg-chosen-soft')}>
                 {value.toFixed(2)}
               </button>
             ))}

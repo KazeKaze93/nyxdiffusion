@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { goTo, open, settled } from './helpers'
 
-// ROADMAP 369: a seamless tile and a 360° panorama asked for in the request form, said in the
+// a seamless tile and a 360° panorama asked for in the request form, said in the
 // summary of the settings and kept in the picture's params.
 test.describe.configure({ mode: 'serial' })
 

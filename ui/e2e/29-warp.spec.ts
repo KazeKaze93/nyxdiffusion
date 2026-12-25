@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, goTo, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c: Warp in Fix, a puppet warp with no model. The part that moves lassoed, pins put on
+// Warp in Fix, a puppet warp with no model. The part that moves lassoed, pins put on
 // it (not off it), two joined by a bone, a pin dragged and previewed (the bone keeps its length),
 // Undo, two poses made into a looping film kept as a film of its own, and the pose kept as a new
 // version of the tray picture with the warp in its params.

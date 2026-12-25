@@ -38,7 +38,7 @@ export function Section({
 }) {
   return (
     <section className="flex flex-col gap-2 border-t border-cl-border pb-0.5 pt-2 first:border-t-0 first:pt-0">
-      {/* The heading of every tool's panel (handoff 29): Adjust's. */}
+      {/* The heading of every tool's panel: Adjust's. */}
       <SectionHead
         title={title}
         open={open}

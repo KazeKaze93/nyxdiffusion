@@ -1,4 +1,4 @@
-//! Pixel art, a tool of Fix (ROADMAP 369): a picture made of large pixels and few colours, as
+//! Pixel art, a tool of Fix: a picture made of large pixels and few colours, as
 //! old games drew them. No model.
 //!
 //! - The picture is cut into square blocks of `block` pixels; each block becomes one pixel, the

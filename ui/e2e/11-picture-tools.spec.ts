@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, goTo, notice, open, results, settled, sheets } from './helpers'
 
-// Handoff 15e: Redraw in Fix, Enlarge only and finishing a folder, tags from a picture (the fake
+// Redraw in Fix, Enlarge only and finishing a folder, tags from a picture (the fake
 // host has no tagger), favourite cards and tokens on Compose.
 test.describe.configure({ mode: 'serial' })
 
@@ -162,7 +162,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
     const field = document.querySelector('textarea[placeholder^="Tags or a sentence"]')
     field.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.moved }))
   })()`)
-  // A dropped picture is read first (handoff 28): nothing is added until a choice is made.
+  // A dropped picture is read first: nothing is added until a choice is made.
   const reading = page.getByRole('dialog', { name: 'What this file says' })
   await expect(reading.getByText(/^(A1111 family|NyxDiffusion)/).first()).toBeVisible()
   expect((await sheets(request)).filter((sheet) => !before.includes(sheet.id))).toHaveLength(0)

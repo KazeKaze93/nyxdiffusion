@@ -1,5 +1,5 @@
-//! The sha256 of model files with no sidecar .json giving it, worked out in the background
-//! (ROADMAP section 12, item 3), so that models put in by hand are found on Civitai too.
+//! The sha256 of model files with no sidecar .json giving it, worked out in the background,
+//! so that models put in by hand are found on Civitai too.
 //!
 //! - Only asked for by POST /civitai/installed, the one place a hash goes out, and only when the
 //!   page's button is pressed: listing models never reads a whole file.

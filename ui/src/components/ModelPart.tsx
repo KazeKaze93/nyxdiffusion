@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { useHintTarget, useInHintScope } from '@/components/Hint'
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
@@ -10,7 +11,7 @@ import { goOnBlock, mixBlock, modelOf, useStore } from '@/store'
 import type { CheckpointDefaults, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* The model part of the form panel (handoff 15b §5, variant F1): `Model` with the checkpoint's
+/* The model part of the form panel: `Model` with the checkpoint's
  * own settings under it, keeping the form's settings as its own, and a second model. */
 
 
@@ -139,7 +140,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
-              className="h-8 rounded-md border border-input px-3 text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+              className={cn(SMALL_OUTLINE, 'h-8 px-3 text-sm')}
               onClick={() => {
                 const defaults: CheckpointDefaults = Object.assign({}, ...boxes.filter(ticked).map((box) => box.values), line ? { line } : {})
                 void keep(model, Object.keys(defaults).length ? defaults : null, t('Kept as {0}’s own.', name)).then((done) => {

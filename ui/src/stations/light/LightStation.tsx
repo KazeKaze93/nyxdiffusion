@@ -8,7 +8,7 @@ import { api } from '@/api'
 import { EditModel } from '@/components/EditModel'
 import { LightSphere } from '@/components/LightSphere'
 import { DISABLED } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { Field, SliderField } from '@/components/ui/controls'
 import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
@@ -40,8 +40,6 @@ export const MORE = 2
 export const added = (first: Other): Other => ({ from: (first.from + 180) % 360, height: first.height, colour: '#9fc4ff', strength: 40 })
 const DIAL = 132
 const ROW_BUTTON = 'grid size-6 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -432,12 +430,12 @@ export function LightStation() {
                 aria-label={name}
                 aria-pressed={current.colour === colour}
                 onClick={() => changeCurrent({ colour })}
-                className={cn('size-7 rounded-full border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', current.colour === colour && 'ring-2 ring-foreground')}
+                className={cn('size-7 rounded-full border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', current.colour === colour && 'ring-2 ring-chosen')}
                 style={{ background: colour }}
               />
             ))}
             {/* Round as the others: the colours of the wheel until one of its own is chosen. */}
-            <label title={t('Another colour')} className={cn('relative size-7 cursor-pointer overflow-hidden rounded-full border border-input focus-within:border-ring focus-within:ring-1 focus-within:ring-ring', own && 'ring-2 ring-foreground')}
+            <label title={t('Another colour')} className={cn('relative size-7 cursor-pointer overflow-hidden rounded-full border border-input focus-within:border-ring focus-within:ring-1 focus-within:ring-ring', own && 'ring-2 ring-chosen')}
               style={{ background: own ? current.colour : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}>
               <input type="color" aria-label={t('Another colour')} value={current.colour} onChange={(event) => changeCurrent({ colour: event.target.value })} className="absolute inset-0 size-full cursor-pointer opacity-0" />
             </label>
@@ -452,7 +450,7 @@ export function LightStation() {
               type="button"
               aria-pressed={painting}
               onClick={() => setPainting((was) => !was)}
-              className={cn(QUIET, 'px-3', painting && 'bg-accent ring-1 ring-foreground')}
+              className={cn(SMALL_OUTLINE, 'px-3', painting && 'border-chosen bg-chosen-soft')}
             >
               {painting ? t('Stop painting') : t('Paint light')}
             </button>
@@ -461,10 +459,10 @@ export function LightStation() {
             )}
             {strokes.length > 0 && (
               <div className="flex gap-1.5">
-                <button type="button" onClick={() => change({ painted: strokes.length > 1 ? strokes.slice(0, -1) : undefined })} className={cn(QUIET, 'flex-1 px-2')}>
+                <button type="button" onClick={() => change({ painted: strokes.length > 1 ? strokes.slice(0, -1) : undefined })} className={cn(SMALL_OUTLINE, 'flex-1 px-2')}>
                   {t('Undo a stroke')}
                 </button>
-                <button type="button" onClick={() => change({ painted: undefined })} className={cn(QUIET, 'flex-1 px-2')}>
+                <button type="button" onClick={() => change({ painted: undefined })} className={cn(SMALL_OUTLINE, 'flex-1 px-2')}>
                   {t('Clear the painting')}
                 </button>
               </div>
@@ -478,7 +476,7 @@ export function LightStation() {
             setOff([])
             setPainting(false)
             setTouched(false)
-          }} className={cn(QUIET, 'px-3')}>
+          }} className={cn(SMALL_OUTLINE, 'px-3')}>
           {t('Start again')}</button>
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
@@ -493,7 +491,7 @@ export function LightStation() {
                     aria-label={t('Tray picture {0}', index + 1)}
                     aria-pressed={backdrop === entry.id}
                     onClick={() => setBackground(backdrop === entry.id ? null : entry.id)}
-                    className={cn(THUMB, 'h-14 w-11', backdrop === entry.id && 'ring-2 ring-foreground')}
+                    className={cn(THUMB, 'h-14 w-11', backdrop === entry.id && 'ring-2 ring-chosen')}
                   >
                     <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
                   </button>

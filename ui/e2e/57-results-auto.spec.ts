@@ -10,7 +10,7 @@ const batch = (page: Page, place: number) => list(page).locator('section').nth(p
 // A page still asking when its test ends must not fail it.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
-test('remark 18i: how many columns and how wide, by the count, the shape and the room', () => {
+test('how many columns and how wide, by the count, the shape and the room', () => {
   // One: as high as its share of the window, or as wide as the window.
   expect(fitTiles(1, 1, 1000, 1000)).toEqual({ columns: 1, width: 720 })
   expect(fitTiles(1, 4, 1000, 1000)).toEqual({ columns: 1, width: 1000 })
@@ -29,7 +29,7 @@ test('remark 18i: how many columns and how wide, by the count, the shape and the
     expect(fitTiles(count, ratio, width, height)).toBeNull()
 })
 
-test('remark 18i: Auto shows the newest batch large and the older one small; a size of its own is kept', async ({ page, request }) => {
+test('Auto shows the newest batch large and the older one small; a size of its own is kept', async ({ page, request }) => {
   await makeSheet(request, 'an older pair', 2)
   await makeSheet(request, 'the newest one', 1)
   await open(page)
@@ -56,7 +56,7 @@ test('remark 18i: Auto shows the newest batch large and the older one small; a s
   await expect(batch(page, 0).locator('[data-fit]')).toHaveCount(1)
 })
 
-test('remark 18i: more than eight are a plain grid', async ({ page, request }) => {
+test('more than eight are a plain grid', async ({ page, request }) => {
   await makeSheet(request, 'nine of them', 9)
   await open(page)
   await results(page)
@@ -64,7 +64,7 @@ test('remark 18i: more than eight are a plain grid', async ({ page, request }) =
   await expect(list(page).locator('[data-fit]')).toHaveCount(0)
 })
 
-test('remark 18k: the tile being made says the picture, the step and the share; the button adds to the queue', async ({ page, request }) => {
+test('the tile being made says the picture, the step and the share; the button adds to the queue', async ({ page, request }) => {
   await makeSheet(request, 'before it', 1)
   // The test engine counts no steps: the running job is given some, then none. It is of two
   // pictures, only one of which is ever made: a tile waits however soon the first arrives.
@@ -82,7 +82,7 @@ test('remark 18k: the tile being made says the picture, the step and the share; 
   await results(page)
   const main = page.locator('aside').getByRole('button', { name: /^(Generate|Add) \d+/ })
   await page.locator('aside textarea').first().fill('a harbour')
-  await page.locator('aside input[type=number]').last().fill('1')
+  await page.locator('aside [role=spinbutton]').last().fill('1')
   await main.click()
   const bar = list(page).getByRole('progressbar', { name: 'Generating' })
   await expect(list(page).getByText('2 of 2 · getting ready')).toBeVisible()

@@ -1,4 +1,4 @@
-//! Frame, a tool of Fix (ROADMAP 6c, iteration 26): a picture flipped, turned by quarter turns,
+//! Frame, a tool of Fix: a picture flipped, turned by quarter turns,
 //! straightened and cropped, and a crop fitted to a ratio around the subject. No model.
 //!
 //! - A frame is {flip_x, flip_y, turns, angle, crop}, applied in that order: flips, quarter

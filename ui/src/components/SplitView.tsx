@@ -6,8 +6,8 @@ const LOW = 0.02
 const HIGH = 0.98
 const clamp = (at: number) => Math.min(HIGH, Math.max(LOW, at))
 
-/** Two pictures of one shape in one place, before on the left of a line and after on its right
- * (handoff 25 §5). Before is drawn in the box of after, so a smaller copy (a draft against its
+/** Two pictures of one shape in one place, before on the left of a line and after on its right.
+ * Before is drawn in the box of after, so a smaller copy (a draft against its
  * enlarged version) lies exactly under it. The line stays where it is on the screen while `transform` (a lens) moves both
  * pictures under it. Only the line and its knob take the pointer: a press anywhere else goes to
  * what lies under the view, as if it were not there. */
