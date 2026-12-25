@@ -2850,7 +2850,10 @@ class ComfyHost(Host):
         return made, speaker.rate  # the rate after it: some know theirs only by the first sound
 
     def hears_words(self):
-        return bool(self._speech_folder(audio.HEARING))
+        try:
+            return bool(self._speech_folder(audio.HEARING))
+        except ImportError:  # outside ComfyUI
+            return False
 
     def words_in(self, path):
         def never():
