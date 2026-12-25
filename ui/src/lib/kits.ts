@@ -65,3 +65,9 @@ export function kitState(kit: Kit, downloads: CivitaiDownload[]): KitState {
 
 /** What is still to come, as its button says it. */
 export const kitMissing = (kit: Kit) => shortSize(kit.missing)
+
+/** The size of a set; where a part of it is here already, that part and what is still to come. */
+export const kitSizes = (kit: Kit) =>
+  kit.missing > 0 && kit.missing < kit.size
+    ? t('{0}, {1} already here, {2} to download', shortSize(kit.size), shortSize(kit.size - kit.missing), shortSize(kit.missing))
+    : shortSize(kit.size)

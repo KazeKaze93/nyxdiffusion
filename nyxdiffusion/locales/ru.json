@@ -5371,6 +5371,8 @@
   "Or drop a picture on it, or press Ctrl+V": "Или перетащите на неё картинку либо нажмите Ctrl+V",
   "or drop it here, or press Ctrl+V": "или перетащите сюда, или нажмите Ctrl+V",
   "You can also drop files right onto a panel, or press Ctrl+V.": "Файлы можно бросать и прямо на кадр или вставлять через Ctrl+V.",
-  "Send backward": "Назад"
+  "Send backward": "Назад",
+  "{0}, {1} already here, {2} to download": "{0}, уже есть {1}, скачать {2}",
+  "Download · {0}": "Скачать · {0}"
  }
 }
