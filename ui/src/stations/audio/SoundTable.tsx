@@ -74,7 +74,7 @@ function Bars({ wave, className }: { wave: number[]; className: string }) {
 /** The name of a ready voice: F1 is the first of the women's. */
 export const readyVoice = (id: string) => {
   const [, kind, number] = /^([FM])(\d+)$/.exec(id) ?? []
-  return !kind ? id : kind === 'F' ? t('Female {0}', number) : t('Male {0}', number)
+  return !kind ? id.replace('_', ' ') : kind === 'F' ? t('Female {0}', number) : t('Male {0}', number)
 }
 
 /** Seconds as a player shows them: 0:23. */

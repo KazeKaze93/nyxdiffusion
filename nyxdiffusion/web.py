@@ -1408,6 +1408,8 @@ class Works(object):
         self._making.job = {"since": began, "share": 0.0, "left": 0,
                             "batch": self._at_once(job), "total": job.total}
         try:
+            if job.kind != "audio":
+                self.host.rest()
             self._run_kind(job)
         finally:
             self._making.job = above
@@ -3491,6 +3493,28 @@ class Works(object):
             return film, float(about.get("seconds") or 0)
         return None, 0.0
 
+    def _words_of(self, request):
+        # type: (Dict[str, Any]) -> str
+        """For speech in the voice of a sample by an engine that wants to know what is said in it:
+        the words put into the request, those of a sample said here being known. The error, or ""."""
+        parts = audio.FAMILIES[request["family"]]
+        need = parts.get("words")
+        if not request.get("sample") and not parts["told"] and not parts["voices"]:
+            return "This engine speaks in the voice of a sample: choose one."
+        if not request.get("sample") or not need:
+            return ""
+        about = (self.library.get(request["sample"]) or {}).get("params") or {}
+        seconds = self._voice_of(request["sample"])[1]
+        if not request.get("words") and audio.FAMILIES.get(about.get("family"), {}).get("speech") and about.get("prompt"):
+            request["words"] = " ".join(str(about["prompt"]).split())[:audio.MAX_WORDS]
+        if seconds > audio.WORDS_SECONDS:
+            request.pop("words", None)  # they are of the whole sample, and only its beginning is listened to
+            if need == "must":
+                return "This engine takes a voice sample of %d seconds at most: choose a shorter one." % audio.WORDS_SECONDS
+        if need == "must" and not request.get("words"):
+            return "Write what is said in the voice sample: this engine needs its words."
+        return ""
+
     def _fit_voice(self, request):
         # type: (Dict[str, Any]) -> str
         """For a request with a voice (InfiniteTalk): the voice checked and the request made as
@@ -3664,6 +3688,9 @@ class Works(object):
                 return 400, {"error": "There is nothing to say in this text."}
             if request.get("sample") and self._voice_of(request["sample"])[0] is None:
                 return 400, {"error": "The voice sample is no longer in the library."}
+            wrong = self._words_of(request)
+            if wrong:
+                return 400, {"error": wrong}
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "Sound"
         count = request.pop("count")

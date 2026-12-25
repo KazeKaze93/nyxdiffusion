@@ -1085,6 +1085,7 @@ class ComfyHost(Host):
         self._part = 0.0            # how far the picture being made has got
         self._steps = (0, 0)        # the step it is on, of how many
         self._video = None          # type: Any  # (name, model, clip, vae, audio vae) of the video model used last
+        self._speaker = None        # type: Any  # the speech engine in a process of its own (speech_apart.py)
         self._sound = None          # type: Any  # (name, model, clip, vae) of the audio model used last
         self._mesh = None           # type: Any  # (name, model, image encoder, vae) of the 3D model used last
         self._lock = threading.Lock()
@@ -2809,7 +2810,8 @@ class ComfyHost(Host):
 
         parts = audio.FAMILIES[family]
         try:
-            return speech_engine(family).folder_in([folder for folder in folder_paths.get_folder_paths(parts["folder"]) if folder])
+            folders = [folder for folder in folder_paths.get_folder_paths(parts["folder"]) if folder]
+            return audio.folder_of(family, folders) if parts.get("apart") else speech_engine(family).folder_in(folders)
         except KeyError:  # a core started without the engine's own kinds
             return None
 
@@ -2820,7 +2822,8 @@ class ComfyHost(Host):
 
         said(0.0)
         try:
-            say = self._on_card if audio.FAMILIES[request["family"]]["card"] else self._on_processor
+            parts = audio.FAMILIES[request["family"]]
+            say = self._apart if parts.get("apart") else self._on_card if parts["card"] else self._on_processor
             made, rate = say(request, sample, stopped, said)
         finally:
             said(0.0)
@@ -2837,6 +2840,36 @@ class ComfyHost(Host):
             parts = audio.FAMILIES[family]
             raise RuntimeError("The files of %s are no longer in the %s folder of the models." % (parts["name"], parts["folder"]))
         return folder
+
+    def _apart(self, request, sample, stopped, said):
+        """Speech by an engine in a process of its own, which stays for the next text. ComfyUI does
+        not see its memory: what was on the card is taken off for it, and it goes for others (rest)."""
+        import comfy.model_management
+
+        family = request["family"]
+        if self._speaker is not None and (self._speaker.family != family or not self._speaker.alive()):
+            self.rest()
+        if self._speaker is None:
+            from . import speech_apart
+
+            parts = audio.FAMILIES[family]
+            comfy.model_management.unload_all_models()
+            comfy.model_management.soft_empty_cache()
+            device = str(comfy.model_management.get_torch_device()) if parts["card"] else "cpu"
+            within = self._speech_files(family)
+            self._speaker = speech_apart.Speaker(parts["speech"], os.path.join(within, parts.get("within") or family),
+                                                 os.path.join(within, *parts["packages"].split("/")),
+                                                 os.path.join(ENGINE_DIR, "speech", parts["speech"]), device)
+            self._speaker.family = family
+        speaker = self._speaker
+        if not speaker.ready(stopped):
+            return None, 0
+        return speaker.say(request, sample, stopped, said), speaker.rate
+
+    def rest(self):
+        speaker, self._speaker = self._speaker, None
+        if speaker is not None:
+            speaker.close()
 
     def _on_processor(self, request, _sample, stopped, said):
         """Speech without the graphics card: what is loaded there for pictures stays."""
@@ -2923,6 +2956,8 @@ class ComfyHost(Host):
         "rate", "channels"}; None when it was stopped. `sample`: the file whose voice speech is said
         in; "unended" then counts the pieces of the text the model did not end by itself."""
         def work():
+            if not audio.FAMILIES[request["family"]].get("apart"):
+                self.rest()
             if audio.FAMILIES[request["family"]].get("speech"):
                 return self._spoken(request, path, sample, stopped)
             return self._made_sound(request, path)

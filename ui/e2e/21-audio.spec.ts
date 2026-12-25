@@ -201,7 +201,7 @@ test('[AUDIO-003] a voice file is taken in and chosen; without the model the sta
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const options = await answer.json()
-    options.audio.models = options.audio.models.filter((one: { family: string }) => !['voxcpm2', 'supertonic3'].includes(one.family))
+    options.audio.models = options.audio.models.filter((one: { family: string }) => !options.audio.families[one.family].speech)
     await route.fulfill({ response: answer, json: options })
   })
   await page.reload()
@@ -214,6 +214,44 @@ test('[AUDIO-003] a voice file is taken in and chosen; without the model the sta
   await form.getByRole('radio', { name: 'Sounds and music' }).click()
   await expect(form.getByRole('button', { name: /^Generate/ })).toBeVisible()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('[AUDIO-007] a voice is picked by its traits; the words of a sample are asked for where they are not known', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await form.getByRole('radio', { name: 'Speech' }).click()
+  const model = form.getByRole('combobox', { name: 'Model' })
+  // The usual engine is one that asks for no words.
+  await expect(model).toContainText('VoxCPM2')
+  await choose(page, model, 'OmniVoice')
+  await choose(page, form.getByRole('combobox', { name: 'Pitch' }), 'Low')
+  await choose(page, form.getByRole('combobox', { name: 'Voice', exact: true }), 'Female')
+  await choose(page, form.getByRole('combobox', { name: 'Age' }), 'Elderly')
+  await choose(page, form.getByRole('combobox', { name: 'Age' }), 'Any')
+  await form.getByLabel('Text', { exact: true }).fill('The lamp is lit.')
+  const sent = async () => {
+    const asked = page.waitForRequest((one) => one.url().endsWith('/nyxdiffusion/audio') && one.method() === 'POST')
+    await form.getByRole('button', { name: /^Generate \d+ sounds?$/ }).click()
+    return (await asked).postDataJSON()
+  }
+  expect((await sent()).voice).toBe('female, low pitch')
+  await settled(request)
+  // A sample said here: its words are known, and the traits are its own.
+  await choose(page, form.getByRole('combobox', { name: 'Voice sample' }), /The lamp is lit/)
+  await expect(form.getByLabel('Words of the sample')).toHaveCount(0)
+  await expect(form.getByRole('combobox', { name: 'Pitch' })).toHaveCount(0)
+  await sent()
+  await settled(request)
+  // A file: they are asked for, and said to be missing.
+  await choose(page, form.getByRole('combobox', { name: 'Voice sample' }), /File: my voice/)
+  await sent()
+  await expect(form.getByRole('alert')).toContainText('Write what is said in the voice sample')
+  await form.getByLabel('Words of the sample').fill('la la')
+  expect((await sent()).words).toBe('la la')
+  await expect(form.getByRole('alert')).toHaveCount(0)
+  await settled(request)
 })
 
 test('[AUDIO-006] an engine with ready voices asks for one of them alone; the voice of a sound goes to an engine that listens', async ({ page, request }) => {

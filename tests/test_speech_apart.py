@@ -1,0 +1,219 @@
+"""Speech engines in a process of their own (nyxdiffusion/speech_apart.py, speech_engines/): the
+packages, the talk with the process, its ends, what stands in for the large libraries, numbers in
+words. The engine here is a fake one; the real ones are run by hand (docs of the checks)."""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import types
+import unittest
+import zipfile
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+try:
+    import torch
+
+    from nyxdiffusion import audio, speech_apart
+except ImportError:
+    torch = None
+
+ENGINES = os.path.join(ROOT, "nyxdiffusion", "speech_engines")
+FAKE = '''
+import os, sys, time
+import numpy
+import torch
+import fake_package
+print("a library that talks")
+sys.stdin.read()  # what a library may do with the input: it must be nothing, not what is told
+
+class Engine(object):
+    rate = 8000
+    def __init__(self, folder, device):
+        if device == "none": raise ValueError("no such  device")
+        self.folder = folder
+    def say(self, ask):
+        if "wait" in ask["text"]: time.sleep(60)
+        if "crash" in ask["text"]: os._exit(3)
+        if "wrong" in ask["text"]: raise ValueError("cannot say it")
+        if "silent" in ask["text"]: return numpy.zeros(0)
+        self.unended = "endless" in ask["text"]
+        self.seen = ask
+        loud = fake_package.LOUD if not ask["sample"] else float(numpy.fromfile(ask["sample"], dtype=numpy.float32)[0]) / 1e6
+        return (loud * torch.rand(4000) - loud / 2).numpy()
+'''
+
+
+@unittest.skipIf(torch is None, "torch is not here")
+class ApartTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        engines = os.path.join(self.root, "engines")
+        os.makedirs(engines)
+        shutil.copy(os.path.join(ENGINES, "run.py"), engines)
+        with open(os.path.join(engines, "engine_fake.py"), "w") as out:
+            out.write(FAKE)
+        usual = speech_apart.HERE
+        speech_apart.HERE = engines
+        self.addCleanup(setattr, speech_apart, "HERE", usual)
+        self.packages, self.site = os.path.join(self.root, "packages"), os.path.join(self.root, "site")
+        os.makedirs(self.packages)
+        self.wheel("1", "LOUD = 0.5")
+
+    def wheel(self, version, text):
+        for old in os.listdir(self.packages):
+            os.remove(os.path.join(self.packages, old))
+        with zipfile.ZipFile(os.path.join(self.packages, "fake_package-%s-py3-none-any.whl" % version), "w") as out:
+            out.writestr("fake_package.py", text)
+
+    def speaker(self, device="cpu"):
+        made = speech_apart.Speaker("fake", self.root, self.packages, self.site, device)
+        self.addCleanup(made.close)
+        return made
+
+    def ask(self, text, **more):
+        return dict({"prompt": text, "seed": 5, "steps": 4}, **more)
+
+    def test_the_packages_are_unpacked_once_and_anew_when_they_change(self):
+        speech_apart.unpacked(self.packages, self.site)
+        mine = os.path.join(self.site, "kept.txt")
+        open(mine, "w").close()
+        speech_apart.unpacked(self.packages, self.site)
+        self.assertTrue(os.path.isfile(mine), "nothing is done twice")
+        self.wheel("2", "LOUD = 0.25")
+        speech_apart.unpacked(self.packages, self.site)
+        self.assertFalse(os.path.isfile(mine))
+        with open(os.path.join(self.site, "fake_package.py")) as opened:
+            self.assertEqual(opened.read(), "LOUD = 0.25")
+        self.assertEqual([name for name in os.listdir(self.root) if name.endswith(".new")], [])
+
+    def test_a_text_is_said_in_pieces_the_same_by_its_seed(self):
+        speaker, shares = self.speaker(), []
+        self.assertTrue(speaker.ready(lambda: False))
+        self.assertEqual(speaker.rate, 8000)
+        text = "One two three four five. " * 30
+        first = speaker.say(self.ask(text), None, lambda: False, shares.append)
+        self.assertGreater(len(shares), 1)
+        self.assertAlmostEqual(shares[-1], 1.0)
+        self.assertEqual((first["wave"].shape[0], first["unended"]), (1, 0))
+        self.assertTrue(torch.equal(first["wave"], speaker.say(self.ask(text), None, lambda: False)["wave"]))
+        self.assertFalse(torch.equal(first["wave"], speaker.say(self.ask(text, seed=6), None, lambda: False)["wave"]))
+        self.assertEqual(speaker.say(self.ask("An endless one."), None, lambda: False)["unended"], 1)
+
+    def test_what_goes_wrong_is_said_and_the_engine_goes_on_where_it_can(self):
+        speaker = self.speaker()
+        self.assertTrue(speaker.ready(lambda: False))
+        for text, told in (("wrong", "cannot say it"), ("silent", "no sound for: silent")):
+            with self.assertRaisesRegex(RuntimeError, told):
+                speaker.say(self.ask(text), None, lambda: False)
+            self.assertTrue(speaker.alive())
+        self.assertIsNotNone(speaker.say(self.ask("Well."), None, lambda: False))
+        with self.assertRaisesRegex(RuntimeError, "ended by itself"):
+            speaker.say(self.ask("crash"), None, lambda: False)
+        self.assertFalse(speaker.alive())
+        broken = self.speaker("none")
+        with self.assertRaisesRegex(RuntimeError, "^no such device$"):
+            broken.ready(lambda: False)
+        self.assertFalse(broken.alive())
+
+    def test_stopping_ends_it_at_once(self):
+        speaker = self.speaker()
+        self.assertTrue(speaker.ready(lambda: False))
+        began = time.time()
+        self.assertIsNone(speaker.say(self.ask("wait"), None, lambda: time.time() - began > 0.5))
+        self.assertLess(time.time() - began, 10)
+        self.assertFalse(speaker.alive())
+        self.assertFalse(self.speaker().ready(lambda: True))
+
+    def test_it_ends_with_the_one_that_started_it(self):
+        speaker = self.speaker()
+        self.assertTrue(speaker.ready(lambda: False))
+        speaker.process.stdin.close()
+        self.assertEqual(speaker.process.wait(timeout=10), 0)
+
+    def test_every_engine_of_the_list_has_its_file_and_its_packages(self):
+        for family, parts in audio.FAMILIES.items():
+            if not parts.get("apart"):
+                continue
+            self.assertTrue(os.path.isfile(os.path.join(ENGINES, "engine_%s.py" % parts["speech"])), family)
+            folder = os.path.join(self.root, "speech-" + family)
+            for name in parts["apart"]:
+                self.assertIsNone(audio.folder_of(family, [folder]))
+                path = os.path.join(folder, parts.get("within") or family, *name.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "w").close()
+            self.assertIsNone(audio.folder_of(family, [folder]), "its packages are missing")
+            os.makedirs(os.path.join(folder, *parts["packages"].split("/")), exist_ok=True)
+            self.assertEqual(audio.folder_of(family, ["nowhere", folder]), folder)
+
+
+@unittest.skipIf(torch is None, "torch is not here")
+class StandInTest(unittest.TestCase):
+    def setUp(self):
+        roads = [ENGINES, os.path.join(ENGINES, "stand_in")]
+        kept = dict((name, module) for name, module in sys.modules.items() if name.split(".")[0] in ("librosa", "torchaudio", "num2words", "numbers_ru"))
+
+        def back():
+            for name in [name for name in sys.modules if name.split(".")[0] in ("librosa", "torchaudio", "num2words", "numbers_ru")]:
+                del sys.modules[name]
+            sys.modules.update(kept)
+            for road in roads:
+                sys.path.remove(road)
+
+        for name in kept:
+            del sys.modules[name]
+        sys.path[:0] = roads
+        self.addCleanup(back)
+
+    def test_the_resampling_keeps_a_tone(self):
+        from torchaudio.functional import resample
+
+        at = torch.arange(24000) / 24000.0
+        made = resample(torch.sin(2 * np.pi * 440 * at)[None], 24000, 16000)
+        self.assertEqual(tuple(made.shape), (1, 16000))
+        wanted = torch.sin(2 * np.pi * 440 * torch.arange(16000) / 16000.0)
+        self.assertLess(float((made[0, 100:-100] - wanted[100:-100]).abs().max()), 2e-3)
+        self.assertIs(resample(made, 16000, 16000), made)
+
+    def test_the_mel_filters_are_librosas(self):
+        from librosa.filters import mel
+
+        made = mel(sr=24000, n_fft=1024, n_mels=128, fmin=0, fmax=12000)
+        self.assertEqual((made.shape, made.dtype), ((128, 513), np.float32))
+        # Taken from librosa 0.11 for the same request.
+        self.assertAlmostEqual(float(made[0, 1]), KNOWN_MEL[0], places=6)
+        self.assertAlmostEqual(float(made[64].max()), KNOWN_MEL[1], places=6)
+        self.assertAlmostEqual(float(made.sum()), KNOWN_MEL[2], places=3)
+
+    def test_russian_numbers_are_put_into_words(self):
+        said = str.maketrans("0123456789", "abcdefghij")  # words have no digits in them
+
+        def num2words(number, lang, to="cardinal", case="n", gender="m"):
+            return ("<%s>" % number if to == "cardinal" else "<%s-%s%s>" % (number, case, gender)).translate(said)
+
+        sys.modules["num2words"] = types.SimpleNamespace(num2words=num2words)
+        from numbers_ru import spoken
+
+        for text, wanted in (
+            ("25 декабря 2026 года в 14:30", "<25-gn> декабря <2026-gm> года в <14> <30>"),
+            ("в 2025 году", "в <2025-pm> году"),
+            ("в 9:05 и в 7:00", "в <9> ноль <5> и в <7> ноль ноль"),
+            ("1 500 рублей", "<1500> рублей"),
+            ("21%, 2 %, 11%, 3,5%", "<21> процент, <2> процента, <11> процентов, <3.5> процента"),
+            ("5 ₽ и 1 руб.", "<5> рублей и <1> рубль"),
+            ("№5, 3,14", "номер <5>, <3.14>"),
+            ("88005553535", " ".join("<%s>" % one for one in "88005553535")),
+            ("без чисел", "без чисел"),
+        ):
+            self.assertEqual(spoken(text), wanted.translate(said))
+
+
+KNOWN_MEL = (0.03355042636394501, 0.01410350389778614, 5.459415435791016)
+
+if __name__ == "__main__":
+    unittest.main()

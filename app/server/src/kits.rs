@@ -9,7 +9,9 @@
 //! kind of the host's facts, "kitFolders", and a folder of its own in it), its size and sha256.
 //! Only models whose licence lets anyone download them stand there. A file counts as here by its
 //! name, or, a large one, by its size under another name; so does a file of a size in `also`,
-//! another precision or another published build of the same model. NYXD_KITS names another list (tests).
+//! another precision or another published build of the same model. A speech engine with code of its
+//! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI, by
+//! their `url`, one built for a system with that system as `os`. NYXD_KITS names another list (tests).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,8 +34,16 @@ const MOST: usize = 20_000;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct KitFile {
+    #[serde(default)]
     repo: String,
+    #[serde(default)]
     rev: String,
+    /// Where it is when it is no file of Hugging Face: a package's own address on PyPI.
+    #[serde(default)]
+    url: String,
+    /// The system it is for (std::env::consts::OS), where it is not for all.
+    #[serde(default)]
+    os: String,
     path: String,
     folder: String,
     size: u64,
@@ -103,8 +113,20 @@ impl KitFile {
     }
 
     fn url(&self) -> String {
+        if !self.url.is_empty() {
+            return self.url.clone();
+        }
         let path: Vec<String> = self.path.split('/').map(hf::quote).collect();
         format!("{}/{}/resolve/{}/{}", hf::base(), self.repo, self.rev, path.join("/"))
+    }
+
+    /// The page that tells of it.
+    fn page(&self) -> String {
+        if self.url.is_empty() {
+            return format!("https://huggingface.co/{}/blob/{}/{}", self.repo, self.rev, self.path);
+        }
+        // name-version-….whl: the name with _ for -.
+        format!("https://pypi.org/project/{}/", self.name().split('-').next().unwrap_or_default().replace('_', "-"))
     }
 }
 
@@ -135,7 +157,11 @@ fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
 
 pub fn kits() -> Vec<Kit> {
     let other = std::env::var(LIST_ENV).ok().filter(|path| !path.is_empty()).and_then(|path| std::fs::read_to_string(path).ok());
-    other.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| serde_json::from_str(LIST).expect("kits.json is a list of kits"))
+    let mut all: Vec<Kit> = other.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| serde_json::from_str(LIST).expect("kits.json is a list of kits"));
+    for kit in &mut all {
+        kit.files.retain(|file| file.os.is_empty() || file.os == std::env::consts::OS);
+    }
+    all
 }
 
 /// The other sets that are whole and use a file at this path.
@@ -159,7 +185,7 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
         let users = found.as_deref().map(|path| users_of(path, kit, all, facts)).unwrap_or_default();
         json!({"name": file.name(), "size": file.size, "here": found.is_some(), "folder": folder, "own": own, "users": users,
                "path": found.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
-               "page": format!("https://huggingface.co/{}/blob/{}/{}", file.repo, file.rev, file.path)})
+               "page": file.page()})
     }).collect();
     let size: u64 = kit.files.iter().map(|file| file.size).sum();
     json!({"id": kit.id, "name": kit.name, "license": kit.license, "size": size, "missing": missing, "memory": kit.memory,
@@ -218,11 +244,12 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
         if downloads.fetching(&target) {
             continue;
         }
-        let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": file.repo, "name": kit.name,
+        let of_hub = file.url.is_empty();
+        let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": if of_hub { &file.repo } else { file.name() }, "name": kit.name,
                            "file": file.name(), "kind": "kit", "kit": kit.id, "folder": folder.to_string_lossy(), "size": file.size, "done": 0,
-                           "path": "", "source": "huggingface", "remote": file.path});
+                           "path": "", "source": if of_hub { "huggingface" } else { "pypi" }, "remote": file.path});
         let Value::Object(shown) = shown else { unreachable!("a JSON object") };
-        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source: Source::Hub };
+        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source: if of_hub { Source::Hub } else { Source::Web("PyPI") } };
         match downloads.enqueue(wanted) {
             Ok(job) => jobs.push(job),
             Err(Trouble::Bad(_)) => continue, // fetched or asked for in this very moment
@@ -311,6 +338,13 @@ mod tests {
         for kit in &all {
             assert!(!kit.name.is_empty() && !kit.license.is_empty() && !kit.files.is_empty(), "{}", kit.id);
             for file in &kit.files {
+                if !file.url.is_empty() {
+                    // A package: from PyPI alone, by the very name it is kept under, held to its sha256.
+                    assert!(file.url.starts_with("https://files.pythonhosted.org/packages/") && file.url.ends_with(&format!("/{}", file.name())), "{}", file.url);
+                    assert!(file.name().ends_with(".whl") && file.sha256.len() == 64 && file.repo.is_empty(), "{}", file.url);
+                    assert!(!file.name().contains("win_") || file.os == "windows", "{}", file.url);
+                    continue;
+                }
                 assert!(hf::id_ok(&file.repo), "{}", file.repo);
                 assert!(file.rev.len() == 40 && file.rev.bytes().all(|byte| byte.is_ascii_hexdigit()), "{}: a fixed revision", file.path);
                 assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
@@ -328,7 +362,7 @@ mod tests {
         let (first, second) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(second.join("mine").join("deep")).unwrap();
         let facts = json!({"kitFolders": {"colorization": [first.to_string_lossy(), second.to_string_lossy(), ""]}});
-        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), path: "x/model.pth".into(), folder: folder.into(),
+        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
                                                        size, sha256: String::new(), also: Vec::new(), name: None };
         let large = file(TELLING, "colorization");
         assert_eq!(large.found(&facts), None, "the first folder is not even there");

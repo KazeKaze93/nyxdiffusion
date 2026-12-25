@@ -24,7 +24,21 @@ type Mode = 'sound' | 'speech'
 const KNOWS: Record<string, string> = {
   voxcpm2: t('30 languages, told by the text itself: English, Russian, Chinese and others. A long text is said in pieces, in one voice.'),
   supertonic3: t('31 languages, told by the text itself: English, Russian, German and others, but not Chinese. A long text is said in pieces.'),
+  omnivoice: t('Over 600 languages, told by the text itself. A long text is said in pieces, in one voice where there is a sample.'),
+  qwen3tts: t('10 languages, told by the text itself: English, Russian, Chinese, Japanese, Korean, German, French, Spanish, Italian, Portuguese.'),
+  qwen3tts_sample: t('10 languages, told by the text itself: English, Russian, Chinese, Japanese, Korean, German, French, Spanish, Italian, Portuguese.'),
 }
+/** What a voice is made of, for the engines that know only these (their `traits`, in this order). */
+const TRAIT_NAMES = [t('Voice'), t('Age'), t('Pitch'), t('Manner'), t('Accent, in English')]
+const TRAITS: Record<string, string> = {
+  female: t('Female'), male: t('Male'),
+  child: t('Child'), teenager: t('Teenager'), 'young adult': t('Young adult'), 'middle-aged': t('Middle-aged'), elderly: t('Elderly'),
+  'very low pitch': t('Very low'), 'low pitch': t('Low'), 'moderate pitch': t('Moderate'), 'high pitch': t('High'), 'very high pitch': t('Very high'),
+  whisper: t('Whisper'),
+  'american accent': t('American'), 'australian accent': t('Australian'), 'british accent': t('British'), 'canadian accent': t('Canadian'), 'chinese accent': t('Chinese'),
+  'indian accent': t('Indian'), 'japanese accent': t('Japanese'), 'korean accent': t('Korean'), 'portuguese accent': t('Portuguese'), 'russian accent': t('Russian'),
+}
+const ANY = 'any'
 /** The Select's value for "no sample" (a Select has no empty value). */
 const NO_SAMPLE = 'none'
 
@@ -39,6 +53,9 @@ interface Form {
   /** The ready voice chosen for each engine that has them, by its family. */
   ready: Record<string, string>
   sample: string
+  /** What is said in a sample, by its id. */
+  words: Record<string, string>
+  traits: string[]
   prompt: string
   lyrics: string
   seconds: number
@@ -51,15 +68,16 @@ interface Form {
 
 const modelsOf = (sound: AudioOptions, mode: Mode) => {
   const those = sound.models.filter((one) => sound.families[one.family].speech === (mode === 'speech'))
-  // The first is the usual one: of the speech engines one that can take any voice.
-  return mode === 'speech' ? those.sort((a, b) => Number(sound.families[b.family].hears) - Number(sound.families[a.family].hears)) : those
+  const easy = ({ family }: { family: string }) => (!sound.families[family].hears ? 0 : sound.families[family].words === 'must' ? 1 : 2)
+  // The first is the usual one: of the speech engines one that takes any voice, and does not ask for the words of a sample.
+  return mode === 'speech' ? those.sort((a, b) => easy(b) - easy(a)) : those
 }
 
 function startForm(sound: AudioOptions): Form {
   const [model, speaker] = (['sound', 'speech'] as const).map((mode) => modelsOf(sound, mode)[0])
   const defaults = model ? sound.families[model.family].defaults : { seconds: 10 } as AudioOptions['families'][string]['defaults']
   const usual: Form = {
-    mode: model || !speaker ? 'sound' : 'speech', model: model?.name ?? '', speaker: speaker?.name ?? '', text: '', voice: '', ready: {}, sample: '', prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
+    mode: model || !speaker ? 'sound' : 'speech', model: model?.name ?? '', speaker: speaker?.name ?? '', text: '', voice: '', ready: {}, sample: '', words: {}, traits: [], prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
     bpm: defaults.bpm ?? 120, key: defaults.key ?? 'C major', language: defaults.language ?? 'en', meter: defaults.meter ?? '4',
   }
   try {
@@ -132,7 +150,10 @@ export function AudioStation() {
   const sheets = found ?? []
   const nameOf = (id: string) => { const one = heard.get(id); return one ? soundTitle(one) : '' }
   // Until the sounds are read the sample stands as it was kept; one that is gone is no sample.
-  const sample = !found || heard.has(form.sample) ? form.sample : ''
+  const sample = family?.hears && (!found || heard.has(form.sample)) ? form.sample : ''
+  // The words of a sample that was said here are known; those of any other are asked for.
+  const from = String((heard.get(sample)?.params as { family?: string } | undefined)?.family ?? '')
+  const askWords = Boolean(family?.words && sample && !sound.families[from]?.speech)
   const takeIn = async (chosen: File | undefined, asVoice = false) => {
     if (!chosen) return
     setError('')
@@ -161,8 +182,9 @@ export function AudioStation() {
     try {
       await api.makeAudio(speaking ? {
         model: model.name, prompt: form.text, count, seed: form.seed,
-        ...(family.told ? { voice: form.voice } : {}),
+        ...(!family.told ? {} : { voice: family.traits.length ? family.traits.flat().filter((one) => form.traits.includes(one)).join(', ') : form.voice }),
         ...(family.hears ? { sample } : {}),
+        ...(askWords ? { words: form.words[sample] ?? '' } : {}),
         ...(ready ? { speaker: ready } : {}),
       } : {
         model: model.name, prompt: form.prompt, seconds, count, seed: form.seed,
@@ -181,7 +203,12 @@ export function AudioStation() {
           items={[{ value: 'sound', label: t('Sounds and music') }, { value: 'speech', label: t('Speech') }]} />
         {error && !family && <p role="alert" className="text-xs text-destructive">{error}</p>}
         {!family ? (
-          speaking ? SPEECH_KITS.map((id) => <KitInstall key={id} id={id} />) : (
+          speaking ? (
+            <>
+              {SPEECH_KITS.slice(0, 2).map((id) => <KitInstall key={id} id={id} />)}
+              <button type="button" className={cn(QUIET_LINK, 'self-start text-xs')} onClick={() => showSettings('models')}>{t('More speech engines')}</button>
+            </>
+          ) : (
             <div className="flex flex-col gap-2 text-xs text-muted-foreground">
               <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
               <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
@@ -213,11 +240,32 @@ export function AudioStation() {
               </Button>
             </Field>
             )}
-            {family.told && (
-            <Field label={sample ? t('How to speak') : t('Voice')}
-              hint={sample ? t('The mood and the pace, in your own words. Empty: as in the sample.') : t('Who speaks and how, in your own words. Empty: the model picks a voice, another one for each seed.')}>
-              <Textarea aria-label={sample ? t('How to speak') : t('Voice')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
-                placeholder={t('e.g. {0}', sample ? t('a little faster, cheerful') : t('an old man, warm and slow'))} />
+            {askWords && (
+              <Field label={t('Words of the sample')} hint={family.words === 'must'
+                ? t('What is said in it, word for word: this engine copies a voice only by its words. 30 seconds at most.')
+                : t('What is said in it, word for word: the voice comes out closer. Empty: by the sound alone.')}>
+                <Textarea aria-label={t('Words of the sample')} value={form.words[sample] ?? ''} maxLength={2000} rows={2}
+                  onChange={(event) => setForm({ words: { ...form.words, [sample]: event.target.value } })} />
+              </Field>
+            )}
+            {family.traits.length > 0 && !sample && (
+              <div className="grid grid-cols-2 items-end gap-2">
+                {family.traits.map((kind, index) => (
+                  <Field key={kind[0]} label={TRAIT_NAMES[index]}>
+                    <Select label={TRAIT_NAMES[index]} value={kind.find((one) => form.traits.includes(one)) ?? ANY} options={[ANY, ...kind]}
+                      renderOption={(one) => (one === ANY ? t('Any') : (TRAITS[one] ?? one))}
+                      onValueChange={(one) => setForm({ traits: [...form.traits.filter((other) => !kind.includes(other)), ...(one === ANY ? [] : [one])] })} />
+                  </Field>
+                ))}
+              </div>
+            )}
+            {family.told && !family.traits.length && (
+            <Field label={sample || ready ? t('How to speak') : t('Voice')}
+              hint={sample ? t('The mood and the pace, in your own words. Empty: as in the sample.')
+                : ready ? t('The mood and the pace, in your own words. Empty: in the voice’s own way.')
+                : t('Who speaks and how, in your own words. Empty: the model picks a voice, another one for each seed.')}>
+              <Textarea aria-label={sample || ready ? t('How to speak') : t('Voice')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
+                placeholder={t('e.g. {0}', sample || ready ? t('a little faster, cheerful') : t('an old man, warm and slow'))} />
             </Field>
             )}
           </>
