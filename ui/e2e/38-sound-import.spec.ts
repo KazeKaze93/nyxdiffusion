@@ -54,10 +54,10 @@ test('the Audio station adds a sound file and says when a file has none', async 
   await goTo(page, 'Audio')
   const input = page.locator('input[type=file][aria-label="A sound file"]')
   await input.setInputFiles({ name: 'my humming.wav', mimeType: 'audio/wav', buffer: wav(1) })
-  const row = page.locator('[data-sound]', { has: page.getByLabel('Sound my humming.wav') })
+  const row = page.getByRole('listitem', { name: 'Sound my humming.wav' })
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('my humming.wav')
-  await expect(row).toContainText('1.0 s')
+  await expect(row).toContainText('0:01')
   await expect(row.getByRole('link', { name: 'Save the file' })).toHaveAttribute('download', 'my humming.flac')
   await expect(input).toHaveValue('') // the same file may be chosen again
   await input.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no sound here') })
