@@ -242,6 +242,8 @@ The preprocessors are NyxDiffusion's copies of those of `comfyui_controlnet_aux`
 
 `Region prompt strength` and `Region isolation` keep the regions apart. `Styles go to` above the styles says which region a clicked style goes into. A `<lora:…>` in a region's prompt works in that region only, on SDXL. Regions go with a Pose reference, not with a Character or Style one. With a tagger on disk each picture is checked, and says when one region took another's look.
 
+**Ready poses.** `Ready poses`, beside the pictures for a reference or a ControlNet, has two dozen figures: standing, walking, running, sitting, kneeling, lying and more. Turn one to any side, look at it from above or below, mirror it, and take it as a skeleton or as a map of depth, in the shape of your frame. They are reckoned on the spot, no pictures are downloaded.
+
 **A pose set by hand.** `Set the pose by hand` on a Pose reference lays its skeleton over the picture: drag joints and bones, mirror a figure, add up to four, and `Keep this pose`. It needs only the `openpose` ControlNet and is not offered with Anima, which follows outlines.
 
 ## The tray and the large view

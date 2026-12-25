@@ -12,10 +12,10 @@ import { t } from '@/lib/i18n'
 
 /** OpenPose's body (COCO order) as controlnet_aux draws it (nyxdiffusion/pose_edit.py): its bones by
  * point, and their colours. These are the colours the model was taught on, shown as they are. */
-const LIMBS: [number, number][] = [
+export const LIMBS: [number, number][] = [
   [1, 2], [1, 5], [2, 3], [3, 4], [5, 6], [6, 7], [1, 8], [8, 9], [9, 10], [1, 11], [11, 12], [12, 13], [1, 0], [0, 14], [14, 16], [0, 15], [15, 17],
 ]
-const COLOURS = [
+export const COLOURS = [
   '255,0,0', '255,85,0', '255,170,0', '255,255,0', '170,255,0', '85,255,0', '0,255,0', '0,255,85', '0,255,170', '0,255,255', '0,170,255',
   '0,85,255', '0,0,255', '85,0,255', '170,0,255', '255,0,255', '255,0,170', '255,0,85',
 ]

@@ -30,7 +30,7 @@ import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } fr
 import { addPacks, deleteOwn, OWN_PACK, StyleDialog, type StyleAsk } from './OwnStyle'
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
 import { FinalPrompt } from './FinalPrompt'
-import { GuideEditor, GuidesBlock, newGuide } from './Guides'
+import { GuideEditor, GuidesBlock, newGuide, guideOfPose } from './Guides'
 import { BlockOpen } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, PickForGuide, ReferenceGrid } from './References'
@@ -894,18 +894,20 @@ export function ComposeStation() {
   }, [guideView, guideCount])
 
   /** A card chosen in the picker: a new guide on it, or the card or mask of the open one. */
-  const picked = (id: string) => {
+  const picked = (id: string, as?: 'pose' | 'depth') => {
     if (guideView.mode !== 'pick') return
     const { addGuide, setGuide, options } = useStore.getState()
     // The picture of a ControlNet deleted in the picker takes the ControlNet with it: the one
     // chosen next is a new one, and its settings open, as they would have.
     if (guideView.what === 'new' || !useStore.getState().request?.controls?.[guideView.index]) {
       const made = options?.controls ? newGuide(id, options.controls, baseOfState(useStore.getState())) : null
-      const index = made ? addGuide(made) : -1
+      const index = made ? addGuide(as ? guideOfPose(made, as, options!.controls!, baseOfState(useStore.getState())) : made) : -1
       setGuideView(index >= 0 ? { mode: 'edit', index } : { mode: 'none' })
       return
     }
-    setGuide(guideView.index, guideView.what === 'card' ? { ref: id } : { mask: id })
+    const guide = useStore.getState().request!.controls![guideView.index]
+    setGuide(guideView.index, guideView.what === 'mask' ? { mask: id }
+      : as && options?.controls ? { ...guideOfPose(guide, as, options.controls, baseOfState(useStore.getState())), ref: id } : { ref: id })
     setGuideView({ mode: 'edit', index: guideView.index })
   }
 
@@ -1424,6 +1426,7 @@ export function ComposeStation() {
                 ? t('ControlNet acts only where this picture is white.')
                 : t('The new picture repeats the pose, lines or depth of this one. Add a file or click a picture below: it is connected at once.')
             }
+            poses={guideView.what !== 'mask'}
             onPick={picked}
             onBack={() => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index })}
           />
