@@ -1897,6 +1897,53 @@
   ]
  },
  {
+  "id": "speech-moss",
+  "name": "MOSS-TTS-Local v1.5",
+  "license": "Apache-2.0",
+  "memory": 10,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/audiocpp",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "MOSS-TTS-Local-v1.5-GGUF/moss-tts-local-v1.5-q8_0.gguf",
+    "folder": "speech/moss-tts-local",
+    "size": 7512224256,
+    "sha256": "d465210814e60cc09224b33bf272bde519c871dda76997a8c17aed4878d1ba9a"
+   }
+  ]
+ },
+ {
   "id": "transparent",
   "name": "LayerDiffuse (SDXL)",
   "license": "CreativeML OpenRAIL-M",
