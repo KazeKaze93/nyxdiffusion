@@ -15,6 +15,7 @@ Two kinds of models: a checkpoint, which holds the model, its text encoder and i
 file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
 """
 import collections
+import importlib
 import io
 import json
 import logging
@@ -117,6 +118,11 @@ PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
 LIGHT_UPSCALER = 100 * 1000 * 1000
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
+
+
+def speech_engine(family):
+    """The module of a speech engine: folder_in() and Speaker (nyxdiffusion.speech)."""
+    return importlib.import_module("." + audio.FAMILIES[family]["speech"], __package__)
 
 
 def _files(kind):
@@ -1079,6 +1085,7 @@ class ComfyHost(Host):
         self._part = 0.0            # how far the picture being made has got
         self._steps = (0, 0)        # the step it is on, of how many
         self._video = None          # type: Any  # (name, model, clip, vae, audio vae) of the video model used last
+        self._speaker = None        # type: Any  # the speech engine in a process of its own (speech_apart.py)
         self._sound = None          # type: Any  # (name, model, clip, vae) of the audio model used last
         self._mesh = None           # type: Any  # (name, model, image encoder, vae) of the 3D model used last
         self._lock = threading.Lock()
@@ -2791,44 +2798,110 @@ class ComfyHost(Host):
                 family = audio.family_of_names(header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
-        if self._speech_folder():
-            from . import voxcpm
-
-            found.setdefault(voxcpm.NAME, "voxcpm2")
+        for family, parts in audio.FAMILIES.items():
+            if parts.get("speech") and self._speech_folder(family):
+                found.setdefault(parts["name"], family)
         return found
 
-    def _speech_folder(self):
-        # type: () -> Optional[str]
-        """The folder with VoxCPM2's files (nyxdiffusion.voxcpm), or None."""
+    def _speech_folder(self, family):
+        # type: (str) -> Optional[str]
+        """The folder with the files of a speech engine, or None."""
         import folder_paths
-        from . import voxcpm
 
+        parts = audio.FAMILIES[family]
         try:
-            return voxcpm.folder_in(folder for folder in folder_paths.get_folder_paths("voxcpm") if folder)
+            folders = [folder for folder in folder_paths.get_folder_paths(parts["folder"]) if folder]
+            return audio.folder_of(family, folders) if parts.get("apart") else speech_engine(family).folder_in(folders)
         except KeyError:  # a core started without the engine's own kinds
             return None
 
     def _spoken(self, request, path, sample, stopped):
-        """A text said aloud (nyxdiffusion.voxcpm). The model stays loaded for the next one, and
-        ComfyUI's memory management takes it off the card when another model needs the place."""
+        """A text said aloud by the engine of its family. The model stays loaded for the next one."""
+        def said(share):
+            self._part = share
+
+        said(0.0)
+        try:
+            parts = audio.FAMILIES[request["family"]]
+            say = self._apart if parts.get("apart") else self._on_card if parts["card"] else self._on_processor
+            made, rate = say(request, sample, stopped, said)
+        finally:
+            said(0.0)
+        if made is None:
+            return None
+        wave = made["wave"].float().numpy()
+        audio.write_sound(wave, rate, path)
+        about = {"cover": audio.waveform(wave), "seconds": round(wave.shape[-1] / float(rate), 2), "rate": rate, "channels": 1}
+        return dict(about, unended=made["unended"]) if made["unended"] else about
+
+    def _speech_files(self, family):
+        folder = self._speech_folder(family)
+        if folder is None:
+            parts = audio.FAMILIES[family]
+            raise RuntimeError("The files of %s are no longer in the %s folder of the models." % (parts["name"], parts["folder"]))
+        return folder
+
+    def _apart(self, request, sample, stopped, said):
+        """Speech by an engine in a process of its own, which stays for the next text. ComfyUI does
+        not see its memory: what was on the card is taken off for it, and it goes for others (rest)."""
+        import comfy.model_management
+
+        family = request["family"]
+        if self._speaker is not None and (self._speaker.family != family or not self._speaker.alive()):
+            self.rest()
+        if self._speaker is None:
+            from . import speech_apart
+
+            parts = audio.FAMILIES[family]
+            comfy.model_management.unload_all_models()
+            comfy.model_management.soft_empty_cache()
+            device = str(comfy.model_management.get_torch_device()) if parts["card"] else "cpu"
+            within = self._speech_files(family)
+            self._speaker = speech_apart.Speaker(parts["speech"], os.path.join(within, parts.get("within") or family),
+                                                 os.path.join(within, *parts["packages"].split("/")),
+                                                 os.path.join(ENGINE_DIR, "speech", parts["speech"]), device)
+            self._speaker.family = family
+        speaker = self._speaker
+        if not speaker.ready(stopped):
+            return None, 0
+        return speaker.say(request, sample, stopped, said), speaker.rate
+
+    def rest(self):
+        speaker, self._speaker = self._speaker, None
+        if speaker is not None:
+            speaker.close()
+
+    def _on_processor(self, request, _sample, stopped, said):
+        """Speech without the graphics card: what is loaded there for pictures stays."""
+        name, family = "speech:" + request["model"], request["family"]
+        with self._lock:
+            loaded = self._sound
+        if loaded is None or loaded[0] != name:
+            loaded = (name, speech_engine(family).Speaker(self._speech_files(family)), None, None)
+            with self._lock:
+                self._sound = loaded
+        speaker = loaded[1]
+        return speaker.say(request["prompt"], request.get("speaker") or "", request["seed"], request["steps"], stopped, said), speaker.rate
+
+    def _on_card(self, request, sample, stopped, said):
+        """Speech by a model of torch's, which ComfyUI's memory management takes off the card when
+        another model needs the place."""
         import comfy.model_management
         import comfy.model_patcher
         import comfy.utils
         import torch
-        from . import voxcpm
+        from .speech import listened
 
-        name = "speech:" + request["model"]
+        name, family = "speech:" + request["model"], request["family"]
         with self._lock:
             loaded = self._sound
         if loaded is None or loaded[0] != name:
             loaded = self._sound = self._loaded = self._video = self._mesh = None
-            folder = self._speech_folder()
-            if folder is None:
-                raise RuntimeError("The files of %s are no longer in the voxcpm folder of the models." % voxcpm.NAME)
+            folder = self._speech_files(family)
             device = comfy.model_management.get_torch_device()
             # Outside of inference mode, so that it can be moved by whoever needs the memory.
             with torch.inference_mode(False), torch.no_grad():
-                speaker = voxcpm.Speaker(folder, lambda file: comfy.utils.load_torch_file(file, safe_load=True))
+                speaker = speech_engine(family).Speaker(folder, lambda file: comfy.utils.load_torch_file(file, safe_load=True))
                 if comfy.model_management.is_device_mps(device):
                     speaker.float()  # half precision is not steady there, as the authors found
             loaded = (name, comfy.model_patcher.ModelPatcher(speaker, device, comfy.model_management.unet_offload_device()), None, None)
@@ -2837,23 +2910,9 @@ class ComfyHost(Host):
         patcher = loaded[1]
         comfy.model_management.load_models_gpu([patcher], memory_required=2 * 1024 ** 3, force_full_load=True)
         speaker = patcher.model.to(patcher.load_device)
-        heard = speaker.heard(voxcpm.listened(sample, speaker.codec.heard)) if sample else None
-
-        def said(share):
-            self._part = share
-
-        said(0.0)
-        try:
-            made = speaker.say(request["prompt"], request.get("voice") or "", heard, request["seed"], request["steps"],
-                               audio.FAMILIES[request["family"]]["cfg"], stopped, said)
-        finally:
-            said(0.0)
-        if made is None:
-            return None
-        wave = made["wave"].float().numpy()
-        audio.write_sound(wave, speaker.rate, path)
-        about = {"cover": audio.waveform(wave), "seconds": round(wave.shape[-1] / float(speaker.rate), 2), "rate": speaker.rate, "channels": 1}
-        return dict(about, unended=made["unended"]) if made["unended"] else about
+        heard = speaker.heard(listened(sample, speaker.codec.heard)) if sample else None
+        return speaker.say(request["prompt"], request.get("voice") or "", heard, request["seed"], request["steps"],
+                           audio.FAMILIES[family]["cfg"], stopped, said), speaker.rate
 
     def _audio_models(self, name, family):
         """(model, text encoder, vae) of an audio model, loaded as ComfyUI's own workflow loads
@@ -2897,6 +2956,8 @@ class ComfyHost(Host):
         "rate", "channels"}; None when it was stopped. `sample`: the file whose voice speech is said
         in; "unended" then counts the pieces of the text the model did not end by itself."""
         def work():
+            if not audio.FAMILIES[request["family"]].get("apart"):
+                self.rest()
             if audio.FAMILIES[request["family"]].get("speech"):
                 return self._spoken(request, path, sample, stopped)
             return self._made_sound(request, path)

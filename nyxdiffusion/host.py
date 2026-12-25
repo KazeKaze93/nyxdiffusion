@@ -18,7 +18,7 @@ from .live import Frame, Live
 # The parts a model loaded in parts is made of, by the host's folder for each.
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
-KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm")
+KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm", "speech")
 
 
 def inpaint_controlnet(names):
@@ -456,6 +456,11 @@ class Host(object):
         None when it was stopped. `figure`, (the picture, the mask of its figure or None), is what
         a finer shape (request["refine"]) looks at."""
         raise RuntimeError("3D models are made only on ComfyUI and in NyxDiffusion's own app.")
+
+    def rest(self):
+        # type: () -> None
+        """Other work is about to begin: what runs in a process of its own, speech, ends and gives
+        its memory back."""
 
     def want_turbo(self, on):
         # type: (bool) -> None
@@ -900,7 +905,7 @@ class FakeHost(Host):
 
     def audio_models(self):
         return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio",
-                "flash-song.safetensors": "ace_music_flash", "VoxCPM2": "voxcpm2"} if self.sounds else {}
+                "flash-song.safetensors": "ace_music_flash", "VoxCPM2": "voxcpm2", "Supertonic 3": "supertonic3", "OmniVoice": "omnivoice"} if self.sounds else {}
 
     def make_sound(self, request, path, stopped, sample=None):
         import numpy as np

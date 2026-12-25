@@ -48,7 +48,7 @@ SM_LAYOUT = (
     ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
     ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
     ("geometry_estimation", ("GeometryEstimation",)), ("colorization", ("Colorization",)),
-    ("liveportrait", ("LivePortrait",)), ("voxcpm", ("VoxCPM",)), ("layer_model", ("LayerModel", "layer_model")),
+    ("liveportrait", ("LivePortrait",)), ("voxcpm", ("VoxCPM",)), ("speech", ("Speech",)), ("layer_model", ("LayerModel", "layer_model")),
 )
 
 
@@ -133,6 +133,9 @@ def colour_folder(folder_paths):
     # VoxCPM2's files (nyxdiffusion.voxcpm), in a folder of their own as the nodes for it keep them.
     folder_paths.folder_names_and_paths.setdefault(
         "voxcpm", ([os.path.join(folder_paths.models_dir, "voxcpm")], {".safetensors", ".pth", ".json"}))
+    # The other speech engines (nyxdiffusion.audio), each in a folder of its own in it.
+    folder_paths.folder_names_and_paths.setdefault(
+        "speech", ([os.path.join(folder_paths.models_dir, "speech")], {".onnx", ".safetensors", ".json", ".gguf"}))
 
 
 def comfy_dirs(engine_dir):
@@ -344,6 +347,7 @@ def main(argv=None):
             from comfy import model_management
 
             model_management.unload_all_models()
+            host.rest()
         except Exception:
             pass
     sys.stdout.flush()

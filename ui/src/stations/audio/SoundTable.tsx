@@ -71,6 +71,12 @@ function Bars({ wave, className }: { wave: number[]; className: string }) {
   )
 }
 
+/** The name of a ready voice: F1 is the first of the women's. */
+export const readyVoice = (id: string) => {
+  const [, kind, number] = /^([FM])(\d+)$/.exec(id) ?? []
+  return !kind ? id.replace('_', ' ') : kind === 'F' ? t('Female {0}', number) : t('Male {0}', number)
+}
+
 /** Seconds as a player shows them: 0:23. */
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 
@@ -283,8 +289,8 @@ export function SoundBatch({ sheet, newest, player, onVoice, voiceOf }: {
   /** The title of the sound another one took its voice from. */
   voiceOf?: (id: string) => string
 }) {
-  const { voice, sample } = (sheet.pictures[0]?.params ?? {}) as { voice?: string; sample?: string }
-  const said = [sample && (voiceOf?.(sample) ? t('Voice from: {0}', voiceOf(sample)) : t('Voice from a sound no longer here')), voice && t('Voice: {0}', voice)].filter(Boolean).join(' · ')
+  const { voice, sample, speaker } = (sheet.pictures[0]?.params ?? {}) as { voice?: string; sample?: string; speaker?: string }
+  const said = [speaker && t('Voice: {0}', readyVoice(speaker)), sample && (voiceOf?.(sample) ? t('Voice from: {0}', voiceOf(sample)) : t('Voice from a sound no longer here')), voice && t('Voice: {0}', voice)].filter(Boolean).join(' · ')
   const unended = sheet.pictures.filter((one) => Number(one.params.unended ?? 0) > 0).length
   const longest = Math.max(0, ...sheet.pictures.map((one) => one.audio?.seconds ?? 0))
   return (

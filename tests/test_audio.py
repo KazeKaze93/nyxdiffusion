@@ -84,6 +84,20 @@ class SpeechTest(unittest.TestCase):
         self.assertNotIn("sample", plain)
         self.assertIn('Voice: "old, warm", Voice sample: abc', audio.describe(dict(made, voice="old, warm")))
 
+    def test_an_engine_is_asked_only_for_what_it_can(self):
+        """[AUDIO-006] A ready voice where there are some; no sample or words where they are not listened to."""
+        body = {"prompt": "Good evening.", "voice": "warm", "sample": "abc", "speaker": "M3"}
+        made = audio.clean(body, "supertonic3", seed=3)
+        self.assertEqual((made["speaker"], made["steps"]), ("M3", 8))
+        self.assertFalse({"voice", "sample"} & set(made))
+        self.assertIn("Speaker: M3", audio.describe(made))
+        self.assertEqual(audio.clean(dict(body, speaker="nobody"), "supertonic3", seed=3)["speaker"], "F1")
+        self.assertNotIn("speaker", audio.clean(body, "voxcpm2", seed=3))
+        for family, parts in audio.FAMILIES.items():
+            if parts.get("speech"):
+                self.assertTrue(set(parts) >= {"name", "folder", "hears", "told", "voices", "card"}, family)
+                self.assertTrue(parts["hears"] or parts["told"] or parts["voices"], family)
+
     def test_no_file_of_another_model_is_taken_for_speech(self):
         self.assertIsNone(audio.family_of_names([]))
         self.assertIsNone(audio.family_of_names([], checkpoint=True))
@@ -169,7 +183,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_a_sheet_of_sounds_is_made_and_kept_apart(self):
         works = self.works(FakeHost())
-        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio", "ace_music_flash", "voxcpm2"])
+        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio", "ace_music_flash", "omnivoice", "supertonic3", "voxcpm2"])
         self.assertEqual(works.answer_audio({"model": "nothing", "prompt": "x"})[0], 400)
         self.assertEqual(works.answer_audio({"model": "fake-song.safetensors", "prompt": " "})[0], 400)
         status, answer = works.answer_audio({"model": "fake-song.safetensors", "prompt": "a calm folk song", "lyrics": "[verse]\nla",
@@ -216,6 +230,28 @@ class RoutesTest(unittest.TestCase):
             status, answer = works.answer_audio(dict({"model": "VoxCPM2", "prompt": "Good evening."}, **body))
             self.assertEqual(status, 400, body)
             self.assertIn(word, answer["error"])
+
+    def test_an_engine_is_told_the_words_of_a_sample(self):
+        """[AUDIO-007] Known for a sample said here, asked for with any other; a long one has none."""
+        from unittest import mock
+
+        works = self.works(FakeHost())
+        first = self.said(works, prompt="The ferry leaves at nine.")
+        made = self.said(works, model="OmniVoice", sample=first["id"])
+        self.assertEqual(made["params"]["words"], "The ferry leaves at nine.")
+        self.assertEqual(self.said(works, model="OmniVoice", sample=first["id"], words=" My \n words ")["params"]["words"], "My words")
+        self.assertNotIn("words", self.said(works, sample=first["id"], words="none wanted")["params"])
+        with mock.patch.object(works, "_voice_of", return_value=("a file", 31.0)):
+            status, answer = works.answer_audio({"model": "OmniVoice", "prompt": "Well.", "sample": first["id"]})
+            self.assertEqual((status, "30 seconds at most" in answer["error"]), (400, True))
+            request = {"family": "qwen3tts_sample", "sample": first["id"], "words": "all of them"}
+            self.assertEqual((works._words_of(request), "words" in request), ("", False))
+        with mock.patch.object(works.library, "get", return_value=dict(first, params={"family": "stable_audio", "prompt": "a hum"})):
+            self.assertIn("Write what is said", works._words_of({"family": "omnivoice", "sample": first["id"]}))
+            self.assertEqual(works._words_of({"family": "omnivoice", "sample": first["id"], "words": "la"}), "")
+            self.assertEqual(works._words_of({"family": "qwen3tts_sample", "sample": first["id"]}), "")
+        self.assertIn("choose one", works._words_of({"family": "qwen3tts_sample"}))
+        self.assertEqual([works._words_of({"family": family}) for family in ("omnivoice", "qwen3tts", "voxcpm2")], ["", "", ""])
 
     def test_a_sound_is_put_on_a_film(self):
         import av

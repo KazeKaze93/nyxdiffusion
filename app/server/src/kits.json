@@ -333,6 +333,614 @@
   ]
  },
  {
+  "id": "speech-supertonic",
+  "name": "Supertonic 3",
+  "license": "OpenRAIL-M",
+  "files": [
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "onnx/duration_predictor.onnx",
+    "folder": "speech/supertonic-3/onnx",
+    "size": 3700147,
+    "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "onnx/text_encoder.onnx",
+    "folder": "speech/supertonic-3/onnx",
+    "size": 36416150,
+    "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "onnx/vector_estimator.onnx",
+    "folder": "speech/supertonic-3/onnx",
+    "size": 256534781,
+    "sha256": "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "onnx/vocoder.onnx",
+    "folder": "speech/supertonic-3/onnx",
+    "size": 101424195,
+    "sha256": "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "onnx/tts.json",
+    "folder": "speech/supertonic-3/onnx",
+    "size": 8253,
+    "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "onnx/unicode_indexer.json",
+    "folder": "speech/supertonic-3/onnx",
+    "size": 277676,
+    "sha256": "9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/F1.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 292046,
+    "sha256": "bbdec6ee00231c2c742ad05483df5334cab3b52fda3ba38e6a07059c4563dbc2"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/F2.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 292423,
+    "sha256": "7c722c6a72707b1a77f035d67f0d1351ba187738e06f7683e8c72b1df3477fc6"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/F3.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 290794,
+    "sha256": "12f6ef2573baa2defa1128069cb59f203e3ab67c92af77b42df8a0e3a2f7c6ab"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/F4.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 291808,
+    "sha256": "c2fa764c1225a76dfc3e2c73e8aa4f70d9ee48793860eb34c295fff01c2e032b"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/F5.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 291479,
+    "sha256": "45966e73316415626cf41a7d1c6f3b4c70dbc1ba2bee5c1978ef0ce33244fc8d"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/M1.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 291748,
+    "sha256": "e35604687f5d23694b8e91593a93eec0e4eca6c0b02bb8ed69139ab2ea6b0a5b"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/M2.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 292055,
+    "sha256": "b76cbf62bac707c710cf0ae5aba5e31eea1a6339a9734bfae33ab98499534a50"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/M3.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 290198,
+    "sha256": "ea1ac35ccb91b0d7ecad533a2fbd0eec10c91513d8951e3b25fbba99954e159b"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/M4.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 291522,
+    "sha256": "ca8eefad4fcd989c9379032ff3e50738adc547eeb5e221b82593a6d7b3bac303"
+   },
+   {
+    "repo": "Supertone/supertonic-3",
+    "rev": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+    "path": "voice_styles/M5.json",
+    "folder": "speech/supertonic-3/voice_styles",
+    "size": 291469,
+    "sha256": "dd22b92740314321f8ae11c5e87f8dd60d060f15dd3a632b5adf77f471f77af2"
+   }
+  ]
+ },
+ {
+  "id": "speech-omnivoice",
+  "name": "OmniVoice",
+  "license": "CC-BY-NC-4.0",
+  "memory": 4,
+  "files": [
+   {
+    "url": "https://files.pythonhosted.org/packages/63/68/862ac66ab83a28e43400c8bf608ac5f1d6d16a0b583540d8bd9d4297b663/omnivoice-0.2.1-py3-none-any.whl",
+    "path": "omnivoice-0.2.1-py3-none-any.whl",
+    "folder": "speech/omnivoice/packages",
+    "size": 168460,
+    "sha256": "23f113ef51116a16308b55c4c2ac9c08efca7dfb594802f5c8adfb7523313ccc"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/a6/53/d78dc063216e62fc55f6b2eebb447f6a4b0a59f55c8406376f76bf959b08/pydub-0.25.1-py2.py3-none-any.whl",
+    "path": "pydub-0.25.1-py2.py3-none-any.whl",
+    "folder": "speech/omnivoice/packages",
+    "size": 32327,
+    "sha256": "65617e33033874b59d87db603aa1ed450633288aefead953b30bded59cb599a6"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/9f/d2/c581486aa6c4fbd7394c23c47b83fa1a919d34194e16944241daf9e762dd/accelerate-1.12.0-py3-none-any.whl",
+    "path": "accelerate-1.12.0-py3-none-any.whl",
+    "folder": "speech/omnivoice/packages",
+    "size": 380935,
+    "sha256": "3e2091cd341423207e2f084a6654b1efcd250dc326f2a37d6dde446e07cabb11"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "config.json",
+    "folder": "speech/omnivoice",
+    "size": 2238,
+    "sha256": "5e359117e13b420c5e0c925d4aba650d624767131f1d1746928f8b850d5dc372"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "chat_template.jinja",
+    "folder": "speech/omnivoice",
+    "size": 4168,
+    "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "tokenizer_config.json",
+    "folder": "speech/omnivoice",
+    "size": 533,
+    "sha256": "49f78845596a82bf15c83673794bdf9f76f812b11f60ab6a2239d9be65b00676"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "tokenizer.json",
+    "folder": "speech/omnivoice",
+    "size": 11423986,
+    "sha256": "408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "audio_tokenizer/config.json",
+    "folder": "speech/omnivoice/audio_tokenizer",
+    "size": 2531,
+    "sha256": "eefb20806f7104e77c9a5277c9df0f9bb8826b08eb1d4e8ab2b9829b6ef9fac1"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "audio_tokenizer/preprocessor_config.json",
+    "folder": "speech/omnivoice/audio_tokenizer",
+    "size": 206,
+    "sha256": "ae61eea88558608ee2fa86d2aec9fce8d99a5ff75d09cb7651ccce21ae1d9084"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "audio_tokenizer/model.safetensors",
+    "folder": "speech/omnivoice/audio_tokenizer",
+    "size": 805665628,
+    "sha256": "fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d"
+   },
+   {
+    "repo": "k2-fsa/OmniVoice",
+    "rev": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+    "path": "model.safetensors",
+    "folder": "speech/omnivoice",
+    "size": 2450344112,
+    "sha256": "730839316de585f4c8298ec0e1712efc10fb19c6fa4e36eb741cb8d51ebcf6aa"
+   }
+  ]
+ },
+ {
+  "id": "speech-qwen",
+  "name": "Qwen3-TTS 1.7B CustomVoice",
+  "license": "Apache-2.0",
+  "memory": 6,
+  "files": [
+   {
+    "url": "https://files.pythonhosted.org/packages/b3/e5/074b3ca7bb05f2d3564a456bc7620c24e65edeb1288c118a4b0506d55f11/faster_qwen3_tts-0.5.4-py3-none-any.whl",
+    "path": "faster_qwen3_tts-0.5.4-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 43858,
+    "sha256": "714bfb6d0a70fac177eac48b0a750e04bd597ab9aa86d35c4271aa15d0d1b716"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/ed/14/57e0ba0b84535102e08f33f1e14a2e0975229f5b878290343705727a3a33/qwen_tts_hf-0.1.1.post1-py3-none-any.whl",
+    "path": "qwen_tts_hf-0.1.1.post1-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 115212,
+    "sha256": "ed5b7aae64cf795243369fb5226173f459a45689ea86db1c6d3eb14fc0c2c01d"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/9f/d2/c581486aa6c4fbd7394c23c47b83fa1a919d34194e16944241daf9e762dd/accelerate-1.12.0-py3-none-any.whl",
+    "path": "accelerate-1.12.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 380935,
+    "sha256": "3e2091cd341423207e2f084a6654b1efcd250dc326f2a37d6dde446e07cabb11"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/41/c4/a12e1d9b387fb0c40a57116db82b457e8c771cb419163cda29204d74a595/transformers-5.15.1-py3-none-any.whl",
+    "path": "transformers-5.15.1-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 11749582,
+    "sha256": "b7cdf238ff583e3a58dbc7fa34da1aaf091ce063141f65a30538160bd5afe93f"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/fc/16/963096d224b80909432dc16561a615fd33d2d13beef3ce4c63fa25e40867/huggingface_hub-1.33.0-py3-none-any.whl",
+    "path": "huggingface_hub-1.33.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 846435,
+    "sha256": "04e434b06e100eddbce9a6e817d72693a7884b10a79bd67ab48080d5c07eb899"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/65/71/0670843133a43d43070abeb1949abfdef12a86d490bea9cd9e18e37c5ff7/tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+    "path": "tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 2747786,
+    "sha256": "c9ea31edff2968b44a88f97d784c2f16dc0729b8b143ed004699ebca91f05c48",
+    "os": "windows"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl",
+    "path": "httpx-0.28.1-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 73517,
+    "sha256": "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/7e/f5/f66802a942d491edb555dd61e3a9961140fd64c90bce1eafd741609d334d/httpcore-1.0.9-py3-none-any.whl",
+    "path": "httpcore-1.0.9-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 78784,
+    "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl",
+    "path": "h11-0.16.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 37515,
+    "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/7f/9c/36c5c37947ebfb8c7f22e0eb6e4d188ee2d53aa3880f3f2744fb894f0cb1/anyio-4.12.0-py3-none-any.whl",
+    "path": "anyio-4.12.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 113362,
+    "sha256": "dad2376a628f98eeca4881fc56cd06affd18f659b17a747d3ff0307ced94b1bb"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/2e/76/932be4b50ef6ccedf9d3c6639b056a967a86258c6d9200643f01269211ca/tokenizers-0.22.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "path": "tokenizers-0.22.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 3274982,
+    "sha256": "369cc9fc8cc10cb24143873a0d95438bb8ee257bb80c71989e3ee290e8d72c67",
+    "os": "linux"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/2e/47/174dca0502ef88b28f1c9e06b73ce33500eedfac7a7692108aec220464e7/tokenizers-0.22.2-cp39-abi3-macosx_11_0_arm64.whl",
+    "path": "tokenizers-0.22.2-cp39-abi3-macosx_11_0_arm64.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 2981472,
+    "sha256": "1e418a55456beedca4621dbab65a318981467a2b188e982a23e117f115ce5001",
+    "os": "macos"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "config.json",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 4908,
+    "sha256": "17a07f527a1c25ea30b4e023a184482a23d3e279d697b1dc81b1bde498d29cf9"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "generation_config.json",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 245,
+    "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "preprocessor_config.json",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 127,
+    "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "tokenizer_config.json",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 7344,
+    "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "vocab.json",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 2776833,
+    "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "merges.txt",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 1671839,
+    "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "speech_tokenizer/config.json",
+    "folder": "speech/qwen3-tts-voices/speech_tokenizer",
+    "size": 2336,
+    "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "speech_tokenizer/configuration.json",
+    "folder": "speech/qwen3-tts-voices/speech_tokenizer",
+    "size": 76,
+    "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "speech_tokenizer/preprocessor_config.json",
+    "folder": "speech/qwen3-tts-voices/speech_tokenizer",
+    "size": 234,
+    "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "speech_tokenizer/model.safetensors",
+    "folder": "speech/qwen3-tts-voices/speech_tokenizer",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "path": "model.safetensors",
+    "folder": "speech/qwen3-tts-voices",
+    "size": 3833402552,
+    "sha256": "38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137"
+   }
+  ]
+ },
+ {
+  "id": "speech-qwen-sample",
+  "name": "Qwen3-TTS 1.7B Base",
+  "license": "Apache-2.0",
+  "memory": 6,
+  "files": [
+   {
+    "url": "https://files.pythonhosted.org/packages/b3/e5/074b3ca7bb05f2d3564a456bc7620c24e65edeb1288c118a4b0506d55f11/faster_qwen3_tts-0.5.4-py3-none-any.whl",
+    "path": "faster_qwen3_tts-0.5.4-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 43858,
+    "sha256": "714bfb6d0a70fac177eac48b0a750e04bd597ab9aa86d35c4271aa15d0d1b716"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/ed/14/57e0ba0b84535102e08f33f1e14a2e0975229f5b878290343705727a3a33/qwen_tts_hf-0.1.1.post1-py3-none-any.whl",
+    "path": "qwen_tts_hf-0.1.1.post1-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 115212,
+    "sha256": "ed5b7aae64cf795243369fb5226173f459a45689ea86db1c6d3eb14fc0c2c01d"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/9f/d2/c581486aa6c4fbd7394c23c47b83fa1a919d34194e16944241daf9e762dd/accelerate-1.12.0-py3-none-any.whl",
+    "path": "accelerate-1.12.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 380935,
+    "sha256": "3e2091cd341423207e2f084a6654b1efcd250dc326f2a37d6dde446e07cabb11"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/41/c4/a12e1d9b387fb0c40a57116db82b457e8c771cb419163cda29204d74a595/transformers-5.15.1-py3-none-any.whl",
+    "path": "transformers-5.15.1-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 11749582,
+    "sha256": "b7cdf238ff583e3a58dbc7fa34da1aaf091ce063141f65a30538160bd5afe93f"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/fc/16/963096d224b80909432dc16561a615fd33d2d13beef3ce4c63fa25e40867/huggingface_hub-1.33.0-py3-none-any.whl",
+    "path": "huggingface_hub-1.33.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 846435,
+    "sha256": "04e434b06e100eddbce9a6e817d72693a7884b10a79bd67ab48080d5c07eb899"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/65/71/0670843133a43d43070abeb1949abfdef12a86d490bea9cd9e18e37c5ff7/tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+    "path": "tokenizers-0.22.2-cp39-abi3-win_amd64.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 2747786,
+    "sha256": "c9ea31edff2968b44a88f97d784c2f16dc0729b8b143ed004699ebca91f05c48",
+    "os": "windows"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl",
+    "path": "httpx-0.28.1-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 73517,
+    "sha256": "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/7e/f5/f66802a942d491edb555dd61e3a9961140fd64c90bce1eafd741609d334d/httpcore-1.0.9-py3-none-any.whl",
+    "path": "httpcore-1.0.9-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 78784,
+    "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl",
+    "path": "h11-0.16.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 37515,
+    "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/7f/9c/36c5c37947ebfb8c7f22e0eb6e4d188ee2d53aa3880f3f2744fb894f0cb1/anyio-4.12.0-py3-none-any.whl",
+    "path": "anyio-4.12.0-py3-none-any.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 113362,
+    "sha256": "dad2376a628f98eeca4881fc56cd06affd18f659b17a747d3ff0307ced94b1bb"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/2e/76/932be4b50ef6ccedf9d3c6639b056a967a86258c6d9200643f01269211ca/tokenizers-0.22.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "path": "tokenizers-0.22.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 3274982,
+    "sha256": "369cc9fc8cc10cb24143873a0d95438bb8ee257bb80c71989e3ee290e8d72c67",
+    "os": "linux"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/2e/47/174dca0502ef88b28f1c9e06b73ce33500eedfac7a7692108aec220464e7/tokenizers-0.22.2-cp39-abi3-macosx_11_0_arm64.whl",
+    "path": "tokenizers-0.22.2-cp39-abi3-macosx_11_0_arm64.whl",
+    "folder": "speech/qwen3-tts-packages",
+    "size": 2981472,
+    "sha256": "1e418a55456beedca4621dbab65a318981467a2b188e982a23e117f115ce5001",
+    "os": "macos"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "config.json",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 4494,
+    "sha256": "b4f01752d15a488abde3e1ab44723ae4f4b9e68a4037257b098b3737893cc1f9"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "generation_config.json",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 245,
+    "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "preprocessor_config.json",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 127,
+    "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "tokenizer_config.json",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 7344,
+    "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "vocab.json",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 2776833,
+    "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "merges.txt",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 1671839,
+    "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "speech_tokenizer/config.json",
+    "folder": "speech/qwen3-tts-sample/speech_tokenizer",
+    "size": 2336,
+    "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "speech_tokenizer/configuration.json",
+    "folder": "speech/qwen3-tts-sample/speech_tokenizer",
+    "size": 76,
+    "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "speech_tokenizer/preprocessor_config.json",
+    "folder": "speech/qwen3-tts-sample/speech_tokenizer",
+    "size": 234,
+    "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "speech_tokenizer/model.safetensors",
+    "folder": "speech/qwen3-tts-sample/speech_tokenizer",
+    "size": 682293092,
+    "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+   },
+   {
+    "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+    "path": "model.safetensors",
+    "folder": "speech/qwen3-tts-sample",
+    "size": 3857413744,
+    "sha256": "38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c"
+   }
+  ]
+ },
+ {
   "id": "transparent",
   "name": "LayerDiffuse (SDXL)",
   "license": "CreativeML OpenRAIL-M",
