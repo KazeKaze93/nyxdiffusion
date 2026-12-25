@@ -35,7 +35,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, subtitles, video
+from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
 from .shared import Guard
 from .library import ADJUSTED, LETTERED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
 
@@ -4319,7 +4319,10 @@ class Works(object):
         body["count"] variants from body["seed"] on, body["references"] up to EDIT_REFERENCES other
         pictures of the library the model reads beside it (picture 2 and 3 of the words);
         body["each"] words of their own for each variant, as many variants as there are (the
-        views of a character sheet, whose words the app's server gives). The
+        views of a character sheet, whose words the app's server gives); body["outfit"] instead of
+        words and references: {"clothes": a picture, "pose": a picture, or "pose_ref": a reference
+        card}, the person put into those clothes and that pose (nyxdiffusion.outfit), the words
+        then what else is wanted. The
         whole picture is drawn anew by the model with the picture as its reference; the variants
         stand as Repaint's do until one is chosen (answer_promote)."""
         body = body or {}
@@ -4334,7 +4337,10 @@ class Works(object):
             return 400, {"error": "Change makes at most %d variants at once." % INSTRUCT_LIMITS["count"][1]}
         if each:
             words = each[0]
-        if not words.strip():
+        dressed = self._outfit_of(body.get("outfit"))
+        if isinstance(dressed, tuple):
+            return dressed
+        if not words.strip() and not dressed:
             return 400, {"error": "Write what to change."}
         models = self.host.edit_models()
         known = models + [one for one in self.host.relight_models() if one not in models]
@@ -4363,6 +4369,12 @@ class Works(object):
             return 404, {"error": "One of the other pictures is not in the library any more."}
         if source in found:
             return 400, {"error": "A picture cannot also be one of its own references."}
+        if dressed and model not in models:
+            return 400, {"error": "Only an edit model changes clothes and pose: IC-Light lights the picture alone. Pick an edit model."}
+        if dressed and source in dressed.values():
+            return 400, {"error": "A picture cannot also be one of its own references."}
+        if dressed:
+            each, found = [], []
         lit_by = model in self.host.relight_backgrounds() and model not in models
         if lit_by and len(found) != 1:
             return 400, {"error": "This IC-Light lights the picture by a background: pick one other picture as the background."}
@@ -4373,9 +4385,51 @@ class Works(object):
                    "references": found}
         if each:
             request["each"] = each
+        if dressed:
+            request["outfit"] = dressed
         self.library.drop_variants(picture_id)
         count = len(each) if each else whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
+
+    def _outfit_of(self, asked):
+        """answer_instruct's "outfit" checked: {} when there is none, or the answer that refuses it."""
+        if not isinstance(asked, dict):
+            return {}
+        made = {}
+        for key in ("clothes", "pose"):
+            one = asked.get(key)
+            if isinstance(one, str) and one:
+                found = self.library.latest(one)
+                if found is None or self.library.get(found) is None:
+                    return 404, {"error": "One of the other pictures is not in the library any more."}
+                made[key] = found
+        card = asked.get("pose_ref")
+        if isinstance(card, str) and card and "pose" not in made:
+            if self.references.open(card) is None:
+                return 404, {"error": "That reference image is not here any more."}
+            made["pose_ref"] = card
+        return made or (400, {"error": "Choose a picture for the clothes, for the pose or for both."})
+
+    def _skeleton_for(self, dressed, size):
+        """The skeleton an edit model is shown for a pose: that of a card set by hand or of a ready
+        pose, or the one read from the picture, whole in a frame of `size`."""
+        from PIL import ImageOps
+
+        width, height = size
+        pose = self.references.pose_of(dressed["pose_ref"]) if dressed.get("pose_ref") else None
+        if pose is not None:
+            figures = pose_edit.fit(pose["figures"], (pose["width"], pose["height"]), size)
+        else:
+            image = self.references.open(dressed["pose_ref"]) if dressed.get("pose_ref") else self.library.open(dressed["pose"])
+            if image is None:
+                raise RuntimeError("One of the other pictures is gone from the library.")
+            resolution = pose_regions.resolution_of(width, height)
+            fitted = ImageOps.pad(image.convert("RGB"), size, Image.LANCZOS, color=(127, 127, 127))
+            figures = pose_edit.read(self.host.pose_points(fitted, resolution), width, height, resolution)
+        figure = outfit.largest(figures)
+        if figure is None:
+            raise RuntimeError("No person was found in the picture the pose is taken from. Take another picture, or a ready pose.")
+        return pose_edit.draw([figure], width, height)
 
     def _run_instruct(self, job):
         # type: (Job) -> None
@@ -4406,6 +4460,13 @@ class Works(object):
             if other is None:
                 raise RuntimeError("One of the other pictures is gone from the library.")
             others.append(other)
+        dressed, shown = request.get("outfit") or {}, {}
+        if dressed.get("pose") or dressed.get("pose_ref"):
+            shown["pose"] = self._skeleton_for(dressed, image.size)
+        if dressed.get("clothes"):
+            shown["clothes"] = self.library.open(dressed["clothes"])
+            if shown["clothes"] is None:
+                raise RuntimeError("One of the other pictures is gone from the library.")
         for index in range(job.total):
             if job.stop:
                 return
@@ -4413,7 +4474,16 @@ class Works(object):
             how = {"words": said, "model": request["model"], "seed": request["seed"] + index}
             if others:
                 how["references"] = list(request["references"])
-            if request.get("relight") and others:
+            if dressed:
+                how["outfit"] = dict(dressed)
+                out, infotext = image, ""
+                for one in outfit.passes(dressed, said):
+                    if job.stop:
+                        return
+                    out, infotext = self.host.edit(out, one["words"], how, [shown[one["by"]]])
+                    if out.size != image.size:
+                        out = out.resize(image.size, Image.LANCZOS)
+            elif request.get("relight") and others:
                 # Lit by a background: the figure of the picture before the light, cut out.
                 if "figure" not in asked:
                     asked["figure"] = self._figure(before)[0]

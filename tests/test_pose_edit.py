@@ -68,6 +68,14 @@ class PoseTest(unittest.TestCase):
         # The bone from neck to right shoulder at 60 percent of its colour, half way along.
         self.assertEqual(picture.getpixel((int(0.47 * 400), int(0.3 * 600))), tuple(int(part * 0.6) for part in pose_edit.COLOURS[0]))
 
+    def test_bones_are_wider_on_a_larger_picture(self):
+        # [POSE-004] SDXL's ControlNets hardly saw bones 4 pixels wide on 832 x 1216.
+        self.assertEqual([pose_edit.stick(*size) for size in ((256, 256), (400, 440), (512, 512), (832, 1216), (2048, 1024))], [4, 4, 5, 12, 20])
+        picture = pose_edit.draw([figure(0.5)], 832, 1216)
+        x, y = int(0.47 * 832), int(0.3 * 1216)
+        self.assertNotEqual(picture.getpixel((x, y + 10)), (0, 0, 0))
+        self.assertEqual(picture.getpixel((x, y + 14)), (0, 0, 0))
+
 
 class PoseRouteTest(unittest.TestCase):
     def setUp(self):

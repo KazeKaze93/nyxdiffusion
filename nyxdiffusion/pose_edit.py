@@ -158,9 +158,16 @@ def frames_of(figures, width, height):
     return [{"people": people, "canvas_width": int(width), "canvas_height": int(height)}]
 
 
+def stick(width, height):
+    # type: (int, int) -> int
+    """How wide a bone is on a picture of this size: STICK as at 512, wider on a larger one. The
+    ControlNets of SDXL learnt from bones as wide as that, and hardly see thinner ones."""
+    return max(STICK, (max(int(width), int(height)) + 50) // 100)
+
+
 def _bone(draw, a, b, colour, width):
     # type: (Any, Tuple[float, float], Tuple[float, float], Tuple[int, int, int], int) -> None
-    """A bone as controlnet_aux draws one: a filled ellipse from end to end, STICK wide, its
+    """A bone as controlnet_aux draws one: a filled ellipse from end to end, `width` wide, its
     colour at 60 percent."""
     (ax, ay), (bx, by) = a, b
     middle = ((ax + bx) / 2.0, (ay + by) / 2.0)
@@ -192,15 +199,16 @@ def draw(figures, width, height):
     def at(point):
         return point[0] * width, point[1] * height
 
+    wide = stick(width, height)
     for figure in figures:
         body = figure["body"]
         for (first, second), colour in zip(LIMBS, COLOURS):
             a, b = body[first - 1], body[second - 1]
             if a is not None and b is not None:
-                _bone(canvas, at(a), at(b), colour, STICK)
+                _bone(canvas, at(a), at(b), colour, wide)
         for point, colour in zip(body, COLOURS):
             if point is not None:
-                _dot(canvas, int(point[0] * width), int(point[1] * height), 4, colour)
+                _dot(canvas, int(point[0] * width), int(point[1] * height), wide, colour)
         for side in ("left", "right"):
             hand = figure[side]
             if not hand:

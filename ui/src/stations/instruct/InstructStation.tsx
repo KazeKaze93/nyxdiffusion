@@ -1,3 +1,4 @@
+import { PersonStanding } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { ToolPanel } from '@/components/ToolPanel'
@@ -16,9 +17,9 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
 import { useCanvasView } from '@/lib/canvasView'
-import { outfitOf } from '@/lib/outfit'
 import { useCompare } from '@/lib/compare'
 import { usePictureSize } from '@/lib/pictureSize'
+import { PoseShelf } from '@/stations/compose/PoseShelf'
 import type { Picture } from '@/types'
 
 
@@ -28,7 +29,7 @@ function typing(target: EventTarget | null) {
 }
 
 /** Pictures of the tray to press; `badge` is the number of one that is chosen. */
-function TrayThumbs({ label, pictures, badge, full, onPress }: { label: string; pictures: Picture[]; badge: (id: string) => number | null; full?: boolean; onPress: (id: string) => void }) {
+function TrayThumbs({ label, pictures, badge, full, onPress }: { label: string; pictures: Picture[]; badge: (id: string) => number | '✓' | null; full?: boolean; onPress: (id: string) => void }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
       {pictures.map((entry, index) => {
@@ -103,7 +104,15 @@ export function InstructStation() {
   const [pose, setPose] = useState<string | null>(null)
   const [more, setMore] = useState('')
   const there = (id: string | null) => (besides.some((entry) => entry.id === id) ? id : null)
-  const outfit = outfitOf(there(clothes), there(pose), more)
+  // A ready pose, a reference card, in place of a picture's.
+  const [readyPose, setReadyPose] = useState<string | null>(null)
+  const [posing, setPosing] = useState(false)
+  const poseCard = useStore((state) => state.refCards.find((card) => card.id === readyPose))
+  const outfit = {
+    ...(there(clothes) ? { clothes: clothes! } : {}),
+    ...(there(pose) ? { pose: pose! } : poseCard ? { pose_ref: poseCard.id } : {}),
+  }
+  const dressable = Object.keys(outfit).length > 0
   // What is made: the picture changed by words, the person dressed and posed, or the character from each side.
   const [mode, setMode] = useState<'change' | 'outfit' | 'sheet'>('change')
   useEffect(() => {
@@ -129,7 +138,7 @@ export function InstructStation() {
   }, [variants.length])
 
   const dressing = mode === 'outfit'
-  const ready = !!source && (dressing ? !!outfit : words.trim().length > 0) && !!chosen && !running
+  const ready = !!source && (dressing ? dressable : words.trim().length > 0) && !!chosen && !running
   const sheetDone = !!sheetJob && sheetJob === jobId && job?.state === 'done' && variants.length >= 2
 
   const makeSheet = async () => {
@@ -163,8 +172,8 @@ export function InstructStation() {
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
     setAsked(count)
-    const started = dressing && outfit
-      ? await useStore.getState().instruct(outfit.words, chosen, count, outfit.pictures)
+    const started = dressing
+      ? await useStore.getState().instruct(more.trim(), chosen, count, undefined, undefined, outfit)
       : await useStore.getState().instruct(words.trim(), chosen, count, chosenOthers)
     setJobId(started)
     setSheetJob(null)
@@ -199,11 +208,12 @@ export function InstructStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, words, chosen, count, chosenOthers.join(), sheet, running, wanted.length, outfit?.words, outfit?.pictures.join()])
+  }, [ready, words, chosen, count, chosenOthers.join(), sheet, running, wanted.length, more, JSON.stringify(outfit)])
 
   const compare = useCompare(!!shown)
   // An edit model draws at a size of its own: the canvas takes that of what is shown.
   const size = usePictureSize(shown ?? source)
+  const frame: [number, number] | undefined = size ? [size.width, size.height] : undefined
   const view = useCanvasView(size, { columns: compare.columns, grab: true })
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
@@ -242,22 +252,24 @@ export function InstructStation() {
             <SwitchField label={t('Colours of the character')} hint={t('Up to five main colours in a row under the views')} checked={palette} onChange={setPalette} />
           </>
         ) : dressing ? (
-          besides.length ? (
             <>
               <p className="text-xs leading-snug text-muted-foreground">{t('The face, the hair and the background stay those of this picture.')}</p>
               <Field label={t('Clothes from')}>
-                <TrayThumbs label={t('Clothes from')} pictures={besides} badge={(id) => (id === clothes && outfit ? outfit.pictures.indexOf(id) + 2 : null)} onPress={(id) => setClothes(id === clothes ? null : id)} />
+                <TrayThumbs label={t('Clothes from')} pictures={besides} badge={(id) => (id === clothes ? '✓' : null)} onPress={(id) => setClothes(id === clothes ? null : id)} />
+                {!besides.length && <p className="text-xs leading-snug text-muted-foreground">{t('Put a picture with the clothes into the tray first: it is chosen here.')}</p>}
               </Field>
-              <Field label={t('Pose from')}>
-                <TrayThumbs label={t('Pose from')} pictures={besides} badge={(id) => (id === pose && outfit ? outfit.pictures.indexOf(id) + 2 : null)} onPress={(id) => setPose(id === pose ? null : id)} />
+              <Field label={t('Pose from')} hint={t('Only the pose is read from the picture, as a skeleton: nobody else gets into yours.')}>
+                <TrayThumbs label={t('Pose from')} pictures={besides} badge={(id) => (id === pose ? '✓' : null)} onPress={(id) => { setPose(id === pose ? null : id); setReadyPose(null) }} />
+                <div className="flex items-center gap-2">
+                  {poseCard && !there(pose) && <img src={api.referenceUrl(poseCard.id, 'thumb')} alt={poseCard.name} title={poseCard.name} className="h-14 w-11 rounded-md bg-black object-contain ring-2 ring-chosen" />}
+                  <Button size="sm" variant="outline" onClick={() => setPosing(true)}><PersonStanding aria-hidden />{t('Ready poses')}</Button>
+                </div>
               </Field>
               <Field label={t('Also')}>
                 <WordsField className={TEXTAREA} aria-label={t('Also')} rows={2} value={more} spellCheck={false} placeholder={t('For example: without the hat')} onChange={setMore} />
               </Field>
+              {posing && <PoseShelf skeleton size={frame} onClose={() => setPosing(false)} onMade={(id) => { setReadyPose(id); setPose(null) }} />}
             </>
-          ) : (
-            <p className="text-xs leading-snug text-muted-foreground">{t('Put a picture with the clothes or with the pose into the tray first: it is chosen here.')}</p>
-          )
         ) : (
           <div ref={field} className="flex flex-col gap-1.5">
             <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
@@ -323,7 +335,7 @@ export function InstructStation() {
             </div>
           )}
           {sheet && wanted.length < 2 && <p className="text-2xs text-muted-foreground">{t('A sheet needs two views at least.')}</p>}
-          {dressing && !outfit && besides.length > 0 && <p className="text-2xs text-muted-foreground">{t('Choose a picture for the clothes, for the pose or for both.')}</p>}
+          {dressing && !dressable && <p className="text-2xs text-muted-foreground">{t('Choose a picture for the clothes, for the pose or for both.')}</p>}
           {mode === 'change' && !words.trim() && models.length > 0 && <p className="text-2xs text-muted-foreground">{t('Write what to change.')}</p>}
           {sheetDone && (
             <Button className="h-9 w-full shrink-0" onClick={() => void laySheet()} disabled={laying}>

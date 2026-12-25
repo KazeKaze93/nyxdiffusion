@@ -37,6 +37,22 @@ _KITTEN = {"en": "Eleanor Martha Serena Iris Grace Edith Diana Otis Vincent Max 
            "fr": "Camille Chloe Manon Louis Antoine Julien Mathis Etienne", "ko": "Seoyeon Minjun Jihoon", "nl": "Sanne Fenna Daan Bram Joris",
            "sv": "Astrid Elsa Oskar", "sw": "Zawadi Neema Baraka Juma", "tr": "Elif Zeynep"}
 
+# The voices of the full Kitten TTS 2 that speak a language of their own; the rest speak English.
+_KITTEN_FULL = {
+    "en": "Bella Jasper Luna Bruno Rosie Hugo Kiki Leo Matthew Elliot Willow Dolores Victor Dante Alfred Saoirse Claire Raven Marcus Herbert Diana "
+          "Laurence Maeve Walter Edith Miles Grace Reginald Iris Frank Serena Julian Eleanor Otis Vincent Martha Sable Victoria AirportAnnouncer "
+          "AudiobookNarratorFemale BoredTeenager CalmHostageNegotiator FairytaleNarratorWhimsical GrandmaBedtimeStory GriefEulogy LittleGirlExplaining "
+          "NervousFirstDate NewsAnchorFemale PilotCabinAnnouncement SarcasticCoworker SchoolboyPresentation WeatherPresenterCheerful",
+    "ru": "Russian RussianBabushka RussianFairyTale RussianHockeyCheer RussianLiteratureTeacher RussianSpaceControl RussianTaxiDriver",
+    "de": "German GermanKidBirthday GermanKneipe GermanProfessor GermanTrainAnnouncement",
+    "fr": "French FrenchDocumentary FrenchGrandmereRecette FrenchTeacher FrenchWaiter",
+    "es": "Spanish SpanishAbuela SpanishBreakupSad SpanishChildCuento SpanishNews SpanishTango",
+    "it": "Italian ItalianChildSchool ItalianFashionDesigner ItalianFootballFan ItalianGondolier ItalianNonnaKitchen ItalianOperaTenor",
+    "pt": "Portuguese PortugueseBeach PortugueseBusiness PortugueseFado PortugueseGrandpaFarm PortugueseKidFutebol PortugueseNewsAnchor",
+    "ko": "KoreanGrandpaAdvice KoreanKdramaConfession KoreanNewsAnchor"}
+_VOXTRAL = {"en": "casual_female casual_male cheerful_female neutral_female neutral_male", "de": "de_female de_male", "es": "es_female es_male",
+            "fr": "fr_female fr_male", "hi": "hi_female hi_male", "it": "it_female it_male", "nl": "nl_female nl_male", "pt": "pt_female pt_male", "ar": "ar_male"}
+
 
 def _family(name, within, file, native, languages, voices=None, **more):
     # type: (str, str, str, Dict[str, Any], str, Any, **Any) -> Dict[str, Any]
@@ -76,6 +92,16 @@ FAMILIES = {
     "vibevoice": _family("VibeVoice 1.5B", "vibevoice-1.5b", "vibevoice-1.5b-q8_0.gguf",
                          {"family": "vibevoice", "card": True, "form": "Speaker 1: %s", "task_sample": "tts"}, "en zh", hears=True),
     "dots_tts": _family("dots.tts", "dots-tts", "dots-tts-soar-q8_0.gguf", {"family": "dots_tts", "numbers": True}, "", hears=True, needs=False),
+    "higgs3": _family("Higgs Audio v3", "higgs-audio-v3", "higgs-audio-v3-tts-4b-q8_0.gguf", {"family": "higgs_audio_tts"},
+                      "en ru ar de el es fr hi it ja ko nl pl pt sv tr zh", hears=True, words="may"),
+    "fish_s2": _family("Fish Audio S2 Pro", "fish-audio-s2-pro", "fish-audio-s2-pro-q8_0.gguf", {"family": "fish_audio", "numbers": True},
+                       "en ru ar de es fr hi ja ko pl pt tr zh", hears=True, words="must"),
+    "kitten2": _family("Kitten TTS 2", "kitten-tts-2", "kitten-tts2-20261021-q8_0.gguf", {"family": "kitten_tts2", "numbers": True},
+                       "en ru de fr es it pt ko", _KITTEN_FULL, hears=True, words="must"),
+    "voxtral": _family("Voxtral TTS", "voxtral-tts", "voxtral-4b-tts-2603-q8_0.gguf", {"family": "voxtral_tts"},
+                       "en de es fr hi it nl pt ar", _VOXTRAL),
+    "breeze2": _family("Breeze TTS 2", "breeze-tts-2", "breeze-tts-2-q8_0.gguf", {"family": "breeze_tts"}, "en zh",
+                       hears=True, words="must", told="alone"),
     # Sounds by words, not speech. Its weights as they are packed (q8) give even noise on Vulkan, whatever is asked.
     "moss_soundeffect": _family("MOSS-SoundEffect v2", "moss-soundeffect-v2", "moss-soundeffect-v2-q8_0.gguf",
                                 {"family": "moss_soundeffect", "task": "gen", "seconds": "duration_sec", "steps": "num_steps",

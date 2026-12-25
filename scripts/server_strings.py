@@ -37,6 +37,8 @@ DATA = {
 }
 # Copied code of others: its log lines are not the page's.
 VENDORED = ("preprocess",)
+# Words told to a model, not to a person.
+TOLD = ("outfit.py",)
 # SQL said to the library's database, not to a person.
 SQL = re.compile(r"^(SELECT|INSERT|UPDATE|DELETE|PRAGMA|CREATE|DROP|ALTER|WITH|VACUUM) ")
 CODE = re.compile(r"[\\/]{2}|\w+\(\)|<[a-z]+>|\btraceback\b|^\[|=\s*%|\w+\.\w+\(", re.I)
@@ -97,7 +99,7 @@ def sentences():
         if os.path.relpath(folder, SOURCES).replace(os.sep, "/").split("/")[0] in VENDORED:
             continue
         for name in files:
-            if not name.endswith(".py"):
+            if not name.endswith(".py") or name in TOLD:
                 continue
             with io.open(os.path.join(folder, name), encoding="utf-8-sig") as handle:
                 tree = ast.parse(handle.read())

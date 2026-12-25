@@ -25,7 +25,7 @@ const LIMBS: [(usize, usize); 17] = [(2, 3), (2, 6), (3, 4), (4, 5), (6, 7), (7,
 const COLOURS: [[u8; 3]; 18] = [[255, 0, 0], [255, 85, 0], [255, 170, 0], [255, 255, 0], [170, 255, 0], [85, 255, 0], [0, 255, 0],
     [0, 255, 85], [0, 255, 170], [0, 255, 255], [0, 170, 255], [0, 85, 255], [0, 0, 255], [85, 0, 255],
     [170, 0, 255], [255, 0, 255], [255, 0, 170], [255, 0, 85]];
-const STICK: f64 = 4.0;
+const STICK: i64 = 4;
 const HAND_EDGES: [(usize, usize); 20] = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (0, 9), (9, 10), (10, 11), (11, 12),
     (0, 13), (13, 14), (14, 15), (15, 16), (0, 17), (17, 18), (18, 19), (19, 20)];
 /// A hand's or the face's point this near the top or left edge is not drawn, as there.
@@ -128,8 +128,14 @@ fn rainbow(h: f64) -> [u8; 3] {
     [(r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8]
 }
 
-/// `_bone`: a filled ellipse from end to end, STICK wide, its colour at 60 percent.
-fn bone(canvas: &mut Canvas, (ax, ay): (f64, f64), (bx, by): (f64, f64), colour: [u8; 3]) {
+/// `pose_edit.stick`: how wide a bone is on a picture of this size: STICK as at 512, wider on a
+/// larger one. The ControlNets of SDXL learnt from bones as wide as that, and hardly see thinner ones.
+fn stick(width: u32, height: u32) -> i64 {
+    ((i64::from(width.max(height)) + 50) / 100).max(STICK)
+}
+
+/// `_bone`: a filled ellipse from end to end, `wide` wide, its colour at 60 percent.
+fn bone(canvas: &mut Canvas, (ax, ay): (f64, f64), (bx, by): (f64, f64), colour: [u8; 3], wide: i64) {
     let middle = ((ax + bx) / 2.0, (ay + by) / 2.0);
     let half = (bx - ax).hypot(by - ay) / 2.0;
     let angle = (by - ay).atan2(bx - ax);
@@ -137,7 +143,7 @@ fn bone(canvas: &mut Canvas, (ax, ay): (f64, f64), (bx, by): (f64, f64), colour:
         .step_by(10)
         .map(|step| {
             let turn = f64::from(step).to_radians();
-            let (x, y) = (half * turn.cos(), STICK * turn.sin());
+            let (x, y) = (half * turn.cos(), wide as f64 * turn.sin());
             (middle.0 + x * angle.cos() - y * angle.sin(), middle.1 + x * angle.sin() + y * angle.cos())
         })
         .collect();
@@ -155,16 +161,17 @@ pub fn draw(figures: &[Figure], width: u32, height: u32) -> Pixels {
     let (w, h) = (f64::from(width), f64::from(height));
     let at = |[x, y]: [f64; 2]| (x * w, y * h);
     let whole = |[x, y]: [f64; 2]| ((x * w) as i64, (y * h) as i64);
+    let wide = stick(width, height);
     for figure in figures {
         for ((first, second), colour) in LIMBS.iter().zip(COLOURS) {
             if let (Some(a), Some(b)) = (figure.body[first - 1], figure.body[second - 1]) {
-                bone(&mut canvas, at(a), at(b), colour);
+                bone(&mut canvas, at(a), at(b), colour, wide);
             }
         }
         for (point, colour) in figure.body.iter().zip(COLOURS) {
             if let Some(point) = point {
                 let (x, y) = whole(*point);
-                dot(&mut canvas, x, y, 4, colour);
+                dot(&mut canvas, x, y, wide, colour);
             }
         }
         for hand in [&figure.left, &figure.right] {
@@ -221,6 +228,11 @@ mod tests {
         let frame = |body: Value| frame_of(body.as_object().unwrap());
         assert_eq!(frame(json!({"width": 1000, "height": true})), (1000, 256));
         assert_eq!(frame(json!({"width": 99999, "height": 300})), (2048, 304));
+    }
+
+    #[test]
+    fn a_bone_is_wider_on_a_larger_picture() {
+        assert_eq!([stick(256, 256), stick(400, 440), stick(512, 512), stick(832, 1216), stick(2048, 1024)], [4, 4, 5, 12, 20]);
     }
 
     #[test]

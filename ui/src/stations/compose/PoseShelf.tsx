@@ -48,9 +48,10 @@ function Depth({ look, width, height, className }: { look: Seen; width: number; 
 
 /** The ready poses: one chosen, turned to any side, and kept as a reference picture in the shape
  * of the frame, as a skeleton or as a map of depth. */
-export function PoseShelf({ onClose, onMade }: { onClose: () => void; onMade: (id: string, as: PoseAs) => void }) {
-  const width = useStore((state) => state.request?.width ?? 832)
-  const height = useStore((state) => state.request?.height ?? 1216)
+export function PoseShelf({ onClose, onMade, size, skeleton }: { onClose: () => void; onMade: (id: string, as: PoseAs) => void; /** The frame, that of the request without it. */ size?: [number, number]; /** Only as a skeleton. */ skeleton?: boolean }) {
+  const asked = useStore((state) => state.request?.width ?? 832)
+  const tall = useStore((state) => state.request?.height ?? 1216)
+  const [width, height] = size ?? [asked, tall]
   const [chosen, setChosen] = useState<ReadyPose>(POSES[0])
   const [look, setLook] = useState<Required<Look>>({ turn: 0, above: 0, mirror: false })
   const [as, setAs] = useState<PoseAs>('pose')
@@ -115,11 +116,11 @@ export function PoseShelf({ onClose, onMade }: { onClose: () => void; onMade: (i
                   {as === 'pose' ? <Skeleton figure={now.figure} width={w} height={h} className="size-full" /> : <Depth look={now} width={w} height={h} className="size-full" />}
                 </div>
               </div>
-              <ToggleGroup label={t('What is taken')} value={as} onValueChange={setAs} columns={2}
+              {!skeleton && <ToggleGroup label={t('What is taken')} value={as} onValueChange={setAs} columns={2}
                 items={[
                   { value: 'pose', label: t('Skeleton'), hint: t('Only how the body is placed. For a ControlNet of kind Pose and for a Pose reference.') },
                   { value: 'depth', label: t('Map of depth'), hint: t('Also what is nearer: holds a turned or foreshortened body better. For a ControlNet of kind Depth.') },
-                ]} />
+                ]} />}
               <div role="group" aria-label={t('Seen from')} className="flex flex-wrap gap-1">
                 {VIEWS.map((one) => (
                   <Button key={one.key} size="sm" variant={one === view ? 'secondary' : 'outline'} aria-pressed={one === view} onClick={() => setLook({ ...look, turn: one.turn, above: one.above })}>{one.name}</Button>

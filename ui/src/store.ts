@@ -1,3 +1,4 @@
+import type { Outfit } from '@/types'
 import { create } from 'zustand'
 
 import { api } from './api'
@@ -248,7 +249,7 @@ interface State {
   /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
   fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
-  instruct: (words: string, model: string, count: number, references?: string[], each?: string[]) => Promise<string | null>
+  instruct: (words: string, model: string, count: number, references?: string[], each?: string[], outfit?: Outfit) => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
@@ -1245,12 +1246,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    instruct: async (words, model, count, references, each) => {
+    instruct: async (words, model, count, references, each, outfit) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}), ...(each?.length ? { each } : {}) })
+        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}), ...(each?.length ? { each } : {}), ...(outfit ? { outfit } : {}) })
         started(job)
         return job.id
       } catch (error) {

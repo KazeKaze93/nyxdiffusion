@@ -192,7 +192,7 @@ test('[CHANGE-001] a character sheet without some of its views and without its c
   await expect(notice(page)).not.toContainText('Its colours')
 })
 
-test('[CHANGE-002] the person in the clothes of one picture and the pose of another', async ({ page, request }) => {
+test('[CHANGE-002] the person in the clothes of one picture and the pose of another or a ready one', async ({ page, request }) => {
   const id = await picked(page, 'a girl reading')
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   const besides = (tray as { id: string }[]).map((entry) => entry.id).filter((one) => one !== id)
@@ -208,24 +208,25 @@ test('[CHANGE-002] the person in the clothes of one picture and the pose of anot
     const body = (await sent).postDataJSON()
     expect((await (await sent).response())?.ok()).toBe(true)
     await settled(request)
-    return body as { words: string; references: string[] }
+    return body as { words: string; outfit: Record<string, string>; references?: string[] }
   }
-  // The pose alone: the clothes stay.
+  // Clothes and pose of two pictures, and words of one's own.
   await pose.getByRole('button', { name: 'Tray picture 2', exact: true }).click()
-  const posed = await asked()
-  expect(posed.references).toEqual([besides[1]])
-  expect(posed.words).toContain('pose of picture 2')
-  expect(posed.words).toContain('Keep the clothes of picture 1.')
-  // Both: the clothes are picture 2, the pose picture 3, and words of one's own come last.
   await clothes.getByRole('button', { name: 'Tray picture 1', exact: true }).click()
-  await expect(pose.getByRole('button', { name: 'Tray picture 2', exact: true })).toContainText('3')
   await side.getByLabel('Also').fill('without the hat')
   const both = await asked()
-  expect(both.references).toEqual([besides[0], besides[1]])
-  expect(both.words).toMatch(/accessories of picture 2.*pose of picture 3.*without the hat$/)
-  // One picture for both is sent once.
-  await pose.getByRole('button', { name: 'Tray picture 1', exact: true }).click()
-  const one = await asked()
-  expect(one.references).toEqual([besides[0]])
-  expect(one.words).toMatch(/accessories of picture 2.*pose of picture 2.*Take nothing else from picture 2:/)
+  expect([both.outfit, both.words, both.references]).toEqual([{ clothes: besides[0], pose: besides[1] }, 'without the hat', undefined])
+  // A ready pose takes the place of the picture's, drawn in the frame of this picture, and is only a skeleton here.
+  await side.getByRole('button', { name: 'Ready poses' }).click()
+  const shelf = page.getByRole('dialog', { name: 'Ready poses' })
+  await expect(shelf.getByRole('radio', { name: 'Map of depth' })).toHaveCount(0)
+  await shelf.getByRole('button', { name: 'Waving', exact: true }).click()
+  await shelf.getByRole('button', { name: 'Use this pose' }).click()
+  await expect(side.getByRole('img', { name: 'Waving, from the front' })).toBeVisible()
+  await expect(pose.getByRole('button', { name: 'Tray picture 2', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await clothes.getByRole('button', { name: 'Tray picture 1', exact: true }).click()
+  const ready = await asked()
+  expect(Object.keys(ready.outfit)).toEqual(['pose_ref'])
+  const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
+  expect(jobs.filter((job: { kind: string }) => job.kind === 'instruct').at(-1).state).toBe('done')
 })

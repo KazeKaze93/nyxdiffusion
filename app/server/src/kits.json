@@ -1595,6 +1595,220 @@
   ]
  },
  {
+  "id": "speech-higgs",
+  "name": "Higgs Audio v3 4B",
+  "license": "Boson Higgs Audio 3 Research and Non-Commercial License",
+  "memory": 6,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf",
+    "folder": "speech/higgs-audio-v3",
+    "size": 5095359136,
+    "sha256": "cfa5cc01adcd199dfcf1baf0f610aa474cda83418fd1802aa6defa82d956a0e4"
+   }
+  ]
+ },
+ {
+  "id": "speech-fish",
+  "name": "Fish Audio S2 Pro",
+  "license": "Fish Audio Research License (non-commercial)",
+  "memory": 9,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/audiocpp",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-q8_0.gguf",
+    "folder": "speech/fish-audio-s2-pro",
+    "size": 6317915552,
+    "sha256": "4f051347079cfb61f9ef2996f67057229e486fefce31374721b5690940dfc34a"
+   }
+  ]
+ },
+ {
+  "id": "speech-kitten-full",
+  "name": "Kitten TTS 2",
+  "license": "Stellon Labs Community License",
+  "memory": 7,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/audiocpp",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "KittenTTS2-GGUF/kitten-tts2-20261021-q8_0.gguf",
+    "folder": "speech/kitten-tts-2",
+    "size": 3343404128,
+    "sha256": "cd67d70466344b41e5e6c7fa317d09e88f499d2973e030d35c969dc8c7c84ff5"
+   }
+  ]
+ },
+ {
+  "id": "speech-voxtral",
+  "name": "Voxtral 4B TTS",
+  "license": "CC-BY-NC-4.0",
+  "memory": 6,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Voxtral-4B-TTS-2603-GGUF/voxtral-4b-tts-2603-q8_0.gguf",
+    "folder": "speech/voxtral-tts",
+    "size": 4722918208,
+    "sha256": "46eca2bfc66c89c415b66995d3544e91dea3320c93765ec0596f5c616354972d"
+   }
+  ]
+ },
+ {
+  "id": "speech-breeze",
+  "name": "Breeze TTS 2",
+  "license": "BreezeBlue Research and Non-Commercial License",
+  "memory": 6,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf",
+    "folder": "speech/breeze-tts-2",
+    "size": 5079670336,
+    "sha256": "b17b89b1c21107c44e8d556ab0a856d7acd06bdd0c914e68e0e57f6e33f555a3"
+   }
+  ]
+ },
+ {
   "id": "speech-words",
   "name": "Qwen3-ASR 1.7B",
   "license": "Apache-2.0",

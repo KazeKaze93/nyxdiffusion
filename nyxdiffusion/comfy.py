@@ -4617,6 +4617,9 @@ class ComfyHost(Host):
                     given[key] = tensor
                 elif key == "resolution":
                     given[key] = int(resolution or min(picture.size))
+                elif key == "scale_stick_for_xinsr_cn":
+                    # Bones as wide as the ControlNets of SDXL learnt from (pose_edit.stick).
+                    given[key] = "enable" if (resolution or min(picture.size)) > 768 else "disable"
                 elif isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
                     given[key] = spec[1]["default"]
                 elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
