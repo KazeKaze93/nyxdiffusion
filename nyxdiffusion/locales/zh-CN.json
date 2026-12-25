@@ -5371,6 +5371,8 @@
   "Or drop a picture on it, or press Ctrl+V": "或把图片拖到上面，或按 Ctrl+V",
   "or drop it here, or press Ctrl+V": "或拖到这里，或按 Ctrl+V",
   "You can also drop files right onto a panel, or press Ctrl+V.": "也可以把文件直接拖到分格上，或按 Ctrl+V。",
-  "Send backward": "后移"
+  "Send backward": "后移",
+  "{0}, {1} already here, {2} to download": "共 {0}，已有 {1}，还需下载 {2}",
+  "Download · {0}": "下载 · {0}"
  }
 }
