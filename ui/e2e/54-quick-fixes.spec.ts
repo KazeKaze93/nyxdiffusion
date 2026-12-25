@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, goTo, makeSheet, notice, open, results, settled, sheets } from './helpers'
+import { current, goTo, makeSheet, notice, open, results, settled, sheets, splitFrame } from './helpers'
 
 // Remarks from the walk-through of 2026-12-21: hints in empty fields, the large view, the regions
 // and guide chevrons, favourites, the LoRA block, the left list.
@@ -61,7 +61,7 @@ test('the regions chevron opens and closes the editor, and says which', async ({
   if (await panel(page).getByRole('button', { name: 'Remove regions' }).count()) {
     await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   }
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   const closer = panel(page).getByRole('button', { name: 'Close the regions', exact: true })
   await expect(closer).toHaveAttribute('aria-expanded', 'true')

@@ -494,6 +494,7 @@
  "No frame interpolation model is installed: put RIFE or FILM in the frame interpolation folder.",
  "No image was sent.",
  "No model is installed to make a video speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.",
+ "No person was detected in the ControlNet picture. Use a picture with a large, fully visible figure, set the pose by hand, or remove this ControlNet.",
  "No person was detected in the reference picture. Use a picture with a large, fully visible figure or remove the pose reference.",
  "No picture description model on disk: put a Florence-2, Qwen-VL or JoyCaption model folder (config.json and .safetensors) in Captioners beside the models.",
  "No SAM model is on disk: put a SAM or SAM 2 folder in transformers' layout (such as facebook/sam2.1-hiera-small) into a sams folder beside the models.",

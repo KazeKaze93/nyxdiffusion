@@ -135,7 +135,19 @@ fn shown(kit: &Kit, facts: &Value) -> Value {
 
 /// GET /kits: every kit, with what of it is here.
 pub fn answer_list(facts: &Value) -> Value {
-    json!({"kits": kits().iter().map(|kit| shown(kit, facts)).collect::<Vec<_>>()})
+    let kits = kits();
+    // The room left where the first of them goes: the same disk for all but a rare set-up.
+    let folder = kits.iter().flat_map(|kit| &kit.files).find_map(|file| file.folders(facts).into_iter().next());
+    let free = folder.as_deref().and_then(crate::storage::free_space);
+    json!({"kits": kits.iter().map(|kit| shown(kit, facts)).collect::<Vec<_>>(), "free": free})
+}
+
+/// The files of the kits that are here, and the folder the first of them goes to.
+pub fn installed(facts: &Value) -> (Vec<PathBuf>, String) {
+    let all = kits();
+    let files = || all.iter().flat_map(|kit| &kit.files);
+    let folder = files().find_map(|file| file.folders(facts).into_iter().next()).map(|folder| folder.to_string_lossy().into_owned());
+    (files().filter_map(|file| file.found(facts)).collect(), folder.unwrap_or_default())
 }
 
 fn kit_of(body: &Map<String, Value>) -> Result<Kit, (u16, Value)> {

@@ -297,6 +297,13 @@ fn problem_report(app: AppHandle, state: tauri::State<AppState>) -> String {
     report::make(&version, &state.places, &state.engine.status(), &state.engine.lines())
 }
 
+/// The folder of the logs, shown in the file manager.
+#[tauri::command]
+fn open_logs(app: AppHandle, state: tauri::State<AppState>) -> Result<(), String> {
+    std::fs::create_dir_all(&state.places.logs).map_err(|error| error.to_string())?;
+    app.opener().open_path(state.places.logs.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
+}
+
 /// A report kept as a file in Logs/reports, shown in its folder.
 #[tauri::command]
 fn save_report(app: AppHandle, state: tauri::State<AppState>, text: String) -> Result<String, String> {
@@ -677,6 +684,7 @@ fn main() {
             engine_lines,
             open_log_window,
             problem_report,
+            open_logs,
             save_report,
             open_issue,
             report_fits,

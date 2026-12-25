@@ -11,12 +11,12 @@ import { splitKeys } from '@/lib/tips'
 const REST_MS = 450
 /** Another one right after the last opens at once, as along a toolbar. */
 const NEXT_MS = 300
-/** An element taller than this has its tooltip at the pointer, not under it. */
+/** An element taller than this (and without `data-tip-beside`) has its tooltip at the pointer, not under it. */
 const TALL = 96
 /** The title of a frame is its name, not a tooltip: it stays. */
 const TITLED = '[title]:not(iframe)'
 
-type Shown = { text: string; box: { left: number; right: number; top: number; bottom: number } }
+type Shown = { text: string; beside: boolean; box: { left: number; right: number; top: number; bottom: number } }
 
 /** What React would have in `title` now: the element may have been drawn anew while it was off. */
 const titleNow = (element: Element, otherwise: string) => {
@@ -74,12 +74,13 @@ export function Tips() {
     const show = (element: Element, words: string, atPointer: boolean) => {
       if (!element.isConnected || !words.trim()) return
       const rect = element.getBoundingClientRect()
-      const box = atPointer && rect.height > TALL
+      const beside = element.hasAttribute('data-tip-beside')
+      const box = atPointer && !beside && rect.height > TALL
         ? { left: pointer.x, right: pointer.x, top: pointer.y - 4, bottom: pointer.y + 16 }
         : { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
       open = true
       setPlace(null)
-      setShown({ text: words, box })
+      setShown({ text: words, beside, box })
     }
     const over = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return
@@ -149,6 +150,12 @@ export function Tips() {
     if (!element || !shown) return
     const { width, height } = element.getBoundingClientRect()
     const { box } = shown
+    if (shown.beside) {
+      // Beside a tile, never over its picture: at its right, or at its left where there is no room.
+      const right = box.right + 6
+      const left = right + width <= window.innerWidth - 6 ? right : Math.max(6, box.left - 6 - width)
+      return setPlace({ left, top: Math.max(6, Math.min(window.innerHeight - height - 6, box.top)) })
+    }
     const below = box.bottom + 6
     const top = below + height <= window.innerHeight - 6 ? below : Math.max(6, box.top - 6 - height)
     const left = Math.max(6, Math.min(window.innerWidth - width - 6, (box.left + box.right) / 2 - width / 2))

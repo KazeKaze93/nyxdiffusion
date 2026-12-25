@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { choose, goTo, notice, open, settled } from './helpers'
+import { choose, goTo, notice, open, settled, splitFrame } from './helpers'
 
 // The sampling options section of the request form, what blocks it, the hint strip
 // and the sampling axis of Compare. The fake host lists every option but skip-layer guidance
@@ -97,7 +97,7 @@ test('criterion 5: regions win; an option turned off with Undo, Perp-Neg greyed 
   await option(page, 'SAG').click()
   await settingsButton(page).click()
 
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   // Splitting keeps nothing apart: SAG stays on, Perp-Neg is greyed with its line.
   await openSection(page)

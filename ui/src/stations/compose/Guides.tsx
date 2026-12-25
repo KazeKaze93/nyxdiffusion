@@ -3,7 +3,7 @@ import { Slider as SliderPrimitive } from 'radix-ui'
 import { ArrowLeft, ChevronDown, ImagePlus, PersonStanding, X } from 'lucide-react'
 
 import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
-import { api } from '@/api'
+import { Answered, api } from '@/api'
 import { Select, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
 import { NumberStepper } from '@/components/ui/number'
 import { cn } from '@/lib/utils'
@@ -11,7 +11,7 @@ import { useDroppedPictures, usePastedPictures, usePictureIntake } from '@/compo
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
 import { t } from '@/lib/i18n'
-import { AddButton, BlockHead } from './PanelBlock'
+import { BlockOpen } from './PanelBlock'
 import { PoseEditor } from './PoseEditor'
 
 /* Guides: the request's ControlNet units, by their name on the page. A guide
@@ -109,14 +109,25 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
   const offered = Object.keys(controls?.types ?? {}).length > 0 && !family
   return (
     <div className="flex flex-col gap-1.5">
-      <BlockHead label={t('ControlNet')} count={`${guides.length}/${most}`}>
-        {offered ? (
-          <AddButton label={t('Add a ControlNet')} disabled={guides.length >= most || goingOn} onClick={onAdd} />
-        ) : (
-          // One word in the row; the sentence only while a ControlNet chosen before is left out.
-          <span className="truncate">{family ? t('not with {0}', FAMILY_NAMES[family] ?? family) : t('no models for it')}</span>
-        )}
-      </BlockHead>
+      <BlockOpen
+        label={t('ControlNet')}
+        count={`${guides.length}/${most}`}
+        action={t('Add a ControlNet')}
+        // One word in the row; the sentence only while a ControlNet chosen before is left out.
+        note={offered ? undefined : family ? t('not with {0}', FAMILY_NAMES[family] ?? family) : t('no models for it')}
+        why={
+          !offered
+            ? family
+              ? `${FAMILY_NAMES[family] ?? family} ${t('models take no ControlNet')}.`
+              : t('No ControlNet model is installed. Settings, Optional models has them.')
+            : goingOn
+              ? GOING_ON
+              : guides.length >= most
+                ? t('At most {0} in one generation. Remove one to add another.', most)
+                : undefined
+        }
+        onClick={onAdd}
+      />
       {guides.length > 0 && offered && goingOn && <p className="text-xs leading-snug text-muted-foreground">{GOING_ON}</p>}
       {guides.length > 0 && family && (
         <p className="text-xs leading-snug text-muted-foreground">
@@ -171,8 +182,8 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
   )
 }
 
-/** The size of an element, followed as it changes. */
-function useBox<T extends HTMLElement>() {
+/** The size of an element, followed as it changes. `there`: whether it is on the page yet. */
+function useBox<T extends HTMLElement>(there: boolean) {
   const ref = useRef<T>(null)
   const [box, setBox] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
@@ -181,14 +192,15 @@ function useBox<T extends HTMLElement>() {
     const observer = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }))
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [there])
   return [ref, box] as const
 }
 
 /** The readers asked for at least once in this page load: the first time takes longer. */
 const readBefore = new Set<string>()
 
-type Preview = { url: string; state: 'asking' | 'done' | 'failed'; first: boolean }
+/** `why`: what the engine says of a picture it found nothing in, '' when it says nothing. */
+type Preview = { url: string; state: 'asking' | 'done' | 'failed'; first: boolean; why?: string }
 
 /** What the model sees of a guide's card: asked for by `ask()` with the guide as the store
  * has it then, and only the answer to the last request is shown. */
@@ -217,7 +229,8 @@ function usePreview(index: number) {
       })
       .catch((error: Error) => {
         if (mine !== latest.current || error.name === 'AbortError') return
-        setPreview((before) => ({ ...before, state: 'failed', first: false }))
+        const why = error instanceof Answered && typeof error.body.error === 'string' ? error.message : ''
+        setPreview((before) => ({ ...before, state: 'failed', first: false, why }))
       })
   }, [index])
   useEffect(
@@ -287,7 +300,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   usePastedPictures((files) => void takeFiles(files))
   const [over, drop] = useDroppedPictures({ onFiles: (files) => void takeFiles(files), onPicture: takePicture })
   const [preview, ask] = usePreview(index)
-  const [area, box] = useBox<HTMLDivElement>()
+  const [area, box] = useBox<HTMLDivElement>(!!guide && !!controls)
   const keyTimer = useRef<number | null>(null)
   const dragging = useRef(false)
 
@@ -351,8 +364,14 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
               {preview.first ? t('Reading… the first time takes a few seconds.') : t('Reading…')}
             </span>
           ) : preview.state === 'failed' ? (
-            <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-muted-foreground">
-              {t('The picture could not be read. Another preprocessor or other settings may work.')}</span>
+            <span role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center text-xs">
+              {preview.why || t('The picture could not be read. Another preprocessor or other settings may work.')}
+              {guide.type === 'pose' && (
+                <button type="button" className={SMALL_OUTLINE} onClick={() => setPosing(true)}>
+                  <PersonStanding className="size-3.5" aria-hidden />
+                  {t('Edit the pose')}</button>
+              )}
+            </span>
           ) : null,
           laid && preview.state === 'done' && preview.url ? api.referenceUrl(guide.ref, 'full') : undefined,
         )

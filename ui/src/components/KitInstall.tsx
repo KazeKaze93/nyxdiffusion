@@ -162,40 +162,40 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   )
   const come = now.state === 'waiting' ? t('Waiting for other downloads') : t('{0} of {1}', shortSize(now.done), shortSize(kit.size))
   if (row) {
-    const files = byHand && now.state !== 'ready'
+    const handName = now.state === 'ready' ? t('Files and folder') : t('Install by hand')
     return (
       <section aria-label={words.title} data-kit={id} className={cn('flex flex-col gap-3', className)}>
-        <div className="flex items-center gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted-foreground">
-            <h3 className="text-sm font-medium text-foreground">{words.title}</h3>
-            <p>{words.about}</p>
+        <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-x-4 gap-y-0.5 text-xs leading-snug text-muted-foreground min-[1180px]:flex-row min-[1180px]:items-center">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <h4 className="text-sm font-medium text-foreground">{words.title}</h4>
+              <p>{words.about}</p>
+            </div>
             {/* The progress takes the place of this line, so that the list does not move;
                 the buttons' column is of one width for the same reason. */}
             {busy ? (
-              <div className="flex items-center gap-3 tabular-nums">{bar}<span className="shrink-0">{come}</span></div>
+              <div className="flex items-center gap-3 tabular-nums min-[1180px]:w-72 min-[1180px]:shrink-0">{bar}<span className="shrink-0">{come}</span></div>
             ) : (
-              <p className="tabular-nums">{kit.name} · {kitSizes(kit)} · {licence}</p>
+              <p className="tabular-nums min-[1180px]:w-72 min-[1180px]:shrink-0">{kit.name} · {kitSizes(kit)} · {licence}</p>
             )}
           </div>
-          {now.state === 'ready' ? (
-            <p className="flex w-48 shrink-0 items-center justify-end gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
-          ) : (
-            <div className="flex w-48 shrink-0 items-center justify-end gap-1">
-              {busy ? (
+          <div className="flex w-48 shrink-0 items-center justify-end gap-1">
+              {now.state === 'ready' ? (
+                <span className="flex items-center gap-1.5 pr-1 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</span>
+              ) : busy ? (
                 <Button variant="outline" size="sm" onClick={() => void stop()}>{t('Cancel')}</Button>
               ) : (
                 <Button variant="outline" size="sm" busy={asking} onClick={() => void install()}>
                   <Download aria-hidden /> {wrong ? t('Try again') : t('Download · {0}', kitMissing(kit))}
                 </Button>
               )}
-              <Button variant="ghost" size="icon-sm" aria-expanded={files} aria-label={t('Install by hand')} title={t('Install by hand')} onClick={() => setByHand(!byHand)}>
-                <ChevronRight className={cn('transition-transform duration-instant', files && 'rotate-90')} aria-hidden />
+              <Button variant="ghost" size="icon-sm" aria-expanded={byHand} aria-label={handName} title={handName} onClick={() => setByHand(!byHand)}>
+                <ChevronRight className={cn('transition-transform duration-instant', byHand && 'rotate-90')} aria-hidden />
               </Button>
-            </div>
-          )}
+          </div>
         </div>
         {wrong && !busy && <p role="alert" className="text-xs text-destructive">{wrong}</p>}
-        {files && (
+        {byHand && (
           <KitFiles kit={kit}>
             <Button variant="outline" size="sm" onClick={openFolder}><FolderOpen aria-hidden /> {t('Open folder')}</Button>
           </KitFiles>

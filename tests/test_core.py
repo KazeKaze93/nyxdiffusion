@@ -1244,8 +1244,8 @@ class CardsTest(Temp):
         found = works.answer_cards_find({"source": "two.csv"})[1]
         self.assertEqual(sorted((card["category"], card["title"]) for card in found["cards"]),
                          [("SCENE", "Park"), ("Two", "lonely"), ("plain", "name")])
-        # The cards of an answer stand in groups, by pack and in a pack by category, the largest
-        # category first as in the list of packs; a group is named once, with how many it has
+        # The cards of an answer stand in groups, by pack and in a pack by category, by the
+        # alphabet; a group is named once, with how many it has
         # and how many of those have no picture.
         grouped = works.answer_cards_find({})[1]
         self.assertEqual([(card["source"], card["name"]) for card in grouped["cards"][:4]],

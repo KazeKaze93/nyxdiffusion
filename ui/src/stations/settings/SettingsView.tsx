@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Download, Eye, EyeOff, GripVertical, Pin, Search } from 'lucide-react'
+import { ChevronDown, ChevronUp, Download, Eye, EyeOff, GripVertical, Lock, RotateCcw, Search } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { TOOL_GROUPS } from '@/components/FixPalette'
@@ -10,12 +10,12 @@ import { useFaceMissing } from '@/components/KitInstall'
 import { PinButton, StationSign, UNAVAILABLE_WORDS } from '@/components/AddonFolder'
 import { folderRows } from '@/lib/addonStations'
 import { DISABLED } from '@/components/Shell'
-import { FIXED, LAYOUTS, REQUEST_PRESETS, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, layoutOf, moved, movedTo, pinned, requestPreset, usual, withColumns, type Arranged, type Group, type LayoutName, type PlaceName, type RequestPreset, type StationId, type ToolId } from '@/lib/layout'
-import { LAYOUT_WORDS, takeLayout } from '@/lib/takeLayout'
+import { FIXED, LAYOUTS, PARTS, REQUEST_PRESETS, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, layoutOf, moved, movedTo, pinned, requestPreset, shown, usual, withColumns, type Arranged, type Group, type LayoutName, type PlaceName, type RequestPreset, type StationId, type ToolId } from '@/lib/layout'
+import { LAYOUT_WORDS, nowLayout, rememberLayout, takeLayout } from '@/lib/takeLayout'
 import { cn } from '@/lib/utils'
 import { useSayPlace } from '@/lib/headerPlace'
 import { useStore } from '@/store'
-import type { SavedSetup } from '@/types'
+import type { SavedSetup, Setup } from '@/types'
 import { DeveloperSection } from './DeveloperSection'
 import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
@@ -57,7 +57,7 @@ function PartList({ place, parts, only, absent, waits }: { place: PlaceName; par
         return (
           <li
             key={part.id}
-            className={cn('flex items-center gap-2 px-2 py-1.5', over === part.id && 'bg-accent')}
+            className={cn('group flex items-center gap-2 px-2 py-1.5', over === part.id && 'bg-chosen-soft shadow-[inset_0_0_0_1px_hsl(var(--chosen))]')}
             data-part={part.id}
             onDragOver={(event) => {
               if (takes() === parts) return
@@ -80,7 +80,7 @@ function PartList({ place, parts, only, absent, waits }: { place: PlaceName; par
                 draggable
                 aria-hidden
                 title={t('Drag to change the order')}
-                className="shrink-0 cursor-grab text-faint hover:text-foreground"
+                className="flex h-7 shrink-0 cursor-grab items-center text-muted-foreground hover:text-foreground active:cursor-grabbing"
                 onDragStart={(event) => {
                   dragged = { place, id: part.id }
                   event.dataTransfer.effectAllowed = 'move'
@@ -106,12 +106,12 @@ function PartList({ place, parts, only, absent, waits }: { place: PlaceName; par
                   </span>
                 )}
               </span>
-              <span className="block truncate text-xs text-muted-foreground" title={hint}>
+              <span className="block text-xs leading-snug text-muted-foreground">
                 {hint}
               </span>
             </span>
             {!still && (
-              <span className="flex shrink-0">
+              <span className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                 <button type="button" className={ARROW} aria-label={t('Move {0} up', label)} disabled={up === parts} onClick={() => void arrange(place, up)}>
                   <ChevronUp className="size-4" aria-hidden />
                 </button>
@@ -121,8 +121,8 @@ function PartList({ place, parts, only, absent, waits }: { place: PlaceName; par
               </span>
             )}
             {fixed ? (
-              <span className="flex size-7 shrink-0 items-center justify-center" title={t('Always shown')}>
-                <Pin className="size-4 text-faint" role="img" aria-label={t('Always shown')} />
+              <span className="flex size-7 shrink-0 items-center justify-center" title={t('Always shown: this one cannot be hidden')}>
+                <Lock className="size-3.5 text-faint" role="img" aria-label={t('Always shown')} />
               </span>
             ) : (
               <button
@@ -251,14 +251,15 @@ function ToolsSection() {
   const noFace = !!useFaceMissing()
   const waits = (id: string) => (id === 'colour' && noColour) || (id === 'instruct' && noInstruct) || (id === 'face' && noFace)
   const parts = arranged('fixTools', setup)
+  const named = names()
   const idle = parts.filter((part) => waits(part.id) && !part.hidden)
   return (
     <div className="flex flex-col gap-2">
       {idle.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>{t('{0} {0|tool needs|tools need} a model that is not installed.', idle.length)}</span>
+          <span>{t('{0}: a model is needed that is not installed.', idle.map((part) => named[part.id]?.[0] ?? part.id).join(', '))}</span>
           <Button variant="outline" className="h-7 px-2 text-xs" onClick={() => useStore.getState().showSettings('models')}>
-            {t('Install')}</Button>
+            {t('Choose models')}</Button>
           <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => void arrange('fixTools', parts.map((part) => (waits(part.id) ? { ...part, hidden: true } : part)))}>
             {t('Hide them')}</Button>
         </div>
@@ -332,18 +333,23 @@ function BuiltInLayouts() {
   const setup = useStore((state) => state.options?.setup)
   const now = layoutOf(setup?.addonPins ? { ...setup, addonPins: undefined } : setup)
   return (
-    <ul aria-label={t('Layouts of the app')} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
+    <ul aria-label={t('Layouts of the app')} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
       {(Object.keys(LAYOUTS) as LayoutName[]).map((name) => (
         <li key={name}>
           <button
             type="button"
             aria-pressed={now === name}
             onClick={() => now !== name && takeLayout(name)}
-            className={cn('flex w-full flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', now === name && 'border-chosen')}
+            title={contents(LAYOUTS[name]).map(([, label, said]) => `${label}: ${said}`).join('\n')}
+            className={cn('flex h-full w-full flex-col gap-1.5 rounded-lg border p-2 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', now === name && 'border-chosen')}
           >
-            <MiniWindow setup={LAYOUTS[name]} />
+            <MiniWindow setup={LAYOUTS[name]} kind={name} />
             <span className="text-sm font-medium">{LAYOUT_WORDS[name][0]}</span>
             <span className="text-xs text-muted-foreground">{LAYOUT_WORDS[name][1]}</span>
+            <span className="mt-auto text-2xs tabular-nums text-faint">
+              {t('{0} {0|station|stations}, {1} {1|field|fields}', shown('stations', LAYOUTS[name]).length, shown('request', LAYOUTS[name]).length)}
+              {LAYOUTS[name]?.start && ` · ${t('opens on {0}', names()[LAYOUTS[name].start!]?.[0] ?? '')}`}
+            </span>
           </button>
         </li>
       ))}
@@ -371,7 +377,7 @@ function SetupCard({ setup }: { setup: SavedSetup }) {
       </div>
       {setup.note && <p className="text-xs text-muted-foreground">{setup.note}</p>}
       <div className="flex gap-2">
-        <Button className="h-8" onClick={() => void useSetup(setup.id)}>
+        <Button variant="outline" className="h-8" onClick={() => void useSetup(setup.id).then(() => rememberLayout(setup.name))}>
           {t('Use')}</Button>
         <Button variant="outline" className="h-8" asChild>
           <a href={api.setupFileUrl(setup.id)} download>
@@ -390,69 +396,119 @@ function SetupCard({ setup }: { setup: SavedSetup }) {
   )
 }
 
+/** What a layout holds of each place, in words: how much of it is shown. */
+function contents(setup: Setup | null | undefined): [PlaceName, string, string][] {
+  const named = names()
+  return (
+    [
+      ['stations', t('Stations')],
+      ['fixTools', t('Fix tools')],
+      ['request', t('Generation fields')],
+      ['compose', t('Right panel of Generate')],
+      ['fixPanel', t('Anatomy panel')],
+    ] as [PlaceName, string][]
+  ).map(([place, label]) => {
+    const hidden = arranged(place, setup).filter((part) => part.hidden).map((part) => named[part.id]?.[0] ?? part.id)
+    return [place, label, hidden.length ? t('hidden: {0}', hidden.join(', ')) : t('everything is shown')]
+  })
+}
+
 function SetupsSection() {
   const setup = useStore((state) => state.options?.setup)
   const saved = useStore((state) => state.savedSetups)
   const { saveSetup, importSetup, setSetup } = useStore.getState()
+  const [saving, setSaving] = useState(false)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => {
     void useStore.getState().loadSetups()
   }, [])
+  const now = nowLayout(setup, saved)
+  const start = setup?.start ? (names()[setup.start]?.[0] ?? setup.start) : t('the station it was left on')
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-7">
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">{t('Current layout')}</h3>
+        <h3 className="text-base font-semibold">{t('Ready layouts')}</h3>
+        <p className="text-xs leading-snug text-muted-foreground">
+          {t('A layout says which stations, tools, fields and panels are shown, in what order, and which station opens first. The theme, the language, the prompt and the generation settings stay as they are.')}</p>
         <BuiltInLayouts />
-        <div className="flex items-center gap-3">
-          <Button variant="outline" className={cn('h-8 w-fit', DISABLED)} disabled={usual(setup)} onClick={() => void setSetup(null)}>
-            {t('Restore the standard layout')}</Button>
-          <span className="text-xs text-muted-foreground">{usual(setup) ? '' : t('Changed by hand or taken from a layout.')}</span>
-        </div>
       </section>
-      <section className="flex max-w-md flex-col gap-2">
-        <h3 className="text-sm font-medium">{t('Save the current layout')}</h3>
-        <Labeled label={t('Name')}>
-          {(id) => <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('e.g. {0}', t('My layout'))} onChange={(event) => setName(event.target.value)} />}
-        </Labeled>
-        <Labeled label={t('Note')} hint={t('For whoever opens the layout: what it is for')}>
-          {(id) => <textarea id={id} rows={2} className={AREA} value={note} maxLength={600} onChange={(event) => setNote(event.target.value)} />}
-        </Labeled>
-        <Button
-          className={cn('h-8 w-fit', DISABLED)}
-          disabled={!name.trim()}
-          onClick={() => {
-            void saveSetup(name.trim(), note.trim())
-            setName('')
-            setNote('')
-          }}
-        >
-          {t('Save the layout')}</Button>
+      <section aria-label={t('Layout in use')} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold">
+            {t('In use: {0}', now.name)}
+            {now.changed && <span className="font-normal text-warning"> · {t('changed')}</span>}
+          </h3>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="outline" className={cn('h-8 w-fit', DISABLED)} disabled={usual(setup)} onClick={() => void setSetup(null).then(() => rememberLayout('standard'))}>
+              {t('Restore the standard layout')}</Button>
+            <Button className="h-8 w-fit" aria-expanded={saving} onClick={() => setSaving(!saving)}>
+              {t('Save as a new layout')}</Button>
+          </div>
+        </div>
+        {saving && (
+          <div className="flex max-w-md flex-col gap-2 border-b pb-3">
+            <Labeled label={t('Name')}>
+              {(id) => <input id={id} autoFocus className={FIELD} value={name} maxLength={80} placeholder={t('e.g. {0}', t('My layout'))} onChange={(event) => setName(event.target.value)} />}
+            </Labeled>
+            <Labeled label={t('Note')} hint={t('For whoever opens the layout: what it is for')}>
+              {(id) => <textarea id={id} rows={2} className={AREA} value={note} maxLength={600} onChange={(event) => setNote(event.target.value)} />}
+            </Labeled>
+            <Button
+              variant="outline"
+              className={cn('h-8 w-fit', DISABLED)}
+              disabled={!name.trim()}
+              onClick={() => {
+                const given = name.trim()
+                void saveSetup(given, note.trim()).then(() => rememberLayout(given))
+                setName('')
+                setNote('')
+                setSaving(false)
+              }}
+            >
+              {t('Save the layout')}</Button>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">{t('To make a layout of your own, change what you want below, then save it under a name.')}</p>
+        <ul aria-label={t('What the layout consists of')} className="divide-y">
+          {contents(setup).map(([place, label, said]) => (
+            <li key={place} className="flex items-center gap-3 py-1.5">
+              <span className="w-44 shrink-0 text-sm">{label}</span>
+              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{said}</span>
+              <button type="button" aria-label={t('Change: {0}', label)} className={SMALL_OUTLINE} onClick={() => useStore.getState().showSettings(place)}>
+                {t('Change')}</button>
+            </li>
+          ))}
+          <li className="flex items-center gap-3 py-1.5">
+            <span className="w-44 shrink-0 text-sm">{t('Opens on')}</span>
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{start}</span>
+            <button type="button" aria-label={t('Change: {0}', t('Opens on'))} className={SMALL_OUTLINE} onClick={() => useStore.getState().showSettings('stations')}>
+              {t('Change')}</button>
+          </li>
+        </ul>
       </section>
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">{t('Saved layouts')}</h3>
-        <input
-          ref={file}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={(event) => {
-            const picked = event.target.files?.[0]
-            if (picked) void importSetup(picked)
-            event.target.value = ''
-          }}
-        />
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="text-base font-semibold">{t('Saved layouts')}</h3>
+          <input
+            ref={file}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(event) => {
+              const picked = event.target.files?.[0]
+              if (picked) void importSetup(picked)
+              event.target.value = ''
+            }}
+          />
           <Button variant="outline" className="h-8" onClick={() => file.current?.click()}>
             {t('Open a layout file')}</Button>
-          <span className="text-xs text-muted-foreground">
-            {t('Or drop a')}{' '}<code>.nyxd-setup.json</code>{' '}{t('file anywhere on the page.')}</span>
         </div>
         {saved.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t('None yet.')}</p>
+          <p className="text-xs text-muted-foreground">{t('None yet. A layout you save, or a .nyxd-setup.json file dropped on the page, appears here.')}</p>
         ) : (
-          <ul className="grid max-w-3xl gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
+          <ul className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
             {saved.map((one) => (
               <SetupCard key={`${one.id}:${one.name}`} setup={one} />
             ))}
@@ -460,6 +516,25 @@ function SetupsSection() {
         )}
       </section>
     </div>
+  )
+}
+
+/** Puts one place back as it usually is; the one before can be had back. */
+function UsualPlace({ place }: { place: PlaceName }) {
+  const setup = useStore((state) => state.options?.setup)
+  const changed = columnsOf(place, setup) !== 2 || arranged(place, setup).some((part, index) => part.hidden || part.id !== PARTS[place][index])
+  if (!changed || !setup) return null
+  const reset = () => {
+    const { [place]: _gone, ...places } = setup.places
+    void useStore.getState().setSetup({ ...setup, places }).then(() => {
+      const notice = t('This section is as it usually is.')
+      useStore.setState({ notice, noticeUndo: { notice, run: () => void useStore.getState().setSetup(setup) } })
+    })
+  }
+  return (
+    <button type="button" className={cn(SMALL_OUTLINE, 'mb-3')} onClick={reset}>
+      <RotateCcw className="size-3.5" aria-hidden />
+      {t('Reset this section')}</button>
   )
 }
 
@@ -489,8 +564,8 @@ export function SettingsView() {
       ['setups', t('Layouts')],
       ['stations', t('Stations')],
       ['fixTools', t('Fix tools')],
-      ['request', t('Generation settings')],
-      ['compose', t('Generate panel')],
+      ['request', t('Generation fields')],
+      ['compose', t('Right panel of Generate')],
       ['fixPanel', t('Anatomy panel')],
     ]],
     [t('Resources'), [
@@ -498,7 +573,7 @@ export function SettingsView() {
       ['tags', t('Tag suggestions')],
       ['fonts', t('Fonts')],
       ['storage', t('Storage')],
-      ['developer', t('Developer')],
+      ['developer', t('Diagnostics')],
     ]],
   ]
   const sections = groups.flatMap(([, list]) => list)
@@ -542,7 +617,7 @@ export function SettingsView() {
   }, [target, section])
 
   const place = (['stations', 'fixTools', 'request', 'compose', 'fixPanel'] as const).find((one) => one === section)
-  const wide = section === 'setups' || section === 'fonts' || section === 'look'
+  const wide = section === 'setups' || section === 'fonts' || section === 'look' || section === 'models'
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <nav aria-label={t('Settings')} className="scroll-thin flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
@@ -574,8 +649,8 @@ export function SettingsView() {
           )
         ) : (
           groups.map(([caption, list]) => (
-            <div key={caption} role="group" aria-label={caption} className="mb-2 flex flex-col gap-0.5">
-              <span className="px-2 pb-1 text-2xs text-muted-foreground">{caption}</span>
+            <div key={caption} role="group" aria-label={caption} className="flex flex-col gap-0.5 border-b border-divider pb-3 pt-4 first-of-type:pt-1 last-of-type:border-b-0">
+              <h2 className="px-2 pb-1.5 text-md font-semibold text-foreground">{caption}</h2>
               {list.map(([id, label]) => (
                 <button
                   key={id}
@@ -583,7 +658,7 @@ export function SettingsView() {
                   aria-current={section === id ? 'page' : undefined}
                   onClick={() => setSection(id)}
                   className={cn(
-                    'relative flex h-8 items-center rounded-md px-2 text-left text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                    'relative flex min-h-8 items-center rounded-md py-1 pl-4 pr-2 text-left leading-tight text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                     section === id ? 'bg-selected font-semibold text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >
@@ -593,10 +668,12 @@ export function SettingsView() {
             </div>
           ))
         )}
+        <p className="mt-auto px-2 pb-1 pt-3 text-2xs leading-snug text-muted-foreground">{t('Changes are saved at once.')}</p>
       </nav>
       <main ref={area} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
         <div className="flex items-start gap-8">
-          <div key={section} className={cn('nx-show min-w-0 flex-1', wide ? 'max-w-4xl' : 'max-w-2xl')}>
+          <div key={section} className={cn('nx-show min-w-0 flex-1', wide ? 'max-w-6xl' : 'max-w-3xl')}>
+            {place && <UsualPlace place={place} />}
             {section === 'look' ? <LookSection /> : section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? (
               <RequestSection />
             ) : section === 'compose' ? (

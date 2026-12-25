@@ -5,6 +5,7 @@ import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, Slider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
+import { DeleteReference } from '@/components/DeleteReference'
 import { PicturePicker, PictureSources, useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
@@ -108,9 +109,8 @@ export function ReferenceGrid() {
   const regions = useStore((state) => !!state.request?.regions)
   // None while the pass goes on with a second model.
   const goingOn = useStore((state) => !!state.request?.switch)
-  const { toggleRef, deleteReference } = useStore.getState()
+  const { toggleRef } = useStore.getState()
   const file = useRef<HTMLInputElement>(null)
-  const [sure, setSure] = useState<string | null>(null)
   const [finding, setFinding] = useState(false)
   const [qr, setQr] = useState(false)
   // What is brought here is kept as a card; it goes into the request by a click, as any other.
@@ -198,28 +198,7 @@ export function ReferenceGrid() {
                 <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-2xs font-medium text-chosen-foreground">
                   {t('Chosen')}</span>
               )}
-              {sure === card.id ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSure(null)
-                    void deleteReference(card.id)
-                  }}
-                  onBlur={() => setSure(null)}
-                  className="absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-0.5 text-2xs text-destructive-foreground"
-                >
-                  {t('Delete for good')}</button>
-              ) : (
-                <button
-                  type="button"
-                  aria-label={t('Delete {0}', card.name || t('the reference picture'))}
-                  title={t('Delete this reference image')}
-                  onClick={() => setSure(card.id)}
-                  className="absolute right-1.5 top-1.5 hidden size-6 items-center justify-center rounded bg-background/90 text-xs leading-none ring-1 ring-border hover:bg-accent group-focus-within:flex group-hover:flex"
-                >
-                  ×
-                </button>
-              )}
+              <DeleteReference id={card.id} name={card.name} />
             </div>
           )
         })}

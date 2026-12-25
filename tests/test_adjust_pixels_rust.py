@@ -197,7 +197,8 @@ class Both(unittest.TestCase):
         self.assertLess(float((apart > 1).mean()), share, where)
 
     def same_record(self, engine, server, where):
-        own = ("id", "created", "clean", "thumb", "versions", "made_from")
+        # "took" is of what a model makes: the server's own moment of work is not counted.
+        own = ("id", "created", "clean", "thumb", "versions", "made_from", "took")
         self.assertEqual(dict((k, v) for k, v in server.items() if k not in own), dict((k, v) for k, v in engine.items() if k not in own), where)
 
     def keep(self, name, stack_given, look="", same_pixels=False):

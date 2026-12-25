@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { goTo, open, splitFrame } from './helpers'
 
 // Remarks 18e, 18f and 7: the regions editor calm at opening, one row of its tools, the frame in
 // the middle; one place to drop reference pictures; Openverse's thumbnails by way of the server.
@@ -13,7 +13,7 @@ async function split(page: Page) {
   await goTo(page, 'Generate')
   const off = panel(page).getByRole('button', { name: 'Remove regions' })
   if (await off.count()) await off.click()
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   await expect(words(page, 1)).toBeVisible()
 }
 

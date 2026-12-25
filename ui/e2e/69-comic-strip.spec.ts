@@ -290,7 +290,7 @@ test('comics by name: a page not saved goes into the one chosen, a saved one sta
   expect(await asks()).toBe(false)
   await expect(page.getByText('Debug files', { exact: false })).toHaveCount(0)
   await goTo(page, 'Settings')
-  await page.getByRole('button', { name: 'Developer' }).click()
+  await page.getByRole('button', { name: 'Diagnostics' }).click()
   await page.getByRole('switch', { name: 'Write debug files of comic pages' }).click()
   await page.reload()
   await goTo(page, 'Letter')

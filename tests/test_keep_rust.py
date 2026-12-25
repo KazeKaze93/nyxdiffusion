@@ -202,6 +202,61 @@ class KeepTest(Both):
         gone = [record for record in self.works.library.records() if record.get("gone")]
         self.assertEqual(len(gone), 2)    # the oldest three less the one picked
 
+    def test_the_seconds_a_picture_took_are_kept_and_added_up(self):
+        seconds = [2.5, None, 4.0]
+        for library in (self.alone.library, self.works.library):
+            library.clock = lambda taking=list(seconds): taking.pop(0) if taking else 1.25
+        first = self.add(noisy((40, 30)), {"prompt": "timed", "seed": 3}, "t" * 32)
+        untimed = self.add(noisy((40, 30)), {"prompt": "taken in"}, "t" * 32)
+        self.assertEqual((first["took"], "took" in untimed), (2.5, False))
+        self.both(lambda library, ids: library.keep_early(ids(first["id"]), b"state"))
+        carried, _ = self.both(lambda library, ids: library.carried_on(ids(first["id"]), noisy((40, 30), seed=9)))
+        self.assertEqual(carried["took"], 6.5)
+        final = self.add(noisy((60, 45)), {"prompt": "timed", "finish": {"scale": 1.5}}, "t" * 32, parent=first["id"], kind="final", made_from=first["id"])
+        self.assertEqual(final["took"], 1.25)
+        self.same_records("timed")
+        # Each version says its own time (GET /library/versions), alike on both.
+        _draft, there = self.alone.library.versions(first["id"])
+        self.assertEqual([one.get("took") for one in there], [6.5, 1.25])
+        back = dict((a, b) for b, a in self.ids.items())
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/picture/versions?id=%s" % (self.port, back[first["id"]]), timeout=20) as answer:
+            told = json.loads(answer.read().decode("utf-8"))["versions"]
+        self.assertEqual([one.get("took") for one in told], [6.5, 1.25])
+
+    def test_as_many_batches_are_kept_as_the_user_chose(self):
+        """[STORAGE-003] Settings, Storage: the number stands in storage.json, which both read."""
+        def rule(text):
+            for folder in (self.alone.library.folder, self.folder):
+                with io.open(os.path.join(folder, "storage.json"), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+
+        usual = library_module.KEEP_SHEETS
+        number = [0]
+
+        def sheets(count):
+            for _ in range(count):
+                number[0] += 1
+                self.add(noisy((8, 8), seed=number[0]), {"prompt": "sheet %d" % number[0]}, "%032x" % number[0])
+            self.same_records("after %d" % number[0])
+            return sum(1 for record in self.works.library.records() if record.get("gone"))
+
+        rule('{"batches": 0}')
+        self.assertEqual(sheets(usual + 2), 0)       # every one is kept
+        rule("{ broken")
+        self.assertEqual(sheets(1), 0)               # a file that cannot be read deletes nothing
+        self.assertEqual(self.raw("/storage/keep", b'{"batches": 5}', key="")[0], 400)
+        self.assertEqual(self.raw("/storage/keep", json.dumps({"batches": usual + 2}).encode(), key=""), (200, {"keep": usual + 2}))
+        shutil.copyfile(os.path.join(self.folder, "storage.json"), os.path.join(self.alone.library.folder, "storage.json"))
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/storage" % self.port, timeout=20) as answer:
+            told = json.loads(answer.read().decode("utf-8"))
+        self.assertEqual(told["keep"], usual + 2)
+        self.assertEqual([(one["batches"], one["drafts"]) for one in told["choices"]], [(usual, 3), (50, 0), (200, 0), (0, 0)])
+        self.assertGreater(told["choices"][0]["bytes"], 0)
+        self.assertEqual(sheets(1), 2)
+        os.remove(os.path.join(self.folder, "storage.json"))
+        os.remove(os.path.join(self.alone.library.folder, "storage.json"))
+        self.assertEqual(sheets(1), 5)
+
     def test_films_sounds_and_meshes_are_kept_with_their_files(self):
         def making(library, ending, data):
             path = os.path.join(library.images, "%s.making.%s" % ("%032x" % len(data), ending))

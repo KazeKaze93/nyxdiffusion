@@ -284,7 +284,6 @@ impl Cards {
             if !source.is_empty() && pack.source != source {
                 continue;
             }
-            let sizes: HashMap<String, usize> = counted(pack, &titles).into_iter().collect();
             let mut mine: Vec<(&String, &Known)> = Vec::new();
             for name in &pack.names {
                 let known = &titles[&(pack.source.clone(), name.clone())];
@@ -299,10 +298,7 @@ impl Cards {
                 }
                 mine.push((name, known));
             }
-            mine.sort_by(|a, b| {
-                let key = |known: &Known| (std::cmp::Reverse(sizes[&known.category]), known.category.to_lowercase());
-                key(a.1).cmp(&key(b.1))
-            });
+            mine.sort_by_cached_key(|(_, known)| (known.category.to_lowercase(), known.category.clone()));
             for (name, known) in mine {
                 let same = found.groups.last().is_some_and(|group| group["source"] == json!(pack.source) && group["category"] == json!(known.category));
                 if same {

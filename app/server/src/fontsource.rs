@@ -155,7 +155,8 @@ fn fetched(data: &Path, family: &str) -> bool {
 }
 
 /// GET /fonts/catalog?q&category&subset&fetched&ids: the fonts whose family holds the words, of
-/// the kind and the script asked for, only those there or only those named when asked, MOST at most, and how many there are.
+/// the kind and the script asked for, only those there or only those named when asked, and how many
+/// there are. MOST of them at a time, from the `from`th on.
 pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<String, String>) -> (u16, Value) {
     let words = query.get("q").map(|q| q.trim().to_lowercase()).unwrap_or_default();
     let category = query.get("category").cloned().unwrap_or_default();
@@ -176,7 +177,8 @@ pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<Strin
         .filter(|one| category.is_empty() || one["category"].as_str() == Some(category.as_str()))
         .filter(|one| subset.is_empty() || one["subsets"].as_array().is_some_and(|all| all.iter().any(|it| it.as_str() == Some(subset.as_str()))))
         .collect();
-    let fonts: Vec<Value> = matching.iter().take(MOST).map(|one| {
+    let from = query.get("from").and_then(|one| one.parse::<usize>().ok()).unwrap_or(0);
+    let fonts: Vec<Value> = matching.iter().skip(from).take(MOST).map(|one| {
         let family = one["family"].as_str().unwrap_or("");
         json!({
             "id": one["id"], "family": family, "category": text_or(one.get("category")),

@@ -18,6 +18,12 @@ export async function goTo(page: Page, name: string) {
   if (name === 'Generate') await tab(page, 'Styles').click()
 }
 
+/** Regional Prompter switched on from the panel: its row opens it, the button in the middle splits the frame. */
+export async function splitFrame(page: Page) {
+  await page.locator('aside').getByRole('button', { name: 'Open Regional Prompter' }).click()
+  await page.locator('main').getByRole('button', { name: 'Split the frame' }).click()
+}
+
 /** Generate with the results in its middle. */
 export async function results(page: Page) {
   await station(page, 'Generate').click()

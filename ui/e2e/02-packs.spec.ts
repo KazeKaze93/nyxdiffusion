@@ -22,7 +22,7 @@ test('a pack chosen lists its categories, and is kept across stations and reload
 
   await choose(page, pack(page), /^Creatures/)
   await expect(pack(page)).toHaveText('Creatures')
-  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
+  await expect(headings(page)).toHaveText([/^Creature/, /^Light/, /^Place/])
   await expect(place(page)).toContainText('Creatures')
   await expect(pack(page)).toHaveAttribute('title', 'styles_creatures.csv')
 
@@ -32,7 +32,7 @@ test('a pack chosen lists its categories, and is kept across stations and reload
   await expect(headings(page)).toHaveText([/^Place/])
   await expect(place(page)).toContainText('Creatures · Place')
   await row(page, 'All categories').click()
-  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
+  await expect(headings(page)).toHaveText([/^Creature/, /^Light/, /^Place/])
 
   // The models and the favourites do not change the pack worked in.
   await row(page, 'Place').click()

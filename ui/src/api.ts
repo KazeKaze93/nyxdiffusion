@@ -2,6 +2,9 @@ import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
+  EngineAbout,
+  StoragePart,
+  StorageState,
   Kit,
   KitId,
   LoopSettings,
@@ -363,8 +366,8 @@ export const api = {
       resolution: String(guide.resolution),
       settings: JSON.stringify(guide.settings ?? {}),
     })
-    return fetch(`${BASE}/controls/preview?${query}`, { signal }).then((response) => {
-      if (!response.ok) throw new Error(`${response.status}`)
+    return fetch(`${BASE}/controls/preview?${query}`, { signal }).then(async (response) => {
+      if (!response.ok) await unwrap(response)
       return response.blob()
     })
   },
@@ -685,7 +688,13 @@ export const api = {
   hfModel: (id: string, signal?: AbortSignal) =>
     fetch(`${BASE}/hf/model?id=${encodeURIComponent(id)}`, { signal }).then((response) => unwrap<HubModel>(response)),
   hfDownload: (id: string, path: string, kind: HubKind, folder = '') => post<CivitaiDownload>('/hf/download', { id, path, kind, folder }),
-  kits: () => get<{ kits: Kit[] }>('/kits'),
+  /** What the engine runs on. */
+  about: () => get<EngineAbout>('/about'),
+  storage: () => get<StorageState>('/storage'),
+  keepBatches: (batches: number) => post<{ keep: number }>('/storage/keep', { batches }),
+  clearCache: () => post<{ freed: number }>('/storage/clear', {}),
+  openStorage: (id: StoragePart['id']) => post<Record<string, never>>('/storage/open', { id }),
+  kits: () => get<{ kits: Kit[]; free: number | null }>('/kits'),
   installKit: (id: KitId) => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id }),
   openKitFolder: (id: KitId) => post<Record<string, never>>('/kits/folder', { id }),
   hfKey: () => get<CivitaiKey>('/hf/key'),

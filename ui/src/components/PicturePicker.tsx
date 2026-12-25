@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { Popover } from 'radix-ui'
 import { ImagePlus } from 'lucide-react'
 
+import { DeleteReference } from '@/components/DeleteReference'
 import { api } from '@/api'
 import { Button, FOCUS } from '@/components/ui/button'
 import { Input, ToggleGroup } from '@/components/ui/controls'
@@ -220,9 +221,12 @@ function FromReferences({ wide, disabled, onPick }: { wide?: boolean; disabled: 
   return (
     <Tiles wide={wide}>
       {cards.map((card) => (
-        <button key={card.id} type="button" disabled={disabled} onClick={() => onPick(card.id)} aria-label={t('{0}: press to choose it', card.name || t('Reference picture'))} title={card.name || undefined} className={cn(TILE, wide ? 'aspect-[3/4]' : 'aspect-square')}>
+        <div key={card.id} className="relative">
+        <button type="button" disabled={disabled} onClick={() => onPick(card.id)} aria-label={t('{0}: press to choose it', card.name || t('Reference picture'))} title={card.name || undefined} className={cn(TILE, wide ? 'aspect-[3/4]' : 'aspect-square')}>
           <img src={api.referenceUrl(card.id, 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-cover" />
         </button>
+        <DeleteReference id={card.id} name={card.name} />
+        </div>
       ))}
     </Tiles>
   )

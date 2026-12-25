@@ -292,7 +292,7 @@ impl Downloads {
         if !on_web(&scheme) || place != civitai.host {
             return refuse("The file is not on Civitai's own server.".into());
         }
-        let roots: Vec<String> = models::folders_of(facts, &kind).into_iter().filter(|folder| Path::new(folder).is_dir()).collect();
+        let roots: Vec<String> = models::download_folders_of(facts, &kind).into_iter().filter(|folder| Path::new(folder).is_dir()).collect();
         let Some(root) = roots.first() else { return refuse(format!("The engine has no folder for {kind}.")) };
         let mut folder = PathBuf::from(root);
         for part in subfolder.replace('\\', "/").split('/') {

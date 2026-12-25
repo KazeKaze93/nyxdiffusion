@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, goTo, makeSheet, onResults, open, results, settled, station, tab } from './helpers'
+import { current, goTo, makeSheet, onResults, open, results, settled, splitFrame, station, tab } from './helpers'
 
 // Remark 16: Compose and Pick are one station. The styles or the results in the middle, the
 // request and its button at the right.
@@ -85,7 +85,9 @@ test('an editor lies over the middle; a tab closes it', async ({ page }) => {
   await open(page)
   await results(page)
   // The request comes back from the last sheet: it may have regions already.
-  await page.locator('aside').getByRole('button', { name: /^(Split the frame|Open the regions)$/ }).first().click()
+  const there = page.locator('aside').getByRole('button', { name: 'Open the regions', exact: true })
+  if (await there.count()) await there.first().click()
+  else await splitFrame(page)
   await expect(page.getByRole('button', { name: 'Close the regions' }).first()).toBeVisible()
   await expect(tab(page, 'Results')).not.toBeChecked()
   await tab(page, 'Results').click()

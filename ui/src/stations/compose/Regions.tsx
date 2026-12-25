@@ -1,7 +1,7 @@
-import { ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { WordsField } from '@/components/WordsField'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeft, Brush, ChevronDown, ChevronRight, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2, X } from 'lucide-react'
+import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { HintScope, HintNote, Hinted } from '@/components/Hint'
@@ -47,7 +47,7 @@ import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RegionLayout, Regions } from '@/types'
 import { t } from '@/lib/i18n'
 import { countLine, describesPerson, missingCount, withPeople } from '@/lib/people'
-import { BlockHead, Fold } from './PanelBlock'
+import { BlockHead, BlockOpen, Fold } from './PanelBlock'
 
 /* Regions on Compose: the `Regions` block of the request panel, and the
  * editor that opens over the card grid as a guide does. Everything applies at once. */
@@ -172,7 +172,7 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
   const regions = useStore((state) => state.request?.regions)
   const refs = useStore((state) => state.request?.refs) ?? []
   const goingOn = useStore((state) => !!state.request?.switch)
-  const { setRegions, takeRegionsOff } = useStore.getState()
+  const { takeRegionsOff } = useStore.getState()
   // A painted map that came from elsewhere (a recipe, the server) is read once for the check
   // of its parts; the request is drawn again when it is.
   const map = regions?.layout === 'paint' ? regions.map : undefined
@@ -187,22 +187,14 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
     const blocked = otherRefs(refs) || goingOn
     return (
       <div className="flex flex-col gap-1">
-        {/* The whole row opens the editor; what it is for is in the tooltip. */}
-        <button
-          type="button"
-          aria-label={t('Split the frame')}
-          title={blocked ? undefined : t('One prompt for the whole frame. Split it to give two to four characters their own prompts.')}
-          disabled={blocked}
-          onClick={() => {
-            setRegions(newRegions())
-            onOpen()
-          }}
-          className="-mx-1 flex min-h-[26px] items-center rounded px-1 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none"
-        >
-          <span className="font-medium">{t('Regional Prompter')}</span>{' '}
-          <span className="ml-1.5 text-muted-foreground">{t('off')}</span>
-          <ChevronRight className={cn('ml-auto mr-1 size-4', blocked ? 'text-disabled-foreground' : 'text-muted-foreground')} aria-hidden />
-        </button>
+        {/* The whole row opens the place where it is switched on: a look at it changes nothing. */}
+        <BlockOpen
+          label={t('Regional Prompter')}
+          count={t('off')}
+          action={t('Open Regional Prompter')}
+          why={blocked ? (goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the Character or Style reference first.')) : undefined}
+          onClick={onOpen}
+        />
         {blocked && (
           <p className="text-xs leading-snug text-muted-foreground">
             {goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the Character or Style reference first.')}
@@ -259,8 +251,8 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
   )
 }
 
-/** The size of an element, followed as it changes. */
-function useBox<T extends HTMLElement>() {
+/** The size of an element, followed as it changes. `there`: whether it is on the page yet. */
+function useBox<T extends HTMLElement>(there: boolean) {
   const ref = useRef<T>(null)
   const [box, setBox] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
@@ -269,7 +261,7 @@ function useBox<T extends HTMLElement>() {
     const observer = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }))
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [there])
   return [ref, box] as const
 }
 
@@ -296,7 +288,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
   const fields = useStore((state) => state.options?.descriptions?.fields)
   const prompt = useStore((state) => state.request?.prompt ?? '')
   const { setRegions, setRequest } = useStore.getState()
-  const [area, box] = useBox<HTMLDivElement>()
+  const [area, box] = useBox<HTMLDivElement>(!!regions)
   const frame = useRef<HTMLDivElement>(null)
   const words = useRef<(HTMLTextAreaElement | null)[]>([])
   const [dragging, setDragging] = useState<number | 'x' | 'y' | 'both' | null>(null)
@@ -395,12 +387,31 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  // The regions taken off while open (`Clear`, `×`): the cards come back.
+  // The regions taken off while open (`Clear`, `×`): the cards come back. Opened with none, the
+  // editor says what they are for and has the button that makes them.
+  const had = useRef(!!regions)
   useEffect(() => {
-    if (!regions) onBack()
+    if (!regions && had.current) onBack()
+    had.current = !!regions
   }, [regions, onBack])
 
-  if (!regions) return null
+  if (!regions)
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
+          <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
+            <ArrowLeft className="size-3.5" aria-hidden />
+            {t('Back to the styles')}</button>
+          <span className="shrink-0 text-sm font-bold">{t('Regional Prompter')}</span>
+        </div>
+        <div className="m-auto flex max-w-md flex-col items-center gap-3 p-8 text-center text-sm">
+          <SplitPicture regions={newRegions()} />
+          <p className="text-muted-foreground">{t('One prompt for the whole frame. Split it to give two to four characters their own prompts.')}</p>
+          <Button variant="outline" onClick={() => setRegions(newRegions())}>
+            {t('Split the frame')}</Button>
+        </div>
+      </div>
+    )
   const names = namesOf(regions)
   const dit = DIT.has(family)
   const change = (changes: Partial<Regions>) => setRegions({ ...regions, ...changes })

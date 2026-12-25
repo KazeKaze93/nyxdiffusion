@@ -226,7 +226,9 @@ test('Settings, Optional models: every set, and one that is here', async ({ page
   const main = page.locator('main')
   await expect(main.locator('[data-kit]')).toHaveCount(4)
   await expect(main.locator('[data-kit="masks"]')).toContainText('Installed')
-  await expect(main.locator('[data-kit="masks"]').getByRole('button')).toHaveCount(0)
+  // Nothing to install any more: only where its files are.
+  await expect(main.locator('[data-kit="masks"]').getByRole('button')).toHaveCount(1)
+  await expect(main.locator('[data-kit="masks"]').getByRole('button', { name: 'Files and folder' })).toBeVisible()
   // Two at once, each with its own progress.
   await main.locator('[data-kit="colour"]').getByRole('button', { name: /^Download/ }).click()
   await main.locator('[data-kit="edit"]').getByRole('button', { name: /^Download/ }).click()
@@ -315,5 +317,5 @@ test('[UI-009] the list of sets is one of short rows: none has the main button, 
   kits.arrive('colour')
   await colour.getByRole('button', { name: 'Check again' }).click()
   await expect(colour).toContainText('Installed')
-  await expect(colour.locator('code')).toHaveCount(0)
+  await expect(colour.getByRole('button', { name: /^Download/ })).toHaveCount(0)
 })

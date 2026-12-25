@@ -8,6 +8,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Eye, Eye
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
+import { lasting } from '@/lib/axes'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { SplitView } from '@/components/SplitView'
 import { useClosing } from '@/lib/closing'
@@ -162,7 +163,7 @@ function versionLine(version: Version) {
           : version.made === 'adjusted'
             ? t('Adjust')
             : t('Letter')
-  return `${made} · ${version.width} × ${version.height}`
+  return [made, `${version.width} × ${version.height}`, version.took ? lasting(version.took) : ''].filter(Boolean).join(' · ')
 }
 
 /** The version put beside the one on show when before is turned on: the one it was made from,
@@ -704,6 +705,9 @@ export function Viewer() {
 
   const position = viewing.ids.length > 1 ? `${viewing.index + 1} / ${viewing.ids.length}` : ''
   const seed = seedOf(draft)
+  // Its own time: a version made by Hires fix or Fix has another than its draft.
+  const seconds = shownVersion?.took ?? (current?.id === id ? current.took : undefined)
+  const took = seconds ? lasting(seconds) : ''
   const pick = () => current && void mark(id, { picked: !current.picked })
   const reject = () => current && void mark(id, { rejected: !current.rejected })
   const compare = () => view({ ...viewing, beside: viewing.beside === null ? id : null, before: null })
@@ -1044,6 +1048,7 @@ export function Viewer() {
               <span className="shrink-0 font-semibold">{names[id] ?? (finished ? t('Hires fix') : position)}</span>
               <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
                 {seed && t('seed {0}', seed)}
+                {took && ` · ${took}`}
                 {of && ` · ${size?.width} × ${size?.height}`}
               </span>
               {/* Its state is the first of the actions: no second chip saying it. */}
@@ -1065,6 +1070,7 @@ export function Viewer() {
               <span className="shrink-0 font-semibold tabular-nums">{finished ? t('Hires fix') : position}</span>
               <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
                 {seed && t('seed {0}', seed)}
+                {took && ` · ${took}`}
                 {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · the keys act on this one')}
               </span>
               {/* Its state is the first of the actions: no second chip saying it. */}
@@ -1077,6 +1083,7 @@ export function Viewer() {
             <div className="relative flex h-11 min-w-0 max-w-full items-center gap-2 rounded-panel border bg-popover px-2 shadow-elevation-3">
               {position && <span className="shrink-0 pl-1 text-xs font-semibold tabular-nums">{position}</span>}
               {seed && <SeedCopy key={seed} seed={seed} />}
+              {took && <span data-took title={t('How long it took to make')} className="shrink-0 text-xs tabular-nums text-muted-foreground">{took}</span>}
               <span title={t('Wheel zooms, drag moves, 0 resets')} className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{scaleLine}</span>
               {oneButton}
               {chip}

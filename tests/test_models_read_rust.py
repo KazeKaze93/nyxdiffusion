@@ -242,6 +242,25 @@ class ModelFolders(unittest.TestCase):
 
 
 class ModelsTest(ModelFolders):
+    def test_checkpoints_of_the_diffusion_models_folder_are_listed(self):
+        """[MODEL-001] Anima, FLUX, Z-Image: files of diffusion_models the host makes pictures with."""
+        parts = os.path.join(self.models, "diffusion_models")
+        for name in ("anima/Anima one.safetensors", "flux.safetensors", "wan video.safetensors"):
+            path = os.path.join(parts, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(safetensors(tensors("double_blocks.0.img_attn", "single_blocks.1.linear")))
+        self.works.host.part_folders = lambda: {"diffusion_models": [parts]}
+        self.works.host.more_models = ["anima\\Anima one.safetensors", "flux.safetensors"]
+        time.sleep(2.2)  # the facts the server keeps are fresh for 2 seconds
+        self.same({"kind": "checkpoints"})   # the server takes the newer facts after this answer
+        files = [entry["file"] for entry in self.same({"kind": "checkpoints"})["models"]]
+        self.assertIn("anima/Anima one.safetensors", files)
+        self.assertIn("flux.safetensors", files)
+        self.assertNotIn("wan video.safetensors", files)   # makes no pictures here
+        self.assertIn("words.sft", files)                  # one of the checkpoints' own folder stays
+        self.assertEqual([entry["file"] for entry in self.same({"kind": "checkpoints", "q": "anima one"})["models"]], ["anima/Anima one.safetensors"])
+
     def test_every_kind_is_listed_as_the_engine_lists_it(self):
         for kind in ("checkpoints", "loras", "embeddings"):
             found = self.same({"kind": kind})

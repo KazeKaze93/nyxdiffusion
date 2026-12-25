@@ -4,10 +4,14 @@ import { EyeOff, ImagePlus, Loader2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { Chip } from '@/components/ui/chip'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { Select } from '@/components/ui/controls'
-import { pictureFrom, shortModel } from '@/components/CardMark'
+import { pictureFrom, shortModel, useCardMarks } from '@/components/CardMark'
 import { counted, DISABLED, roughly } from '@/components/Shell'
+import { categoryName } from '@/lib/category'
+import { comboParts, combosOf } from '@/lib/combos'
+import { styleWords } from '@/lib/styleWords'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -98,11 +102,20 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 31)
 export function CardMenu({
   card,
   anchor,
+  chosen,
+  categories,
+  onToggle,
+  onCategory,
   onClose,
   onMake,
 }: {
   card: Card | null
   anchor: DOMRect | null
+  /** The styles chosen, and the categories of the card's pack: for what the card works with. */
+  chosen: CardRef[]
+  categories: string[]
+  onToggle: (card: CardRef) => void
+  onCategory: (source: string, category: string) => void
   onClose: () => void
   /** Make its picture with the dialog first (no base words or model kept yet). */
   onMake: (card: Card) => void
@@ -127,6 +140,12 @@ export function CardMenu({
       live = false
     }
   }, [card])
+  // What the pack says it works with: whether each name is a style is asked once, with its picture.
+  // The server answers for each name asked; one the packs do not have comes without a category.
+  const names = useMemo(() => (card ? comboParts(card.description).map((part) => ({ source: card.source, name: part.name })) : []), [card])
+  const markOf = useCardMarks(names)
+  const combos = card ? combosOf(card.description, card.source, (one) => !!markOf(one)?.category, categories) : []
+  const words = card ? styleWords(card) : ''
   const time = each > 0 ? t('about {0}', roughly(each)) : ''
   const shows = card?.picture ?? ''
   const hidden = !!card?.hidden && !!card.stylegrid
@@ -169,6 +188,39 @@ export function CardMenu({
             className="z-50 flex w-[290px] flex-col gap-0.5 rounded-lg border bg-card p-1.5 shadow-lg outline-none"
           >
             {card && (
+              <>
+              <div className="flex flex-col gap-1.5 px-2 pb-1.5 pt-1">
+                <p className="text-sm font-semibold">{card.title}</p>
+                {words && <p className="line-clamp-4 text-xs leading-snug text-muted-foreground">{words}</p>}
+                {combos.length > 0 && (
+                  <div role="group" aria-label={t('Works with')} className="scroll-thin flex max-h-40 flex-wrap items-center gap-1 overflow-y-auto">
+                    <span className="mr-0.5 text-xs text-muted-foreground">{t('Works with')}</span>
+                    {combos.map((combo) =>
+                      combo.kind === 'style' ? (
+                        <Chip
+                          key={`s:${combo.card.name}`}
+                          on={chosen.some((one) => same(one, combo.card))}
+                          title={combo.note || t('Click to add it to the prompt or take it out')}
+                          aria-pressed={chosen.some((one) => same(one, combo.card))}
+                          label={cardTitle(combo.card.name)}
+                          onClick={() => onToggle(combo.card)}
+                        />
+                      ) : (
+                        <Chip
+                          key={`c:${combo.category}`}
+                          title={combo.note || t('Show the styles of {0}', categoryName(combo.category))}
+                          onClick={() => {
+                            onCategory(card.source, combo.category)
+                            onClose()
+                          }}
+                          label={`${categoryName(combo.category)} ›`}
+                        />
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+              <hr className="mx-1 mb-1 border-border" />
               <div role="menu" aria-label={t('The preview of {0}', card.title)} className="flex flex-col gap-0.5">
                 {hidden && !shows ? (
                   <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{t('Style Grid’s picture is hidden')}</p>
@@ -239,6 +291,7 @@ export function CardMenu({
                   </>
                 )}
               </div>
+              </>
             )}
           </Popover.Content>
         </Popover.Portal>

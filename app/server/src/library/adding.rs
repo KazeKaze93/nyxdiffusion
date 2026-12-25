@@ -10,7 +10,7 @@ use regex::Regex;
 use rusqlite::params;
 use serde_json::{json, Map, Value};
 
-use super::{newest_first, medium_of, picture_file, truthy, whole, Library, Rec, State, Trouble, KEEP_SHEETS};
+use super::{newest_first, medium_of, picture_file, truthy, whole, Library, Rec, State, Trouble};
 use crate::lockfile::Held;
 use crate::pictures::{self, Pixels};
 use crate::py;
@@ -333,27 +333,51 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
     Ok(most.max(state.order.keys().next_back().copied().unwrap_or(0)) + 1)
 }
 
-/// `_prune`: the drafts of the sheets older than the newest KEEP_SHEETS of each medium, not
-/// picked and not a parent of anything, lose their files and are marked gone.
-fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)> {
+/// The drafts of the sheets older than the newest `kept` of each medium, not picked and not a
+/// parent of anything.
+fn older(state: &State, kept: usize) -> Vec<(&String, &Rec)> {
     let parents = state.parents();
-    let mut rows = Vec::new();
+    let mut found = Vec::new();
     for medium in MEDIA {
         let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && rec.medium == medium).collect();
-        for (_, pictures) in newest_first(drafts).into_iter().skip(KEEP_SHEETS) {
-            for (id, rec) in pictures {
-                if rec.picked || parents.contains(id) {
-                    continue;
-                }
-                remove_files(folder, id);
-                let mut record = whole(rec);
-                record.shift_remove("early");
-                record.insert("gone".into(), Value::Bool(true));
-                rows.push((id.clone(), rec.seq, record));
-            }
+        for (_, pictures) in newest_first(drafts).into_iter().skip(kept) {
+            found.extend(pictures.into_iter().filter(|(id, rec)| !rec.picked && !parents.contains(*id)));
         }
     }
-    rows
+    found
+}
+
+/// `_prune`: the drafts outside the kept sheets (storage::kept_sheets) lose their files and are
+/// marked gone.
+fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)> {
+    let Some(kept) = crate::storage::kept_sheets(folder) else { return Vec::new() };
+    older(state, kept)
+        .into_iter()
+        .map(|(id, rec)| {
+            remove_files(folder, id);
+            let mut record = whole(rec);
+            record.shift_remove("early");
+            record.insert("gone".into(), Value::Bool(true));
+            (id.clone(), rec.seq, record)
+        })
+        .collect()
+}
+
+impl Library {
+    /// How many drafts, and how many bytes of them, each number of kept sheets leaves outside; 0
+    /// keeps all.
+    pub fn outside(&self, choices: &[usize]) -> Result<Vec<(usize, u64)>, Trouble> {
+        self.with(|state| {
+            Ok(choices
+                .iter()
+                .map(|kept| {
+                    let drafts = if *kept == 0 { Vec::new() } else { older(state, *kept) };
+                    let bytes = drafts.iter().flat_map(|(id, _)| files_of(&self.folder, id)).filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
+                    (drafts.len(), bytes)
+                })
+                .collect())
+        })
+    }
 }
 
 /// `_checked_from`: made_from when it is the draft `parent` or a live final of it, else "".
@@ -388,6 +412,8 @@ pub struct Keep<'a> {
     pub kind: &'a str,
     pub parent: &'a str,
     pub made_from: &'a str,
+    /// How many seconds it took to make, for one the engine made.
+    pub took: Option<f64>,
 }
 
 /// A file kept beside a picture that stands for it (`_add_beside`): a film ("video", .mp4), a
@@ -425,7 +451,7 @@ impl Library {
     /// now `made` (written with its own params and no host text, as the engine writes them), its
     /// size is the new one, it is no longer early; its place in the order stays. None for a
     /// picture that is not there.
-    pub fn carried_on(&self, id: &str, made: &Made, card_of: CardOf) -> Result<Option<Map<String, Value>>, Trouble> {
+    pub fn carried_on(&self, id: &str, made: &Made, took: Option<f64>, card_of: CardOf) -> Result<Option<Map<String, Value>>, Trouble> {
         let _held = Held::take(self.folder.join("library.db.lock"));
         let done = self.with(|state| {
             let Some(rec) = state.live(id) else { return Ok(None) };
@@ -436,6 +462,10 @@ impl Library {
             write_files(&self.folder, id, made, &texts_of(&text, &mine)).map_err(|error| Trouble::Database(error.to_string()))?;
             record.insert("width".into(), json!(made.rgb.width));
             record.insert("height".into(), json!(made.rgb.height));
+            if let Some(took) = took {
+                let before = record.get("took").and_then(Value::as_f64).unwrap_or(0.0);
+                record.insert("took".into(), json!(py::round_to(before + took, 1)));
+            }
             record.shift_remove("early");
             save(state, vec![(id.to_string(), seq, record.clone())], &[])?;
             Ok(Some(record))
@@ -473,6 +503,9 @@ impl Library {
         record.insert("parent".into(), json!(keep.parent));
         if let Some(beside) = beside {
             record.insert(beside.key.into(), beside.about);
+        }
+        if let Some(took) = keep.took {
+            record.insert("took".into(), json!(took));
         }
         let _held = Held::take(self.folder.join("library.db.lock"));
         let added = self.with(|state| {

@@ -200,7 +200,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await expect(page.getByRole('combobox', { name: 'The second model' })).toHaveText('fake-b.safetensors')
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).toContainText('then fake-b from 50%')
-  await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
+  await expect(panel(page).getByRole('button', { name: 'Open Regional Prompter' })).toBeDisabled()
   await expect(panel(page)).toContainText('Not while continuing with a second model. Set it to None first.')
   let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await makeButton(page).click()

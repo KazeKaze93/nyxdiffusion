@@ -180,7 +180,7 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()
   await expect(tile.getByRole('button', { name: 'Remove from favourites' })).toBeVisible()
-  await expect(page.getByText('Click a style to add it')).toBeVisible()
+  await expect(page.locator('main')).toContainText('· 0 chosen')
 
   await page.reload()
   await expect(current(page)).toHaveText('Generate')
@@ -198,8 +198,10 @@ test('Tokens: Random style per image puts {sg:light} in, the line, Undo, an unkn
   const chip = page.locator('main h3').filter({ hasText: /^Light/i }).getByRole('button', { name: /^(Random style per image|In the prompt)/ })
   await chip.click()
   await expect(words(page)).toHaveValue('a knight, {sg:light}')
-  const lines = page.getByRole('list', { name: 'The wildcards in the prompt' })
-  await expect(lines).toContainText('{sg:light} one of 1 style per picture, drawn anew for each.')
+  // Only what is not here is said under the prompt; what a wildcard draws is in its chip's tip.
+  const lines = page.getByRole('list', { name: 'What the prompt asks for and is not here' })
+  await expect(lines).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Remove the random style {sg:light}' })).toHaveAttribute('title', /one of 1 style per picture, drawn anew for each/)
   await expect(chip).toHaveAttribute('aria-pressed', 'true')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(words(page)).toHaveValue('a knight')
@@ -207,18 +209,14 @@ test('Tokens: Random style per image puts {sg:light} in, the line, Undo, an unkn
   await words(page).fill('a knight, {sg:lightin}')
   await expect(lines).toContainText('No pack contains category lightin. Skipped.')
 
-  // Variants and wildcard lists: what each draws, and where a missing list goes.
+  // Variants and wildcard lists that are there say nothing; a missing list, where it goes.
   await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}')
-  await expect(lines).toContainText('{red|blue} one of 2 per picture.')
-  await expect(lines).toContainText('__pets__ one of 3 lines per picture.')
-  await expect(lines).toContainText('{2$$sword|shield|bow} 2 of 3, none twice, per picture.')
-  // A list no file has comes first, never behind "and n more".
+  await expect(lines).toHaveCount(0)
   await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}, __birds__')
   await expect(lines.getByRole('listitem').first()).toContainText('No wildcard list birds. __birds__ stays as written. Put birds.txt into')
-  // So does a token no card matches, whose line starts with the token, not with "No".
   await words(page).fill('a {sg:light} knight with a __pets__, {2$$sword|shield|bow}, {sg:light:Zzz}')
   await expect(lines.getByRole('listitem').first()).toHaveText('{sg:light:Zzz} No style in LIGHT matches. Skipped.')
-  await expect(lines.getByRole('listitem')).toHaveCount(4)
+  await expect(lines.getByRole('listitem')).toHaveCount(1)
   await words(page).fill('')
 
   // Booru tags offered while a tag is typed: the most used first, Enter or Tab takes one.

@@ -67,7 +67,7 @@ pub fn answer_import(
         None => library::token(),
     };
     let made = Made { rgb: opened.rgb, alpha: opened.alpha };
-    let keep = Keep { sheet: &sheet, infotext: text.as_deref().unwrap_or(""), kind: "draft", parent: "", made_from: "" };
+    let keep = Keep { sheet: &sheet, infotext: text.as_deref().unwrap_or(""), kind: "draft", parent: "", made_from: "", took: None };
     let record = library.add(&made, params, &keep, card_of)?;
     let read = library::truthy(found.get("prompt")) || found.contains_key("steps");
     Ok((200, json!({"picture": record, "request": request, "read": read})))

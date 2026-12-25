@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open, results, settled, sheets, unfold } from './helpers'
+import { goTo, makeSheet, notice, open, results, settled, sheets, unfold, splitFrame } from './helpers'
 
 // The remarks on the Generate station of 2026-12-25.
 const panel = (page: Page) => page.locator('aside').last()
@@ -236,7 +236,7 @@ test('Regional Prompter: the main prompt is there, says when it counts too few p
   await open(page)
   await goTo(page, 'Generate')
   await prompt(page).fill('cafe')
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   const whole = page.getByLabel('Main prompt of the whole frame')
   await expect(whole).toHaveValue('cafe')
   await page.getByLabel(/^Prompt of region 1/).fill('black hair, blue eyes')

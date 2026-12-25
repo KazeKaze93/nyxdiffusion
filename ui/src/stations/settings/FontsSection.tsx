@@ -3,7 +3,7 @@ import { Search, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/controls'
+import { Select, Slider } from '@/components/ui/controls'
 import { counted } from '@/components/Shell'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -71,8 +71,31 @@ const TABS: [Tab, string][] = [
   ['favourites', t('Favourites')],
 ]
 
+/** The same words for every font, so that two of them can be compared. */
+const PANGRAM = t('Sphinx of black quartz, judge my vow')
+/** For a font without the letters of the usual line: another font's letters would say nothing of it. */
+const LATIN_PANGRAM = 'Sphinx of black quartz, judge my vow'
+const SIZES = [16, 24, 40, 64]
+const WEIGHT_NAMES: Record<string, string> = { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' }
+
+/** The cuts of a family by name, as an editor lists them: Regular, Bold, Bold Italic. */
+const cutsOf = (font: CatalogFont) =>
+  font.styles.flatMap((style) => font.weights.map((weight) => {
+    const name = WEIGHT_NAMES[String(weight)] ?? String(weight)
+    return style === 'italic' ? (name === 'Regular' ? 'Italic' : `${name} Italic`) : name
+  }))
+
+/** The scripts of the words that a font has no letters for. */
+const missing = (font: CatalogFont, words: string) =>
+  [
+    [/[\u0400-\u052f]/, 'cyrillic', t('No Cyrillic')],
+    [/[\u0370-\u03ff]/, 'greek', t('No Greek')],
+    [/[\u3040-\u30ff]/, 'japanese', t('No Japanese')],
+    [/[\uac00-\ud7af]/, 'korean', t('No Korean')],
+  ].filter(([letters, subset]) => (letters as RegExp).test(words) && !font.subsets.includes(subset as string)).map(([, , said]) => said as string)
+
 /** Words drawn in a font that is not installed: its small cut is fetched once they are in sight. */
-function Sample({ font, words }: { font: CatalogFont; words: string }) {
+function Sample({ font, words, size }: { font: CatalogFont; words: string; size: number }) {
   const place = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(false)
   const [face, setFace] = useState('')
@@ -92,7 +115,7 @@ function Sample({ font, words }: { font: CatalogFont; words: string }) {
     }
   }, [near, font, words])
   return (
-    <span ref={place} data-sample={face ? 'shown' : ''} className={cn('block h-8 truncate text-xl leading-8', !face && 'text-faint')} style={face ? { fontFamily: `"${face}", sans-serif` } : undefined}>
+    <span ref={place} data-sample={face ? 'shown' : ''} className={cn('block truncate', !face && 'text-faint')} style={{ fontSize: size, lineHeight: 1.5, ...(face ? { fontFamily: `"${face}", sans-serif` } : {}) }}>
       {words}
     </span>
   )
@@ -105,6 +128,10 @@ export function FontsSection() {
   const [script, setScript] = useState('')
   const [tab, setTab] = useState<Tab>('all')
   const [sample, setSample] = useState('')
+  const [size, setSize] = useState(24)
+  const [cuts, setCuts] = useState('')
+  const [more, setMore] = useState(false)
+  const end = useRef<HTMLDivElement>(null)
   const [stars, setStars] = useState(favouriteFonts)
   const [fonts, setFonts] = useState<CatalogFont[] | null>(null)
   const [total, setTotal] = useState(0)
@@ -119,21 +146,64 @@ export function FontsSection() {
 
   // Only the tab of favourites is read again when one is marked.
   const starred = tab === 'favourites' ? stars.join(',') : ''
+  const query = JSON.stringify({ q: asked, category: kind, subset: script, ...(tab === 'installed' ? { fetched: '1' } : tab === 'favourites' ? { ids: starred } : {}) })
+  const seen = useRef({ query: '', count: 0 })
   useEffect(() => {
     const control = new AbortController()
     setProblem('')
-    api
-      .fontCatalog(
-        { q: asked, category: kind, subset: script, ...(tab === 'installed' ? { fetched: '1' } : tab === 'favourites' ? { ids: starred } : {}) },
-        control.signal,
-      )
-      .then((found) => {
-        setFonts(found.fonts)
-        setTotal(found.total)
-      })
-      .catch((error: Error) => !control.signal.aborted && (setFonts([]), setProblem(error.message)))
+    setMore(false)
+    // Read again after a download: as many as were shown, so that the place in the list is kept.
+    const again = seen.current.query === query ? seen.current.count : 0
+    const read = async () => {
+      let found = await api.fontCatalog({ ...JSON.parse(query) }, control.signal)
+      let all = found.fonts
+      while (all.length < Math.min(again, found.total) && found.fonts.length) {
+        found = await api.fontCatalog({ ...JSON.parse(query), from: String(all.length) }, control.signal)
+        all = [...all, ...found.fonts]
+      }
+      if (control.signal.aborted) return
+      seen.current = { query, count: all.length }
+      setFonts(all)
+      setTotal(found.total)
+    }
+    read().catch((error: Error) => !control.signal.aborted && (setFonts([]), setProblem(error.message)))
     return () => control.abort()
-  }, [asked, kind, script, tab, starred, nonce])
+  }, [query, nonce])
+
+  // The next part of the list comes when the end of it is near.
+  const left = !!fonts && fonts.length < total
+  useEffect(() => {
+    const node = end.current
+    if (!node || !left) return
+    const watcher = new IntersectionObserver(([entry]) => entry.isIntersecting && setMore(true), { rootMargin: '1200px' })
+    watcher.observe(node)
+    return () => watcher.disconnect()
+  }, [left, fonts])
+  const count = fonts?.length ?? 0
+  useEffect(() => {
+    if (!more) return
+    const control = new AbortController()
+    api.fontCatalog({ ...JSON.parse(query), from: String(count) }, control.signal).then(
+      (found) => {
+        setFonts((now) => {
+          const known = new Set((now ?? []).map((font) => font.id))
+          const all = [...(now ?? []), ...found.fonts.filter((font) => !known.has(font.id))]
+          seen.current = { query, count: all.length }
+          return all
+        })
+        // Nothing new: the list has become shorter meanwhile.
+        setTotal(found.fonts.length ? found.total : count)
+        setMore(false)
+      },
+      (error: Error) => {
+        if (control.signal.aborted) return
+        setMore(false)
+        setTotal(count)
+        useStore.setState({ error: error.message })
+      },
+    )
+    return () => control.abort()
+  }, [more, query, count])
 
   useEffect(() => {
     void useStore.getState().readDownloads()
@@ -163,10 +233,12 @@ export function FontsSection() {
     await useStore.getState().readDownloads()
   }
 
+  const shownWords = sample.trim() || PANGRAM
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
         {t('Google’s fonts, free to use in pictures and to share. A family comes whole, with its licence beside it, into the fonts folder of the data folder; Letter and the text tool draw with it.')}</p>
+      <div data-fonts-head className="sticky -top-4 z-10 -mx-1 flex flex-col gap-2 border-b bg-background px-1 pb-2 pt-1">
       <div role="tablist" aria-label={t('Fonts shown')} className="flex gap-4 border-b">
         {TABS.map(([id, label]) => (
           <button
@@ -206,19 +278,28 @@ export function FontsSection() {
         </button>
         <input
           aria-label={t('Sample text')}
-          placeholder={t('Your own sample text')}
+          placeholder={PANGRAM}
           value={sample}
           maxLength={80}
           onChange={(event) => setSample(event.target.value)}
           className="h-8 min-w-40 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         />
       </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div role="group" aria-label={t('Kind of font')} className="flex flex-wrap gap-1.5">
         {KINDS.map((one) => (
           <button key={one.value} type="button" aria-pressed={kind === one.value} onClick={() => setKind(one.value)} className={cn(CHIP, chipLook(kind === one.value))}>
             {one.label}
           </button>
         ))}
+      </div>
+      <div role="group" aria-label={t('Size of the sample')} className="ml-auto flex items-center gap-1.5">
+        <Slider aria-label={t('Size of the sample')} className="w-28" min={12} max={72} step={1} value={[size]} onValueChange={([next]) => setSize(next)} />
+        {SIZES.map((one) => (
+          <button key={one} type="button" aria-pressed={size === one} onClick={() => setSize(one)} className={cn(CHIP, 'px-2 tabular-nums', chipLook(size === one))}>{one}</button>
+        ))}
+      </div>
+      </div>
       </div>
       {problem ? (
         <p className="text-xs text-destructive">{problem}</p>
@@ -229,16 +310,29 @@ export function FontsSection() {
       ) : (
         <>
           <p className="text-2xs text-muted-foreground">
-            {total > fonts.length ? t('The first {0} of {1}: enter more of the name to find others.', fonts.length, counted(total)) : t('{0} fonts', fonts.length)}</p>
+            {t('{0} fonts', counted(total))}</p>
           <ul aria-label={t('Fonts')} className="flex flex-col divide-y rounded-md border">
             {fonts.map((font) => {
               const coming = busy(font)
               const broke = !coming && !font.fetched ? failed(font) : undefined
               return (
-                <li key={font.id} aria-label={font.family} className="flex items-center gap-3 px-3 py-2">
+                <li key={font.id} aria-label={font.family} className="flex items-center gap-3 px-3 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_88px]">
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <Sample font={font} words={sample.trim() || font.family} />
-                    {sample.trim() && <span className="truncate text-xs">{font.family}</span>}
+                    <span className="flex min-w-0 items-baseline gap-2 text-sm">
+                      <span className="truncate font-medium">{font.family}</span>
+                      <button
+                        type="button"
+                        aria-expanded={cuts === font.id}
+                        title={cutsOf(font).join(', ')}
+                        onClick={() => setCuts(cuts === font.id ? '' : font.id)}
+                        className="shrink-0 rounded text-2xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+                      >
+                        {t('{0} {0|style|styles}', cutsOf(font).length)}
+                      </button>
+                      {missing(font, shownWords).map((said) => <span key={said} className="shrink-0 rounded border border-warning/60 px-1 text-2xs text-warning">{said}</span>)}
+                    </span>
+                    {cuts === font.id && <span className="text-xs text-muted-foreground">{cutsOf(font).join(', ')}{font.variable && ` · ${t('variable')}`}</span>}
+                    <Sample font={font} words={!sample.trim() && missing(font, PANGRAM).length ? LATIN_PANGRAM : shownWords} size={size} />
                     <span className="truncate text-2xs text-muted-foreground">
                       {[KINDS.find((one) => one.value === font.category)?.label ?? font.category, font.subsets.map((one) => SCRIPT_WORDS[one] ?? one).join(', '), font.license].join(' · ')}
                     </span>
@@ -264,6 +358,7 @@ export function FontsSection() {
               )
             })}
           </ul>
+          <div ref={end} className="h-6 text-xs text-muted-foreground">{left && t('Reading the list…')}</div>
         </>
       )}
       <p className="text-2xs text-muted-foreground">{t('The list is Fontsource’s; the files come from Google’s fonts repository on GitHub.')}</p>

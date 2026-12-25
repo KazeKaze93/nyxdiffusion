@@ -66,7 +66,7 @@ test('a part is dragged to its place inside its group only; the preview follows'
 
 test('the generation fields by a quick choice; one changed by hand makes it custom', async ({ page }) => {
   await open(page)
-  await section(page, 'Generation settings')
+  await section(page, 'Generation fields')
   const shown = page.getByRole('combobox', { name: 'Fields shown' })
   await expect(shown).toHaveText('All')
   await choose(page, shown, 'Minimal')
@@ -159,7 +159,7 @@ test('tag lists: one added, switched off and on, and what is no list refused', a
   await expect.poll(offered).toBe(true)
 })
 
-test('fonts: names in their own letters, the words of one’s own, favourites and installed', async ({ page }) => {
+test('fonts: the same words in each one’s letters, the words of one’s own, favourites and installed', async ({ page }) => {
   const asked: URLSearchParams[] = []
   const samples: string[] = []
   const font = (id: string, family: string, subsets: string[], fetched = false) => ({ id, family, category: 'display', subsets, weights: [400], styles: ['normal'], variable: false, license: 'OFL-1.1', fetched })
@@ -183,17 +183,19 @@ test('fonts: names in their own letters, the words of one’s own, favourites an
   await section(page, 'Fonts')
   const list = page.getByRole('list', { name: 'Fonts' })
   const item = (name: string) => list.getByRole('listitem', { name })
-  await expect(item('Comic Neue').locator('[data-sample="shown"]')).toHaveText('Comic Neue')
+  await expect(item('Comic Neue').locator('[data-sample="shown"]')).toHaveText('Sphinx of black quartz, judge my vow')
   await expect(item('Comic Neue').locator('[data-sample]')).toHaveCSS('font-family', /sample comic-neue/)
   await expect(item('Comic Neue')).toContainText('Latin, Cyrillic, Latin (extended)')
   // One whose cut cannot be had is still named.
-  await expect(item('Bangers').locator('[data-sample]')).toHaveText('Bangers')
+  await expect(item('Bangers')).toContainText('Bangers')
   expect(samples).not.toContain('comic-neue:cyrillic')
   await page.getByLabel('Sample text').fill('Привет')
   await expect(item('Comic Neue').locator('[data-sample]')).toHaveText('Привет')
   await expect(item('Comic Neue')).toContainText('Comic Neue')
   await expect.poll(() => samples).toContain('comic-neue:cyrillic')
   expect(samples).not.toContain('roboto-slab:cyrillic')
+  await expect(item('Bangers')).toContainText('No Cyrillic')
+  await expect(item('Comic Neue')).not.toContainText('No Cyrillic')
 
   await page.getByRole('button', { name: 'With Cyrillic' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(1)
