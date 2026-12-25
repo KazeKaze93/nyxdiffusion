@@ -10,9 +10,9 @@
 //! made one. tests/test_cards_read_rust.py and tests/test_cards_write_rust.py hold the two to
 //! one answer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use md5::{Digest as _, Md5};
@@ -148,7 +148,13 @@ fn suffixes(path: &str, at: &Where) -> Vec<String> {
         found.push(format!("{prefix}/{base}"));
     }
     let made = at.bases.iter().filter_map(|folder| relative(&whole, folder)).find(|made| !made.starts_with(".."));
-    found.push(made.unwrap_or(base));
+    let outside = made.is_none();
+    found.push(made.unwrap_or_else(|| base.clone()));
+    if outside {
+        // A pack kept in NyxDiffusion's own folder may have come from a Style Grid: its
+        // thumbnails go by the folder it lay in there.
+        found.extend(["data", "webui", "styles", "imports"].map(|prefix| format!("{prefix}/{base}")));
+    }
     found
 }
 
@@ -166,7 +172,7 @@ fn stems(name: &str, suffixes: &[String]) -> Vec<String> {
 
 type Listing = HashMap<String, String>;
 /// A folder's listing: when the folder was last changed, when that was asked, what it holds.
-type Listed = (Option<SystemTime>, Instant, Listing);
+type Listed = (Option<SystemTime>, Instant, Arc<Listing>);
 
 /// Style Grid's thumbnails: each folder's listing kept, looked at again when it has changed,
 /// and that asked at most once a second.
@@ -176,14 +182,14 @@ pub struct StyleGrid {
 }
 
 impl StyleGrid {
-    fn listing(&self, folder: &Path) -> Listing {
+    fn listing(&self, folder: &Path) -> Arc<Listing> {
         let mut listed = self.listed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((_, checked, found)) = listed.get(folder) {
             if checked.elapsed() < Duration::from_secs(1) {
                 return found.clone();
             }
         }
-        let Ok(meta) = std::fs::metadata(folder) else { return Listing::new() };
+        let Ok(meta) = std::fs::metadata(folder) else { return Arc::default() };
         let stamp = meta.modified().ok();
         if let Some((known, _, found)) = listed.get(folder) {
             if *known == stamp {
@@ -200,6 +206,7 @@ impl StyleGrid {
                 found.insert(stem.to_string(), name.clone());
             }
         }
+        let found = Arc::new(found);
         listed.insert(folder.to_path_buf(), (stamp, Instant::now(), found.clone()));
         found
     }
@@ -207,7 +214,7 @@ impl StyleGrid {
     /// `StyleGrid.find`: the file of a card's thumbnail, or None. path: the pack's full path.
     fn find(&self, at: Option<&Where>, name: &str, path: &str, known: &mut HashMap<String, Vec<String>>) -> Option<PathBuf> {
         let at = at?;
-        let listings: Vec<(&PathBuf, Listing)> = at.folders.iter().map(|folder| (folder, self.listing(folder))).collect();
+        let listings: Vec<(&PathBuf, Arc<Listing>)> = at.folders.iter().map(|folder| (folder, self.listing(folder))).collect();
         if listings.iter().all(|(_, listing)| listing.is_empty()) {
             return None;
         }
@@ -229,6 +236,39 @@ pub struct CardPictures {
     style_grid: Option<PathBuf>,
     grid: StyleGrid,
     lock: Mutex<()>,
+    /// The entries of the index as last read, by when it was written and its size.
+    read: Mutex<Option<ReadIndex>>,
+    /// The files of the folder, by when it last changed.
+    files: Mutex<Option<(SystemTime, Arc<HashSet<String>>)>>,
+    /// Which of the packs' cards have a picture of their own, and what that was worked out of.
+    having: Mutex<Option<Having>>,
+}
+
+type FileStamp = (Option<SystemTime>, u64);
+type ReadIndex = (FileStamp, Arc<Map<String, Value>>);
+
+/// The names a card's pictures may go under: its key, and Style Grid's names for its thumbnail.
+struct Names {
+    key: String,
+    stems: Vec<String>,
+}
+
+struct Having {
+    serial: u64,
+    names: Arc<Vec<Names>>,
+    entries: Arc<Map<String, Value>>,
+    files: Arc<HashSet<String>>,
+    grid: Vec<Arc<Listing>>,
+    own: Arc<Vec<Own>>,
+}
+
+/// Whether a card has a picture of its own to show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Own {
+    Has,
+    None,
+    /// It has Style Grid's, which is hidden: it is to show none.
+    Hidden,
 }
 
 /// `CardPictures._load`: the index as the engine reads it, each part of its kind, in the
@@ -317,7 +357,7 @@ fn entries(index: &Path) -> Map<String, Value> {
 
 impl CardPictures {
     pub fn new(data: &Path, style_grid: Option<PathBuf>) -> CardPictures {
-        CardPictures { folder: data.join("card_pictures"), style_grid, grid: StyleGrid::default(), lock: Mutex::new(()) }
+        CardPictures { folder: data.join("card_pictures"), style_grid, grid: StyleGrid::default(), lock: Mutex::new(()), read: Mutex::default(), files: Mutex::default(), having: Mutex::default() }
     }
 
     fn index(&self) -> PathBuf {
@@ -518,8 +558,74 @@ impl CardPictures {
         ("", None, Map::new())
     }
 
-    /// `about_all`: what the page needs of the pictures of many cards, (source, name) each.
-    /// path_of(source): the pack's full path.
+    /// The entries of the index, read again only when it was written.
+    fn entries(&self) -> Arc<Map<String, Value>> {
+        let Ok(meta) = std::fs::metadata(self.index()) else { return Arc::default() };
+        let stamp = (meta.modified().ok(), meta.len());
+        let mut read = self.read.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((known, found)) = read.as_ref() {
+            if *known == stamp {
+                return found.clone();
+            }
+        }
+        let found = Arc::new(entries(&self.index()));
+        *read = Some((stamp, found.clone()));
+        found
+    }
+
+    /// The names of the files in the folder, listed again only when it has changed.
+    fn files(&self) -> Arc<HashSet<String>> {
+        let Some(stamp) = std::fs::metadata(&self.folder).ok().and_then(|meta| meta.modified().ok()) else { return Arc::default() };
+        let mut files = self.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((known, found)) = files.as_ref() {
+            if *known == stamp {
+                return found.clone();
+            }
+        }
+        let found: HashSet<String> = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        let found = Arc::new(found);
+        *files = Some((stamp, found.clone()));
+        found
+    }
+
+    /// Which cards have a picture of their own, one for each row of the packs: without a look at
+    /// the disk for each, so that a list of many thousands is ready at once.
+    pub fn own(&self, read: &crate::cards::Read) -> Arc<Vec<Own>> {
+        let (entries, files) = (self.entries(), self.files());
+        let at = where_of(self.style_grid.as_deref());
+        let grid: Vec<Arc<Listing>> = at.iter().flat_map(|at| &at.folders).map(|folder| self.grid.listing(folder)).collect();
+        let mut having = self.having.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let kept = having.as_ref().filter(|kept| kept.serial == read.serial);
+        if let Some(kept) = kept {
+            let still = Arc::ptr_eq(&kept.entries, &entries) && Arc::ptr_eq(&kept.files, &files);
+            if still && kept.grid.len() == grid.len() && kept.grid.iter().zip(&grid).all(|(one, other)| Arc::ptr_eq(one, other)) {
+                return kept.own.clone();
+            }
+        }
+        let names = kept.map(|kept| kept.names.clone()).unwrap_or_else(|| {
+            let of_packs: Vec<Vec<String>> = read.packs.iter().map(|pack| at.as_ref().map(|at| suffixes(&pack.path.to_string_lossy(), at)).unwrap_or_default()).collect();
+            Arc::new(read.rows.iter().map(|row| Names { key: key_of(&read.packs[row.pack].source, &row.name), stems: stems(&row.name, &of_packs[row.pack]) }).collect())
+        });
+        let own: Vec<Own> = names
+            .iter()
+            .map(|one| {
+                let entry = entries.get(&one.key).and_then(Value::as_object);
+                if KINDS.iter().any(|kind| entry.is_some_and(|entry| truthy(entry.get(*kind))) && files.contains(&format!("{}.{kind}.webp", one.key))) {
+                    Own::Has
+                } else if entry.is_some_and(|entry| truthy(entry.get("hidden"))) {
+                    Own::Hidden
+                } else if one.stems.iter().any(|stem| grid.iter().any(|listing| listing.contains_key(stem))) {
+                    Own::Has
+                } else {
+                    Own::None
+                }
+            })
+            .collect();
+        let own = Arc::new(own);
+        *having = Some(Having { serial: read.serial, names, entries, files, grid, own: own.clone() });
+        own
+    }
+
     /// `CardPictures.settings`: {base, negative, kept, model, seconds} as the index has them.
     pub fn settings(&self) -> Map<String, Value> {
         let _held = self.hold();
@@ -527,8 +633,10 @@ impl CardPictures {
         ["base", "negative", "kept", "model", "seconds"].iter().map(|key| (key.to_string(), data[*key].clone())).collect()
     }
 
+    /// `about_all`: what the page needs of the pictures of many cards, (source, name) each.
+    /// path_of(source): the pack's full path.
     pub fn about_all(&self, cards: &[(String, String)], path_of: &mut dyn FnMut(&str) -> String) -> Vec<Map<String, Value>> {
-        let entries = entries(&self.folder.join("card_pictures.json"));
+        let entries = self.entries();
         let at = where_of(self.style_grid.as_deref());
         let mut known: HashMap<String, Vec<String>> = HashMap::new();
         cards
@@ -564,7 +672,7 @@ impl CardPictures {
 
     /// `shown(...)[1]`: the file of the picture a card shows, or None.
     pub fn shown_file(&self, source: &str, name: &str, path: &str) -> Option<PathBuf> {
-        let entries = entries(&self.folder.join("card_pictures.json"));
+        let entries = self.entries();
         let entry = entries.get(&key_of(source, name)).and_then(Value::as_object).cloned().unwrap_or_default();
         let at = where_of(self.style_grid.as_deref());
         let stylegrid = self.grid.find(at.as_ref(), name, path, &mut HashMap::new());

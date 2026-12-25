@@ -17,12 +17,12 @@ import { arrive } from '@/lib/motion'
 import { makesPictures, settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
-import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
+import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
 import { baseOfState, cardTargetOf, requestBlock, sendable, useStore } from '@/store'
-import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
+import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
 import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } from './CardPictures'
@@ -59,6 +59,8 @@ const shelfKind = (source: string) => (source.startsWith(MODELS) ? (source.slice
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
 const keyOf = (card: CardRef) => `${card.source}\n${card.name}`
+/** A style as each pack that has it names it: one tile stands for all of them. */
+const copiesOf = (card: Card): CardRef[] => (card.copies ?? [card.source]).map((source) => ({ source, name: card.name }))
 
 /** The pack and the category last chosen, kept in the browser: the list works in that pack until
  * another is chosen. */
@@ -148,7 +150,7 @@ function RowMore({ label, item, hint, off, onPick, className, children }: { labe
  * (or all of them), chosen once and kept, with its categories under it. */
 function PackList({
   packs,
-  total,
+  together,
   references,
   favourites,
   pack,
@@ -159,7 +161,8 @@ function PackList({
   askCategory,
 }: {
   packs: Pack[]
-  total: number
+  /** The different styles of all packs together, and of each category. */
+  together: Together
   references: number
   favourites: number | null
   /** The pack worked in, '' for all of them; `source` is what the grid shows, which may be none. */
@@ -186,13 +189,12 @@ function PackList({
     }
   }, [])
   const chosen = packs.find((entry) => entry.source === pack)
-  // All packs: a category several packs have is one row.
-  const categories = useMemo(() => {
-    const sum = new Map<string, number>()
-    for (const entry of packs) for (const one of entry.categories) sum.set(one.name, (sum.get(one.name) ?? 0) + one.count)
-    // By the alphabet, as they are read: a category is found without reading them all.
-    return (chosen ? [...chosen.categories] : [...sum].map(([name, count]) => ({ name, count }))).sort((a, b) => categoryName(a.name).localeCompare(categoryName(b.name)))
-  }, [packs, chosen])
+  const total = together.total
+  // By the alphabet, as they are read: a category is found without reading them all.
+  const categories = useMemo(
+    () => [...(chosen ?? together).categories].sort((a, b) => categoryName(a.name).localeCompare(categoryName(b.name))),
+    [together, chosen],
+  )
   const row = (id: string, label: string, count: number | null, on: boolean, onClick: () => void) => (
     <button
       key={id}
@@ -332,7 +334,7 @@ type TileEvents = {
 /** All there is to say of a style, on resting on its tile: its name, where it is from, what it is, what it adds. */
 const aboutStyle = (card: Card) =>
   [
-    `${card.title} · ${categoryName(card.category)} · ${packName(card.source)}`,
+    `${card.title} · ${categoryName(card.category)} · ${(card.copies ?? [card.source]).map(packName).join(', ')}`,
     card.description && styleWords({ description: card.description, prompt: '', negative: '' }),
     card.prompt && t('Adds: {0}', card.prompt),
     card.negative && t('Negative: {0}', card.negative),
@@ -650,15 +652,18 @@ const PictureTile = memo(function PictureTile({
   )
 })
 
-type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number; without?: number }[] }
+type Found = { total: number; cards: Card[]; groups: CardGroup[] }
+type Together = { total: number; categories: Pack['categories'] }
 
-/** The names of every card of a category (as a pack writes it), page by page. */
-async function allCardNames(category: string): Promise<string[]> {
-  const names: string[] = []
+/** Every different style of a category (as a pack writes it), page by page: its name, and the
+ * words of the packs that have it. */
+type Named = { name: string; packs: string[] }
+async function allCardNames(category: string): Promise<Named[]> {
+  const found: Named[] = []
   for (;;) {
-    const answer = await api.findCards('', category, '', names.length)
-    names.push(...answer.cards.map((card) => card.name))
-    if (!answer.cards.length || names.length >= answer.total) return names
+    const answer = await api.findCards('', category, '', found.length)
+    found.push(...answer.cards.map((card) => ({ name: card.name, packs: (card.copies ?? [card.source]).map(packWord) })))
+    if (!answer.cards.length || found.length >= answer.total) return found
   }
 }
 
@@ -668,15 +673,17 @@ const withToken = (words: string, token: string) => {
   return base ? `${base}, ${token}` : token
 }
 
-/** `Random style per image` on a category heading: puts {sg:category} into the words, or takes it out. */
-function TokenChip({ category, count, words, toggle }: { category: string; count: number; words: string; toggle: (token: string) => void }) {
-  const there = holdsToken(words, category)
+/** `Random style per image` on a category heading: puts {sg:category} into the words, or takes it
+ * out. While one pack is looked at (`source`), its styles alone are drawn: {sg:category@pack}. */
+function TokenChip({ category, source, count, words, toggle }: { category: string; source: string; count: number; words: string; toggle: (token: string) => void }) {
+  const from = drawFrom(category, source)
+  const there = holdsToken(words, from)
   return (
     <button
       type="button"
       aria-pressed={there}
-      title={there ? t('Remove the random style from the prompt') : t('Each picture draws one of the {0} {0|style|styles} that all packs have in {1}', count, categoryName(category))}
-      onClick={() => toggle(`{sg:${category.toLowerCase()}}`)}
+      title={there ? t('Remove the random style from the prompt') : from.length > category.length ? t('Each picture draws one of the {0} {0|style|styles} that {1} has in {2}', count, packName(source), categoryName(category)) : t('Each picture draws one of the {0} {0|style|styles} that all packs have in {1}', count, categoryName(category))}
+      onClick={() => toggle(`{sg:${from}}`)}
       className={cn(
         'ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border px-1.5 tracking-normal outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         there ? 'border-chosen/60 text-foreground' : 'border-input text-muted-foreground',
@@ -700,18 +707,16 @@ function withoutToken(words: string, token: string) {
   return rest
 }
 
-/** How many of the cards stand under each heading (pack and category). */
-const groupsOf = (cards: Card[]): Found['groups'] => {
-  const counts = new Map<string, Found['groups'][number]>()
-  for (const card of cards) {
-    const key = `${card.source}\n${card.category}`
-    const group = counts.get(key) ?? { source: card.source, category: card.category, count: 0, without: 0 }
-    group.count += 1
-    if (!card.picture) group.without = (group.without ?? 0) + 1
-    counts.set(key, group)
-  }
-  return [...counts.values()]
-}
+/** The headings after a style has left the list. */
+const lessOne = (groups: CardGroup[], card: Card) =>
+  groups
+    .map((group) => (group.category === card.category ? { ...group, count: group.count - 1, without: group.without - (card.picture ? 0 : 1) } : group))
+    .filter((group) => group.count > 0 || group.category !== card.category)
+
+const NOTHING: Found = { total: 0, cards: [], groups: [] }
+/** How long an answer may take before the styles shown are dimmed, and how long typing rests before it is searched for, ms. */
+const DIM_AFTER = 120
+const TYPING = 120
 
 /** The Compose station: the request put together from cards, with the text as the other way in. */
 export function ComposeStation() {
@@ -721,13 +726,21 @@ export function ComposeStation() {
   const loaded = useStore((state) => state.options?.model ?? '')
   const { setRequest, toggleCard, makeSheet } = useStore.getState()
   const [packs, setPacks] = useState<Pack[] | null>(null)
-  const [total, setTotal] = useState(0)
+  const [together, setTogether] = useState<Together>({ total: 0, categories: [] })
   const [source, setSource] = useState(() => keptPack().source)
   const [category, setCategory] = useState(() => keptPack().category)
   // The pack worked in: it stays while the models, the favourites or the presets are looked at.
   const [pack, setPack] = useState(() => keptPack().source)
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState<Found>({ total: 0, cards: [], groups: [] })
+  // The styles listed; null until the first answer.
+  const [answered, setFound] = useState<Found | null>(null)
+  const found = answered ?? NOTHING
+  // Among all packs, the pack each category is narrowed to.
+  const [within, setWithin] = useState<Record<string, string>>({})
+  // Other styles are on their way: those shown stay, dimmed.
+  const [waiting, setWaiting] = useState(false)
+  // Counts up to have the list read anew.
+  const [reread, setReread] = useState(0)
   // How many favourite cards there are, null until read.
   const [favourites, setFavourites] = useState<number | null>(null)
   const [composed, setComposed] = useState<Composed | null>(null)
@@ -752,7 +765,9 @@ export function ComposeStation() {
   const { setMiddle } = useStore.getState()
   // Where the grid of cards was left when the results (or an editor) took the middle.
   const gridTop = useRef(0)
+  const gridBox = useRef<HTMLDivElement | null>(null)
   const placeGrid = useCallback((grid: HTMLDivElement | null) => {
+    gridBox.current = grid
     if (grid) grid.scrollTop = gridTop.current
   }, [])
   /** The checkpoint whose tile the shelf opens with selected (the line hint's link). */
@@ -772,7 +787,7 @@ export function ComposeStation() {
   const restTimer = useRef(0)
   const [makeAsk, setMakeAsk] = useState<MakeAsk | null>(null)
   const [categoryAsk, setCategoryAsk] = useState<CategoryAsk | null>(null)
-  const [pickFrom, setPickFrom] = useState('')
+  const [pickFrom, setPickFrom] = useState<CategoryAsk | null>(null)
   const run = useCardRun()
   // A search with results offers to make their pictures, in a chip after the count.
   const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && source !== PRESETS && !shelfKind(source)
@@ -886,7 +901,7 @@ export function ComposeStation() {
       .cards()
       .then((answer) => {
         setPacks(answer.packs)
-        setTotal(answer.total)
+        setTogether(answer.together)
         // The pack kept is gone (or lost its category): the choice falls back to what is there.
         const kept = keptPack()
         const there = answer.packs.filter((entry) => !kept.source || entry.source === kept.source)
@@ -901,119 +916,128 @@ export function ComposeStation() {
         }
       })
       .catch((error: Error) => setFailed(error.message))
-    api
-      .findCards('', '', '', 0, true)
-      .then((answer) => setFavourites(answer.total))
-      .catch(() => undefined)
+    void countFavourites()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // The cards shown follow the pack, the category and the search, a moment after the last change.
+  const listed = source !== REFERENCES && source !== PRESETS && !shelfKind(source)
+  const liked = source === FAVOURITES
+  // Each category of all packs narrowed to one of them; a pack open is a filter already.
+  const narrowed = useMemo(() => (source === '' || source === FAVOURITES ? within : {}), [source, within])
+  const ask = (offset: number) => api.findCards(liked ? '' : source, liked ? '' : category, query, offset, liked, narrowed)
+  // The cards shown follow the pack, the category and the search: at once, or a moment after the
+  // last key while a search is typed.
+  const place = `${source}\n${category}\n${query}`
+  const last = useRef({ query, place })
   useEffect(() => {
     const mine = ++asked.current
-    if (source === REFERENCES || source === PRESETS || shelfKind(source)) return
-    const liked = source === FAVOURITES
-    const timer = window.setTimeout(() => {
-      api
-        .findCards(liked ? '' : source, liked ? '' : category, query, 0, liked)
-        .then((answer) => {
-          if (mine !== asked.current) return
-          // The favourites come as one list with no groups: their headings are counted here.
-          const groups = answer.groups?.length || !liked ? (answer.groups ?? []) : groupsOf(answer.cards)
-          setFound({ total: answer.total, cards: answer.cards, groups })
-        })
-        .catch((error: Error) => setFailed(error.message))
-    }, 180)
-    return () => window.clearTimeout(timer)
-  }, [source, category, query])
+    if (!listed) return
+    const typing = query !== last.current.query && !!query.trim()
+    const dim = window.setTimeout(() => setWaiting(true), DIM_AFTER + (typing ? TYPING : 0))
+    const timer = window.setTimeout(
+      () => {
+        ask(0)
+          .then((answer) => {
+            if (mine !== asked.current) return
+            setFound({ total: answer.total, cards: answer.cards, groups: answer.groups })
+            // Another list begins at its top; the same one narrowed or read anew stays where it was.
+            if (last.current.place !== place && gridBox.current) gridBox.current.scrollTop = 0
+            last.current = { query, place }
+          })
+          .catch((error: Error) => mine === asked.current && setFailed(error.message))
+          .finally(() => {
+            if (mine !== asked.current) return
+            window.clearTimeout(dim)
+            setWaiting(false)
+          })
+      },
+      typing ? TYPING : 0,
+    )
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(dim)
+      setWaiting(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, category, query, narrowed, reread])
 
-  // A card's picture changed (here, in the large view, or a run made one): the tiles shown read
-  // theirs again, and the headings their counts.
+  // A card's picture changed (here, in the large view, or a run made one): the pages shown are
+  // read again.
   const runStep = run ? `${run.id}:${run.state}:${run.done}` : ''
   const seen = useRef({ stamp, runStep })
   useEffect(() => {
     if (seen.current.stamp === stamp && seen.current.runStep === runStep) return
     seen.current = { stamp, runStep }
-    if (source === REFERENCES || source === PRESETS || shelfKind(source)) return
+    if (!listed) return
     const mine = asked.current
-    const liked = source === FAVOURITES
     // /cards/find gives 200 cards a page: as many pages as are shown.
-    const pages = liked ? [0] : Array.from({ length: Math.max(1, Math.ceil(found.cards.length / 200)) }, (_, index) => index * 200)
-    void Promise.all(pages.map((offset) => api.findCards(liked ? '' : source, liked ? '' : category, query, offset, liked)))
+    const pages = Array.from({ length: Math.max(1, Math.ceil(found.cards.length / 200)) }, (_, index) => index * 200)
+    void Promise.all(pages.map(ask))
       .then((answers) => {
         if (mine !== asked.current) return
-        const fresh = new Map(answers.flatMap((answer) => answer.cards).map((card) => [keyOf(card), card]))
-        setFound((now) => {
-          const cards = now.cards.map((card) => {
-            const read = fresh.get(keyOf(card))
-            return read
-              ? { ...card, picture: read.picture, pv: read.pv, pictureAt: read.pictureAt, pictureModel: read.pictureModel, pictureSeed: read.pictureSeed, stylegrid: read.stylegrid, made: read.made, hidden: read.hidden }
-              : card
-          })
-          return { ...now, cards, groups: liked ? groupsOf(cards) : (answers[0].groups ?? now.groups) }
-        })
+        setFound({ total: answers[0].total, cards: answers.flatMap((answer) => answer.cards), groups: answers[0].groups })
       })
       .catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp, runStep])
 
-  /** Mark a card a favourite or take the mark off: at once on the page, then on the server. In
-   *  the favourites, a card whose star is taken off leaves the list at once, with Undo. */
+  const countFavourites = () =>
+    api
+      .findCards('', '', '', 0, true)
+      .then((answer) => setFavourites(answer.total))
+      .catch(() => undefined)
+  /** Mark a card a favourite or take the mark off: at once on the page, then on the server. A
+   *  tile that stands for several packs loses the star of each. In the favourites, a card whose
+   *  star is taken off leaves the list at once, with Undo. */
   const shownSource = useRef(source)
   shownSource.current = source
   const star = useCallback((card: Card) => {
     const favourite = !card.favourite
     const leaving = !favourite && shownSource.current === FAVOURITES
-    const flip = (value: boolean) =>
-      setFound((now) => ({ ...now, cards: now.cards.map((entry) => (same(entry, card) ? { ...entry, favourite: value } : entry)) }))
-    let place = -1
-    if (leaving) {
-      setFound((now) => {
-        place = now.cards.findIndex((entry) => same(entry, card))
-        const cards = now.cards.filter((entry) => !same(entry, card))
-        return { ...now, total: Math.max(0, now.total - 1), cards, groups: groupsOf(cards) }
-      })
-    } else flip(favourite)
-    setFavourites((now) => (now === null ? now : now + (favourite ? 1 : -1)))
-    const putBack = () => {
-      setFound((now) => {
-        if (now.cards.some((entry) => same(entry, card))) return now
-        const cards = [...now.cards]
-        cards.splice(place < 0 ? cards.length : Math.min(place, cards.length), 0, { ...card, favourite: true })
-        return { ...now, total: now.total + 1, cards, groups: groupsOf(cards) }
-      })
-      setFavourites((now) => (now === null ? now : now + 1))
+    const stars = favourite || !card.likedIn?.length ? [card.source] : card.likedIn
+    const mark = (value: boolean) => Promise.all(stars.map((source) => api.favouriteCard(source, card.name, value)))
+    const again = () => {
+      setReread((now) => now + 1)
+      void countFavourites()
     }
-    api.favouriteCard(card.source, card.name, favourite).then(
+    setFound((now) => {
+      if (!now) return now
+      if (!leaving) return { ...now, cards: now.cards.map((entry) => (same(entry, card) ? { ...entry, favourite, ...(entry.copies && { likedIn: favourite ? stars : [] }) } : entry)) }
+      if (!now.cards.some((entry) => same(entry, card))) return now
+      return { total: now.total - 1, cards: now.cards.filter((entry) => !same(entry, card)), groups: lessOne(now.groups, card) }
+    })
+    setFavourites((now) => (now === null ? now : now + (favourite ? 1 : -1)))
+    mark(favourite).then(
       () => {
+        void countFavourites()
         if (!leaving) return
         const notice = t('{0} is no longer a favourite.', card.name)
         useStore.setState({
           notice,
           noticeUndo: {
             notice,
-            run: () => {
-              putBack()
-              api.favouriteCard(card.source, card.name, true).catch((error: Error) => setFailed(error.message))
-            },
+            run: () =>
+              void mark(true)
+                .catch((error: Error) => setFailed(error.message))
+                .then(again),
           },
         })
       },
       (error: Error) => {
-        if (leaving) putBack()
-        else {
-          flip(!favourite)
-          setFavourites((now) => (now === null ? now : now + (favourite ? -1 : 1)))
-        }
         setFailed(error.message)
+        again()
       },
     )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const more = () => {
     const mine = asked.current
-    void api.findCards(source, category, query, found.cards.length).then((answer) => {
-      if (mine === asked.current) setFound((now) => ({ total: answer.total, cards: [...now.cards, ...answer.cards], groups: answer.groups ?? now.groups }))
-    })
+    ask(found.cards.length)
+      .then((answer) => {
+        if (mine === asked.current) setFound((now) => ({ total: answer.total, cards: [...(now ?? NOTHING).cards, ...answer.cards], groups: answer.groups }))
+      })
+      .catch((error: Error) => setFailed(error.message))
   }
 
   // What the text and the cards give together, shown before a sheet is asked for: the LoRA
@@ -1034,34 +1058,42 @@ export function ComposeStation() {
   }, [prompt, negative, cardsKey])
 
   // Each category of every pack, by its name in lower case (as a token names it): how it is
-  // written, and how many cards all packs have of it, which is what {sg:...} draws from.
+  // written, and how many different styles all packs have of it, which is what {sg:...} draws from.
   const categories = useMemo(() => {
     const made = new Map<string, { shown: string; names: string[]; count: number }>()
-    for (const pack of packs ?? []) {
-      for (const entry of pack.categories) {
-        const key = entry.name.toLowerCase()
-        const now = made.get(key) ?? { shown: entry.name, names: [], count: 0 }
-        if (!now.names.includes(entry.name)) now.names.push(entry.name)
-        now.count += entry.count
-        made.set(key, now)
-      }
+    for (const entry of together.categories) {
+      const now = made.get(entry.name.toLowerCase()) ?? { shown: entry.name, names: [], count: 0 }
+      made.set(entry.name.toLowerCase(), { ...now, names: [...now.names, entry.name], count: now.count + entry.count })
     }
     return made
-  }, [packs])
+  }, [together])
+  /** How many styles of a category (in any case) a pack has, by its file's name or its word in a token. */
+  const inPack = (pack: string, category: string) =>
+    (packs?.find((entry) => entry.source === pack || packWord(entry.source) === pack)?.categories ?? [])
+      .filter((entry) => entry.name.toLowerCase() === category.toLowerCase())
+      .reduce((sum, entry) => sum + entry.count, 0)
+  /** What a random style of a category is drawn from: the pack looked at, else all of them. */
+  const drawnFrom = (category: string, pack: string) => (packWord(pack) ? inPack(pack, category) : (categories.get(category.toLowerCase())?.count ?? 0))
+  /** A token's category as it is read: "Hair", or "Hair · My pack". */
+  const tokenName = (written: string) => {
+    const { category, pack } = categoryOf(written.toLowerCase(), (one) => categories.has(one))
+    const from = pack && packs?.find((entry) => packWord(entry.source) === pack)?.source
+    return [categoryName(categories.get(category)?.shown ?? category), pack && packName(from || pack)].filter(Boolean).join(' · ')
+  }
   // The card names of a category a slice token needs, read once per category.
   // null while it is being read, or when it could not be.
-  const [named, setNamed] = useState<Record<string, string[] | null>>({})
+  const [named, setNamed] = useState<Record<string, Named[] | null>>({})
   const words = request?.prompt ?? ''
-  const tokens = useMemo(() => tokensOf(words), [words])
+  const tokens = useMemo(() => tokensOf(words).map((token) => ({ ...token, from: categoryOf(token.category, (one) => categories.has(one)) })), [words, categories])
   const variants = useMemo(() => variantsOf(words), [words])
   const wildcardLists = useStore((state) => state.options?.wildcards)
   useEffect(() => {
-    for (const token of tokens) {
-      const known = categories.get(token.category)
-      if (!token.spec || !known || token.category in named) continue
-      setNamed((now) => ({ ...now, [token.category]: null }))
+    for (const { spec, from } of tokens) {
+      const known = categories.get(from.category)
+      if (!spec || !known || from.category in named) continue
+      setNamed((now) => ({ ...now, [from.category]: null }))
       void Promise.all(known.names.map((name) => allCardNames(name)))
-        .then((lists) => setNamed((now) => ({ ...now, [token.category]: lists.flat() })))
+        .then((lists) => setNamed((now) => ({ ...now, [from.category]: lists.flat() })))
         .catch(() => undefined)
     }
   }, [tokens, categories, named])
@@ -1089,8 +1121,6 @@ export function ComposeStation() {
   }
   /** The place of each chosen card in the prompt, by pack and name. */
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
-  const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
-  const withoutOf = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.without ?? 0]))
   // The parts each card is in, by pack and name: its badges on the tile.
   const inParts = new Map<string, string>()
   request.regions?.cards?.forEach((list, index) => {
@@ -1129,78 +1159,109 @@ export function ComposeStation() {
   }
   // What each token of the words draws: the tooltip of its chip.
   const tokenLines = tokens.map((token) => {
-    const known = categories.get(token.category)
-    const names = named[token.category]
-    const count = !known ? null : !token.spec ? known.count : names ? sliceOf(names, token.category, token.spec).length : null
-    return tokenLine(token, !!known || !packs, count, known?.shown ?? token.category)
+    const { category, pack } = token.from
+    const known = categories.get(category)
+    const here = pack ? inPack(pack, category) : (known?.count ?? 0)
+    const names = named[category]?.filter((one) => !pack || one.packs.includes(pack)).map((one) => one.name)
+    const count = !known ? null : !token.spec ? here : names ? sliceOf(names, category, token.spec).length : null
+    if (pack && known && !here) return { text: t('{0} Pack {1} has no category {2}. Skipped.', token.text, pack, known.shown), skipped: true }
+    return tokenLine(token, !!known || !packs, count, known?.shown ?? category)
   })
   // And one for each variant, {a|b}, and wildcard list, __name__.
   for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
   const skipped = tokenLines.filter((line) => line.skipped)
 
-  // The grid: a heading where the pack or the category changes, then the cards of that group.
-  // In a group the styles with a picture come first; those without lie under them as low tiles.
-  const cells: React.ReactNode[] = []
-  let before = ''
-  let low: React.ReactNode[] = []
-  const layLow = () => {
-    if (!low.length || tiles === 'S') return
+  // The grid: a heading for each category, then its cards. In a group the styles with a picture
+  // come first; those without lie under them as low tiles.
+  const cells: ReactNode[] = []
+  let at = 0
+  for (const group of found.groups) {
+    const mine = found.cards.slice(at, at + group.count)
+    // A heading whose styles are still to be read comes with them; one with none (its category
+    // narrowed to a pack where nothing matches) stays, or the choice of its pack could not be changed.
+    if (!mine.length && (group.count > 0 || at < found.total && at >= found.cards.length)) break
+    at += group.count
+    const only = narrowed[group.category] ?? ''
+    // The pack looked at: the one open, or the one this category is narrowed to.
+    const pack = liked ? only : source || only
+    const tilesOf: ReactNode[] = []
+    const low: ReactNode[] = []
+    for (const card of mine) {
+      const copies = copiesOf(card)
+      const shared = {
+        card,
+        place: copies.map((one) => places.get(keyOf(one)) ?? 0).find(Boolean) ?? 0,
+        parts: [...new Set(copies.flatMap((one) => (inParts.get(keyOf(one)) ?? '').split('')))].sort().join(''),
+        toggle: toggleCard,
+        star,
+        events,
+      }
+      const runs = runPlace(run, card)
+      if (tiles === 'S') tilesOf.push(<CardTile key={keyOf(card)} {...shared} />)
+      else (card.picture ? tilesOf : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />)
+    }
     cells.push(
-      <div key={`words:${before}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_TILE_WIDTH[tiles]}px, 1fr))` }}>
-        {low}
-      </div>,
-    )
-    low = []
-  }
-  for (const card of found.cards) {
-    const group = `${card.source}\n${card.category}`
-    if (group !== before) {
-      layLow()
-      before = group
-      cells.push(
-        <h3
-          key={`group:${group}`}
-          onContextMenu={(event) => {
-            event.preventDefault()
-            setCategoryAsk({ category: card.category, source: card.source, x: event.clientX, y: event.clientY })
-          }}
-          className="col-span-full mt-3 flex h-7 items-center gap-2 text-xs text-muted-foreground first:mt-0">
-          <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
-          <span className="text-base font-semibold text-foreground">{categoryName(card.category)}</span>
-          <span className="text-sm tabular-nums">{sizes.get(group) ?? ''}</span>
-          {(source === '' || source === FAVOURITES) && <span>· {packName(card.source)}</span>}
-          <TokenChip category={card.category} count={categories.get(card.category.toLowerCase())?.count ?? 0} words={targetWords} toggle={toggleToken} />
-          {/* At the far end: it makes the previews of the tiles, and changes nothing in the prompt. */}
-          <span className="ml-auto">
-            <MakeChip
-              without={withoutOf.get(group) ?? 0}
-              making={!!run && run.label === `Card pictures · ${card.category}`}
-              onClick={() => setMakeAsk({ kind: 'category', source: card.source, category: card.category })}
+      <h3
+        key={`group:${group.category}`}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          setCategoryAsk({ category: group.category, source: pack, favourites: liked, x: event.clientX, y: event.clientY })
+        }}
+        className="col-span-full mt-3 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground first:mt-0">
+        <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(group.category) }} />
+        <span className="max-w-[80%] shrink-0 truncate text-base font-semibold text-foreground" title={categoryName(group.category)}>{categoryName(group.category)}</span>
+        <span className="text-sm tabular-nums">{group.count}</span>
+        {(source === '' || liked) &&
+          (group.packs.length > 1 || only ? (
+            <Select
+              small
+              label={t('Pack for {0}', categoryName(group.category))}
+              title={only || t('Show the styles of one pack in this category')}
+              className="h-[22px] w-auto min-w-[104px] max-w-[200px] shrink font-normal"
+              value={only || ALL_PACKS}
+              onValueChange={(next) => {
+                setWithin((now) => {
+                  const { [group.category]: _, ...rest } = now
+                  return next === ALL_PACKS ? rest : { ...rest, [group.category]: next }
+                })
+              }}
+              items={[
+                { value: ALL_PACKS, label: t('All packs') },
+                ...group.packs.map((one) => ({ value: one.source, label: packName(one.source) })),
+                ...(only && !group.packs.some((one) => one.source === only) ? [{ value: only, label: packName(only) }] : []),
+              ]}
+              detail={(value) => (value === ALL_PACKS ? t('The same style of several packs stands once') : t('{0} {0|style|styles}', group.packs.find((one) => one.source === value)?.count ?? 0))}
             />
-          </span>
-        </h3>,
+          ) : (
+            <span className="max-w-[200px] truncate">· {packName(group.packs[0]?.source ?? '')}</span>
+          ))}
+        <TokenChip category={group.category} source={pack} count={drawnFrom(group.category, pack)} words={targetWords} toggle={toggleToken} />
+        {/* At the far end: it makes the previews of the tiles, and changes nothing in the prompt. */}
+        <span className="ml-auto">
+          <MakeChip
+            without={group.without}
+            making={!!run && run.label === `Card pictures · ${group.category}`}
+            onClick={() => setMakeAsk({ kind: 'category', source: pack, category: group.category, favourites: liked })}
+          />
+        </span>
+      </h3>,
+      ...tilesOf,
+    )
+    if (!mine.length) cells.push(<p key={`none:${group.category}`} className="col-span-full text-sm text-muted-foreground">{t('Nothing found in this pack.')}</p>)
+    if (low.length && tiles !== 'S')
+      cells.push(
+        <div key={`words:${group.category}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_TILE_WIDTH[tiles]}px, 1fr))` }}>
+          {low}
+        </div>,
       )
-    }
-    const shared = {
-      card,
-      place: places.get(keyOf(card)) ?? 0,
-      parts: inParts.get(keyOf(card)) ?? '',
-      toggle: toggleCard,
-      star,
-      events,
-    }
-    const runs = runPlace(run, card)
-    if (tiles === 'S') cells.push(<CardTile key={keyOf(card)} {...shared} />)
-    else (card.picture ? cells : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />)
   }
-  layLow()
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       {packs && (
         <PackList
           packs={packs}
-          total={total}
+          together={together}
           references={refCount}
           favourites={favourites}
           pack={pack}
@@ -1226,17 +1287,20 @@ export function ComposeStation() {
       )}
       <CategoryMenu
         ask={categoryAsk}
-        count={categories.get(categoryAsk?.category.toLowerCase() ?? '')?.count ?? 0}
+        count={categoryAsk ? drawnFrom(categoryAsk.category, categoryAsk.source) : 0}
         holds={(token) => hasToken(targetWords, token)}
         onClose={() => setCategoryAsk(null)}
         onToken={toggleToken}
         onPick={setPickFrom}
-        onPreviews={(ask) => setMakeAsk({ kind: 'category', source: ask.source, category: ask.category })}
+        onPreviews={(ask) => setMakeAsk({ kind: 'category', source: ask.source, category: ask.category, favourites: ask.favourites })}
       />
       <PickStyles
-        category={pickFrom}
-        read={async (category) => (await Promise.all((categories.get(category.toLowerCase())?.names ?? [category]).map((name) => allCardNames(name)))).flat()}
-        onClose={() => setPickFrom('')}
+        ask={pickFrom}
+        read={async ({ category, source }) => {
+          const all = (await Promise.all((categories.get(category.toLowerCase())?.names ?? [category]).map((name) => allCardNames(name)))).flat()
+          return all.filter((one) => !packWord(source) || one.packs.includes(packWord(source))).map((one) => one.name)
+        }}
+        onClose={() => setPickFrom(null)}
         onToken={toggleToken}
       />
       <MakeDialog ask={makeAsk} onClose={() => setMakeAsk(null)} />
@@ -1400,7 +1464,8 @@ export function ComposeStation() {
             <div
               ref={placeGrid}
               onScroll={(event) => (gridTop.current = event.currentTarget.scrollTop)}
-              className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2"
+              aria-busy={waiting}
+              className={cn('scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2', waiting && 'opacity-50')}
               onKeyDown={(event) => {
                 // Alt+0 the whole frame, Alt+1 to Alt+4 a part, while the grid has focus.
                 const number = /^Digit([0-4])$/.exec(event.code)?.[1]
@@ -1411,7 +1476,9 @@ export function ComposeStation() {
                 useStore.getState().setCardTarget(place)
               }}
             >
-              {packs && found.total === 0 ? (
+              {!answered ? (
+                waiting && <p className="p-8 text-center text-sm text-muted-foreground">{t('Reading the styles…')}</p>
+              ) : packs && !cells.length ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">
                   {source === FAVOURITES && !query.trim()
                     ? t('No favourite styles yet. Mark one with the star on its tile.')
@@ -1492,7 +1559,7 @@ export function ComposeStation() {
                             className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-dashed border-chosen/55 px-2 text-xs outline-none hover:bg-chosen/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                           >
                             {token.kind === 'sgd' ? <Shuffle className="size-3.5 shrink-0" aria-hidden /> : <Dices className="size-3.5 shrink-0" aria-hidden />}
-                            <span className="truncate">{t('random: {0}', categoryName(categories.get(token.category)?.shown ?? token.category))}</span>
+                            <span className="truncate">{t('random: {0}', tokenName(token.category))}</span>
                             <span aria-hidden className="text-muted-foreground">
                               ×
                             </span>
@@ -1683,7 +1750,7 @@ export function ComposeStation() {
                 <FinalPrompt
                   composed={composed}
                   requestKey={`${prompt}\n${negative}\n${cardsKey}`}
-                  named={(category) => categoryName(categories.get(category.toLowerCase())?.shown ?? category)}
+                  named={tokenName}
                 />
               ),
             }

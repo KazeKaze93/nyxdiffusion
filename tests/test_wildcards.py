@@ -43,6 +43,19 @@ class WildcardsTest(unittest.TestCase):
         self.assertTrue(made.startswith("park, ") and "{" not in made)
         self.assertEqual(len(picks), 2)
 
+    def test_a_pack_after_an_at_sign_draws_from_that_pack_alone(self):
+        """[STYLE-006] A random style took from every pack, whichever was open."""
+        pool = {"hair": [{"name": "HAIR_A", "prompt": "a", "negative_prompt": "", "source": "My Pack.csv"},
+                         {"name": "HAIR_B", "prompt": "b", "negative_prompt": "", "source": "add-on/other.csv"}],
+                "odd@name": [{"name": "X_C", "prompt": "c", "negative_prompt": "", "source": "other.csv"}]}
+        drawn = lambda text: {wildcards.resolve(text, pool, "prompt", seed)[0] for seed in range(30)}  # noqa: E731
+        self.assertEqual(drawn("{sg:hair@my pack}"), {"a"})
+        self.assertEqual(drawn("{sgd:hair@Add-on/Other.csv}"), {"b"})
+        self.assertEqual(drawn("{sg:hair@my pack:a}"), {"a"})
+        self.assertEqual(drawn("{sg:hair}"), {"a", "b"})
+        self.assertEqual(drawn("{sg:hair@gone}"), {""})
+        self.assertEqual(drawn("{sg:odd@name}"), {"c"})                                        # a category's own @
+
     def test_a_deck_gives_every_card_before_one_again(self):
         drawn = [wildcards.resolve("{sgd:hair}", POOL, "prompt", 11, index)[0] for index in range(6)]
         self.assertEqual(sorted(drawn[:3]), sorted(["red hair", "blue hair", "long blue hair"]))

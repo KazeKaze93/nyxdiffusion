@@ -5,12 +5,15 @@ import { Dialog, DropdownMenu } from 'radix-ui'
 import { Button } from '@/components/ui/button'
 import { categoryName } from '@/lib/category'
 import { t } from '@/lib/i18n'
-import { cardTitle } from '@/lib/tokens'
+import { packName } from '@/lib/packName'
+import { cardTitle, drawFrom, packWord } from '@/lib/tokens'
 
 /** A category whose menu is asked for: in which pack ('' for all), and where on the page. */
 export interface CategoryAsk {
   category: string
   source: string
+  /** Asked for among the favourites: its previews are those of the favourites. */
+  favourites?: boolean
   x: number
   y: number
 }
@@ -29,17 +32,17 @@ export function CategoryMenu({
   onPreviews,
 }: {
   ask: CategoryAsk | null
-  /** How many styles of it all packs have together. */
+  /** How many styles a random one is drawn from: those of the pack, or of all packs together. */
   count: number
   /** Whether the prompt has this token. */
   holds: (token: string) => boolean
   onClose: () => void
   /** Put a token into the prompt, or take it out. */
   onToken: (token: string) => void
-  onPick: (category: string) => void
+  onPick: (ask: CategoryAsk) => void
   onPreviews: (ask: CategoryAsk) => void
 }) {
-  const category = ask?.category.toLowerCase() ?? ''
+  const category = ask ? drawFrom(ask.category, ask.source) : ''
   const token = (kind: 'sg' | 'sgd', icon: ReactNode, label: string, note: string) => {
     const text = `{${kind}:${category}}`
     const there = holds(text)
@@ -72,9 +75,9 @@ export function CategoryMenu({
             onCloseAutoFocus={(event) => event.preventDefault()}
             className="z-50 flex w-72 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"
           >
-            {token('sg', <Dices />, t('Random style per image'), t('One of {0} {0|style|styles} of all packs, drawn anew for each picture', count))}
+            {token('sg', <Dices />, t('Random style per image'), ask.source && packWord(ask.source) ? t('One of {0} {0|style|styles} of {1}, drawn anew for each picture', count, packName(ask.source)) : t('One of {0} {0|style|styles} of all packs, drawn anew for each picture', count))}
             {token('sgd', <Shuffle />, t('Random without repeats'), t('Every style is used once before any comes again'))}
-            <DropdownMenu.Item className={ROW} onSelect={() => onPick(ask.category)}>
+            <DropdownMenu.Item className={ROW} onSelect={() => onPick(ask)}>
               <ListChecks aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               {t('Random of chosen styles…')}
             </DropdownMenu.Item>
@@ -91,7 +94,8 @@ export function CategoryMenu({
 }
 
 /** Choose some styles of a category: each picture then draws one of them, {sg:category:One,Two}. */
-export function PickStyles({ category, read, onClose, onToken }: { category: string; read: (category: string) => Promise<string[]>; onClose: () => void; onToken: (token: string) => void }) {
+export function PickStyles({ ask, read, onClose, onToken }: { ask: CategoryAsk | null; read: (ask: CategoryAsk) => Promise<string[]>; onClose: () => void; onToken: (token: string) => void }) {
+  const category = ask?.category ?? ''
   const [names, setNames] = useState<string[] | null>(null)
   const [failed, setFailed] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
@@ -101,9 +105,9 @@ export function PickStyles({ category, read, onClose, onToken }: { category: str
     setChosen([])
     setQuery('')
     setFailed('')
-    if (!category) return
+    if (!ask) return
     let live = true
-    read(category).then(
+    read(ask).then(
       (found) => {
         if (!live) return
         // A slice names what follows CATEGORY_, and a comma would cut the name in two.
@@ -116,20 +120,20 @@ export function PickStyles({ category, read, onClose, onToken }: { category: str
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category])
+  }, [ask])
   const shown = useMemo(() => {
     const wanted = query.trim().toLowerCase()
     return (names ?? []).filter((name) => !wanted || cardTitle(name).toLowerCase().includes(wanted) || name.toLowerCase().includes(wanted))
   }, [names, query])
   return (
-    <Dialog.Root open={!!category} onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open={!!ask} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
         <Dialog.Content
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(640px,calc(100vh-48px))] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-base font-semibold">{t('Random of chosen styles · {0}', categoryName(category || 'x'))}</Dialog.Title>
+          <Dialog.Title className="text-base font-semibold">{t('Random of chosen styles · {0}', [categoryName(category || 'x'), ask?.source && packName(ask.source)].filter(Boolean).join(' · '))}</Dialog.Title>
           <p className="text-sm text-muted-foreground">{t('Each picture draws one of the styles marked here.')}</p>
           <input
             type="search"
@@ -163,7 +167,7 @@ export function PickStyles({ category, read, onClose, onToken }: { category: str
             <Button
               disabled={!chosen.length}
               onClick={() => {
-                onToken(`{sg:${category.toLowerCase()}:${chosen.map((name) => name.slice(category.length + 1)).join(',')}}`)
+                onToken(`{sg:${drawFrom(category, ask?.source ?? '')}:${chosen.map((name) => name.slice(category.length + 1)).join(',')}}`)
                 onClose()
               }}
             >

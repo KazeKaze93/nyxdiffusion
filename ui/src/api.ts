@@ -30,6 +30,7 @@ import type {
   CivitaiModel,
   DraftPreview,
   Card,
+  CardGroup,
   CardPictureKind,
   CardMarkInfo,
   CardPictureModel,
@@ -577,14 +578,16 @@ export const api = {
     `${BASE}/addons/${encodeURIComponent(id)}/station/${encodeURIComponent(name)}/${path.split('/').map(encodeURIComponent).join('/')}`,
   addonCoverUrl: (id: string, version: string) => `${BASE}/addons/${encodeURIComponent(id)}/cover?v=${encodeURIComponent(version)}`,
   /** The packs of cards with their categories. */
-  cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
-  findCards: (source: string, category: string, query: string, offset: number, favourites = false) =>
-    get<{ total: number; offset: number; cards: Card[]; groups?: { source: string; category: string; count: number; without?: number }[] }>(
-      `/cards/find?source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}${favourites ? '&favourites=1' : ''}`,
+  /** `together`: the different styles of all packs, a style several packs have counted once. */
+  cards: () => get<{ packs: Pack[]; total: number; together: { total: number; categories: Pack['categories'] } }>('/cards'),
+  /** `within`: among all packs, the pack a category is narrowed to, by its name. */
+  findCards: (source: string, category: string, query: string, offset: number, favourites = false, within: Record<string, string> = {}) =>
+    get<{ total: number; offset: number; cards: Card[]; groups: CardGroup[] }>(
+      `/cards/find?view=1&source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}${favourites ? '&favourites=1' : ''}${Object.keys(within).length ? `&within=${encodeURIComponent(JSON.stringify(within))}` : ''}`,
     ),
   /** The picture a card's tile shows; `pv` changes the address when the picture changes. */
-  cardPictureUrl: (card: CardRef, pv?: number) =>
-    `${BASE}/cards/picture?source=${encodeURIComponent(card.source)}&name=${encodeURIComponent(card.name)}&v=${pv ?? 0}`,
+  cardPictureUrl: (card: CardRef & { pictureFrom?: string }, pv?: number) =>
+    `${BASE}/cards/picture?source=${encodeURIComponent(card.pictureFrom ?? card.source)}&name=${encodeURIComponent(card.name)}&v=${pv ?? 0}`,
   madeWith: (card: CardRef) =>
     get<{ pictures: MadeWith[] }>(`/cards/made-with?source=${encodeURIComponent(card.source)}&name=${encodeURIComponent(card.name)}`),
   choosePicture: (card: CardRef, picture: string) => post<{ card: CardShows }>('/cards/picture/choose', { ...card, picture }),

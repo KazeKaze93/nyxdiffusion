@@ -151,6 +151,10 @@ class StyleGrid(object):
                 relative = made.replace("\\", "/")
                 break
         found.append(relative or base)
+        if not relative:
+            # A pack kept in NyxDiffusion's own folder may have come from a Style Grid: its
+            # thumbnails go by the folder it lay in there.
+            found.extend("%s/%s" % (prefix, base) for prefix in ("data", "webui", "styles", "imports"))
         return found
 
     @staticmethod

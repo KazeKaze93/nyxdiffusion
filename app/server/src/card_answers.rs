@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::card_pictures::CardPictures;
-use crate::cards::{Cards, Places, PAGE};
+use crate::card_pictures::{CardPictures, Own};
+use crate::cards::{Cards, Places, Read, PAGE};
 use crate::library::{py_str, truthy};
 use crate::py;
 
@@ -62,11 +62,176 @@ fn path_finder<'a>(cards: &'a Cards, places: &'a Places) -> impl FnMut(&str) -> 
 pub fn answer_cards(cards: &Cards, places: &Places) -> Value {
     let packs = cards.packs(places);
     let total: u64 = packs.iter().map(|pack| pack["count"].as_u64().unwrap_or(0)).sum();
-    json!({"packs": packs, "total": total})
+    json!({"packs": packs, "total": total, "together": together(&cards.load(places))})
 }
 
-/// GET /cards/find: query source, category, q, offset, favourites.
+/// Where a list of styles is looked for: the query of GET /cards/find with view=1.
+struct Wanted {
+    source: String,
+    category: String,
+    words: String,
+    favourites: bool,
+    /// In all the packs together, the pack a category is narrowed to: {category: source}.
+    within: Map<String, Value>,
+}
+
+/// GET /cards/find with view=1, as the page lists styles. All packs (and the favourites) come as
+/// one section for a category, and styles equal in their whole content as one card, which names
+/// the packs it is in ("copies"); a pack alone comes as its file has it. A style without a
+/// picture shows the one of an equal style of another pack ("pictureFrom").
+fn answer_view(cards: &Cards, pictures: &CardPictures, places: &Places, query: &Query) -> Value {
+    let given = |key: &str| query.get(key).cloned().unwrap_or_default();
+    let offset = usize::try_from(py::int(&given("offset")).unwrap_or(0).max(0)).unwrap_or(usize::MAX);
+    let wanted = Wanted {
+        source: given("source"),
+        category: given("category"),
+        words: given("q").chars().take(200).collect::<String>().to_lowercase(),
+        favourites: matches!(given("favourites").as_str(), "1" | "true"),
+        within: serde_json::from_str(&given("within")).unwrap_or_default(),
+    };
+    let liked = favourites(&places.data);
+    let read = cards.load(places);
+    let own = pictures.own(&read);
+    let source_of = |place: usize| read.packs[read.rows[place].pack].source.as_str();
+    let is_liked = |place: usize| liked.contains(&(source_of(place).to_string(), read.rows[place].name.clone()));
+    let words: Vec<&str> = wanted.words.split(py::is_space).filter(|word| !word.is_empty()).collect();
+    let together = wanted.source.is_empty();
+    let whole: Vec<usize>;
+    let order: &[usize] = if together {
+        &read.by_category
+    } else {
+        whole = (0..read.rows.len()).collect();
+        &whole
+    };
+
+    // One section after another, each with the cards it shows.
+    struct Section<'a> {
+        category: &'a str,
+        packs: Vec<(usize, usize)>,
+        count: usize,
+        without: usize,
+    }
+    let mut sections: Vec<Section> = Vec::new();
+    let mut shown: Vec<usize> = Vec::new();
+    let mut met: HashSet<usize> = HashSet::new();
+    for &place in order {
+        let row = &read.rows[place];
+        if !together && source_of(place) != wanted.source || !wanted.category.is_empty() && row.known.category != wanted.category || !row.says(&words) {
+            continue;
+        }
+        if wanted.favourites && !is_liked(place) {
+            continue;
+        }
+        if sections.last().is_none_or(|last| last.category != row.known.category) {
+            sections.push(Section { category: &row.known.category, packs: Vec::new(), count: 0, without: 0 });
+        }
+        let section = sections.last_mut().expect("there is one");
+        match section.packs.iter_mut().find(|(pack, _)| *pack == row.pack) {
+            Some(known) => known.1 += 1,
+            None => section.packs.push((row.pack, 1)),
+        }
+        let copies = &read.same[row.same];
+        let mut stands = place;
+        if together {
+            if let Some(only) = wanted.within.get(&row.known.category).and_then(Value::as_str).filter(|only| !only.is_empty()) {
+                if source_of(place) != only {
+                    continue;
+                }
+            } else {
+                if !met.insert(row.same) {
+                    continue;
+                }
+                // Of equal ones the favourite stands for all, then one whose picture is hidden (hidden
+                // here, it is not to come back from another pack), then one with a picture.
+                let of = |kind: Own| copies.iter().copied().find(|one| own[*one] == kind);
+                stands = copies.iter().copied().find(|one| is_liked(*one)).or_else(|| of(Own::Hidden)).or_else(|| of(Own::Has)).unwrap_or(place);
+            }
+        }
+        section.count += 1;
+        if own[stands] != Own::Has && (own[stands] == Own::Hidden || !copies.iter().any(|one| own[*one] == Own::Has)) {
+            section.without += 1;
+        }
+        shown.push(stands);
+    }
+
+    let total = shown.len();
+    let start = offset.min(total);
+    let page = &shown[start..start.saturating_add(PAGE).min(total)];
+    let path_of = |source: &str| read.packs.iter().find(|pack| pack.source == source).map(|pack| pack.path.to_string_lossy().into_owned()).unwrap_or_default();
+    let keys: Vec<(String, String)> = page.iter().map(|place| (source_of(*place).to_string(), read.rows[*place].name.clone())).collect();
+    let about = pictures.about_all(&keys, &mut |source| path_of(source));
+    let listed: Vec<Value> = page
+        .iter()
+        .zip(about)
+        .map(|(&place, about)| {
+            let row = &read.rows[place];
+            let copies = &read.same[row.same];
+            let mut card = row.known.whole(source_of(place), &row.name);
+            let card_map = card.as_object_mut().expect("a card is an object");
+            let liked_in: Vec<&str> = copies.iter().copied().filter(|one| is_liked(*one)).map(source_of).collect();
+            card_map.insert("favourite".into(), json!(if together { !liked_in.is_empty() } else { is_liked(place) }));
+            card_map.extend(about);
+            borrow(card_map, pictures, &read, place, &own, &path_of);
+            if together && copies.len() > 1 {
+                card_map.insert("copies".into(), json!(copies.iter().copied().map(source_of).collect::<Vec<_>>()));
+                card_map.insert("likedIn".into(), json!(liked_in));
+            }
+            card
+        })
+        .collect();
+    let groups: Vec<Value> = sections
+        .iter()
+        .map(|one| {
+            let packs: Vec<Value> = one.packs.iter().map(|(pack, count)| json!({"source": read.packs[*pack].source, "count": count})).collect();
+            json!({"source": wanted.source, "category": one.category, "count": one.count, "without": one.without, "packs": packs})
+        })
+        .collect();
+    json!({"total": total, "offset": offset, "groups": groups, "cards": listed})
+}
+
+/// A card without a picture shows that of an equal style of another pack, unless its own is
+/// hidden: what it shows then is said with whose it is, "pictureFrom".
+fn borrow(card: &mut Map<String, Value>, pictures: &CardPictures, read: &Read, place: usize, own: &[Own], path_of: &dyn Fn(&str) -> String) {
+    if truthy(card.get("picture")) || own[place] == Own::Hidden {
+        return;
+    }
+    let row = &read.rows[place];
+    let Some(&from) = read.same[row.same].iter().find(|one| **one != place && own[**one] == Own::Has) else { return };
+    let source = read.packs[read.rows[from].pack].source.clone();
+    let about = pictures.about_all(&[(source.clone(), row.name.clone())], &mut |source| path_of(source)).remove(0);
+    if !truthy(about.get("picture")) {
+        return;
+    }
+    for key in ["picture", "pv", "pictureAt", "pictureModel", "pictureSeed"] {
+        if let Some(value) = about.get(key) {
+            card.insert(key.into(), value.clone());
+        }
+    }
+    card.insert("pictureFrom".into(), json!(source));
+}
+
+/// How many different styles all the packs have together, and of each category: what the list
+/// of all packs shows.
+fn together(read: &Read) -> Value {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for &place in &read.by_category {
+        let row = &read.rows[place];
+        if read.same[row.same][0] != place {
+            continue;
+        }
+        match counts.last_mut().filter(|last| last.0 == row.known.category) {
+            Some(last) => last.1 += 1,
+            None => counts.push((&row.known.category, 1)),
+        }
+    }
+    json!({"total": read.same.len(), "categories": counts.iter().map(|(name, count)| json!({"name": name, "count": count})).collect::<Vec<_>>()})
+}
+
+/// GET /cards/find: query source, category, q, offset, favourites; view=1 as the page lists them.
 pub fn answer_find(cards: &Cards, pictures: &CardPictures, places: &Places, query: &Query) -> Value {
+    if query.get("view").is_some_and(|view| view == "1") {
+        return answer_view(cards, pictures, places, query);
+    }
     let given = |key: &str| query.get(key).cloned().unwrap_or_default();
     // A number past i64 is held at its end: the page it gives is the same (none).
     let offset = py::int(&given("offset")).unwrap_or(0);
@@ -292,16 +457,25 @@ pub fn answer_pictures_about(cards: &Cards, pictures: &CardPictures, places: &Pl
     let here: Vec<(String, String)> = asked.iter().zip(&found).filter(|(_, one)| one.is_some()).map(|(card, _)| card.clone()).collect();
     let mut path_of = path_finder(cards, places);
     let mut about = pictures.about_all(&here, &mut path_of).into_iter();
+    let read = cards.load(places);
+    let own = pictures.own(&read);
     let answer: Vec<Value> = asked
         .iter()
         .zip(found)
         .map(|((source, name), one)| match one {
             None => json!({"source": source, "name": name, "title": name, "category": "", "picture": "", "pv": 0}),
             Some(known) => {
-                let shown = about.next().unwrap_or_default();
+                let mut shown = about.next().unwrap_or_default();
+                if let Some(place) = read.place(source, name) {
+                    borrow(&mut shown, pictures, &read, place, &own, &|source| cards.path(places, source));
+                }
                 let title = if known.title.is_empty() { name.clone() } else { known.title.clone() };
-                json!({"source": source, "name": name, "title": title, "category": known.category,
-                    "picture": shown.get("picture").cloned().unwrap_or(json!("")), "pv": shown.get("pv").cloned().unwrap_or(json!(0))})
+                let mut card = json!({"source": source, "name": name, "title": title, "category": known.category,
+                    "picture": shown.get("picture").cloned().unwrap_or(json!("")), "pv": shown.get("pv").cloned().unwrap_or(json!(0))});
+                if let Some(from) = shown.get("pictureFrom") {
+                    card["pictureFrom"] = from.clone();
+                }
+                card
             }
         })
         .collect();

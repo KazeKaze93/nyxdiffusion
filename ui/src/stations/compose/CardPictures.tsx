@@ -225,7 +225,7 @@ export function CardMenu({
                 {hidden && !shows ? (
                   <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{t('Style Grid’s picture is hidden')}</p>
                 ) : (
-                  shows && shows !== 'stylegrid' && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
+                  shows && (shows !== 'stylegrid' || card.pictureFrom) && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
                 )}
                 <button type="button" role="menuitem" className={ITEM} onClick={() => void make()}>
                   <span className="flex-1">{card.made ? t('Make a new one') : t('Make its preview')}</span>
@@ -265,7 +265,7 @@ export function CardMenu({
                       {t('Use Style Grid’s picture')}</button>
                   )
                 )}
-                {shows === 'stylegrid' && (
+                {shows === 'stylegrid' && !card.pictureFrom && (
                   <>
                     <hr className="my-1 border-border" />
                     <button
@@ -278,7 +278,7 @@ export function CardMenu({
                       {t('Hide this picture')}</button>
                   </>
                 )}
-                {(shows === 'chosen' || shows === 'made') && (
+                {(shows === 'chosen' || shows === 'made') && !card.pictureFrom && (
                   <>
                     <hr className="my-1 border-border" />
                     <button
@@ -375,21 +375,21 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
   )
 }
 
-/** Every card an answer of /cards/find gives, page by page, in its order: by pack, then by
- * category as the pack lists them. */
+/** Every card an answer of /cards/find gives, page by page, in its order: by category; of all
+ * packs, a style several of them have comes once. */
 async function allCards(source: string, category: string, words: string, favourites = false): Promise<Card[]> {
   const cards: Card[] = []
   for (;;) {
     const answer = await api.findCards(source, category, words, cards.length, favourites)
     cards.push(...answer.cards.filter((card) => !category || card.category === category))
-    if (!answer.cards.length || favourites || cards.length >= answer.total) return cards
+    if (!answer.cards.length || cards.length >= answer.total) return cards
   }
 }
 
 /** What the dialog makes pictures for: a category (its heading), one card (its menu, the first
  * time), a pack, the favourites, or the results of a search. */
 export type MakeAsk =
-  | { kind: 'category'; source: string; category: string }
+  | { kind: 'category'; source: string; category: string; favourites?: boolean }
   | { kind: 'card'; card: Card }
   | { kind: 'pack'; source: string; name: string }
   | { kind: 'favourites' }
@@ -413,7 +413,7 @@ const cardsFor = (ask: MakeAsk): Promise<Card[]> =>
   ask.kind === 'card'
     ? Promise.resolve([ask.card])
     : ask.kind === 'category'
-      ? allCards(ask.source, ask.category, '')
+      ? allCards(ask.source, ask.category, '', ask.favourites)
       : ask.kind === 'pack'
         ? allCards(ask.source, '', '')
         : ask.kind === 'favourites'

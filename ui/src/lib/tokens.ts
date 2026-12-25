@@ -6,10 +6,29 @@ export interface Token {
   /** As written in the words. */
   text: string
   kind: 'sg' | 'sgd'
-  /** In lower case, as the server looks it up. */
+  /** In lower case, as the server looks it up; with a pack, `hair@my_pack`. */
   category: string
   /** The slice after the second ":", '' for none. */
   spec: string
+}
+
+/** A pack as a token names it: its file's name without the ending, in lower case; '' for one
+ * whose name cannot stand in a token. */
+export const packWord = (source: string) => {
+  const word = source.toLowerCase().replace(/\.csv$/, '')
+  return /[{}:,|@\\]|__/.test(word) || word !== word.trim() ? '' : word
+}
+
+/** The category as a random style names it, drawn from one pack or ('' or a pack that cannot be
+ * named) from all of them. */
+export const drawFrom = (category: string, source: string) => category.toLowerCase() + (source && packWord(source) ? `@${packWord(source)}` : '')
+
+/** What a token's category names: the category and the word of its pack, '' for all packs. A
+ * category that has an @ in its own name is itself. */
+export function categoryOf(category: string, known: (category: string) => boolean): { category: string; pack: string } {
+  const at = category.lastIndexOf('@')
+  if (at < 0 || known(category)) return { category, pack: '' }
+  return { category: category.slice(0, at).trim(), pack: category.slice(at + 1).trim().replace(/\.csv$/, '') }
 }
 
 const TOKEN = /\{(sgd?):([^}]+)\}/gi

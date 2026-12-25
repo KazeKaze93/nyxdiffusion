@@ -87,6 +87,10 @@ WORDS = [
     ("{sg:hair} __pets__ {red|{sg:scene}}", "{sg:hair} {lowres|blurry}"),
     ("{sg:hair:{a|b}} {sgd:hair:Red} {sgd:hair:red }", ""),
     ("no tokens at all", "but {one|two} here"),
+    # A pack after an @: that pack alone. One that is not there draws nothing, as a category that is not.
+    ("{sg:hair@one}, {SG: Hair @ TWO.CSV }, {sg:hair@none}, {sg:nothing@one}", "{sg:hair@one}"),
+    ("{sgd:hair@one} {sgd:hair@one} {sgd:hair@two} {sgd:hair}", "{sgd:hair@two}"),
+    ("{sg:hair@one:-red,-b*} {sg:hair@two:pink} {sg:hair@two:green} {sg:scene@one}", ""),
     (u"{\u017fg:hair} {sGd:hair} {sg:HAIR:BLUE*}", ""),
     ("{99999999999999999999999$$a|b} {1e5::a|b} {2$$ | $$a|b} {2$$, {x} $$a|b} {\x1c2\x1c$$a|b|c}", ""),
     ("{1-$$a|b|c} {3-1$$a|b|c} {0$$a|b} {0-0$$a|b} {-$$a|b}", "{  2  -  3  $$a|b|c|d}"),
@@ -117,7 +121,7 @@ def engine_drawn(works, request, seed, index):
         against = wildcards.expand(str(against or ""), lists, seed, index, "negative")
         words, picks = wildcards.resolve(str(text or ""), by_category, "prompt", seed, index)
         negative, _ = wildcards.resolve(str(against or ""), by_category, "negative_prompt", seed, index, paired=picks)
-        return words, negative, [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
+        return words, negative, [{"category": wildcards.candidates_of(key[1], by_category)[0], "name": card["name"], "source": card["source"]} for key, card in picks]
 
     prompt, negative, drawn = draw(request.get("prompt"), request.get("negative"))
     made = dict(request, prompt=prompt, negative=negative)
