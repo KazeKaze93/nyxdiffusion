@@ -293,6 +293,46 @@
   ]
  },
  {
+  "id": "speech",
+  "name": "VoxCPM2",
+  "license": "Apache-2.0",
+  "memory": 6,
+  "files": [
+   {
+    "repo": "openbmb/VoxCPM2",
+    "rev": "7936080b41163874f38610f46f438e2c0757f9fd",
+    "path": "model.safetensors",
+    "folder": "voxcpm/VoxCPM2",
+    "size": 4580080592,
+    "sha256": "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d"
+   },
+   {
+    "repo": "openbmb/VoxCPM2",
+    "rev": "7936080b41163874f38610f46f438e2c0757f9fd",
+    "path": "audiovae.pth",
+    "folder": "voxcpm/VoxCPM2",
+    "size": 376951122,
+    "sha256": "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1"
+   },
+   {
+    "repo": "openbmb/VoxCPM2",
+    "rev": "7936080b41163874f38610f46f438e2c0757f9fd",
+    "path": "tokenizer.json",
+    "folder": "voxcpm/VoxCPM2",
+    "size": 3676772,
+    "sha256": "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20"
+   },
+   {
+    "repo": "openbmb/VoxCPM2",
+    "rev": "7936080b41163874f38610f46f438e2c0757f9fd",
+    "path": "config.json",
+    "folder": "voxcpm/VoxCPM2",
+    "size": 4336,
+    "sha256": "405f0dcd92f7feba6011ed4eac5c8d4f74cba9712f07fd5cfa3063bbdd95402c"
+   }
+  ]
+ },
+ {
   "id": "transparent",
   "name": "LayerDiffuse (SDXL)",
   "license": "CreativeML OpenRAIL-M",

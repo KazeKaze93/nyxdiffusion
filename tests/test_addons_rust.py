@@ -614,6 +614,23 @@ class KeepTest(Both):
             self.same(self.works.answer_addon_confirm({}), "POST", "/addons/confirm", raw=raw)
             self.same(self.works.answer_addon_cancel({}), "POST", "/addons/cancel", raw=raw)
 
+    def test_what_python_left_is_no_part_of_an_add_on(self):
+        """[ADDON-002] A __pycache__ in the .zip is not unpacked; one in the folder is not looked into."""
+        self.start()
+        files = {MANIFEST: manifest("code-pack", name="Code pack", permissions=["code"]), "sampling/patch.py": CODE,
+                 "sampling/__pycache__/patch.cpython-313.pyc": b"old",
+                 "sampling/o.json": json.dumps({"name": "coded", "code": "patch.py", "settings": {"s": {"default": 1, "min": 0, "max": 2}}})}
+        self.confirm(self.stage(zipped(files)), trust=True)
+        for folder in (self.engine_folder, self.server_folder):
+            place = os.path.join(folder, "addons", "code-pack", "sampling", "__pycache__")
+            self.assertFalse(os.path.exists(place))
+            os.mkdir(place)
+            with open(os.path.join(place, "patch.cpython-313.pyc"), "wb") as handle:
+                handle.write(b"old")
+        self.switch({"id": "code-pack", "on": False})
+        self.switch({"id": "code-pack", "on": True})
+        self.assertEqual([entry["problem"] for entry in self.works.answer_addons()[1]["addons"]], [""])
+
     def test_code_needs_trust(self):
         self.start()
         files = {MANIFEST: manifest("code-pack", name="Code pack", permissions=["code"]), "sampling/patch.py": CODE,

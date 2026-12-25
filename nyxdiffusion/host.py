@@ -18,7 +18,7 @@ from .live import Frame, Live
 # The parts a model loaded in parts is made of, by the host's folder for each.
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
-KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model")
+KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm")
 
 
 def inpaint_controlnet(names):
@@ -432,7 +432,7 @@ class Host(object):
         (nyxdiffusion.audio). None on a host without ComfyUI's core."""
         return {}
 
-    def make_sound(self, request, path, stopped):
+    def make_sound(self, request, path, stopped, sample=None):
         # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
         """One sound, written to `path` as a .flac: {"cover", "seconds", "rate", "channels"};
         None when it was stopped."""
@@ -900,9 +900,9 @@ class FakeHost(Host):
 
     def audio_models(self):
         return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio",
-                "flash-song.safetensors": "ace_music_flash"} if self.sounds else {}
+                "flash-song.safetensors": "ace_music_flash", "VoxCPM2": "voxcpm2"} if self.sounds else {}
 
-    def make_sound(self, request, path, stopped):
+    def make_sound(self, request, path, stopped, sample=None):
         import numpy as np
 
         from . import audio
@@ -911,12 +911,16 @@ class FakeHost(Host):
             return None
         if self.delay:
             time.sleep(self.delay)
+        self.voice_file = sample
         rate = 16000
         moments = np.arange(rate, dtype=np.float32) / rate
         tone = 0.4 * np.sin(2 * np.pi * (220 + int(request["seed"]) % 220) * moments)
         wave = np.stack([tone, tone * 0.5])
         audio.write_sound(wave, rate, path)
-        return {"cover": audio.waveform(wave, 256, 64), "seconds": 1.0, "rate": rate, "channels": 2}
+        made = {"cover": audio.waveform(wave, 256, 64), "seconds": 1.0, "rate": rate, "channels": 2}
+        if "never ends" in request["prompt"]:
+            made["unended"] = 1
+        return made
 
     def control_types(self):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],

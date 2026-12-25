@@ -3657,6 +3657,13 @@ class Works(object):
         request = audio.clean(body, models[name])
         if not request["prompt"].strip():
             return 400, {"error": "Write what the sound should be."}
+        if audio.FAMILIES[models[name]].get("speech"):
+            if len(str(body.get("prompt"))) > audio.MAX_SPEECH:
+                return 400, {"error": "The text is longer than %d characters: divide it." % audio.MAX_SPEECH}
+            if not re.search(r"\w", request["prompt"]):
+                return 400, {"error": "There is nothing to say in this text."}
+            if request.get("sample") and self._voice_of(request["sample"])[0] is None:
+                return 400, {"error": "The voice sample is no longer in the library."}
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "Sound"
         count = request.pop("count")
@@ -3672,9 +3679,14 @@ class Works(object):
             params["seed"] = int(request["seed"]) + number
             sound = os.path.join(self.library.images, "%s.making.flac" % uuid.uuid4().hex)
             try:
-                made = self.host.make_sound(params, sound, lambda: job.stop)
+                sample = self._voice_of(params["sample"])[0] if params.get("sample") else None
+                if params.get("sample") and sample is None:
+                    raise RuntimeError("The voice sample is no longer in the library.")
+                made = self.host.make_sound(params, sound, lambda: job.stop, sample=sample)
                 if made is None or job.stop:
                     return
+                if made.get("unended"):
+                    params["unended"] = int(made["unended"])
                 record = self.library.add_sound(sound, made["cover"], params, request["sheet"], made, audio.describe(params),
                                                 kind="final" if request.get("parent") else "draft", parent=request.get("parent"))
             finally:

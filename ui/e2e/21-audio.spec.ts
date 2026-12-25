@@ -142,3 +142,75 @@ test('[AUDIO-001] the wave is the sound, a click on it goes there, the keys move
   await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-valuenow', '0')
   expect(await page.locator('main audio').evaluate((one: HTMLAudioElement) => one.volume)).toBe(0)
 })
+
+test('[AUDIO-002] a text is said aloud: no song settings, the voice in words, then in the voice of a sound', async ({ page, request }) => {
+  await page.addInitScript(() => { if (!sessionStorage.getItem('kept')) { localStorage.removeItem('nyxdiffusion.audio.form'); sessionStorage.setItem('kept', '1') } })
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await form.getByLabel('What it sounds like').or(form.getByLabel('Style', { exact: true })).fill('rain on a roof')
+  await form.getByRole('radio', { name: 'Speech' }).click()
+  await expect(form.getByRole('combobox', { name: 'Model' })).toContainText('VoxCPM2')
+  await expect(form.getByText('Duration')).toHaveCount(0)
+  const make = form.getByRole('button', { name: /^Generate \d+ sounds?$/ })
+  // The words of a sound are not a text to say.
+  await expect(make).toBeDisabled()
+  await form.getByLabel('Text', { exact: true }).fill('Good evening. It never ends.')
+  await form.getByLabel('Voice', { exact: true }).fill('an old man, warm')
+  const said = async () => {
+    const asked = page.waitForResponse((one) => one.url().endsWith('/nyxdiffusion/audio') && one.request().method() === 'POST')
+    await make.click()
+    const answer = await asked
+    expect(answer.ok()).toBe(true)
+    await settled(request)
+    const { sheet } = await answer.json()
+    const { sheets } = await (await request.get('/nyxdiffusion/sounds')).json()
+    return { sent: answer.request().postDataJSON(), made: sheets.find((one: { id: string }) => one.id === sheet).pictures[0] }
+  }
+  const first = await said()
+  expect(Object.keys(first.sent).sort()).toEqual(['count', 'model', 'prompt', 'sample', 'seed', 'voice'])
+  expect([first.made.params.family, first.made.params.voice, first.made.params.sample]).toEqual(['voxcpm2', 'an old man, warm', undefined])
+  await expect(page.getByText('Voice: an old man, warm')).toBeVisible()
+  // A phrase the model did not end is said so by the sound.
+  await expect(page.getByText(/did not finish a phrase cleanly/).first()).toBeVisible()
+
+  // The voice of a sound, from its row; it is kept over a reload with the text.
+  await page.locator(`[data-sound="${first.made.id}"]`).getByRole('button', { name: 'Speak in this voice' }).click()
+  await expect(form.getByRole('combobox', { name: 'Voice sample' })).toContainText('Good evening')
+  await page.reload()
+  await goTo(page, 'Audio')
+  await expect(form.getByRole('combobox', { name: 'Voice sample' })).toContainText('Good evening')
+  await expect(form.getByLabel('Text', { exact: true })).toHaveValue('Good evening. It never ends.')
+  await form.getByLabel('How to speak').fill('')
+  const second = await said()
+  expect(second.made.params.sample).toBe(first.made.id)
+  await expect(page.getByText(/^Voice from: Good evening/)).toBeVisible()
+  // The other mode has its own words and model.
+  await form.getByRole('radio', { name: 'Sounds and music' }).click()
+  await expect(form.getByLabel('What it sounds like').or(form.getByLabel('Style', { exact: true }))).toHaveValue('rain on a roof')
+})
+
+test('[AUDIO-003] a voice file is taken in and chosen; without the model the station offers to install it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nyxdiffusion.audio.form', JSON.stringify({ mode: 'speech' })))
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await form.getByLabel('A voice file').setInputFiles({ name: 'my voice.wav', mimeType: 'audio/wav', buffer: wav(3) })
+  await expect(form.getByRole('combobox', { name: 'Voice sample' })).toContainText('File: my voice')
+
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    options.audio.models = options.audio.models.filter((one: { family: string }) => one.family !== 'voxcpm2')
+    await route.fulfill({ response: answer, json: options })
+  })
+  await page.reload()
+  await goTo(page, 'Audio')
+  await expect(form.getByRole('region', { name: 'Say a text aloud' })).toBeVisible()
+  await expect(form.getByRole('button', { name: /^Generate/ })).toHaveCount(0)
+  // Nothing here can speak: the sounds do not offer it.
+  await expect(page.getByRole('button', { name: 'Speak in this voice' })).toHaveCount(0)
+  await form.getByRole('radio', { name: 'Sounds and music' }).click()
+  await expect(form.getByRole('button', { name: /^Generate/ })).toBeVisible()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})

@@ -73,6 +73,22 @@ class RequestTest(unittest.TestCase):
         self.assertIn("Key: C major", text)
 
 
+class SpeechTest(unittest.TestCase):
+    def test_a_text_has_a_voice_and_no_length_or_song(self):
+        made = audio.clean({"prompt": "Good evening.", "model": "VoxCPM2", "seconds": 20, "lyrics": "la", "voice": " warm \n and  slow ",
+                            "sample": "abc", "count": 2}, "voxcpm2", seed=3)
+        self.assertEqual(made, {"prompt": "Good evening.", "model": "VoxCPM2", "family": "voxcpm2", "voice": "warm and slow",
+                                "sample": "abc", "steps": 10, "seed": 3, "count": 2})
+        plain = audio.clean({"prompt": "Good evening.", "voice": " "}, "voxcpm2", seed=3)
+        self.assertNotIn("voice", plain)
+        self.assertNotIn("sample", plain)
+        self.assertIn('Voice: "old, warm", Voice sample: abc', audio.describe(dict(made, voice="old, warm")))
+
+    def test_no_file_of_another_model_is_taken_for_speech(self):
+        self.assertIsNone(audio.family_of_names([]))
+        self.assertIsNone(audio.family_of_names([], checkpoint=True))
+
+
 class SoundFileTest(unittest.TestCase):
     def test_a_sound_is_written_as_flac_and_drawn(self):
         import av
@@ -153,7 +169,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_a_sheet_of_sounds_is_made_and_kept_apart(self):
         works = self.works(FakeHost())
-        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio", "ace_music_flash"])
+        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio", "ace_music_flash", "voxcpm2"])
         self.assertEqual(works.answer_audio({"model": "nothing", "prompt": "x"})[0], 400)
         self.assertEqual(works.answer_audio({"model": "fake-song.safetensors", "prompt": " "})[0], 400)
         status, answer = works.answer_audio({"model": "fake-song.safetensors", "prompt": "a calm folk song", "lyrics": "[verse]\nla",
@@ -174,6 +190,32 @@ class RoutesTest(unittest.TestCase):
         # Not on Pick, not in the Library's search.
         self.assertEqual(works.library.sheets(), [])
         self.assertEqual(works.answer_library_search({})[1]["total"], 0)
+
+    def said(self, works, **body):
+        """One text said, waited for: its record."""
+        status, answer = works.answer_audio(dict({"model": "VoxCPM2", "prompt": "Good evening."}, **body))
+        self.assertEqual(status, 200, answer)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        return next(sheet for sheet in works.answer_sounds()[1]["sheets"] if sheet["id"] == answer["sheet"])["pictures"][0]
+
+    def test_a_text_is_said_in_the_voice_of_a_sound(self):
+        host = FakeHost()
+        works = self.works(host)
+        first = self.said(works)
+        self.assertIsNone(host.voice_file)
+        self.assertNotIn("unended", first["params"])
+        made = self.said(works, sample=first["id"], voice="cheerful", prompt="It never ends")
+        self.assertEqual(host.voice_file, works.library.sound_path(first["id"]))
+        self.assertEqual((made["params"]["sample"], made["params"]["voice"], made["params"]["unended"]), (first["id"], "cheerful", 1))
+
+    def test_speech_that_cannot_be_said_is_refused_by_name(self):
+        works = self.works(FakeHost())
+        for body, word in (({"sample": "gone"}, "voice sample"), ({"prompt": "?! ..."}, "nothing to say"),
+                           ({"prompt": "a" * (audio.MAX_SPEECH + 1)}, "longer than")):
+            status, answer = works.answer_audio(dict({"model": "VoxCPM2", "prompt": "Good evening."}, **body))
+            self.assertEqual(status, 400, body)
+            self.assertIn(word, answer["error"])
 
     def test_a_sound_is_put_on_a_film(self):
         import av

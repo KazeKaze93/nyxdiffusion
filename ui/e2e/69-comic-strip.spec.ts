@@ -251,6 +251,22 @@ test('exported: a page into the tray, followed when it moves; the whole comic as
   await expect.poll(pages).toEqual([2])
 })
 
+test('[LETTER-002] the comic page pressed while Letter is still starting stays, with its words', async ({ page }) => {
+  await comic(page, 'Early')
+  await put(page, 0)
+  await page.waitForTimeout(600) // the page is kept in the browser a moment after a change
+  await page.route('**/letter/options', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await route.continue()
+  })
+  const answered = page.waitForResponse((response) => response.url().endsWith('/letter/options'))
+  await page.reload()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await answered
+  await page.waitForTimeout(800) // the picture of the tray is opened behind it
+  await expect(filled(page)).toHaveCount(1)
+})
+
 test('comics by name: a page not saved goes into the one chosen, a saved one stays in its own', async ({ page }) => {
   await comic(page, 'First')
   await put(page, 0)

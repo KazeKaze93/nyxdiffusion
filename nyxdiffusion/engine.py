@@ -48,7 +48,7 @@ SM_LAYOUT = (
     ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
     ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
     ("geometry_estimation", ("GeometryEstimation",)), ("colorization", ("Colorization",)),
-    ("liveportrait", ("LivePortrait",)), ("layer_model", ("LayerModel", "layer_model")),
+    ("liveportrait", ("LivePortrait",)), ("voxcpm", ("VoxCPM",)), ("layer_model", ("LayerModel", "layer_model")),
 )
 
 
@@ -130,6 +130,9 @@ def colour_folder(folder_paths):
     # LivePortrait's files (nyxdiffusion.portrait), in a folder of their own as kijai's nodes keep them.
     folder_paths.folder_names_and_paths.setdefault(
         "liveportrait", ([os.path.join(folder_paths.models_dir, "liveportrait")], {".safetensors", ".onnx"}))
+    # VoxCPM2's files (nyxdiffusion.voxcpm), in a folder of their own as the nodes for it keep them.
+    folder_paths.folder_names_and_paths.setdefault(
+        "voxcpm", ([os.path.join(folder_paths.models_dir, "voxcpm")], {".safetensors", ".pth", ".json"}))
 
 
 def comfy_dirs(engine_dir):
