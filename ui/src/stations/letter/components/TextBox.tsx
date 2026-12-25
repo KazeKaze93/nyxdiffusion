@@ -28,32 +28,52 @@ function keys(event: KeyboardEvent<HTMLTextAreaElement>, lines: boolean) {
 
 const regionIn = (slot: Slot | null, key: string) => slot?.regions.find((region) => region.id === areaOf(key))
 
-/** The text of the picked object, in the panel. */
-export function TextBox({ id, label, placeholder, autoFocus }: { id: string; label: string; placeholder: string; autoFocus?: boolean }) {
+/** The text of an object in its row of the table. Typing in it picks the object. */
+export function RowText({ id, sort, chosen, dim, autoFocus }: { id: string; sort: string; chosen: boolean; dim?: boolean; autoFocus?: boolean }) {
   const text = useText(id)
   const lines = useStore((state) => regionIn(state.slots[state.source], id)?.kind === 'card')
-  const field = useRef<HTMLTextAreaElement>(null)
-  const { type, take } = useStore.getState()
+  const pressed = useRef(false)
+  const { type, take, choose } = useStore.getState()
+  const pick = () => {
+    if (!chosen) choose(id)
+  }
   return (
-    <div>
-      <MarksBar label={label} target={() => fieldOf(id, field.current)} value={text} onChange={(next) => type(id, next)} />
-      <textarea
-        ref={field}
-        autoFocus={autoFocus}
-        data-letter-text={id}
-        aria-label={label}
-        value={text}
-        rows={lines ? 5 : 2}
-        spellCheck={false}
-        placeholder={placeholder}
-        onChange={(event) => type(id, event.target.value)}
-        onBlur={take}
-        onKeyDown={(event) => keys(event, lines)}
-        className="block w-full resize-y rounded-b border border-cl-border bg-cl-raised px-2 py-1.5 text-sm placeholder:text-faint"
-      />
-      <p className="mt-1 text-2xs text-cl-muted">{lines ? t('Ctrl+Enter: done') : t('Enter: done · Shift+Enter: new line')}</p>
-    </div>
+    <textarea
+      autoFocus={autoFocus}
+      data-letter-text={id}
+      data-letter-row
+      aria-label={chosen ? t('Text') : t('{0}: text', sort)}
+      title={lines ? t('Ctrl+Enter: done') : t('Enter: done · Shift+Enter: new line')}
+      value={text}
+      rows={Math.min(6, text.split('\n').length)}
+      spellCheck={false}
+      placeholder={t('No text')}
+      onPointerDown={() => (pressed.current = true)}
+      // A press picks when it is over: the settings that unfold must not move the row under the pointer.
+      onFocus={() => !pressed.current && pick()}
+      onClick={() => {
+        pressed.current = false
+        pick()
+      }}
+      onChange={(event) => {
+        pick()
+        type(id, event.target.value)
+      }}
+      onBlur={() => {
+        pressed.current = false
+        take()
+      }}
+      onKeyDown={(event) => keys(event, lines)}
+      className={`block min-h-7 min-w-0 flex-1 resize-none overflow-y-auto rounded border border-cl-border bg-cl-raised px-2 py-1 text-sm leading-[18px] [field-sizing:content] placeholder:text-faint hover:border-cl-muted ${dim ? 'text-cl-muted' : 'text-cl-text'}`}
+    />
   )
+}
+
+/** The marks and the emphasis for the text of the picked object. */
+export function TextMarks({ id }: { id: string }) {
+  const text = useText(id)
+  const row = () => document.querySelector<HTMLTextAreaElement>(`textarea[data-letter-row][data-letter-text="${CSS.escape(id)}"]`)
+  return <MarksBar alone label={t('Text')} target={() => fieldOf(id, row())} value={text} onChange={(next) => useStore.getState().type(id, next)} />
 }
 
 /** What a bubble's letters stand on while they are typed: the colours it will be drawn in. */

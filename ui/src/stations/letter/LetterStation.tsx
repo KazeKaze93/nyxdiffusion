@@ -8,7 +8,7 @@ import { useStore as useWorks } from '@/store'
 
 import { onEditorMessage, tellHost } from './bridge'
 import { Canvas } from './components/Canvas'
-import { ComicStrip, ExportMenu } from './components/ComicStrip'
+import { ComicStrip } from './components/ComicStrip'
 import { QuickBar } from './components/QuickBar'
 import { SidePanel } from './components/SidePanel'
 import { ToolRail } from './components/ToolRail'
@@ -166,7 +166,6 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
           <circle cx="8" cy="8" r="2" />
         </Icon>
         {t('Hold to see original')}</Button>
-      {onPage && <ExportMenu />}
     </header>
   )
 }
@@ -460,14 +459,14 @@ export function LetterStation() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-cl-bg text-cl-text" onDropCapture={takeIn}>
       <TopBar seed={String(picture?.params.seed ?? '')} size={size} />
       <div className="flex min-h-0 flex-1">
+        <SidePanel />
         <ToolRail />
         <div className="flex min-w-0 flex-1 flex-col">
           <Canvas />
-          {onPage && <ComicStrip />}
           <StatusLine />
         </div>
-        <SidePanel />
       </div>
+      {onPage && <ComicStrip />}
     </div>
   )
 }

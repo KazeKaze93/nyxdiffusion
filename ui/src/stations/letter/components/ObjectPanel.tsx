@@ -1,24 +1,25 @@
 import { useState, type ReactNode } from 'react'
 import { useAssetStyles } from '../assetStyles'
-import { numberIn, sortOf } from '../objects'
+import { numberIn } from '../objects'
 import { firstLook, inked, painted, STRENGTH } from '../regionKinds'
 import { bubbleLine, chosenKey, useStore, worded } from '../store'
 import type { Region } from '../types'
 import { word } from '../words'
 import { ListDetail } from '@/components/Hint'
+import { NumberField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { FillSelect, KindSelect, LookRow, ShapeGrid, useWords } from './choices'
 import { Button, ColorField, Icon, IconButton, Select, Slider, Toggle } from './controls'
 import { BubblesLook, CaptionLook, EffectsLook } from './Looks'
 import { MarkGrid } from './MarksBar'
-import { TextBox } from './TextBox'
+import { TextMarks } from './TextBox'
 
-/** The head of what is picked: what it is, and what can be done with it whole. */
-function Head({ title, id, order }: { title: string; id: string; order?: { at: number; of: number; region: string } }) {
+/** The marks for its text, and what can be done with the picked object whole. */
+function Head({ id, text = true, order }: { id: string; text?: boolean; order?: { at: number; of: number; region: string } }) {
   const { choose, duplicate, remove, orderRegion } = useStore.getState()
   return (
-    <div className="flex items-center gap-0.5 border-t border-cl-border pt-2">
-      <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-cl-text">{title}</h3>
+    <div className="col-span-full flex items-center gap-0.5">
+      <div className="min-w-0 flex-1">{text && <TextMarks key={id} id={id} />}</div>
       {order && (
         <>
           <IconButton label={t('Bring forward')} disabled={order.at === order.of - 1} onClick={() => orderRegion(order.region, order.at + 1)}>
@@ -56,7 +57,7 @@ function Head({ title, id, order }: { title: string; id: string; order?: { at: n
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2 border-t border-cl-border pt-2">
-      <div className="text-sm font-semibold text-cl-text">{title}</div>
+      <h3 className="text-xs font-semibold text-cl-text">{title}</h3>
       {children}
     </div>
   )
@@ -72,7 +73,7 @@ const ASKS: Partial<Record<Region['kind'], string>> = {
 /** The settings of an area put or drawn by hand. */
 function AreaPanel({ region, at, of }: { region: Region; at: number; of: number }) {
   const options = useStore((state) => state.options)
-  const { changeRegion, undoShape, render, reshape } = useStore.getState()
+  const { changeRegion, undoShape, render, reshape, transformRegion } = useStore.getState()
   const fontOf = useAssetStyles(options)
   const moods = useWords('mood')
   const set = (change: Partial<Region>, draw = true) => changeRegion(region.id, change, draw)
@@ -90,15 +91,17 @@ function AreaPanel({ region, at, of }: { region: Region; at: number; of: number 
   const strength = painted(region.kind) && (region.kind !== 'censor' || region.look === 'mosaic' || region.look === 'blur' || region.look === 'ghost') ? STRENGTH[region.kind] : undefined
   const { template } = region
   return (
-    <>
-      <Head title={sortOf(region)} id={`area:${region.id}`} order={{ at, of, region: region.id }} />
-      {worded(region) && <TextBox key={region.id} id={`area:${region.id}`} label={t('Text')} placeholder={ASKS[region.kind] ?? t('Text for this area')} />}
-      {region.kind === 'mark' && <MarkGrid picked={region.text} onPick={(symbol) => { set({ text: symbol }); useStore.getState().useMark(symbol) }} />}
+    <div className="grid grid-cols-1 items-center gap-x-4 gap-y-2 xl:grid-cols-2">
+      <Head text={worded(region)} id={`area:${region.id}`} order={{ at, of, region: region.id }} />
+      {ASKS[region.kind] && <p className="col-span-full text-2xs leading-snug text-cl-muted">{ASKS[region.kind]}</p>}
+      {region.kind === 'mark' && <div className="col-span-full"><MarkGrid picked={region.text} onPick={(symbol) => { set({ text: symbol }); useStore.getState().useMark(symbol) }} /></div>}
       <KindSelect
         label={t('What it is')}
         value={region.kind}
         onChange={(kind) => set({ kind, look: firstLook(kind), ...(inked(kind) ? {} : { color: undefined }) })}
       />
+      {region.kind === 'text' && <FillSelect label={t('What the text sits on')} value={region.fill} onChange={(fill) => set({ fill })} />}
+      {template && <div className="col-span-full"><ShapeGrid value={template.shape} onChange={(shape) => reshape(region.id, { shape })} /></div>}
       <LookRow kind={region.kind} value={region.look} onChange={(look) => set({ look })} />
       {strength && (
         <Slider label={strength.label} hint={strength.hint} unit="percent" value={Math.round((region.scale ?? 1) * 100)} min={30} max={400} step={10} usual={100} onChange={(value) => set({ scale: value / 100 }, false)} onCommit={() => void render()} />
@@ -116,26 +119,9 @@ function AreaPanel({ region, at, of }: { region: Region; at: number; of: number 
           onCommit={() => void render()}
         />
       )}
-      {template && <ShapeGrid value={template.shape} onChange={(shape) => reshape(region.id, { shape })} />}
-      {template && template.shape !== 'soft' && (
-        <>
-          <Toggle checked={template.tail !== 'none'} onChange={(on) => reshape(region.id, { tail: on ? 'down-left' : 'none' })} label={t('Tail')} />
-          <p className="-mt-1 text-2xs leading-snug text-cl-muted">
-            {template.shape === 'message' ? t('A phone message has a hook at its corner instead of a tail.') : t('Drag the dot at the end of the tail to the speaker\'s mouth. Drag it into the bubble for no tail.')}
-          </p>
-        </>
-      )}
-      {region.kind === 'text' && <FillSelect label={t('What the text sits on')} value={region.fill} onChange={(fill) => set({ fill })} />}
-      {filled && color('body', t('Fill colour'), t('Auto: the colour of the kind of bubble'))}
-      {filled && region.fill !== 'soft' && (
-        <>
-          {color('line', t('Outline colour'), t('Auto: dark on a light bubble, light on a dark one'))}
-          <Slider label={t('Outline width')} hint={t('How thick the outline is; 0 for none')} unit="percent" value={Math.round((region.line_width ?? 1) * 100)} min={0} max={600} step={25} usual={100} onChange={(value) => set({ line_width: value / 100 }, false)} onCommit={() => void render()} />
-        </>
-      )}
       {lettered && options && (
         <>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="col-span-full grid grid-cols-2 gap-x-4 gap-y-2">
             <Select label={t('Font')} value={region.font ?? ''} options={['', ...options.fonts]} nameOf={(font) => font || t('As all text')} fontOf={fontOf} onChange={(font) => set({ font: font || undefined })} />
             <Select
               label={t('Mood')} value={region.mood ?? ''} options={['', ...options.moods.filter((mood) => mood !== 'custom')]}
@@ -144,7 +130,6 @@ function AreaPanel({ region, at, of }: { region: Region; at: number; of: number 
               onChange={(mood) => set({ mood: mood || undefined })}
             />
           </div>
-          {color('ink', t('Text colour'), t('Auto: as all text'))}
         </>
       )}
       {lettered && region.shapes.some((shape) => shape.type === 'stroke') && <Toggle checked={region.follow === true} onChange={(follow) => set({ follow })} label={t('Write along the brush stroke')} />}
@@ -165,12 +150,29 @@ function AreaPanel({ region, at, of }: { region: Region; at: number; of: number 
           )}
         </>
       )}
+      {template && template.shape !== 'soft' && (
+        <>
+          <Toggle checked={template.tail !== 'none'} onChange={(on) => reshape(region.id, { tail: on ? 'down-left' : 'none' })} label={t('Tail')} />
+          <NumberField label={t('Bubble tilt, °')} min={-180} max={180} value={Math.round(template.angle ?? 0)} onChange={(angle) => transformRegion(region.id, 1, angle - (template.angle ?? 0))} />
+          <p className="col-span-full text-2xs leading-snug text-cl-muted">
+            {template.shape === 'message' ? t('A phone message has a hook at its corner instead of a tail.') : t('Drag the dot at the end of the tail to the speaker\'s mouth. Drag it into the bubble for no tail.')}
+          </p>
+        </>
+      )}
+      {filled && color('body', t('Fill colour'), t('Auto: the colour of the kind of bubble'))}
+      {filled && region.fill !== 'soft' && (
+        <>
+          {color('line', t('Outline colour'), t('Auto: dark on a light bubble, light on a dark one'))}
+          <Slider label={t('Outline width')} hint={t('How thick the outline is; 0 for none')} unit="percent" value={Math.round((region.line_width ?? 1) * 100)} min={0} max={600} step={25} usual={100} onChange={(value) => set({ line_width: value / 100 }, false)} onCommit={() => void render()} />
+        </>
+      )}
+      {lettered && options && color('ink', t('Text colour'), t('Auto: as all text'))}
       {!template && region.shapes.length > 1 && (
         <div>
           <Button variant="quiet" onClick={() => undoShape(region.id)} title={t('Undo the last change drawn in this area')}>{t('Undo stroke')}</Button>
         </div>
       )}
-    </>
+    </div>
   )
 }
 
@@ -181,9 +183,8 @@ function FoundPanel({ bubble }: { bubble: number }) {
   const has = useStore((state) => bubbleLine(state, bubble).text !== '')
   const { setLineSize } = useStore.getState()
   return (
-    <>
-      <Head title={t('Bubble {0}', bubble + 1)} id={`bubble:${bubble}`} />
-      <TextBox key={bubble} id={`bubble:${bubble}`} label={t('Text')} placeholder={t('What is said in this bubble')} />
+    <div className="flex flex-col gap-2">
+      <Head id={`bubble:${bubble}`} />
       {has && (
         <>
           <Toggle checked={size !== null} onChange={(own) => setLineSize(bubble, own ? usual : null)} label={t('A font size of its own')} />
@@ -193,7 +194,7 @@ function FoundPanel({ bubble }: { bubble: number }) {
       <Group title={t('Look of all bubbles')}>
         <BubblesLook />
       </Group>
-    </>
+    </div>
   )
 }
 
@@ -211,32 +212,28 @@ function LineSize({ bubble, size }: { bubble: number; size: number }) {
   )
 }
 
-/** The panel of what is picked. */
+/** The settings of what is picked, under its row. */
 export function ObjectPanel() {
   const key = useStore(chosenKey)
   const regions = useStore((state) => state.slots[state.source]?.regions)
-  const caption = useStore((state) => state.caption !== '')
-  const effect = useStore((state) => state.slots[state.source]?.items.some((item) => item.id === state.selected) ?? false)
   const at = regions?.findIndex((region) => `area:${region.id}` === key) ?? -1
   if (!key) return null
   if (at >= 0 && regions) return <AreaPanel region={regions[at]} at={at} of={regions.length} />
   if (key === 'caption')
     return (
-      <>
-        <Head title={t('Caption')} id={key} />
-        <TextBox id={key} label={t('Text')} placeholder={t('Text on the art, outside the bubbles.')} autoFocus={!caption} />
+      <div className="flex flex-col gap-2">
+        <Head id={key} />
         <CaptionLook />
-      </>
+      </div>
     )
   if (numberIn(key, 'sfx') >= 0)
     return (
-      <>
-        <Head title={t('Effect')} id={key} />
-        <TextBox key={key} id={key} label={t('Text')} placeholder={t('One effect: BOOM, THUD x3')} autoFocus={!effect} />
+      <div className="flex flex-col gap-2">
+        <Head id={key} />
         <Group title={t('Look of all effects')}>
           <EffectsLook />
         </Group>
-      </>
+      </div>
     )
   if (numberIn(key, 'bubble') >= 0) return <FoundPanel bubble={numberIn(key, 'bubble')} />
   return null

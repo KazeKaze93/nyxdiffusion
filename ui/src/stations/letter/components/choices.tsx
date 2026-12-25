@@ -82,7 +82,7 @@ export function ShapeIcon({ shape }: { shape: BubbleShape }) {
 /** Every shape a bubble can have, as pictures. */
 export function ShapeGrid({ value, onChange }: { value: BubbleShape; onChange: (shape: BubbleShape) => void }) {
   return (
-    <div role="group" aria-label={t('Bubble shape')} className="grid grid-cols-4 gap-1">
+    <div role="group" aria-label={t('Bubble shape')} className="grid grid-cols-4 gap-1 xl:grid-cols-6">
       {BUBBLE_SHAPES.map((shape) => (
         <button
           key={shape}
@@ -91,7 +91,7 @@ export function ShapeGrid({ value, onChange }: { value: BubbleShape; onChange: (
           aria-label={word(shape)}
           aria-pressed={shape === value}
           onClick={() => onChange(shape)}
-          className={`flex h-10 items-center justify-center rounded border ${shape === value ? 'border-cl-accent bg-cl-accent/20 text-cl-accent-text' : 'border-cl-border text-cl-muted hover:border-cl-muted hover:text-cl-text'}`}
+          className={`flex h-9 items-center justify-center rounded border ${shape === value ? 'border-cl-accent bg-cl-accent/20 text-cl-accent-text' : 'border-cl-border text-cl-muted hover:border-cl-muted hover:text-cl-text'}`}
         >
           <ShapeIcon shape={shape} />
         </button>
