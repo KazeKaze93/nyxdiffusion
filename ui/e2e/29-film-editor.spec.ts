@@ -182,7 +182,7 @@ test('[VIDEO-020] subtitles are written from what is said, laid by the clips; ow
 
   // The server takes them, with the mark of where they came from.
   const answer = await request.post('/nyxdiffusion/video/edit', { data: { edit: { clips: [{ id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }], music: null, sound: true, shape: 'film', fit: 'crop',
-    titles: Array.from({ length: 60 }, () => ({ text: 'a', from: 0, to: 0.5, place: 'bottom', size: 'small', said: true })) } } })
+    titles: Array.from({ length: 300 }, () => ({ text: 'a', from: 0, to: 0.5, place: 'bottom', size: 'small', said: true })) } } })
   expect(answer.ok(), await answer.text()).toBe(true)
 })
 
