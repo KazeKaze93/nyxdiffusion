@@ -895,6 +895,12 @@ export function trayFit(counts: number[], labels: number[], width: number | null
   return shown
 }
 
+/** Whether the groups have no room even as their names and one `+N` each. */
+export function trayTight(labels: number[], width: number | null, thumb: number, gap: number): boolean {
+  const least = 8 + labels.reduce((sum, label) => sum + label, 0) + labels.length * (gap + thumb) + Math.max(0, labels.length - 1) * (1 + 2 * gap)
+  return width !== null && labels.length > 1 && least > width
+}
+
 /** The rest of a group, behind its `+N`: all its pictures in one panel above the tray. */
 function TrayMore({ label, pictures, hidden, small, open, setOpen }: { label: string; pictures: Picture[]; hidden: number; small: boolean; open: string | null; setOpen: (id: string | null) => void }) {
   const [shown, setShown] = useState(false)
@@ -947,7 +953,7 @@ export function Tray() {
   const [width, setWidth] = useState<number | null>(null)
   const [labelWidths, setLabelWidths] = useState<number[]>([])
   const waiting = tray.filter((picture) => !picture.final).length
-  const groups = STATES.map((state) => ({ state, pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
+  const stages = STATES.map((state) => ({ name: STATE_WORDS[state], pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
   // The room of the groups and the width of their names, measured once per change: what fits is
   // worked out from them, never by laying out a long row to see where it is cut.
   useLayoutEffect(() => {
@@ -960,16 +966,27 @@ export function Tray() {
     return () => watch.disconnect()
   }, [tray.length > 0])
   useLayoutEffect(() => {
-    const next = groups.map((_, index) => labels.current[index]?.offsetWidth ?? 0)
+    const next = stages.map((_, index) => labels.current[index]?.offsetWidth ?? 0)
     setLabelWidths((was) => (was.length === next.length && was.every((value, index) => value === next[index]) ? was : next))
   })
   const gap = inTool ? 10 : 14
+  const thumb = inTool ? 28 : 40
+  const measured = labelWidths.length === stages.length
+  // A narrow window: one row of all of them, its name the tray's own, rather than a group cut off.
+  const tight = measured && trayTight(labelWidths, width, thumb, gap)
+  const groups = tight ? [{ name: '', pictures: tray }] : stages
   const fit = trayFit(
     groups.map((group) => group.pictures.length),
-    groups.map((_, index) => labelWidths[index] ?? 0),
-    labelWidths.length === groups.length ? width : null,
-    inTool ? 28 : 40,
+    tight ? [0] : groups.map((_, index) => labelWidths[index] ?? 0),
+    measured ? width : null,
+    thumb,
     gap,
+  )
+  const nameOf = (group: { name: string; pictures: Picture[] }, index: number) => (
+    <span key={group.name} ref={(element) => void (labels.current[index] = element)} className="shrink-0 text-xs text-muted-foreground">
+      {group.name}
+      <span className="ml-1 tabular-nums text-foreground">{group.pictures.length}</span>
+    </span>
   )
   return (
     <footer
@@ -984,19 +1001,18 @@ export function Tray() {
       ) : (
         <>
           <div ref={room} className="relative min-w-[120px] flex-1 self-stretch overflow-hidden">
+            {/* Still measured, to know when the groups fit again. */}
+            {tight && <div aria-hidden className="invisible absolute flex">{stages.map(nameOf)}</div>}
             <div className={cn('flex h-full items-center px-1', inTool ? 'gap-2.5' : 'gap-3.5')}>
               {groups.map((group, index) => [
-                index > 0 && <span key={`${group.state}-line`} aria-hidden className={cn('w-px shrink-0 bg-border', inTool ? 'h-[22px]' : 'h-7')} />,
-                <div key={group.state} role="group" aria-label={STATE_WORDS[group.state]} className={cn('flex shrink-0 items-center', inTool ? 'gap-2.5' : 'gap-3.5')}>
-                  <span ref={(element) => void (labels.current[index] = element)} className="shrink-0 text-xs text-muted-foreground">
-                    {STATE_WORDS[group.state]}
-                    <span className="ml-1 tabular-nums text-foreground">{group.pictures.length}</span>
-                  </span>
+                index > 0 && <span key={`${group.name}-line`} aria-hidden className={cn('w-px shrink-0 bg-border', inTool ? 'h-[22px]' : 'h-7')} />,
+                <div key={group.name} role="group" aria-label={group.name || t('Tray')} className={cn('flex shrink-0 items-center', inTool ? 'gap-2.5' : 'gap-3.5')}>
+                  {!tight && nameOf(group, index)}
                   {/* The newest of the group stand in the row (the one just taken in is seen); the
                       older ones are behind +N, at its head. */}
                   <div className="flex shrink-0 gap-1.5">
                     {fit[index] < group.pictures.length && (
-                      <TrayMore label={STATE_WORDS[group.state]} pictures={group.pictures} hidden={group.pictures.length - fit[index]} small={inTool} open={open} setOpen={setOpen} />
+                      <TrayMore label={group.name || t('Tray')} pictures={group.pictures} hidden={group.pictures.length - fit[index]} small={inTool} open={open} setOpen={setOpen} />
                     )}
                     {group.pictures.slice(group.pictures.length - fit[index]).map((picture) => (
                       <TrayItem key={picture.id} picture={picture} small={inTool} open={open === picture.id} setOpen={setOpen} />
