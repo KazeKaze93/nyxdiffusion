@@ -48,7 +48,7 @@ const freed = (view: View) => {
 
 /** A .glb shown in 3D: dragged to turn it, wheel to come closer, right-drag to move it. It turns
  * by itself until touched; Wires shows its faces, Reset brings back the first view. Light: the
- * studio's lamps, or an HDRI from Poly Haven fetched into the data folder (ROADMAP 3a). */
+ * studio's lamps, or an HDRI from Poly Haven fetched into the data folder. */
 export function MeshViewer({ url, className }: { url: string; className?: string }) {
   const holder = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')

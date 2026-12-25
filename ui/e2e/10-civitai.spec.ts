@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { choose, goTo, makeSheet, notice, open, results, sheets } from './helpers'
 
-// Handoff 15d: the Civitai station and a draft post. Civitai itself is never reached: the
+// The Civitai station and a draft post. Civitai itself is never reached: the
 // station's routes are answered here; the draft's preview and its refusal are the server's own.
 test.describe.configure({ mode: 'serial' })
 
@@ -93,7 +93,7 @@ test('criterion 1: Civitai in the top bar; LoRAs on; the filters go to the searc
   await expect(side.getByRole('button', { name: 'Download' })).toBeVisible()
 })
 
-test('remark 37: tiles and examples load a small copy from Civitai, a video a still frame, never the original', async ({ page }) => {
+test('tiles and examples load a small copy from Civitai, a video a still frame, never the original', async ({ page }) => {
   const base = 'https://image.civitai.com/key/0a1b'
   const asked: URLSearchParams[] = []
   await civitai(page, asked)

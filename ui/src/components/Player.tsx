@@ -53,7 +53,7 @@ export function PlayerBar({ video }: { video: HTMLVideoElement | null }) {
           video.currentTime = at
         }} />
       <span data-player-time className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">{t('{0} of {1}', now.at.toFixed(1), seconds(now.length))}</span>
-      <button type="button" disabled={off} aria-pressed={now.loop} title={t('Play it over and over')} className={cn(BUTTON, now.loop ? 'bg-accent' : 'text-muted-foreground')}
+      <button type="button" disabled={off} aria-pressed={now.loop} title={t('Play it over and over')} className={cn(BUTTON, now.loop ? 'bg-chosen-soft text-chosen-text' : 'text-muted-foreground')}
         onClick={() => {
           if (!video) return
           video.loop = !video.loop

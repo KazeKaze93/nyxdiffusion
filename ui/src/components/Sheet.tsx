@@ -7,7 +7,9 @@ import { BatchMenu } from '@/components/BatchMenu'
 import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { active, DISABLED, jobLine } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
+import { NumberStepper, SeedField } from '@/components/ui/number'
+import { lastSeedOf } from '@/lib/numbers'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
 import { useClosing } from '@/lib/closing'
@@ -305,24 +307,18 @@ function NumberField({
   const limits = useStore((state) => state.options?.limits[name])
   const setRequest = useStore((state) => state.setRequest)
   const entry = useField(field)
-  // As typed, until the field is left: emptied to write another number, it stays empty.
-  const [text, setText] = useState<string | null>(null)
   return (
     <Labeled label={label} describe={{ name: label.replace(/ \(.*\)$/, ''), value: value === undefined ? '' : String(value), entry }}>
       {(id) => (
-        <input
+        <NumberStepper
           id={id}
-          type="number"
-          className={FIELD}
-          value={text !== null && (text === '' || Number(text) === value) ? text : (value ?? '')}
-          onBlur={() => setText(null)}
+          label={label}
+          value={value}
           min={limits?.[0]}
           max={limits?.[1]}
           step={step}
-          onChange={(event) => {
-            setText(event.target.value)
-            const parsed = Number(event.target.value)
-            if (event.target.value === '' || Number.isNaN(parsed)) return
+          whole={step >= 1}
+          onChange={(parsed) => {
             const { heldSize, request, options } = useStore.getState()
             // The shape held: the other side goes with this one.
             if (heldSize && request && parsed > 0 && (name === 'width' || name === 'height')) {
@@ -371,6 +367,19 @@ function useSampledAs() {
   return { family, own: options?.sampledAs?.shifts[family], prediction: !family && !!options?.sampledAs?.prediction }
 }
 
+/** The seed: random, or a number; the last picture's own is one press away. */
+function SeedOf() {
+  const value = useStore((state) => state.request?.seed) ?? -1
+  const last = useStore((state) => lastSeedOf(state.sheets))
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('seed')
+  return (
+    <Labeled label={t('Seed')} describe={{ name: t('Seed'), value: String(value), entry }}>
+      {(id) => <SeedField id={id} value={value} last={last} onChange={(seed) => setRequest({ seed })} />}
+    </Labeled>
+  )
+}
+
 /** The shift of a flow model that takes one: empty is the model's own, shown in the field. */
 function ShiftField() {
   const value = useStore((state) => state.request?.shift)
@@ -382,21 +391,8 @@ function ShiftField() {
   return (
     <Labeled label={label} describe={{ name: t('Shift'), value: value === undefined ? String(own) : String(value), entry }}>
       {(id) => (
-        <input
-          id={id}
-          type="number"
-          className={FIELD}
-          value={value ?? ''}
-          placeholder={String(own)}
-          min={0.01}
-          max={20}
-          step={0.25}
-          onChange={(event) => {
-            const parsed = Number(event.target.value)
-            if (event.target.value === '') setRequest({ shift: undefined })
-            else if (!Number.isNaN(parsed) && parsed > 0) setRequest({ shift: parsed })
-          }}
-        />
+        <NumberStepper id={id} label={label} value={value ?? undefined} start={own} placeholder={String(own)} min={0} max={20} step={0.25}
+          onClear={() => setRequest({ shift: undefined })} onChange={(shift) => setRequest({ shift: Math.max(0.01, shift) })} />
       )}
     </Labeled>
   )
@@ -543,7 +539,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
     scheduler: <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />,
-    seed: <NumberField name="seed" label={t('Seed (-1: random)')} field="seed" />,
+    seed: <SeedOf />,
     clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
     count: <NumberField name="count" label={t('Pictures')} field="count" />,
     batch: <BatchField />,
@@ -662,7 +658,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
 })
 
 const SMALL_BUTTON =
-  'flex h-7 shrink-0 items-center justify-center rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  SMALL_OUTLINE
 
 /** The request in one line above the sheets: its words (a button that opens the whole form),
  * its settings as a sentence, the size of the tiles, and the button that asks for a sheet.
@@ -679,24 +675,24 @@ function BatchHistory() {
   if (!count || keep <= 0) return null
   const said = `${t('Batch history · {0}/{1}', count, keep)}${going > 0 ? ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}` : ''}`
   return (
-    <div ref={inside} className="relative flex min-w-0 max-xl:shrink-0">
+    <div ref={inside} className="nx-roomy-shrink relative flex min-w-0">
       <button
         type="button"
         aria-label={said}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className={cn(
-          'h-7 min-w-0 truncate max-xl:shrink-0 rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+          'nx-roomy-shrink h-7 min-w-0 truncate rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
           going ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
           open && 'bg-accent',
         )}
       >
-        {/* A narrow window has no room for the words: the sign and the numbers. */}
-        <span className="flex items-center gap-1 xl:hidden">
+        {/* No room for the words beside the tabs: the sign and the numbers (index.css, nx-tight). */}
+        <span className="nx-tight flex items-center gap-1">
           <History className="size-3.5 shrink-0" aria-hidden />
           {count}/{keep}
         </span>
-        <span className="hidden xl:inline">{said}</span>
+        <span className="nx-roomy">{said}</span>
       </button>
       {open && (
         <div role="dialog" aria-label={t('Batch history')} className="absolute right-0 top-full z-30 mt-1 w-[320px] rounded-lg border bg-card p-3 text-xs leading-snug text-muted-foreground shadow-lg">
@@ -752,7 +748,7 @@ export function ResultsBar() {
           className={cn(SMALL_BUTTON, 'gap-1.5 px-2 text-muted-foreground hover:text-foreground')}
         >
           <Eraser className="size-3.5" aria-hidden />
-          <span className="hidden xl:inline">{t('Clear results')}</span>
+          <span className="nx-roomy">{t('Clear results')}</span>
         </button>
       )}
       <BatchHistory />

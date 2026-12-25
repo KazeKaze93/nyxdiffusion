@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, goTo, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c, iteration 31: Motion in Fix. A looping film from the still, no model: the preview
+// Motion in Fix. A looping film from the still, no model: the preview
 // film plays, the depth moves show their "stays still" depth and the plain ones do not, the
 // film's size follows the choice and never passes the picture's, the settings are kept for the
 // next time, and Keep makes a film of its own that the Video station shows (made from a still,

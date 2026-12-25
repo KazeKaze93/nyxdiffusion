@@ -1,4 +1,4 @@
-//! Reference images found on Openverse (ROADMAP 3a): openly licensed pictures searched by
+//! Reference images found on Openverse: openly licensed pictures searched by
 //! words, and one the user picks kept as a reference card with its attribution in the card.
 //! GET /openverse/search, GET /openverse/thumb, POST /openverse/take.
 //!

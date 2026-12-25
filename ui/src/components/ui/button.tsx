@@ -36,7 +36,7 @@ const buttonVariants = cva(
           'bg-primary font-semibold text-primary-foreground shadow-elevation-1 hover:bg-primary-hover active:shadow-none active:brightness-95 focus-visible:outline-offset-2 disabled:bg-disabled disabled:brightness-100 aria-disabled:bg-disabled aria-disabled:brightness-100',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-accent active:bg-selected disabled:bg-disabled aria-disabled:bg-disabled',
         outline:
-          'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground active:bg-selected disabled:border-input/50 disabled:bg-disabled aria-disabled:border-input/50 aria-disabled:bg-disabled',
+          'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground active:bg-selected aria-pressed:border-chosen aria-pressed:bg-chosen-soft aria-pressed:text-foreground disabled:border-input/50 disabled:bg-disabled aria-disabled:border-input/50 aria-disabled:bg-disabled',
         // aria-pressed: the tool in hand, blue, so that it is not taken for one under the mouse.
         ghost:
           'hover:bg-accent hover:text-accent-foreground active:bg-selected aria-pressed:bg-chosen-soft aria-pressed:text-foreground [&[aria-pressed=true]:not(:disabled)_svg]:text-chosen disabled:!bg-transparent disabled:!text-disabled-foreground aria-disabled:!bg-transparent aria-disabled:!text-disabled-foreground aria-pressed:disabled:!bg-disabled',
@@ -104,4 +104,11 @@ function ReasonButton({ reason, onClick, className, ...props }: React.ComponentP
   )
 }
 
-export { Button, ReasonButton }
+/** The small outlined button as a class, for a button that carries more than a label (a file's
+ * label, a trigger, a cell of a grid). */
+const SMALL_OUTLINE = buttonVariants({ variant: 'outline', size: 'sm' })
+
+/** A quiet word in a line of text that does something small. */
+const QUIET_LINK = cn('text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:pointer-events-none disabled:text-disabled-foreground', FOCUS)
+
+export { Button, QUIET_LINK, ReasonButton, SMALL_OUTLINE }

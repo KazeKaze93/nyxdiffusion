@@ -27,7 +27,7 @@ test('the rail: the path, the stations beside it, what is kept, Settings last; t
 
   await goTo(page, 'Generate')
   await expect(page.locator('header h1')).toHaveText('Generate')
-  // What the station is for is the tooltip of its name; the line beside it says where one is (remark 2d).
+  // What the station is for is the tooltip of its name; the line beside it says where one is.
   await expect(page.locator('header h1')).toHaveAttribute('title', 'Prompt, styles and settings; the results beside them')
   // A place of what is kept, pressed again, leads back to Pick.
   await goTo(page, 'Library')

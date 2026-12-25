@@ -200,8 +200,8 @@ test('Relight: finished by the edit model, a variant kept', async ({ page, reque
   const id = await picked(page, 'a kettle')
   const side = panel(page)
   await side.getByRole('button', { name: 'Sunset' }).click()
-  // Two variants: one more than the first time's one (remark 23).
-  await side.getByRole('button', { name: 'One variant more' }).click()
+  // Two variants: one more than the first time's one.
+  await side.getByRole('button', { name: 'Variants: more' }).click()
   const finish = side.getByRole('button', { name: 'Apply light · 2 variants' })
   const kept = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/relight/keep'))
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))

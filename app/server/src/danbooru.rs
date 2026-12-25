@@ -1,4 +1,4 @@
-//! Danbooru's tags for the suggestions while typing (ROADMAP 3a): the most used tags and the
+//! Danbooru's tags for the suggestions while typing: the most used tags and the
 //! active aliases that lead to them, written as a tagcomplete list (name, category, count,
 //! "aliases") into the data folder's tags folder as danbooru.csv, which tags.rs reads with the
 //! rest. One refresh at a time, in the background: POST /tags/refresh starts it, GET

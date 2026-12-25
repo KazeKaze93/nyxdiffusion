@@ -3,7 +3,7 @@ import { Popover } from 'radix-ui'
 import { Check, ChevronDown, Layers, Library, Search, SlidersHorizontal, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { ExportDialog } from '@/components/ExportDialog'
 import { Field, Input, Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
@@ -99,7 +99,7 @@ function filtersOf(ask: LibraryQuery | null): Filters {
 
 const PRESSED = 'flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-input bg-sunken px-2.5 text-sm text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const PANEL = 'z-50 rounded-panel border bg-popover p-3 text-sm text-popover-foreground shadow-elevation-3 outline-none'
-const EXPORT = 'h-8 shrink-0 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground'
+const EXPORT = cn(SMALL_OUTLINE, 'h-8 px-3')
 
 /** The library: every picture of the batches still kept, found by its words, styles, checkpoint,
  * LoRAs, date, marks and settings. A picked one shows its newest version, as in the tray. */
@@ -541,7 +541,7 @@ function FoundTile({
             <Check className="size-2.5" strokeWidth={3.5} aria-label={t('Picked')} />
           </span>
         )}
-        <p className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{caption}</p>
+        <p title={caption} className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{caption}</p>
         {made.length > 0 && (
           <button
             type="button"

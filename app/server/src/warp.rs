@@ -1,4 +1,4 @@
-//! Warp, a tool of Fix (ROADMAP 6c): a puppet warp with no model. The user paints or lassoes the
+//! Warp, a tool of Fix: a puppet warp with no model. The user paints or lassoes the
 //! part that moves (the cut-out), places pins on it and drags them; the part is bent as rigidly
 //! as it can be (a triangle mesh over the cut-out, as-rigid-as-possible by local and global
 //! steps), what it uncovers is filled from around it (motion::fill), and the rest stays as it is.

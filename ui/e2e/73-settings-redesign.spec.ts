@@ -4,7 +4,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { choose, current, goTo, notice, open } from './helpers'
 
-// Settings as redesigned (critique 2026-12-22): a search through every setting, parts dragged to
+// Settings as redesigned: a search through every setting, parts dragged to
 // their place, quick choices of the generation fields, layouts of the app (from the logo too), a
 // drawing of what the settings make, themes and tag lists taken in as files, fonts in their own
 // letters.

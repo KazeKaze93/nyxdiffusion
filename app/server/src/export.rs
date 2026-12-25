@@ -1,4 +1,4 @@
-//! Export (ROADMAP 6c, iteration 27): pictures of the library written out as PNG, JPEG or WebP,
+//! Export: pictures of the library written out as PNG, JPEG or WebP,
 //! made smaller when asked (never larger), with their generation settings kept or taken off, and
 //! a watermark stamped on: a line of text in a font of this computer, or a picture with alpha
 //! kept in the data folder (`marks/`). One picture goes to the browser as a file, many as a

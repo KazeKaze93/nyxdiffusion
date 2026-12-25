@@ -123,7 +123,7 @@ for (const name of locales) {
   if (lacking) short = true
   console.log(`${name}: ${sorted.length - lacking} of ${sorted.length}, ${lacking} missing, ${unused} the page no longer uses`)
 }
-// A placeholder in the colour of readable text reads as typed text (remark 22): hints in empty
+// A placeholder in the colour of readable text reads as typed text: hints in empty
 // fields take the faint colour, set once in index.css. A field class that paints them otherwise
 // fails the check.
 const loudHints = files.filter((file) => /placeholder:text-(?!faint)/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(ui, file))

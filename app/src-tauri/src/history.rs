@@ -1,4 +1,4 @@
-//! The window is an app, not a browser (remark 1): it never walks back to the start page it left.
+//! The window is an app, not a browser: it never walks back to the start page it left.
 //! The shell moves the main window between its own start page and the engine's page with
 //! `navigate`, and each move is a step of the webview's history; Back (the mouse's side button,
 //! Alt+Left) would then show the old start page, with nothing driving it any more. no_history.js

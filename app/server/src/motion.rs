@@ -1,4 +1,4 @@
-//! Motion, a tool of Fix (ROADMAP 6c, iteration 31): a looping film made from one still with no
+//! Motion, a tool of Fix: a looping film made from one still with no
 //! model. Camera moves over the picture cut into layers by its depth map (push in, orbit,
 //! sway), or a plain pan and zoom over it when there is no depth. Each layer's hidden part, the
 //! part a nearer layer covers, is filled from what lies behind it by a push-pull fill, so a

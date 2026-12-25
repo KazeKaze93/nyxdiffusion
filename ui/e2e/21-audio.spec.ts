@@ -13,7 +13,7 @@ test('a sheet of songs is made with their words and kept apart from pictures', a
   await open(page)
   await goTo(page, 'Audio')
   const form = page.getByRole('complementary', { name: 'The sound to make' })
-  await form.getByRole('button', { name: 'One variant more' }).click()
+  await form.getByRole('button', { name: 'Variants: more' }).click()
   const make = form.getByRole('button', { name: 'Generate 2 sounds' })
   await expect(make).toBeDisabled()
   await form.getByRole('combobox', { name: 'Model' }).click()
@@ -56,7 +56,7 @@ test('a Flash song plans its own tune: words and length are sent, no key, tempo,
   await expect(form.getByText('60 s', { exact: true })).toBeVisible()
   await form.getByLabel('Style', { exact: true }).fill('j-rock, 172 bpm, japanese vocals')
   const asked = page.waitForResponse((one) => one.url().endsWith('/nyxdiffusion/audio') && one.request().method() === 'POST')
-  await form.getByRole('button', { name: 'One variant more' }).click()
+  await form.getByRole('button', { name: 'Variants: more' }).click()
   await form.getByRole('button', { name: 'Generate 2 sounds' }).click()
   const answer = await asked
   expect(Object.keys(answer.request().postDataJSON()).sort()).toEqual(['count', 'lyrics', 'model', 'prompt', 'seconds', 'seed'])

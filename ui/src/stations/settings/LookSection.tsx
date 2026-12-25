@@ -27,7 +27,7 @@ const ROW =
 
 function Choice({ checked, onPick, children, lang }: { checked: boolean; onPick: () => void; children: React.ReactNode; lang?: string }) {
   return (
-    <button type="button" role="radio" aria-checked={checked} lang={lang} onClick={onPick} className={cn(ROW, checked && 'bg-selected text-selected-foreground')}>
+    <button type="button" role="radio" aria-checked={checked} lang={lang} onClick={onPick} className={cn(ROW, checked && 'bg-chosen-soft text-foreground')}>
       <Check className={cn('size-3.5 shrink-0', !checked && 'invisible')} aria-hidden />
       <span className="min-w-0 flex-1">{children}</span>
     </button>
@@ -208,7 +208,7 @@ function ScaleChoice() {
                 onClick={() => chooseScale(percent)}
                 className={cn(
                   'h-8 rounded-md border px-3 text-sm tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                  scale === percent ? 'border-foreground/60 bg-selected text-selected-foreground' : 'border-input text-muted-foreground hover:bg-accent hover:text-foreground',
+                  scale === percent ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
                 {percent}%
@@ -315,23 +315,23 @@ function StartPicture({ splash, spark }: { splash: Splash; spark: boolean }) {
       {splash === 'list' &&
         steps.map((step) => (
           <g key={step} className="nx-start-step" style={{ animationDelay: `${step * 350}ms` }}>
-            <circle cx="48" cy={21 + step * 16} r="3.5" className="fill-primary" />
+            <circle cx="48" cy={21 + step * 16} r="3.5" className="fill-chosen" />
             <rect x="58" y={18.5 + step * 16} width={54 - step * 7} height="5" rx="2.5" className="fill-muted-foreground" />
           </g>
         ))}
       {splash === 'ring' && (
         <>
           <circle cx="80" cy="45" r="27" fill="none" strokeWidth="3" className="stroke-border" />
-          <circle cx="80" cy="45" r="27" fill="none" strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray="100" transform="rotate(-90 80 45)" className="nx-start-line stroke-primary" />
+          <circle cx="80" cy="45" r="27" fill="none" strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray="100" transform="rotate(-90 80 45)" className="nx-start-line stroke-chosen" />
           <path d="M71 55V35l18 20V35" fill="none" strokeWidth="4" className="stroke-foreground" />
         </>
       )}
       {splash === 'path' && (
         <>
           <path d="M26 45H134" strokeWidth="3" className="stroke-border" />
-          <path d="M26 45H134" strokeWidth="3" pathLength={100} strokeDasharray="100" className="nx-start-line stroke-primary" />
+          <path d="M26 45H134" strokeWidth="3" pathLength={100} strokeDasharray="100" className="nx-start-line stroke-chosen" />
           {steps.map((step) => (
-            <circle key={step} cx={26 + step * 36} cy="45" r="7" strokeWidth="2.5" className="nx-start-step fill-background stroke-primary" style={{ animationDelay: `${step * 400}ms` }} />
+            <circle key={step} cx={26 + step * 36} cy="45" r="7" strokeWidth="2.5" className="nx-start-step fill-background stroke-chosen" style={{ animationDelay: `${step * 400}ms` }} />
           ))}
         </>
       )}

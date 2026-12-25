@@ -11,7 +11,7 @@ test.describe.configure({ mode: 'serial' })
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
 const form = (page: Page) => page.getByRole('region', { name: 'Generation settings' })
 const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
-const shift = (page: Page) => form(page).getByLabel('Shift (empty: the model’s)')
+const shift = (page: Page) => form(page).getByRole('spinbutton', { name: 'Shift (empty: the model’s)' })
 const prediction = (page: Page) => form(page).getByRole('combobox', { name: 'Prediction' })
 
 async function compose(page: Page) {
@@ -85,6 +85,8 @@ test('a flow model: the shift with the model’s own, sent when set; each left b
   await expect(shift(page)).toHaveValue('')
   await expect(shift(page)).toHaveAttribute('placeholder', '3')
   await shift(page).fill('4.5')
+  // Enter takes it; Esc in the field while typing would give the old value back.
+  await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).toContainText('shift 4.5')
   const body = await sent(page)
@@ -95,6 +97,7 @@ test('a flow model: the shift with the model’s own, sent when set; each left b
   // Emptied: the model's own, nothing sent.
   await again(page)
   await shift(page).fill('')
+  await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).not.toContainText('shift')
   expect('shift' in (await sent(page))).toBe(false)

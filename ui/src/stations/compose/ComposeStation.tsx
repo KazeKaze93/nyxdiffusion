@@ -4,6 +4,7 @@ import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { NumberStepper } from '@/components/ui/number'
 import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
@@ -49,7 +50,7 @@ const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-x
 const REFERENCES = '\u0000references'
 /** In place of a pack's file name: the favourite cards of every pack. */
 const FAVOURITES = '\u0000favourites'
-/** In place of a pack's file name: the presets of cards (remark 38). */
+/** In place of a pack's file name: the presets of cards. */
 const PRESETS = '\u0000presets'
 /** In place of a pack's file name: a kind of the host's models is shown on the shelf. */
 const MODELS = '\u0000models:'
@@ -60,7 +61,7 @@ const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.n
 const keyOf = (card: CardRef) => `${card.source}\n${card.name}`
 
 /** The pack and the category last chosen, kept in the browser: the list works in that pack until
- * another is chosen (remark 11). */
+ * another is chosen. */
 const PACK_KEY = 'nyxdiffusion.pack'
 const keptPack = (): { source: string; category: string } => {
   try {
@@ -197,13 +198,13 @@ function PackList({
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      // pr-8: the count ends where it ends on the rows with a "…" button, one column for every count (remark 3).
+      // pr-8: the count ends where it ends on the rows with a "…" button, one column for every count.
       className={cn(ROW, 'pr-8', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
     >
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
       </span>
-      {count !== null && <span className="shrink-0 tabular-nums opacity-70">{count}</span>}
+      {count !== null && <span className="shrink-0 tabular-nums">{count}</span>}
     </button>
   )
   const inPack = source === pack
@@ -231,7 +232,7 @@ function PackList({
           >
             <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t('Favourites')}</span>
-            {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
+            {favourites !== null && <span className="shrink-0 tabular-nums">{favourites}</span>}
           </button>
         </RowMore>
         {row('presets', t('Presets'), presets, source === PRESETS, () => choose(PRESETS, ''))}
@@ -258,7 +259,7 @@ function PackList({
           >
             <button type="button" aria-pressed={whole} onClick={() => choose(pack, '')} className={cn(ROW, 'min-w-0 flex-1', !whole && 'hover:bg-accent hover:text-foreground')}>
               <span className="min-w-0 flex-1 truncate">{t('All categories')}</span>
-              <span className="shrink-0 tabular-nums opacity-70">{chosen.count}</span>
+              <span className="shrink-0 tabular-nums">{chosen.count}</span>
             </button>
           </RowMore>
         ) : (
@@ -647,7 +648,7 @@ function TokenChip({ category, count, words, toggle }: { category: string; count
     >
       {there ? <Check className="size-3 text-chosen" strokeWidth={3} aria-hidden /> : <Dices className="size-3" aria-hidden />}
       {there ? t('In the prompt') : t('Random style per image')}
-      {!there && count > 0 && <span className="tabular-nums opacity-70">{count}</span>}
+      {!there && count > 0 && <span className="tabular-nums">{count}</span>}
     </button>
   )
 }
@@ -908,7 +909,7 @@ export function ComposeStation() {
   }, [stamp, runStep])
 
   /** Mark a card a favourite or take the mark off: at once on the page, then on the server. In
-   *  the favourites, a card whose star is taken off leaves the list at once, with Undo (remark 5). */
+   *  the favourites, a card whose star is taken off leaves the list at once, with Undo. */
   const shownSource = useRef(source)
   shownSource.current = source
   const star = useCallback((card: Card) => {
@@ -1107,7 +1108,7 @@ export function ComposeStation() {
           <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
           <span className="text-base font-semibold text-foreground">{categoryName(card.category)}</span>
           <span className="text-sm tabular-nums">{sizes.get(group) ?? ''}</span>
-          {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
+          {(source === '' || source === FAVOURITES) && <span>· {packName(card.source)}</span>}
           <TokenChip category={card.category} count={categories.get(card.category.toLowerCase())?.count ?? 0} words={targetWords} toggle={toggleToken} />
           {/* At the far end: it makes the previews of the tiles, and changes nothing in the prompt. */}
           <span className="ml-auto">
@@ -1189,7 +1190,9 @@ export function ComposeStation() {
         )}
         {/* The middle: the styles to choose from, or what was made. An editor of a region or a guide
             lies over either; a press on a tab closes it. */}
-        <div className="relative z-10 flex h-11 shrink-0 items-center gap-3 border-b px-4">
+        <div data-middle className="nx-middle relative z-10 shrink-0 border-b">
+        {/* What does not fit goes to a second line: a small window or one Windows enlarges. */}
+        <div className="flex min-h-11 flex-wrap items-center justify-end gap-x-3 gap-y-1.5 px-4 py-1">
           <ToggleGroup
             label={t('What the middle shows')}
             className="mr-auto shrink-0"
@@ -1206,6 +1209,7 @@ export function ComposeStation() {
             ]}
           />
           {middle === 'results' && !regionsOpen && guideView.mode === 'none' && <ResultsBar />}
+        </div>
         </div>
         {regionsOpen ? (
           <RegionEditor whole={composed?.prompt ?? prompt} onBack={closeRegions} />
@@ -1660,19 +1664,9 @@ export function ComposeStation() {
           </div>
           <HiddenInUse onOpen={() => setForm(true)} />
           <div className="flex items-center gap-2">
-            <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              {t('Pictures')}<input
-                type="number"
-                className="h-9 w-11 rounded-md border border-input bg-background text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
-                min={limits?.[0]}
-                max={limits?.[1]}
-                value={request.count}
-                onChange={(event) => {
-                  const parsed = Number(event.target.value)
-                  if (event.target.value !== '' && !Number.isNaN(parsed)) setRequest({ count: parsed })
-                }}
-              />
-            </label>
+            <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              {t('Pictures')}<NumberStepper whole label={t('Pictures')} min={limits?.[0]} max={limits?.[1]} value={request.count} onChange={(count) => setRequest({ count })} className="h-9 w-[92px] text-foreground" />
+            </span>
             <Button
               className={cn('h-9 min-w-0 flex-1', DISABLED)}
               disabled={!ready || !!blocked}

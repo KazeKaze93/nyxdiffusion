@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import type { Picture } from '@/types'
 import { t } from '@/lib/i18n'
 
-/* The check after a sheet with regions (handoff 15a §5): its chip on a tile and in the large
+/* The check after a sheet with regions: its chip on a tile and in the large
  * view's strip, and the section `The regions` of the large view. */
 
 const ICONS = { check: Check, alert: CircleAlert, help: CircleHelp }

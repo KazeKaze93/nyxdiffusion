@@ -1,4 +1,4 @@
-"""Qwen-Image 2.1 (ROADMAP §11, reForge 1aaa3b2): a family that draws and edits, told by its
+"""Qwen-Image 2.1: a family that draws and edits, told by its
 header; an edit reads the picture and the other pictures through its text encoder and as
 reference latents (TextEncodeQwenImage21), the start the size of the first picture."""
 import os

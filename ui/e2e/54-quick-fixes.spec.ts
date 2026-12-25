@@ -9,7 +9,7 @@ test.describe.configure({ mode: 'serial' })
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 const panel = (page: Page) => page.locator('aside')
 
-test('remark 22: a hint in an empty field is faint, never the colour of typed text', async ({ page }) => {
+test('a hint in an empty field is faint, never the colour of typed text', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const field = page.getByPlaceholder('Find a style by its name, its description or its tags')
@@ -28,7 +28,7 @@ test('remark 22: a hint in an empty field is faint, never the colour of typed te
   expect(colours.hint).not.toBe(colours.typed)
 })
 
-test('remark 14: a click beside the picture closes the large view; on the picture or after a drag, not', async ({ page, request }) => {
+test('a click beside the picture closes the large view; on the picture or after a drag, not', async ({ page, request }) => {
   await makeSheet(request, 'two bells', 2)
   await open(page)
   await results(page)
@@ -55,7 +55,7 @@ test('remark 14: a click beside the picture closes the large view; on the pictur
   await expect(large).toHaveCount(0)
 })
 
-test('remark 4: the regions chevron opens and closes the editor, and says which', async ({ page }) => {
+test('the regions chevron opens and closes the editor, and says which', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   if (await panel(page).getByRole('button', { name: 'Remove regions' }).count()) {
@@ -74,7 +74,7 @@ test('remark 4: the regions chevron opens and closes the editor, and says which'
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
 })
 
-test('remark 5: a card unstarred under Favourites leaves at once, the count follows, Undo puts it back', async ({ page }) => {
+test('a card unstarred under Favourites leaves at once, the count follows, Undo puts it back', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   await nav(page).getByRole('button', { name: /^All categories \d+$/ }).click()
@@ -110,7 +110,7 @@ test('remark 5: a card unstarred under Favourites leaves at once, the count foll
   await expect(cells).toHaveCount(0)
 })
 
-test('remark 8: the favourites menu says what it makes, and is off with no favourite cards', async ({ page }) => {
+test('the favourites menu says what it makes, and is off with no favourite cards', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const favourites = nav(page).getByRole('button', { name: /^Favourites \d+$/ })
@@ -137,7 +137,7 @@ test('remark 8: the favourites menu says what it makes, and is off with no favou
   await tile.getByRole('button', { name: 'Remove from favourites' }).click()
 })
 
-test('remarks 6, 3, 3a: LoRAs in one line, its + leads to their shelf; one column of counts; Models is a heading', async ({ page }) => {
+test('LoRAs in one line, its + leads to their shelf; one column of counts; Models is a heading', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const loras = page.getByRole('region', { name: 'LoRAs' })
@@ -153,7 +153,7 @@ test('remarks 6, 3, 3a: LoRAs in one line, its + leads to their shelf; one colum
   expect(new Set(edges).size).toBe(1)
 })
 
-test('remark 23: variants start at 1, step and type up to 64, and each tool keeps its own', async ({ page, request }) => {
+test('variants start at 1, step and type up to 64, and each tool keeps its own', async ({ page, request }) => {
   await makeSheet(request, 'a lighthouse', 1)
   await settled(request)
   const id = (await sheets(request))[0].pictures[0].id
@@ -169,18 +169,18 @@ test('remark 23: variants start at 1, step and type up to 64, and each tool keep
   const main = side.getByRole('button', { name: /^img2img · \d+ variants?$/ })
   await expect(field).toHaveValue('1')
   await expect(main).toHaveText('img2img · 1 variant')
-  await expect(side.getByRole('button', { name: 'One variant less' })).toBeDisabled()
-  await side.getByRole('button', { name: 'One variant more' }).click()
+  await expect(side.getByRole('button', { name: 'Variants: less' })).toBeDisabled()
+  await side.getByRole('button', { name: 'Variants: more' }).click()
   await expect(main).toHaveText('img2img · 2 variants')
-  // Typed: a whole number in range counts at once; out of range it is not taken, and the field shows the count again on leaving.
+  // Typed: a whole number in range counts at once; out of range it is not taken until the field is left, then the nearest end is.
   await field.fill('64')
   await expect(main).toHaveText('img2img · 64 variants')
-  await expect(side.getByRole('button', { name: 'One variant more' })).toBeDisabled()
+  await expect(side.getByRole('button', { name: 'Variants: more' })).toBeDisabled()
   await field.fill('65')
   await expect(main).toHaveText('img2img · 64 variants')
   await field.fill('0')
   await field.blur()
-  await expect(field).toHaveValue('64')
+  await expect(field).toHaveValue('1')
   await field.fill('3')
   await expect(main).toHaveText('img2img · 3 variants')
 
@@ -199,7 +199,7 @@ test('remark 23: variants start at 1, step and type up to 64, and each tool keep
   await settled(request)
 })
 
-test('remark 24: tags are offered in the prompt fields of the Fix tools, as in Compose', async ({ page, request }) => {
+test('tags are offered in the prompt fields of the Fix tools, as in Compose', async ({ page, request }) => {
   await makeSheet(request, 'a lighthouse', 1)
   await settled(request)
   const id = (await sheets(request))[0].pictures[0].id

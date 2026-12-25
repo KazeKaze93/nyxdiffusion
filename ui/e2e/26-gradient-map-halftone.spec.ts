@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { current, open, settled, sheets } from './helpers'
 
-// ROADMAP 6c, iteration 29: a gradient map in Adjust's Colour and a halftone in its Texture.
+// a gradient map in Adjust's Colour and a halftone in its Texture.
 // Both are drawn by the app's server only; the engine would refuse them, so a preview and a Keep
 // that come back show the server drew them.
 test.describe.configure({ mode: 'serial' })

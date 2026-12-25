@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Download, RefreshCw, SquareDashed, ZoomIn } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { CardMark, useCardMarks } from '@/components/CardMark'
 import { LiveTile } from '@/components/LiveTile'
 import { active } from '@/components/Shell'
@@ -24,7 +25,7 @@ const HEADING = 32
 const DEEP_HEAD = 28
 
 const TOOL =
-  'inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:bg-disabled disabled:text-disabled-foreground [&_svg]:size-3.5'
+  cn(SMALL_OUTLINE, '[&_svg]:size-3.5')
 
 /** Letters that go on a line of the column of row headings, and its width by the longest of them. */
 const headWidth = (rows: string[]) => {

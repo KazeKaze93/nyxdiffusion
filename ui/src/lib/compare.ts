@@ -3,7 +3,7 @@ import { create } from 'zustand'
 
 import { useHoldKey } from '@/lib/holdKey'
 
-/* A result beside the picture it was made from, the same way in every Fix tool (remark 21b). */
+/* A result beside the picture it was made from, the same way in every Fix tool. */
 
 /** The result alone, the two beside each other, or one over the other with a line between. */
 export type CompareMode = 'result' | 'side' | 'slider'

@@ -529,7 +529,7 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
-- The desktop app for Linux is built from this repository and was not tried on a real machine yet ([ROADMAP](docs/ROADMAP.md), wave 6); there is no published AppImage or .deb. There is no macOS app.
+- The desktop app for Linux is built from this repository and was not tried on a real machine yet; there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting
 
@@ -554,7 +554,6 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 | [docs/API.md](docs/API.md) | The HTTP routes of the page |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Building the page and the app, the page without the app, the tests, conventions |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Reference pictures in full: files, folders and what came of trying each way |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What is done and what comes next, item by item, with what was tried: regions, models, the Catalog, ControlNet, sampling options, picture tools, photo editing |
 | [SOURCES.md](SOURCES.md) | What was copied from which repository and commit |
 
 ## License

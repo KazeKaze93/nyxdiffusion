@@ -1,4 +1,4 @@
-"""Anima 1.2 (Turbo by its name: CFG 1, 10 steps) and Ming-Image Design (ROADMAP §11): a Z-Image
+"""Anima 1.2 (Turbo by its name: CFG 1, 10 steps) and Ming-Image Design: a Z-Image
 model without Z-Image's pad tokens, read by Ling-mini 2.0, its flow shifted by the picture's
 size as its template does (ModelSamplingFlux 1.15, 0.5)."""
 import os

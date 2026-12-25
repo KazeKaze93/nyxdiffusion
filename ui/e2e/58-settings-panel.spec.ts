@@ -13,7 +13,7 @@ const pick = async (page: Page, list: string, option: string) => {
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
-test('remark 18l: shapes, held sides and the sizes of a model', () => {
+test('shapes, held sides and the sizes of a model', () => {
   expect(ratioName({ width: 1024, height: 1024 })).toBe('1:1')
   expect(ratioName({ width: 840, height: 1256 })).toBe('2:3')
   expect(ratioName({ width: 896, height: 1152 })).toBe('') // 7:9, none of the usual ones
@@ -43,7 +43,7 @@ test('remark 18l: shapes, held sides and the sizes of a model', () => {
   expect(family.every((size) => size.width % 64 === 0 && size.height % 64 === 0)).toBe(true)
 })
 
-test('remark 18l: a setup kept before the groups is put into them, its order kept inside each', () => {
+test('a setup kept before the groups is put into them, its order kept inside each', () => {
   const order = ['seed', 'batch', 'height', 'steps', 'model', 'width']
   const setup = { kind: 'nyxdiffusion-setup' as const, version: 1, name: '', note: '', known: [], places: { request: { order, hidden: ['batch'] } } }
   const parts = arranged('request', setup)
@@ -61,7 +61,7 @@ test('remark 18l: a setup kept before the groups is put into them, its order kep
   expect(moved('request', usual, 'cfg', -1).map((part) => part.id).indexOf('cfg')).toBe(usual.findIndex((part) => part.id === 'steps'))
 })
 
-test('remark 18l: a docked panel: the prompt waits behind it, Generate stays, Esc and the cross go back', async ({ page }) => {
+test('a docked panel: the prompt waits behind it, Generate stays, Esc and the cross go back', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const prompt = page.locator('aside').last().getByLabel('Prompt', { exact: true })
@@ -95,7 +95,7 @@ test('remark 18l: a docked panel: the prompt waits behind it, Generate stays, Es
   await expect(prompt).toBeVisible()
 })
 
-test('remark 18l: swap, a held shape, a usual shape, a size for the model', async ({ page }) => {
+test('swap, a held shape, a usual shape, a size for the model', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   await button(page).click()
@@ -128,7 +128,7 @@ test('remark 18l: swap, a held shape, a usual shape, a size for the model', asyn
   await expect(side(page, 'Height')).toHaveValue('512')
 })
 
-test('remark 18l: the groups fold and stay so; what is asked for by name opens them', async ({ page }) => {
+test('the groups fold and stay so; what is asked for by name opens them', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   await button(page).click()

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Kit, KitId, Picture } from '@/types'
 
-/* The one way a model that is missing is installed (remark 21e): what it is for, its size, one
+/* The one way a model that is missing is installed: what it is for, its size, one
  * button with its progress, and the files by hand for whoever wants that. The server fetches
  * them (kits.rs); the tool that waits for them opens by itself, with no restart. */
 

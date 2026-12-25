@@ -1,3 +1,4 @@
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { WordsField } from '@/components/WordsField'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowLeft, Brush, ChevronDown, ChevronRight, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2 } from 'lucide-react'
@@ -48,14 +49,12 @@ import { t } from '@/lib/i18n'
 import { countLine, describesPerson, missingCount, withPeople } from '@/lib/people'
 import { BlockHead, Fold } from './PanelBlock'
 
-/* Regions on Compose (handoff 15a §4, 17 §3): the `Regions` block of the request panel, and the
+/* Regions on Compose: the `Regions` block of the request panel, and the
  * editor that opens over the card grid as a guide does. Everything applies at once. */
 
-const QUIET =
-  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const CHIP =
   'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
-const CHIP_ON = 'border-foreground/60 bg-secondary font-semibold text-foreground'
+const CHIP_ON = 'border-chosen bg-chosen-soft text-foreground'
 const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -646,7 +645,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
-        <button type="button" onClick={onBack} className={QUIET}>
+        <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
           {t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">{t('Regional Prompter · {0} {0|region|regions}', count)}</span>
@@ -735,7 +734,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                       setErasing(false)
                     }}
                     className="flex size-[26px] shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums text-[hsl(var(--canvas))] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-                    style={{ background: regionColor(index), boxShadow: on ? '0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--foreground))' : undefined }}
+                    style={{ background: regionColor(index), boxShadow: on ? '0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--chosen))' : undefined }}
                   >
                     {index + 1}
                   </button>
@@ -941,7 +940,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                 {missing && (
                   <div role="note" className="flex flex-col gap-1.5 rounded-md border border-warning/50 bg-warning/10 px-2 py-1.5 text-xs leading-snug">
                     {countLine(missing)}
-                    <button type="button" onClick={() => setRequest({ prompt: withPeople(prompt, missing) })} className={cn(QUIET, 'self-start')}>
+                    <button type="button" onClick={() => setRequest({ prompt: withPeople(prompt, missing) })} className={cn(SMALL_OUTLINE, 'self-start')}>
                       <Plus className="size-3.5" aria-hidden />
                       {t('Add {0}', missing)}
                     </button>

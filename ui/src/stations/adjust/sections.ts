@@ -7,7 +7,7 @@ import { Texture } from './sections/Texture'
 import { Tone } from './sections/Tone'
 import { t } from '@/lib/i18n'
 
-/* The sections of Adjust's panel for the whole picture, in the canonical order (handoff 18 §4.4).
+/* The sections of Adjust's panel for the whole picture, in the canonical order.
  * A later iteration adds an entry here, or adds its op to one: that is the whole of its page
  * work outside its own body. Parts come after these, apart. */
 

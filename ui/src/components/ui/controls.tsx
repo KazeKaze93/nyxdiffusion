@@ -11,6 +11,7 @@ import {
 import { Check, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 
 import { FOCUS, FOCUS_OUT } from '@/components/ui/button'
+import { NumberStepper } from '@/components/ui/number'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -356,7 +357,7 @@ export function Choices<T extends string>({
           value={item.value}
           title={item.hint}
           aria-label={item.label}
-          className="flex w-full flex-col gap-1.5 rounded-md border border-input px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring data-[state=on]:border-chosen data-[state=on]:bg-accent"
+          className="flex w-full flex-col gap-1.5 rounded-md border border-input px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring data-[state=on]:border-chosen data-[state=on]:bg-chosen-soft"
         >
           <span className="flex w-full items-baseline justify-between gap-2">
             <span className="font-medium">{item.label}</span>
@@ -404,7 +405,7 @@ export function Steps<T extends string>({
   )
 }
 
-/** A whole number typed in: taken on Enter or when the field is left, kept to its ends. */
+/** A whole number with its name inside the field, where several share a line. */
 export function NumberField({
   label,
   value,
@@ -422,35 +423,11 @@ export function NumberField({
   disabled?: boolean
   hint?: string
 }) {
-  const [text, setText] = React.useState(String(value))
-  React.useEffect(() => setText(String(value)), [value])
-  const commit = () => {
-    const typed = Math.round(Number(text))
-    if (!text.trim() || !Number.isFinite(typed)) return setText(String(value))
-    const next = Math.min(max, Math.max(min, typed))
-    setText(String(next))
-    if (next !== value) onChange(next)
-  }
-  return (
-    <label title={hint} className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <input
-        type="number"
-        className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none [appearance:textfield] disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
-        value={text}
-        min={min}
-        max={max}
-        disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => event.key === 'Enter' && commit()}
-        onBlur={commit}
-      />
-    </label>
-  )
+  return <NumberStepper inside whole label={label} title={hint} value={value} min={min} max={max} disabled={disabled} onChange={onChange} className="flex-1" />
 }
 
 /** A titled part of the side panel that folds away. */
-/** The heading of a part of a tool's panel, as Adjust draws it (handoff 29): sentence case,
+/** The heading of a part of a tool's panel, as Adjust draws it: sentence case,
  * 13 px semibold, the chevron on the left, down when open and right when shut. `aside` lies at
  * the right of the heading; `muted` greys the title (a section that is off). */
 export function SectionHead({

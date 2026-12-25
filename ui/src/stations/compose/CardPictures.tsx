@@ -4,6 +4,7 @@ import { EyeOff, ImagePlus, Loader2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { NumberStepper, SeedField } from '@/components/ui/number'
 import { Select } from '@/components/ui/controls'
 import { pictureFrom, shortModel } from '@/components/CardMark'
 import { counted, DISABLED, roughly } from '@/components/Shell'
@@ -378,9 +379,6 @@ const requestModel = (): CardPictureModel => {
   }
 }
 
-const NUMBER =
-  'h-8 w-[64px] rounded-md border border-input bg-background px-2 text-sm tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-
 /** `Make previews for <category | pack | your favourites | “words”>`: which cards, the base
  * words, the model kept for card pictures, the cost, then the run. */
 export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () => void }) {
@@ -510,38 +508,12 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                     options={options?.samplers ?? []}
                     onValueChange={(sampler) => set({ sampler })}
                   />
-                  <input
-                    type="number"
-                    aria-label={t('Steps')}
-                    title={t('Steps')}
-                    className={NUMBER}
-                    min={options?.limits.steps?.[0]}
-                    max={options?.limits.steps?.[1]}
-                    value={model.steps}
-                    onChange={(event) => event.target.value !== '' && set({ steps: Math.max(1, Math.round(Number(event.target.value) || 1)) })}
-                  />
-                  <input
-                    type="number"
-                    aria-label="CFG"
-                    title="CFG"
-                    step={0.5}
-                    className={NUMBER}
-                    min={options?.limits.cfg?.[0]}
-                    max={options?.limits.cfg?.[1]}
-                    value={model.cfg}
-                    onChange={(event) => event.target.value !== '' && set({ cfg: Number(event.target.value) || 0 })}
-                  />
+                  <NumberStepper whole label={t('Steps')} title={t('Steps')} min={options?.limits.steps?.[0] ?? 1} max={options?.limits.steps?.[1]} value={model.steps} onChange={(steps) => set({ steps })} className="w-[88px] shrink-0" />
+                  <NumberStepper label="CFG" title="CFG" step={0.5} min={options?.limits.cfg?.[0] ?? 0} max={options?.limits.cfg?.[1]} value={model.cfg} onChange={(cfg) => set({ cfg })} className="w-[88px] shrink-0" />
                 </div>
                 {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} {' '}{t('is not here any more: choose another model for style previews.')}</p>}
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  {settings.width} × {settings.height} · {t('{0} {0|step|steps} · CFG {1}', model.steps, model.cfg)} {' '}{t('· one seed for all (')}<input
-                    type="number"
-                    aria-label={t('Seed')}
-                    min={0}
-                    className="inline-block h-5 w-[92px] rounded border border-input bg-background px-1 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
-                    value={seed}
-                    onChange={(event) => setSeed(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
-                  />
+                  {settings.width} × {settings.height} · {t('{0} {0|step|steps} · CFG {1}', model.steps, model.cfg)} {' '}{t('· one seed for all (')}<SeedField small least={0} value={seed} onChange={setSeed} className="inline-flex w-[104px] align-middle text-foreground" />
                   ) ·{' '}
                   <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setModel(requestModel())}>
                     {t('Match request')}</button>

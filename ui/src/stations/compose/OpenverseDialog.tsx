@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { OpenversePicture, ReferenceCard } from '@/types'
 
-/* Reference pictures found on Openverse (ROADMAP 3a): openly licensed pictures searched by
+/* Reference pictures found on Openverse: openly licensed pictures searched by
  * words, one kept as a reference card with who made it and its licence. Openverse's terms ask
  * an app to say it is made using Openverse and is not endorsed or certified by it. */
 

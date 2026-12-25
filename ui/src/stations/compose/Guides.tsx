@@ -2,8 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { ArrowLeft, ChevronDown, ImagePlus, PersonStanding, X } from 'lucide-react'
 
+import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
+import { NumberStepper } from '@/components/ui/number'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
@@ -11,7 +13,7 @@ import { t } from '@/lib/i18n'
 import { AddButton, BlockHead } from './PanelBlock'
 import { PoseEditor } from './PoseEditor'
 
-/* Guides: the request's ControlNet units, by their name on the page (handoff 12). A guide
+/* Guides: the request's ControlNet units, by their name on the page. A guide
  * follows one reference card closely in one way: its pose, its edges, its depth and so on. */
 
 /** The kinds' names and lines on the page, by the server's type. */
@@ -55,8 +57,6 @@ const MODES: Record<GuideMode, { label: string; line: string }> = {
 }
 
 const NONE = 'none'
-const QUIET =
-  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** A new guide on a card: the first kind the host offers, with its first reader and model and the server's defaults. */
 export function newGuide(ref: string, controls: NonNullable<Options['controls']>): Guide | null {
@@ -356,7 +356,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
-        <button type="button" onClick={onBack} className={QUIET}>
+        <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
           {t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">{t('ControlNet {0} · {1}', index + 1, kindName(guide.type))}</span>
@@ -391,11 +391,11 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             {seen}
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <button type="button" className={QUIET} onClick={() => onPick('card')} title={t('Or drop a file on the picture')}>
+            <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('card')} title={t('Or drop a file on the picture')}>
               <ImagePlus className="size-3.5" aria-hidden />
               {t('Replace the picture')}</button>
             {guide.type === 'pose' && (
-              <button type="button" className={QUIET} onClick={() => setPosing(true)} title={t('Move its joints, mirror it, add a figure')}>
+              <button type="button" className={SMALL_OUTLINE} onClick={() => setPosing(true)} title={t('Move its joints, mirror it, add a figure')}>
                 <PersonStanding className="size-3.5" aria-hidden />
                 {t('Edit the pose')}</button>
             )}
@@ -410,11 +410,11 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             {mask && <img src={api.referenceUrl(mask.id, 'thumb')} alt="" className="size-9 shrink-0 rounded object-cover" />}
             <span className="shrink-0 font-medium">{t('Mask')}</span>
             <span className="min-w-0 truncate text-muted-foreground">{mask ? t('acts only where the mask is white') : t('none: acts on the whole picture')}</span>
-            <button type="button" className={QUIET} onClick={() => onPick('mask')}>
+            <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('mask')}>
               {mask ? t('Replace the mask') : t('Choose a mask')}
             </button>
             {mask && (
-              <button type="button" className={QUIET} onClick={() => setGuide(index, { mask: undefined })}>
+              <button type="button" className={SMALL_OUTLINE} onClick={() => setGuide(index, { mask: undefined })}>
                 <X className="size-3.5" aria-hidden />
                 {t('Remove the mask')}</button>
             )}
@@ -479,18 +479,8 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           )}
           {guide.preprocessor !== NONE && (
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-            {t('Preprocessor resolution')}<input
-              type="number"
-              className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm tabular-nums text-foreground outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-              min={resolution[0]}
-              max={resolution[1]}
-              placeholder={t('Own size')}
-              value={guide.resolution || ''}
-              onChange={(event) => {
-                const parsed = event.target.value === '' ? 0 : Number(event.target.value)
-                if (!Number.isNaN(parsed)) setGuide(index, { resolution: Math.round(Math.min(resolution[1], Math.max(resolution[0], parsed))) })
-              }}
-            />
+            {t('Preprocessor resolution')}<NumberStepper whole label={t('Preprocessor resolution')} min={resolution[0]} max={resolution[1]} step={64} start={512} placeholder={t('Own size')}
+              value={guide.resolution || undefined} onClear={() => setGuide(index, { resolution: 0 })} onChange={(to) => setGuide(index, { resolution: to })} className="text-foreground" />
             <span className="leading-snug">{t('Empty: the size of the picture. A larger one finds finer detail and takes longer.')}</span>
           </label>
           )}

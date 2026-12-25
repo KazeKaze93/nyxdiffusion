@@ -79,7 +79,7 @@ test('a tool of Fix from an add-on: trusted, in the palette, run on a spot, kept
   const strength = panel(page).getByRole('slider', { name: 'Strength', exact: true })
   await strength.focus()
   await page.keyboard.press('End')
-  await panel(page).getByRole('button', { name: 'One variant more' }).click()
+  await panel(page).getByRole('button', { name: 'Variants: more' }).click()
 
   const asked = page.waitForRequest((sent) => sent.url().endsWith('/nyxdiffusion/fix/addon'))
   await panel(page).getByRole('button', { name: /^Ink wash · 2 variants$/ }).click()

@@ -14,7 +14,7 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   await goTo(page, 'Video')
   const form = page.getByRole('complementary', { name: 'Video to make' })
   await expect(form.getByRole('button', { name: 'Generate 1 video' })).toBeVisible() // one, unless asked for more
-  await form.getByRole('button', { name: 'One variant more' }).click()
+  await form.getByRole('button', { name: 'Variants: more' }).click()
   const make = form.getByRole('button', { name: 'Generate 2 videos' })
   await expect(make).toBeDisabled()
   await form.getByLabel('Prompt', { exact: true }).fill('circles drift across the frame')

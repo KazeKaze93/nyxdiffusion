@@ -1,4 +1,4 @@
-//! A QR code as a reference card (ROADMAP 369): the picture a QR guide (a QR ControlNet such as
+//! A QR code as a reference card: the picture a QR guide (a QR ControlNet such as
 //! QR Code Monster) draws a scene into, so that the scene can be scanned.
 //!
 //! - The code has the highest error correction (H, 30%): the model changes many of its modules,

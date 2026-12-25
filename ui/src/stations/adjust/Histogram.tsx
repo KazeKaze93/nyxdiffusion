@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent } from 'react'
 
-import { cn } from '@/lib/utils'
+import { SMALL_OUTLINE } from '@/components/ui/button'
 
 import { useWords } from './controls'
 import { GREY_RAMP, HISTOGRAM_FILLS as FILLS } from './Slider'
@@ -8,8 +8,8 @@ import { levelOf, withStep, type Channel, type Level, type Stack } from './stack
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
-/* The histogram of the preview with the three level handles under it, and the output bar
- * (handoff 18 §4.4, Tone). As wide as the panel, the histogram 70 high. */
+/* The histogram of the preview with the three level handles under it, and the output bar.
+ * As wide as the panel, the histogram 70 high. */
 
 const WIDTH = 312
 const HEIGHT = 70
@@ -155,7 +155,7 @@ export function OutRow({ onAuto, autoBusy }: { onAuto: () => void; autoBusy: boo
         onClick={onAuto}
         disabled={autoBusy}
         title={auto ? [auto.summary, auto.use].filter(Boolean).join(' ') : undefined}
-        className={cn('h-[26px] rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground')}
+        className={SMALL_OUTLINE}
       >
         {t('Auto')}</button>
     </div>

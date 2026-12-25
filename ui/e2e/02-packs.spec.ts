@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { choose, goTo, open, station } from './helpers'
 
-// The list of styles in Generate (remarks 2c, 2d, 11): one pack is chosen and kept, its categories
+// The list of styles in Generate: one pack is chosen and kept, its categories
 // stand under it with nothing to unfold; packs are called by names a person reads.
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 const pack = (page: Page) => nav(page).getByRole('combobox', { name: 'Style pack' })

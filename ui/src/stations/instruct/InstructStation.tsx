@@ -233,7 +233,7 @@ export function InstructStation() {
                     aria-pressed={place >= 0}
                     disabled={full}
                     onClick={() => setOthers(place >= 0 ? chosenOthers.filter((id) => id !== entry.id) : [...chosenOthers, entry.id])}
-                    className={cn(THUMB, 'h-14 w-11 disabled:opacity-40', place >= 0 && 'ring-2 ring-foreground')}
+                    className={cn(THUMB, 'h-14 w-11 disabled:opacity-40', place >= 0 && 'ring-2 ring-chosen')}
                   >
                     <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
                     {place >= 0 && <span className={LABEL}>{place + 2}</span>}
