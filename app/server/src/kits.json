@@ -1685,7 +1685,7 @@
   "id": "speech-kitten-full",
   "name": "Kitten TTS 2",
   "license": "Stellon Labs Community License",
-  "memory": 7,
+  "memory": 8,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
