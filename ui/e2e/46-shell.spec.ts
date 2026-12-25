@@ -484,7 +484,7 @@ test('Video, Audio and 3D: nothing of the form shows under the button that stays
   }
 })
 
-test('a notice leaves by itself, not while pointed at; one with Undo later; an error stays', async ({ page }) => {
+test('a notice leaves by itself in 5 seconds, one with Undo too, not while pointed at; an error stays', async ({ page }) => {
   await page.clock.install()
   await open(page)
   await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('a quiet harbour')
@@ -496,15 +496,15 @@ test('a notice leaves by itself, not while pointed at; one with Undo later; an e
     await expect(saved).toBeVisible()
   }
   await save('Notice one')
-  await page.clock.runFor(7000)
+  await page.clock.runFor(3000)
   await expect(saved).toBeVisible()
   await saved.hover()
   await page.clock.runFor(30000)
   await expect(saved).toBeVisible()
   await page.mouse.move(2, 2)
-  await page.clock.runFor(8500)
+  await page.clock.runFor(5500)
   await expect(saved).toHaveCount(0)
-  // One that can be undone stays longer: a star taken off under Favourites.
+  // One that can be undone too: a star taken off under Favourites.
   await goTo(page, 'Generate')
   await page.getByRole('button', { name: /^LoRAs \d/ }).first().click()
   await page.getByRole('button', { name: 'Star pony_look' }).click()
@@ -513,9 +513,9 @@ test('a notice leaves by itself, not while pointed at; one with Undo later; an e
   const undo = page.getByRole('status').getByRole('button', { name: 'Undo' })
   await expect(undo).toBeVisible()
   await page.mouse.move(2, 2)
-  await page.clock.runFor(12000)
+  await page.clock.runFor(3000)
   await expect(undo).toBeVisible()
-  await page.clock.runFor(9000)
+  await page.clock.runFor(3000)
   await expect(undo).toHaveCount(0)
   // An error waits to be read.
   await goTo(page, 'Recipes')
