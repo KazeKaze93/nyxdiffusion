@@ -75,68 +75,29 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
   }
   const inside = holds(addon.contents)
   return (
-    <article className="flex items-start gap-3 px-3.5 py-3" aria-label={addon.name}>
+    <article className="grid grid-cols-[3rem_minmax(0,1fr)_auto] gap-x-4 border-b border-divider px-4 py-3 hover:bg-accent/40" aria-label={addon.name}>
       {addon.cover ? (
-        <img src={api.addonCoverUrl(addon.id, addon.version)} alt="" className="size-12 shrink-0 rounded-md border object-cover" />
+        <img src={api.addonCoverUrl(addon.id, addon.version)} alt="" className="size-12 rounded-md object-cover" />
       ) : (
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-md border bg-secondary" aria-hidden>
+        <div className="flex size-12 items-center justify-center rounded-md bg-secondary" aria-hidden>
           <Puzzle className="size-5 text-faint" strokeWidth={1.5} />
         </div>
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h3 className="flex min-w-0 items-baseline gap-2 text-sm font-bold">
-          <span className="min-w-0 truncate">{addon.name}</span>
-          {addon.version && <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{addon.version}</span>}
-        </h3>
-        {(addon.author || addon.license) && (
-          <p className="text-xs text-muted-foreground">{[addon.author && t('by {0}', addon.author), addon.license].filter(Boolean).join(' · ')}</p>
-        )}
-        {addon.description && <p className="max-w-prose text-xs leading-snug">{addon.description}</p>}
-        {addon.problem ? (
-          <p className="text-xs leading-snug text-destructive">{addon.problem}</p>
-        ) : (
-          inside && <p className="text-xs text-muted-foreground">{inside}</p>
-        )}
+      {/* Columns where the window has the width; one under another where it has not. */}
+      <div className="grid min-w-0 content-center gap-x-6 gap-y-1 text-xs leading-snug text-muted-foreground xl:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,3fr)_minmax(0,2fr)] xl:items-center">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="flex min-w-0 items-baseline gap-2 text-sm font-semibold text-foreground">
+            <span className="min-w-0 truncate" title={addon.name}>{addon.name}</span>
+            {addon.version && <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{addon.version}</span>}
+          </h3>
+          {addon.description && <p className="max-w-prose">{addon.description}</p>}
+        </div>
+        <p className="min-w-0 break-words empty:hidden xl:empty:block">{[addon.author && t('by {0}', addon.author), addon.license].filter(Boolean).join(' · ')}</p>
+        {addon.problem ? <p className="min-w-0 break-words text-destructive">{addon.problem}</p> : <p className="min-w-0 empty:hidden xl:empty:block">{inside}</p>}
         {addon.code && (
-          <p className="flex items-center gap-1.5 text-xs">
+          <p className="flex min-w-0 items-center gap-1.5 text-warning">
             <Code className="size-3.5 shrink-0" aria-hidden />
             {t('Runs its own code in the engine')}</p>
-        )}
-        {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.failed}</p>}
-        {asking && (
-          <div className="flex flex-col gap-2 rounded-[6px] border bg-background p-2.5 text-xs leading-snug">
-            <p>{CODE_WORDS}</p>
-            <div className="flex gap-2">
-              <Button size="sm" disabled={busy} onClick={() => void act(async () => (await api.switchAddon(addon.id, true, true)).addons)}>
-                {t('Trust and switch on')}</Button>
-              <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
-                {t('Cancel')}</Button>
-            </div>
-          </div>
-        )}
-        {sure && (
-          <div className="flex items-center gap-2 pt-1">
-              <Button variant="ghost" size="sm" onClick={() => setSure(false)}>
-                {t('Keep')}</Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    const answer = await api.removeAddon(addon.id)
-                    reread()
-                    useStore.setState({
-                      notice: answer.gone
-                        ? t('Deleted the add-on “{0}”.', addon.name)
-                        : t('The add-on “{0}” is off; a file of it is in use, so it is deleted when the app starts next.', addon.name),
-                    })
-                    return answer.addons
-                  })
-                }
-              >
-                {t('Delete for good')}</Button>
-          </div>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -172,6 +133,46 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
           </Popover.Portal>
         </Popover.Root>
       </div>
+      {(addon.failed || asking || sure) && (
+      <div className="col-span-2 col-start-2 flex flex-col gap-2 pt-2">
+        {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.failed}</p>}
+        {asking && (
+          <div role="note" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-warning/60 bg-background p-2.5 text-xs leading-snug">
+            <p className="min-w-0 flex-1 basis-80">{CODE_WORDS}</p>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(async () => (await api.switchAddon(addon.id, true, true)).addons)}>
+                {t('Trust and switch on')}</Button>
+              <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
+                {t('Cancel')}</Button>
+            </div>
+          </div>
+        )}
+        {sure && (
+          <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setSure(false)}>
+                {t('Keep')}</Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    const answer = await api.removeAddon(addon.id)
+                    reread()
+                    useStore.setState({
+                      notice: answer.gone
+                        ? t('Deleted the add-on “{0}”.', addon.name)
+                        : t('The add-on “{0}” is off; a file of it is in use, so it is deleted when the app starts next.', addon.name),
+                    })
+                    return answer.addons
+                  })
+                }
+              >
+                {t('Delete for good')}</Button>
+          </div>
+        )}
+      </div>
+      )}
     </article>
   )
 }
@@ -274,9 +275,10 @@ export function AddonsView() {
           <Plus className="size-4" aria-hidden />
           {t('Install from ZIP')}</Button>
       </div>
-      <main className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4">
+      <main className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {waiting && (
-          <section aria-label={t('Check before installing')} className="mx-auto mb-4 flex w-full max-w-4xl flex-col gap-2 rounded-lg border bg-card p-4 text-sm">
+          <section aria-label={t('Check before installing')} className="flex w-full shrink-0 gap-4 border-b bg-card p-4 text-sm">
+            <div className="flex min-w-0 max-w-4xl flex-1 flex-col gap-2">
             <h3 className="font-bold">
               {waiting.addon.name} <span className="font-normal text-muted-foreground">{waiting.replaces ? `${waiting.replaces} → ${waiting.addon.version}` : waiting.addon.version}</span>
             </h3>
@@ -302,7 +304,8 @@ export function AddonsView() {
                 {CODE_WORDS}
               </p>
             )}
-            <div className="flex gap-2 pt-1">
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               <Button className="h-8" disabled={busy} onClick={() => void confirm()}>
                 {waiting.addon.code ? t('Trust and install') : waiting.replaces !== null ? t('Update') : t('Install')}
               </Button>
@@ -328,7 +331,7 @@ export function AddonsView() {
             </EmptyState>
           )
         ) : (
-          <div className="mx-auto w-full max-w-4xl divide-y rounded-lg border bg-card">
+          <div>
             {addons.map((addon) => (
               <AddonRow key={addon.id} addon={addon} onChange={setAddons} />
             ))}

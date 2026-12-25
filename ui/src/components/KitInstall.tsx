@@ -319,6 +319,8 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
       </p>
       {needs && <div className="text-xs text-muted-foreground">{needs}</div>}
+      {/* Of cards in a row the buttons stand on one line. */}
+      {starter && <span className="flex-1" aria-hidden />}
       {now.state === 'ready' ? (
         <p className="flex items-center gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
       ) : busy ? (

@@ -94,3 +94,34 @@ test('an archive let go on the page is checked first; its tools stand apart from
   await row.getByRole('button', { name: 'Delete for good' }).click()
   await expect(page.getByRole('article')).toHaveCount(0)
 })
+
+test('[ADDON-001] the list is rows with columns, one under another in a small window; trust is asked under its row', async ({ page }) => {
+  const one = (id: string, name: string, more: object) => ({ id, name, version: '1.4', author: 'author_e', url: '', license: 'MIT', description: 'Contrast grows to the last steps.', contents: { sampling: 1 }, code: false, trusted: false, on: false, cover: false, problem: '', failed: '', ...more })
+  const list = [one('film', 'Film colours', { contents: { packs: 1, cards: 48, luts: 12 }, on: true }), one('contrast', 'Exact contrast', { code: true })]
+  await page.route(/nyxdiffusion\/addons(\?.*)?$/, (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { addons: list } }) : route.fallback()))
+  await page.route(/nyxdiffusion\/addons\/switch/, (route) => {
+    const asked = route.request().postDataJSON() as { trust?: boolean }
+    return asked.trust ? route.fulfill({ json: { addons: [list[0], { ...list[1], on: true }] } }) : route.fulfill({ status: 400, json: { error: 'Trust it first', trust: true } })
+  })
+  await open(page)
+  await goTo(page, 'Add-ons')
+  const row = page.getByRole('article', { name: 'Exact contrast' })
+  const holds = async (name: string, text: string) => (await page.getByRole('article', { name }).getByText(text).boundingBox())!
+  // The same column in every row.
+  expect((await holds('Film colours', '12 LUTs')).x).toBeCloseTo((await holds('Exact contrast', '1 sampling option')).x, 0)
+  expect((await holds('Film colours', '12 LUTs')).x).toBeGreaterThan((await holds('Film colours', 'Film colours')).x + 200)
+  await row.getByRole('switch').click()
+  const asks = row.getByRole('note')
+  await expect(asks).toContainText('It runs its own code in the engine')
+  expect((await asks.boundingBox())!.y).toBeGreaterThan((await row.getByRole('switch').boundingBox())!.y)
+  await asks.getByRole('button', { name: 'Cancel' }).click()
+  await expect(asks).toHaveCount(0)
+  await expect(row.getByRole('switch')).not.toBeChecked()
+  await row.getByRole('switch').click()
+  await asks.getByRole('button', { name: 'Trust and switch on' }).click()
+  await expect(row.getByRole('switch')).toBeChecked()
+  await expect(asks).toHaveCount(0)
+  await page.setViewportSize({ width: 1000, height: 700 })
+  expect((await holds('Film colours', '12 LUTs')).x).toBeCloseTo((await holds('Film colours', 'Contrast grows')).x, 0)
+  expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+})

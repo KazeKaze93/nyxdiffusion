@@ -109,9 +109,9 @@ export function CatalogStation() {
       )}
       {tab === 'start' && (
         <section aria-label={t('Where to start')} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
-          <div className="mx-auto flex max-w-4xl flex-col gap-4">
+          <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
             <p className="text-sm text-muted-foreground">{t('Models to make pictures with, one for each kind of work. Each is ready to use once downloaded: its settings are filled in by themselves.')}</p>
-            <StarterCards />
+            <StarterCards tall />
           </div>
         </section>
       )}

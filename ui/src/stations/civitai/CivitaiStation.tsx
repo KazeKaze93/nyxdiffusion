@@ -5,7 +5,8 @@ import { Download, EyeOff, ImageOff, Search, Star, X } from 'lucide-react'
 import { FamilyChoice } from '@/components/FamilyChoice'
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
-import { Select, SwitchField } from '@/components/ui/controls'
+import { Input, Select, SwitchField } from '@/components/ui/controls'
+import { FilterMenu } from '@/components/ui/filter'
 import {
   BASES,
   KINDS,
@@ -37,8 +38,8 @@ import { ModelPage } from './ModelPage'
 import { t } from '@/lib/i18n'
 import { useHoverClip } from './HoverClip'
 
-/* The Civitai tab of the Catalog: the filters and the key on the left, the
- * results in the middle, the model page on the right once a model is chosen. */
+/* The Civitai tab of the Catalog: the filters and the key in rows on top, the
+ * results under them, the model page on the right once a model is chosen. */
 
 export const CHIP =
   'flex h-[26px] shrink-0 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -47,7 +48,6 @@ export const QUIET_LINK =
   'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 export const BORDERED =
   cn(SMALL_OUTLINE, 'w-full')
-const LINE = 'h-px shrink-0 bg-border'
 
 /** The models of the index, all three kinds, for the tags on the results. */
 export function useIndex(): ModelEntry[] {
@@ -169,124 +169,98 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const lineDefault = !ownBases || JSON.stringify(shownFilters.bases) === JSON.stringify(fromLine.bases)
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      {/* The left column: what to look for, and the key. */}
-      <aside aria-label={t('Search Civitai')} className="scroll-thin flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3">
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <input
-            type="search"
-            aria-label={t('Search Civitai')}
-            placeholder={t('Words, or paste a Civitai link')}
-            value={words}
-            onChange={(event) => setWords(event.target.value)}
-            onPaste={(event) => {
-              // A link opens its model at once.
-              const text = event.clipboardData.getData('text')
-              if (/civitai\.(com|green)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
-            }}
-            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          />
-        </label>
-
-        <div role="group" aria-label={t('Kind')} className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('Kind')}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {KINDS.map((kind) => {
-              const on = shownFilters.kinds.includes(kind)
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setFilters({ kinds: on ? shownFilters.kinds.filter((one) => one !== kind) : [...shownFilters.kinds, kind] })}
-                  className={cn(CHIP, chipLook(on))}
-                >
-                  {KIND_WORDS[kind]}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div role="group" aria-label={t('Base model')} className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('Base model')}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {[...BASES, ...shownFilters.bases.filter((base) => !BASES.includes(base))].map((base) => {
-              const on = shownFilters.bases.includes(base)
-              return (
-                <button
-                  key={base}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setFilters({ bases: on ? shownFilters.bases.filter((one) => one !== base) : [...shownFilters.bases, base].slice(0, 10) })}
-                  className={cn(CHIP, chipLook(on))}
-                >
-                  {base}
-                </button>
-              )
-            })}
-            <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
-          </div>
-          {lineDefault && shownFilters.bases.length > 0 && loaded ? (
-            unnamed ? (
-              // The files do not name the family: it is asked for, once, instead of guessed.
-              <div className="flex flex-col gap-1.5 text-2xs text-muted-foreground">
-                <span>{t('The same architecture as {0}. Its family is not known, so what of these fits it best is not known either. Name it once:', shortName(loaded))}</span>
-                <FamilyChoice name={shortName(loaded)} value="" fileLine="" onChange={(line) => void nameFamily(line)} />
-              </div>
-            ) : (
-              <span className="text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
-            )
-          ) : (
-            fromLine.bases.length > 0 && (
-              <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setFilters({ bases: fromLine.bases })}>
-                {t('Only what fits the loaded checkpoint')}</button>
-            )
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{t('Sort')}</span>
-            <Select
-              label={t('Sort')}
-              className="h-[30px] text-xs"
-              value={shownFilters.sort}
-              onValueChange={(sort) => setFilters({ sort })}
-              options={SORTS.map((one) => one.value)}
-              renderOption={(value) => SORTS.find((one) => one.value === value)?.label}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* What to look for, in a row over the results; the key at its end. */}
+      <div role="search" aria-label={t('Search Civitai')} className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative block w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
+            <Input
+              type="search"
+              aria-label={t('Search Civitai')}
+              placeholder={t('Words, or paste a Civitai link')}
+              value={words}
+              onChange={(event) => setWords(event.target.value)}
+              onPaste={(event) => {
+                // A link opens its model at once.
+                const text = event.clipboardData.getData('text')
+                if (/civitai\.(com|green)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
+              }}
+              className="pl-8 pr-1"
             />
           </label>
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{t('Period')}</span>
-            <Select
-              label={t('Period')}
-              className="h-[30px] text-xs"
-              value={shownFilters.period}
-              onValueChange={(period) => setFilters({ period })}
-              options={PERIODS.map((one) => one.value)}
-              renderOption={(value) => PERIODS.find((one) => one.value === value)?.label}
-            />
-          </label>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
+          <FilterMenu name={t('Kind')} said={shownFilters.kinds.map((kind) => KIND_WORDS[kind]).join(', ')} onClear={() => setFilters({ kinds: [] })}>
+            <div role="group" aria-label={t('Kind')} className="flex flex-wrap gap-1.5">
+              {KINDS.map((kind) => {
+                const on = shownFilters.kinds.includes(kind)
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setFilters({ kinds: on ? shownFilters.kinds.filter((one) => one !== kind) : [...shownFilters.kinds, kind] })}
+                    className={cn(CHIP, chipLook(on))}
+                  >
+                    {KIND_WORDS[kind]}
+                  </button>
+                )
+              })}
+            </div>
+          </FilterMenu>
+          <FilterMenu name={t('Base model')} said={basesNamed} onClear={() => setFilters({ bases: [] })} className="max-w-80">
+            <div role="group" aria-label={t('Base model')} className="flex flex-wrap gap-1.5">
+              {[...BASES, ...shownFilters.bases.filter((base) => !BASES.includes(base))].map((base) => {
+                const on = shownFilters.bases.includes(base)
+                return (
+                  <button
+                    key={base}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setFilters({ bases: on ? shownFilters.bases.filter((one) => one !== base) : [...shownFilters.bases, base].slice(0, 10) })}
+                    className={cn(CHIP, chipLook(on))}
+                  >
+                    {base}
+                  </button>
+                )
+              })}
+              <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
+            </div>
+          </FilterMenu>
+          <Select label={t('Sort')} className="w-auto" value={shownFilters.sort} onValueChange={(sort) => setFilters({ sort })} items={SORTS} />
+          <Select label={t('Period')} className="w-auto" value={shownFilters.period} onValueChange={(period) => setFilters({ period })} items={PERIODS} />
           <WordsFilter label={t('Author')} value={shownFilters.author} onChange={(author) => setFilters({ author })} />
           <WordsFilter label={t('Tag')} value={shownFilters.tag} onChange={(tag) => setFilters({ tag })} />
         </div>
-        <SwitchField label={t('Hide installed')} checked={shownFilters.hideInstalled} onChange={(hideInstalled) => setFilters({ hideInstalled })} />
-        <SwitchField label={t('Adult models')} checked={shownFilters.adult} onChange={(adult) => setFilters({ adult })} />
-
-        <div className="mt-auto flex flex-col gap-3 pt-1">
-          <button type="button" className={BORDERED} onClick={() => useStore.getState().setDraftOpen(true)}>
-            {t('Post a draft to Civitai…')}</button>
-          <div className={LINE} />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <SwitchField label={t('Hide installed')} checked={shownFilters.hideInstalled} onChange={(hideInstalled) => setFilters({ hideInstalled })} />
+          <SwitchField label={t('Adult models')} checked={shownFilters.adult} onChange={(adult) => setFilters({ adult })} />
+          <div role="note" aria-label={t('Base model')} className={cn('order-last flex min-w-0 basis-full items-center empty:hidden', !(unnamed && lineDefault) && 'xl:order-none xl:flex-1 xl:basis-60')}>
+            {lineDefault && shownFilters.bases.length > 0 && loaded ? (
+              unnamed ? (
+                // The files do not name the family: it is asked for, once, instead of guessed.
+                <div className="flex min-w-0 flex-1 items-center gap-3 text-2xs text-muted-foreground [&>:last-child]:w-52 [&>:last-child]:shrink-0">
+                  <span className="min-w-0">{t('The same architecture as {0}. Its family is not known, so what of these fits it best is not known either. Name it once:', shortName(loaded))}</span>
+                  <FamilyChoice name={shortName(loaded)} value="" fileLine="" onChange={(line) => void nameFamily(line)} />
+                </div>
+              ) : (
+                <span className="text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
+              )
+            ) : (
+              fromLine.bases.length > 0 && (
+                <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setFilters({ bases: fromLine.bases })}>
+                  {t('Only what fits the loaded checkpoint')}</button>
+              )
+            )}
+          </div>
+          <span className="ml-auto" />
           <KeyRow trigger={keyRow} />
+          <button type="button" className={cn(BORDERED, 'w-auto')} onClick={() => useStore.getState().setDraftOpen(true)}>
+            {t('Post a draft to Civitai…')}</button>
         </div>
-      </aside>
+      </div>
 
-      {/* The middle column: the results. */}
+      <div className="flex min-h-0 flex-1">
+      {/* The results. */}
       <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
             <p className="mb-2 text-xs text-muted-foreground">{resultsLine(shownFilters, shown.length, items.length > 0 && next === null)}{shown.length < items.length && ` · ${t('{0} installed hidden', items.length - shown.length)}`}</p>
             {problem ? (
@@ -366,6 +340,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
           />
         </aside>
       )}
+      </div>
     </div>
   )
 }
@@ -396,15 +371,13 @@ function WordsFilter({ label, value, onChange }: { label: string; value: string;
     return () => window.clearTimeout(timer)
   }, [text, value])
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <input
-        value={text}
-        placeholder={t('Any')}
-        onChange={(event) => setText(event.target.value)}
-        className="h-[30px] w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-      />
-    </label>
+    <Input
+      value={text}
+      aria-label={label}
+      placeholder={label}
+      onChange={(event) => setText(event.target.value)}
+      className={cn('w-28', text && 'border-chosen bg-chosen-soft')}
+    />
   )
 }
 
