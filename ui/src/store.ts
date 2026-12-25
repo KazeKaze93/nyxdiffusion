@@ -264,7 +264,6 @@ name`. */
   /** Empty the request of its cards, its own words and its references; the rest stays. */
   clearRequest: () => void
   /** Close the message on the page, whichever it is. */
-  dismiss: () => void
   /** The smallest width of a tile on a sheet: small, medium or large. Kept across reloads. */
   tileSize: TileSize
   setTileSize: (size: TileSize) => void
@@ -1272,7 +1271,6 @@ ${one.name}`, one])) } }))
     notice: '',
     noticeUndo: null,
     track: (job) => started(job),
-    dismiss: () => set({ error: '', notice: '', noticeUndo: null }),
 
     clearRequest: () => {
       const request = get().request

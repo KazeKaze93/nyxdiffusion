@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, open, results, settled, sheets } from './helpers'
+import { current, open, results, settled, sheets, notice } from './helpers'
 
 // The Settings page: which stations and tools of Fix are shown, in what order, and setups kept,
 // handed out as files and taken in again. Each test leaves the page as it always is.
@@ -147,7 +147,7 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   await expect(card).toHaveCount(0)
   await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(path)
   await expect(page.locator('li[data-setup="Quiet desk"]')).toBeVisible()
-  await expect(page.getByRole('status')).toContainText('Imported the layout “Quiet desk”')
+  await expect(notice(page)).toContainText('Imported the layout “Quiet desk”')
 })
 
 test('the request form: the usual fields in order, one hidden keeps its value and is said in use', async ({ page }) => {

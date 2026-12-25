@@ -79,7 +79,7 @@ export async function unfold(page: Page, label: string) {
 }
 
 /** The floating notice of the page. */
-export const notice = (page: Page) => page.getByRole('status').filter({ hasNotText: /^$/ })
+export const notice = (page: Page) => page.getByRole('status').filter({ hasNotText: /^$/ }).last()
 
 /** Choose in one of the page's lists (never the browser's own select): press the field, then
  * the option by its words. */
