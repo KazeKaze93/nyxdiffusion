@@ -155,22 +155,31 @@ test('remark 18l: the groups fold and stay so; what is asked for by name opens t
   await expect(panel(page).locator('[data-field="steps"]')).toBeVisible()
 })
 
-test('remark 18l: the hint is one line until a setting is pointed at, then whole, and does not flicker', async ({ page }) => {
+test('the note on a setting comes beside the panel after a moment, and goes with the pointer', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   await button(page).click()
-  const note = panel(page).getByRole('note')
+  const note = page.getByRole('note', { name: 'What the setting does' })
+  const steps = panel(page).locator('[data-field="steps"] input')
   await page.mouse.move(400, 300)
-  await expect(note).toHaveText('Point at a setting to see what it does.')
-  const low = (await note.boundingBox())!.height
-  await panel(page).locator('[data-field="steps"] input').hover()
+  await expect(note).toHaveCount(0)
+  // In view and under the pointer: the note comes a moment later, and must move nothing.
+  await steps.hover()
+  const before = (await steps.boundingBox())!
   await expect(note).toContainText('Steps')
-  const words = note.locator('p')
-  expect(await words.evaluate((one) => one.scrollHeight - one.clientHeight)).toBeLessThanOrEqual(1)
-  // Off the setting but in the panel, the words stay; out of the panel they go.
-  await panel(page).getByRole('heading', { name: 'Generation settings' }).hover()
-  await expect(note).toContainText('Steps')
+  // Beside the panel, over none of it, and the form does not move.
+  const [told, side] = [(await note.boundingBox())!, (await panel(page).boundingBox())!]
+  expect(told.x + told.width).toBeLessThanOrEqual(side.x + 1)
+  expect(await steps.boundingBox()).toEqual(before)
   await page.mouse.move(400, 300)
-  await expect(note).toHaveText('Point at a setting to see what it does.')
-  expect(low).toBeLessThan(40)
+  await expect(note).toHaveCount(0)
+  // Passed over quickly, it says nothing; a press does not call it either.
+  await steps.hover()
+  await page.mouse.move(400, 300)
+  await page.waitForTimeout(700)
+  await expect(note).toHaveCount(0)
+  // By the keyboard: the setting reached with Tab.
+  await steps.focus()
+  await page.keyboard.press('Tab')
+  await expect(note).toBeVisible()
 })

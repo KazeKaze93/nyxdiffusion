@@ -11,7 +11,7 @@ import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { POSES, clearMarks, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
-import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 import type { Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
@@ -563,7 +563,7 @@ export function SidePanel() {
           )}
         </div>
         <RunButton />
-        <HintStrip className="mx-3 mb-2" />
+        <HintNote />
       </ToolPanel>
     </HintScope>
   )

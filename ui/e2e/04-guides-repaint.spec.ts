@@ -30,26 +30,26 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
   await expect(page.getByRole('heading', { name: 'Pick the picture for ControlNet 1' })).toBeVisible()
   await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
-  await expect(page.getByText('ControlNet 1 of 1')).toBeVisible()
+  await expect(page.getByText(/^ControlNet 1 · /)).toBeVisible()
   await expect(panel(page)).toContainText('ControlNet1/4')
   // Remark 4: the guide's chevron closes the open guide and opens it again.
   await panel(page).getByRole('button', { name: 'Close ControlNet 1' }).click()
-  await expect(page.getByText('ControlNet 1 of 1')).toHaveCount(0)
+  await expect(page.getByText(/^ControlNet 1 · /)).toHaveCount(0)
   await expect(panel(page).getByRole('button', { name: 'Open ControlNet 1', exact: true })).toHaveAttribute('aria-expanded', 'false')
   await panel(page).getByRole('button', { name: 'Open ControlNet 1', exact: true }).click()
-  await expect(page.getByText('ControlNet 1 of 1')).toBeVisible()
+  await expect(page.getByText(/^ControlNet 1 · /)).toBeVisible()
   await expect(panel(page).getByText('Reference images')).toHaveCount(0)
   // The first kind the host offers is Pose: one mode only, so who leads is not shown or said.
-  await expect(panel(page)).toContainText('Poseweight 1.00 · steps 0–1×')
-  await expect(page.getByText('Who leads')).toHaveCount(0)
+  await expect(panel(page)).toContainText(/1 · Poseweight 1\.00 · steps 1–\d+×/)
+  await expect(page.getByText('Control mode')).toHaveCount(0)
 
   // The kinds are the host's; depth's reader has its one setting, and who leads has two parts.
   await page.getByRole('main').getByRole('combobox').first().click()
-  await expect(page.getByRole('option')).toHaveText([/^Pose · /, /^Depth · /])
-  await page.getByRole('option', { name: /^Depth · / }).click()
+  await expect(page.getByRole('option')).toHaveText(['Pose', 'Depth'])
+  await page.getByRole('option', { name: 'Depth', exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Prompt' })).toBeVisible()
   await expect(page.getByText('Near', { exact: true })).toBeVisible()
-  await expect(panel(page)).toContainText('weight 1.00 · steps 0–1 · balanced')
+  await expect(panel(page)).toContainText(/weight 1\.00 · steps 1–\d+ · Balanced/i)
 
   // A slider asks for the preview once, when it is let go.
   const asked: string[] = []
@@ -66,7 +66,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await expect.poll(() => asked.length).toBe(1)
   expect(decodeURIComponent(asked[0])).toContain('"near"')
 
-  // Read as none: the right picture is the card itself.
+  // No preprocessor: the right picture is the card itself.
   await page.getByRole('main').getByRole('combobox').nth(1).click()
   await page.getByRole('option', { name: /^none · / }).click()
   await expect(page.getByText('The picture as it is')).toBeVisible()
@@ -75,13 +75,13 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await page.getByRole('button', { name: 'Choose a mask' }).click()
   await expect(page.getByRole('heading', { name: 'Pick a mask for ControlNet 1' })).toBeVisible()
   await page.getByRole('button', { name: 'mask card: press to choose it' }).click()
-  await expect(panel(page)).toContainText('· masked')
+  await expect(panel(page)).toContainText('· mask')
   await page.getByRole('button', { name: 'Remove the mask' }).click()
-  await expect(panel(page)).not.toContainText('· masked')
+  await expect(panel(page)).not.toContainText('· mask')
 
   // Esc goes back to the cards; the request keeps the guide.
   await page.keyboard.press('Escape')
-  await expect(page.getByText('ControlNet 1 of 1')).toHaveCount(0)
+  await expect(page.getByText(/^ControlNet 1 · /)).toHaveCount(0)
   await expect(panel(page)).toContainText('ControlNet1/4')
 
   // The sheet carries the guide as it is on the screen.

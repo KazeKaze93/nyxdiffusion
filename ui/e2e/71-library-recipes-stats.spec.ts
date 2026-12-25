@@ -295,12 +295,13 @@ test('an imported recipe says what is here and what is missing; a checkpoint is 
 
 test('Statistics: numbers ascending, two rates, a row opens its pictures in the library', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
-  for (const cfg of [9, 3, 12])
+  // Values no other test makes: the library is shared with those that ran before.
+  for (const cfg of [9.3, 3.3, 12.3])
     expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: `cfg ${cfg} teacups`, count: 4, cfg, cards: [], refs: [] } } })).ok()).toBe(true)
   await settled(request)
-  const three = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 3)!.pictures
+  const three = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 3.3)!.pictures
   // The most picked comes first from the engine; the table goes by the number all the same.
-  const twelve = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 12)!.pictures
+  const twelve = (await sheets(request)).find((sheet) => (sheet.pictures[0] as unknown as { params: { cfg: number } }).params.cfg === 12.3)!.pictures
   for (const picture of twelve.slice(0, 3)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
   await request.post('/nyxdiffusion/mark', { data: { id: three[0].id, picked: true } })
   await request.post('/nyxdiffusion/mark', { data: { id: three[1].id, rejected: true } })
@@ -310,12 +311,12 @@ test('Statistics: numbers ascending, two rates, a row opens its pictures in the 
   const values = async () => (await table.locator('tbody tr td:first-child').allTextContents()).map(Number)
   await expect.poll(async () => (await values()).length).toBeGreaterThan(1)
   expect(await values()).toEqual([...(await values())].sort((a, b) => a - b))
-  const row = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 3', exact: true }) })
-  await expect(row.locator('td')).toHaveText(['3', '', '1', '1', '2', '4', '25 %'])
+  const row = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 3.3', exact: true }) })
+  await expect(row.locator('td')).toHaveText(['3.3', '', '1', '1', '2', '4', '25 %'])
   await page.getByRole('radio', { name: 'Picked of rated' }).click()
   await expect(row.locator('td').last()).toHaveText('50 %')
   // Nothing marked either way is no data, not 0 %.
-  const nine = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 9', exact: true }) })
+  const nine = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 9.3', exact: true }) })
   await expect(nine.locator('td').last()).toHaveText('No data')
 
   // Only plots: none so far with these settings, the filters stay on the page.

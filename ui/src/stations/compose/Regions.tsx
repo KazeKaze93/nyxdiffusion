@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ArrowLeft, Brush, ChevronDown, ChevronRight, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2 } from 'lucide-react'
 
 import { api } from '@/api'
-import { HintScope, HintStrip, Hinted } from '@/components/Hint'
+import { HintScope, HintNote, Hinted } from '@/components/Hint'
 import { Slider, SliderField, Switch } from '@/components/ui/controls'
 import {
   DIT,
@@ -40,11 +40,13 @@ import {
   type PaintMap,
 } from '@/lib/paintmap'
 import { cardTitle } from '@/lib/tokens'
+import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RegionLayout, Regions } from '@/types'
 import { t } from '@/lib/i18n'
-import { BlockHead } from './PanelBlock'
+import { countLine, describesPerson, missingCount, withPeople } from '@/lib/people'
+import { BlockHead, Fold } from './PanelBlock'
 
 /* Regions on Compose (handoff 15a §4, 17 §3): the `Regions` block of the request panel, and the
  * editor that opens over the card grid as a guide does. Everything applies at once. */
@@ -287,7 +289,7 @@ function stamp(map: PaintMap, cx: number, cy: number, radius: number, value: num
 
 /** The regions open in the middle column: the frame with its parts at the left, each part's
  * words in a column at the right. Every change applies at once; there is no Apply. */
-export function RegionEditor({ onBack }: { onBack: () => void }) {
+export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The main prompt with its styles, as it will be. */ whole: string }) {
   const regions = useStore((state) => state.request?.regions)
   const width = useStore((state) => state.request?.width ?? 1)
   const height = useStore((state) => state.request?.height ?? 1)
@@ -295,7 +297,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   const family = useStore((state) => familyOf(state))
   const sampling = useStore((state) => state.request?.sampling)
   const fields = useStore((state) => state.options?.descriptions?.fields)
-  const { setRegions } = useStore.getState()
+  const prompt = useStore((state) => state.request?.prompt ?? '')
+  const { setRegions, setRequest } = useStore.getState()
   const [area, box] = useBox<HTMLDivElement>()
   const frame = useRef<HTMLDivElement>(null)
   const words = useRef<(HTMLTextAreaElement | null)[]>([])
@@ -376,7 +379,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
         return onBack()
       }
       if (typing || layout !== 'paint') return
-      const key = event.key.toLowerCase()
+      const key = keyOf(event)
       if ((event.ctrlKey || event.metaKey) && key === 'z') {
         event.preventDefault()
         return event.shiftKey ? redoStroke() : undoStroke()
@@ -386,8 +389,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
         setCurrent(Number(event.key) - 1)
         setErasing(false)
       } else if (key === 'e') setErasing(true)
-      else if (event.key === '[') setBrush((now) => Math.max(BRUSH.min, Math.round(now / 1.1)))
-      else if (event.key === ']') setBrush((now) => Math.min(BRUSH.max, Math.round(now * 1.1)))
+      else if (key === '[') setBrush((now) => Math.max(BRUSH.min, Math.round(now / 1.1)))
+      else if (key === ']') setBrush((now) => Math.min(BRUSH.max, Math.round(now * 1.1)))
       else return
       event.preventDefault()
     }
@@ -606,6 +609,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
         corners[part] = now ? [Math.min(now[0], x), Math.min(now[1], y)] : [x, y]
       }
 
+  const missing = missingCount(whole || prompt, regions.prompts)
   const strength = regions.strength ?? 0
   const bound = regions.bound ?? 0
   const until = regions.until ?? 0.4
@@ -641,13 +645,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
+      <div className="flex min-h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={QUIET}>
           <ArrowLeft className="size-3.5" aria-hidden />
           {t('Back to the styles')}</button>
         <span className="shrink-0 text-sm font-bold tabular-nums">{t('Regional Prompter · {0} {0|region|regions}', count)}</span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {t('the main prompt and styles apply to the whole frame; each region adds its own prompt')}</span>
+        <span className="min-w-0 text-xs leading-snug text-muted-foreground">
+          {t('Main prompt: how many people, the place, what they do together. Region: the looks and pose of one.')}</span>
       </div>
       <div role="toolbar" aria-label={t('Regional Prompter')} className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3">
         <div role="group" aria-label={t('How the frame is split')} className="flex shrink-0 items-center gap-1">
@@ -921,6 +925,32 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
         <HintScope>
           <div className="flex w-[300px] shrink-0 flex-col">
             <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+              <div className="flex shrink-0 flex-col gap-1.5 rounded-lg border bg-background p-2 pl-3">
+                <span className="text-sm font-bold">{t('Main prompt · the whole frame')}</span>
+                <WordsField
+                  rows={3}
+                  cards
+                  aria-label={t('Main prompt of the whole frame')}
+                  className={AREA}
+                  value={prompt}
+                  spellCheck={false}
+                  placeholder={t('For example: 2girls, cafe, sitting at a table, looking at each other')}
+                  onChange={(text) => setRequest({ prompt: text })}
+                />
+                <p className="text-xs leading-snug text-muted-foreground">{t('The same field as Prompt on the right.')}</p>
+                {missing && (
+                  <div role="note" className="flex flex-col gap-1.5 rounded-md border border-warning/50 bg-warning/10 px-2 py-1.5 text-xs leading-snug">
+                    {countLine(missing)}
+                    <button type="button" onClick={() => setRequest({ prompt: withPeople(prompt, missing) })} className={cn(QUIET, 'self-start')}>
+                      <Plus className="size-3.5" aria-hidden />
+                      {t('Add {0}', missing)}
+                    </button>
+                  </div>
+                )}
+                {describesPerson(prompt) && (
+                  <p className="text-xs leading-snug text-warning">{t('The main prompt describes someone’s looks: every region gets them. Move them into a region.')}</p>
+                )}
+              </div>
               {regions.prompts.map((text, index) => {
                 const problem = partProblem(regions, index, family, sampling)
                 const against = regions.negatives[index] ?? ''
@@ -950,7 +980,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                         className={AREA}
                         value={text}
                         spellCheck={false}
-                        placeholder={t('Who is here: hair, eyes, clothes')}
+                        placeholder={index % 2 ? t('For example: black hair, blue eyes, school uniform, smiling') : t('For example: red hair, green eyes, white dress, holding a cup')}
                         onChange={(text) => setPart(index, 'prompts', text)}
                       />
                     </Hinted>
@@ -997,7 +1027,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                   </div>
                 )
               })}
-              <hr className="border-border" />
+              <Fold keep="nyxdiffusion.regions.advanced" label={t('Advanced')} summary={[strength && t('Region prompt strength'), !dit && bound && t('Region isolation')].filter(Boolean).join(', ') || undefined}>
               {NO_STRENGTH.has(family) ? (
                 <p className="text-xs leading-snug text-muted-foreground">{t('Region prompt strength is not used with {0} models.', familyName(family))}</p>
               ) : (
@@ -1029,7 +1059,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       onChange={(number) => change({ bound: number })}
                     />
                     <p className="text-xs leading-snug text-muted-foreground">
-                      {bound > 0 ? t('Above about 2 it can draw multiple panels and extra people.') : t('Off. Strong values made panels and extra people.')}
+                      {bound > 0 ? t('Above about 2 the frame may split into panels, or extra people appear.') : t('Off. High values may split the frame into panels or add extra people.')}
                     </p>
                   </Hinted>
                   {bound > 0 && (
@@ -1047,8 +1077,9 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                   )}
                 </>
               )}
+              </Fold>
             </div>
-            <HintStrip />
+            <HintNote />
           </div>
         </HintScope>
       </div>

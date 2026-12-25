@@ -39,7 +39,7 @@ const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand', 'move']
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
   fixTools: ['anatomy', 'text', 'repaint', 'retouch', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
-  compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
+  compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
   request: ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo'],
 }
@@ -175,7 +175,7 @@ export function requestPreset(setup: Setup | null | undefined): RequestPreset | 
 
 /** The layouts that come with the app. A setup of the user's own is never written over: each is
  * used in place of the layout on the page, and that one can be had back. */
-export type LayoutName = 'standard' | 'minimal' | 'artist' | 'comics' | 'research' | 'video'
+export type LayoutName = 'standard' | 'minimal' | 'comics' | 'research' | 'video'
 const hides = (places: Partial<Record<PlaceName, readonly string[]>>, start?: StationId): Setup =>
   ({
     kind: SETUP_MARK, version: SETUP_VERSION, name: '', note: '', known: [...new Set(Object.values(PARTS).flat())],
@@ -187,9 +187,8 @@ export const LAYOUTS: Record<LayoutName, Setup | null> = {
   minimal: hides({
     stations: ['compare', 'letter', 'video', 'audio', 'mesh', 'recipes', 'stats', 'merge', 'addons'],
     request: REQUEST_PRESETS.minimal,
-    compose: ['guides', 'regions', 'prompt', 'held'],
+    compose: ['guides', 'regions', 'prompt'],
   }),
-  artist: hides({ stations: ['compare', 'video', 'audio', 'mesh', 'stats', 'merge'], request: STANDARD_HIDES }),
   comics: hides({ stations: ['compare', 'video', 'audio', 'mesh', 'stats', 'merge'], request: STANDARD_HIDES, fixTools: ['motion', 'warp', 'face', 'pixel'] }),
   research: hides({ stations: ['letter', 'video', 'audio', 'mesh'] }, 'compare'),
   video: hides({ stations: ['compare', 'letter', 'mesh', 'stats', 'merge'], request: STANDARD_HIDES }, 'video'),

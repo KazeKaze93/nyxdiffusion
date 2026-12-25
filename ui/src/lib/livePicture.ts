@@ -6,12 +6,10 @@ import { useStore } from '@/store'
 import { after, type Live, type LiveWork } from './liveFrames'
 
 /** The live picture of the work (the engine's nyxdiffusion/live.py): the guess of the clean
- * picture at each step, on the tile being made; the spot a detailer is on; the steps a finished
- * picture went through. Asked for on its own, more often than the jobs are, and only while a
+ * picture at each step, on the tile being made; the spot a detailer is on. Asked for on its own, more often than the jobs are, and only while a
  * tile that shows it is on the page. */
 
 const LIVE_KEY = 'nyxdiffusion.livePicture'
-const PATH_KEY = 'nyxdiffusion.livePath'
 const ASK_MS = 250
 const ASK_AWAY_MS = 1500
 /** The kinds of job whose pictures stand on tiles. */
@@ -89,22 +87,6 @@ export function lastFrame(id: string): string {
   return number < 0 ? '' : (now.frames[number] ?? '')
 }
 
-const paths = new Map<string, Promise<{ count: number; strip: string }>>()
-/** Strips kept on the page at most; the server keeps the rest. */
-const PATHS = 60
-
-/** The steps a picture went through, {count 0} when they are not kept. */
-export function pathOf(id: string) {
-  let path = paths.get(id)
-  if (!path) {
-    path = api.livePath(id)
-    path.catch(() => paths.delete(id))
-    paths.set(id, path)
-    if (paths.size > PATHS) paths.delete(paths.keys().next().value as string)
-  }
-  return path
-}
-
 const stored = (key: string) => {
   try {
     return window.localStorage.getItem(key) !== '0'
@@ -122,6 +104,4 @@ const keep = (key: string, on: boolean) => {
 
 /** On unless turned off in this browser. */
 export const storedLive = () => stored(LIVE_KEY)
-export const storedPath = () => stored(PATH_KEY)
 export const chooseLive = (on: boolean) => keep(LIVE_KEY, on)
-export const choosePath = (on: boolean) => keep(PATH_KEY, on)

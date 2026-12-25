@@ -1,6 +1,6 @@
-import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Braces, ChevronDown, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
+import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Shuffle, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
 import { packName } from '@/lib/packName'
-import { ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets } from '@/components/Sheet'
+import { ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
 import { active, counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
@@ -19,13 +19,14 @@ import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { styleWords } from '@/lib/styleWords'
-import { isSentences } from '@/lib/words'
 import { WordsField } from '@/components/WordsField'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
-import { CardMark, HoverPicture, pictureFrom, useCardMarks } from '@/components/CardMark'
+import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
 import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } from './CardPictures'
+import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
+import { FinalPrompt } from './FinalPrompt'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { BlockHead, Fold } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
@@ -76,28 +77,12 @@ const keepPack = (source: string, category: string) => {
     // A browser that keeps nothing: the choice holds until the page is left.
   }
 }
+/** In place of a pack's file name: the middle shows none of the list (the results, an editor). */
+const ELSEWHERE = '\u0000elsewhere'
 /** In place of a pack's name in the choice of packs: every pack. */
 const ALL_PACKS = '*'
 
 const LIST = keptWidth('nyxdiffusion.styleList', { least: 176, usual: 224, most: 420 })
-
-/** The card under the mouse or the keyboard, for the line under the grid. It is kept apart from
- * the station's own state, so that pointing at a card redraws that one line and not the grid. */
-let pointed: Card | null = null
-const watchers = new Set<() => void>()
-const point = (card: Card | null) => {
-  if (pointed === card) return
-  pointed = card
-  watchers.forEach((tell) => tell())
-}
-const usePointed = () =>
-  useSyncExternalStore(
-    (tell) => {
-      watchers.add(tell)
-      return () => watchers.delete(tell)
-    },
-    () => pointed,
-  )
 
 /** A row of the left list with a `···` at its end (on hover or focus) and the same menu on a
  * right-click: one item, `item`. */
@@ -167,6 +152,7 @@ function PackList({
   category,
   choose,
   make,
+  askCategory,
 }: {
   packs: Pack[]
   total: number
@@ -179,6 +165,8 @@ function PackList({
   choose: (source: string, category: string) => void
   /** Make pictures for a pack or for the favourites. */
   make: (ask: MakeAsk) => void
+  /** The menu of a category, on the right button. */
+  askCategory: (ask: CategoryAsk) => void
 }) {
   // How many models of each kind there are, once that kind was read.
   const counts = useStore((state) => state.models)
@@ -196,10 +184,12 @@ function PackList({
   const chosen = packs.find((entry) => entry.source === pack)
   // All packs: a category several packs have is one row.
   const categories = useMemo(() => {
-    if (chosen) return chosen.categories
     const sum = new Map<string, number>()
     for (const entry of packs) for (const one of entry.categories) sum.set(one.name, (sum.get(one.name) ?? 0) + one.count)
-    return [...sum].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    // By how many all packs have, whichever pack is chosen: a category keeps its place in the list.
+    return (chosen ? [...chosen.categories] : [...sum].map(([name, count]) => ({ name, count }))).sort(
+      (a, b) => (sum.get(b.name) ?? 0) - (sum.get(a.name) ?? 0) || a.name.localeCompare(b.name),
+    )
   }, [packs, chosen])
   const row = (id: string, label: string, count: number | null, on: boolean, onClick: () => void) => (
     <button
@@ -274,7 +264,18 @@ function PackList({
         ) : (
           row('all', t('All categories'), total, whole, () => choose('', ''))
         )}
-        {categories.map((entry) => row(`c:${entry.name}`, categoryName(entry.name), entry.count, inPack && category === entry.name, () => choose(pack, entry.name)))}
+        {categories.map((entry) => (
+          <div
+            key={`c:${entry.name}`}
+            className="flex"
+            onContextMenu={(event) => {
+              event.preventDefault()
+              askCategory({ category: entry.name, source: pack, x: event.clientX, y: event.clientY })
+            }}
+          >
+            {row(`c:${entry.name}`, categoryName(entry.name), entry.count, inPack && category === entry.name, () => choose(pack, entry.name))}
+          </div>
+        ))}
       </nav>
       <PullEdge side="right" label={t('Width of the list')} width={width} kept={LIST} />
     </div>
@@ -306,11 +307,23 @@ type TileEvents = {
   make?: (card: Card) => void
 }
 
-/** The round number of a chosen card: its place in the prompt. */
+/** All there is to say of a style, on resting on its tile: its name, where it is from, what it is, what it adds. */
+const aboutStyle = (card: Card) =>
+  [
+    `${card.title} · ${categoryName(card.category)} · ${packName(card.source)}`,
+    card.description,
+    card.prompt && t('Adds: {0}', card.prompt),
+    card.negative && t('Negative: {0}', card.negative),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+/** The round number of a chosen card: its place in the prompt; a check while it is the only one. */
 function Place({ place }: { place: number }) {
+  const alone = useStore((state) => (state.request?.cards.length ?? 0) < 2)
   return (
     <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-chosen px-1 text-xs font-bold tabular-nums text-[hsl(var(--canvas))]">
-      {place}
+      {alone ? <Check className="size-3" strokeWidth={3} role="img" aria-label={t('Chosen')} /> : place}
     </span>
   )
 }
@@ -338,7 +351,6 @@ const CardTile = memo(function CardTile({
   const name = useRef<HTMLSpanElement>(null)
   const liked = !!card.favourite
   const enter = (event: PointerEvent<HTMLButtonElement> | FocusEvent<HTMLButtonElement>) => {
-    point(card)
     const cell = event.currentTarget.closest('[data-cell]')
     if (cell) events.rest?.(card, cell.getBoundingClientRect())
     const label = name.current
@@ -361,7 +373,7 @@ const CardTile = memo(function CardTile({
       <button
         type="button"
         aria-pressed={place > 0}
-        title={[card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Negative: {0}', card.negative)].filter(Boolean).join('\n\n')}
+        title={aboutStyle(card)}
         onClick={() => toggle(card)}
         onPointerEnter={enter}
         onPointerLeave={() => {
@@ -371,7 +383,6 @@ const CardTile = memo(function CardTile({
         onFocus={enter}
         onBlur={() => {
           setWide('')
-          point(null)
           events.rest?.(null)
         }}
         className={cn(
@@ -470,11 +481,8 @@ const PictureTile = memo(function PictureTile({
         type="button"
         aria-pressed={place > 0}
         aria-label={card.title}
-        title={[card.title, card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Negative: {0}', card.negative)].filter(Boolean).join('\n\n')}
+        title={aboutStyle(card)}
         onClick={() => toggle(card)}
-        onPointerEnter={() => point(card)}
-        onFocus={() => point(card)}
-        onBlur={() => point(null)}
         className={cn(
           'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:ring-2 focus-visible:ring-ring/60',
           shown ? 'bg-canvas' : 'bg-raised',
@@ -575,7 +583,7 @@ const PictureTile = memo(function PictureTile({
         <button
           type="button"
           aria-label={t('The preview of {0}', card.title)}
-          title={t('Its picture')}
+          title={t('Style preview')}
           onClick={(event) => {
             event.stopPropagation()
             menu(event)
@@ -605,29 +613,6 @@ const PictureTile = memo(function PictureTile({
   )
 })
 
-/** What the card pointed at adds, in one line that never changes its height. */
-function InfoLine() {
-  const card = usePointed()
-  return (
-    <p aria-live="polite" className="mx-4 mb-2 flex h-9 shrink-0 items-center gap-3 overflow-hidden rounded-[6px] bg-card px-3 text-xs">
-      {card ? (
-        <>
-          <span className="shrink-0 text-sm font-semibold">{card.title}</span>
-          <span className="shrink-0 text-muted-foreground">
-            {categoryName(card.category)} · {packName(card.source)}
-            {!card.prompt && card.negative ? t(' · negative prompt only') : ''}
-          </span>
-          <span className="min-w-0 flex-1 truncate">{card.description || card.prompt}</span>
-          <span className="shrink-0 text-muted-foreground">{pictureFrom(card)}</span>
-        </>
-      ) : (
-        <span className="text-muted-foreground">{t('Point at a style to read what it adds.')}</span>
-      )}
-    </p>
-  )
-}
-
-const HELD_KEY = 'nyxdiffusion.heldBack'
 type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number; without?: number }[] }
 
 /** The names of every card of a category (as a pack writes it), page by page. */
@@ -646,39 +631,36 @@ const withToken = (words: string, token: string) => {
   return base ? `${base}, ${token}` : token
 }
 
-/** `Random style per image` on a category heading: puts {sg:category} into the words. */
-function TokenChip({ category, words, put }: { category: string; words: string; put: (category: string) => void }) {
+/** `Random style per image` on a category heading: puts {sg:category} into the words, or takes it out. */
+function TokenChip({ category, count, words, toggle }: { category: string; count: number; words: string; toggle: (token: string) => void }) {
   const there = holdsToken(words, category)
   return (
     <button
       type="button"
-      disabled={there}
-      title={t('Each picture draws one style of {0}', category)}
-      onClick={() => put(category)}
-      className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+      aria-pressed={there}
+      title={there ? t('Remove the random style from the prompt') : t('Each picture draws one of the {0} {0|style|styles} that all packs have in {1}', count, categoryName(category))}
+      onClick={() => toggle(`{sg:${category.toLowerCase()}}`)}
+      className={cn(
+        'ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border px-1.5 tracking-normal outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+        there ? 'border-chosen/60 text-foreground' : 'border-input text-muted-foreground',
+      )}
     >
-      <Braces className="size-3" aria-hidden />
+      {there ? <Check className="size-3 text-chosen" strokeWidth={3} aria-hidden /> : <Dices className="size-3" aria-hidden />}
       {there ? t('In the prompt') : t('Random style per image')}
+      {!there && count > 0 && <span className="tabular-nums opacity-70">{count}</span>}
     </button>
   )
 }
 
-/** The prompt as it will be, with each token shown as written, marked. */
-function Marked({ text }: { text: string }) {
-  const parts = text.split(/(\{sgd?:[^}]+\})/gi)
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 ? (
-          <mark key={index} className="rounded-[4px] border border-input bg-secondary px-[5px] py-px font-mono text-xs text-foreground">
-            {part}
-          </mark>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  )
+/** The words with a token taken out wherever it stands, and the comma that stood with it. */
+function withoutToken(words: string, token: string) {
+  let rest = words
+  for (let at = rest.indexOf(token); at >= 0; at = rest.indexOf(token)) {
+    const before = rest.slice(0, at).replace(/,?[ \t]*$/, '')
+    const after = rest.slice(at + token.length).replace(/^[ \t]*,?[ \t]*/, '')
+    rest = before && after && !before.endsWith('\n') && !after.startsWith('\n') ? `${before}, ${after}` : before + after
+  }
+  return rest
 }
 
 /** How many of the cards stand under each heading (pack and category). */
@@ -716,7 +698,8 @@ export function ComposeStation() {
   // Whether the blocks the setup hides are shown for now.
   const [allBlocks, setAllBlocks] = useState(false)
   const composeSetup = useStore((state) => state.options?.setup)
-  const [form, setForm] = useState(false)
+  const form = useStore((state) => state.openPanel === 'form')
+  const setForm = (open: boolean) => useStore.getState().setOpenPanel('form', open)
   const asked = useRef(0)
   const refCount = useStore((state) => state.refCards.length)
   const guideCount = useStore((state) => state.request?.controls?.length ?? 0)
@@ -728,7 +711,7 @@ export function ComposeStation() {
   const target = useStore((state) => cardTargetOf(state))
   const blocked = useStore(requestBlock)
   const middle = useStore((state) => state.middle)
-  const made = useStore((state) => state.sheets.reduce((sum, sheet) => sum + sheet.pictures.length, 0))
+  const made = useShownSheets().reduce((sum, sheet) => sum + sheet.pictures.length, 0)
   const { setMiddle } = useStore.getState()
   // Where the grid of cards was left when the results (or an editor) took the middle.
   const gridTop = useRef(0)
@@ -751,6 +734,8 @@ export function ComposeStation() {
   const [rest, setRest] = useState<{ card: Card; rect: DOMRect } | null>(null)
   const restTimer = useRef(0)
   const [makeAsk, setMakeAsk] = useState<MakeAsk | null>(null)
+  const [categoryAsk, setCategoryAsk] = useState<CategoryAsk | null>(null)
+  const [pickFrom, setPickFrom] = useState('')
   const run = useCardRun()
   // A search with results offers to make their pictures, in a chip after the count.
   const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && source !== PRESETS && !shelfKind(source)
@@ -818,6 +803,15 @@ export function ComposeStation() {
     setGuideView(view)
   }
 
+  // Generate pressed over an editor (ControlNet, its picker, Regional Prompter): the editor gives
+  // way to the results, or the press seems to have done nothing.
+  const toSheet = useStore((state) => state.toSheet)
+  useEffect(() => {
+    if (!toSheet) return
+    setRegionsOpen(false)
+    setGuideView({ mode: 'none' })
+  }, [toSheet])
+
   // A guide taken out (or cleared) while it is open: the cards come back.
   useEffect(() => {
     if (guideView.mode === 'edit' && guideView.index >= guideCount) setGuideView({ mode: 'none' })
@@ -862,7 +856,6 @@ export function ComposeStation() {
       .findCards('', '', '', 0, true)
       .then((answer) => setFavourites(answer.total))
       .catch(() => undefined)
-    return () => point(null)
   }, [])
 
   // The cards shown follow the pack, the category and the search, a moment after the last change.
@@ -1042,40 +1035,34 @@ export function ComposeStation() {
     for (const card of list) inParts.set(keyOf(card), (inParts.get(keyOf(card)) ?? '') + String(index + 1))
   })
   const partNames = request.regions ? namesOf(request.regions) : []
-  // Counted as tags only when the negative is written as tags.
-  const heldTags = composed?.negative && !isSentences(composed.negative) ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
   const settings = settingsSentence(request, loaded, regionCount)
   const samplingLabels = onLabels(useStore.getState().options, request)
   const limits = useStore.getState().options?.limits.count
 
-  /** `Random style per image`: {sg:category} at the end of the words, with Undo. */
-  const putToken = (category: string) => {
+  /** Where a random style goes: the words of the part `Styles go to` names, else the prompt. */
+  const part = target >= 0 && request.regions ? target : -1
+  const targetWords = part >= 0 && request.regions ? request.regions.prompts[part] : request.prompt
+  const hasToken = (words: string, token: string) => words.toLowerCase().includes(token.toLowerCase())
+  /** Put a random style's token at the end of the words, or take it out, with Undo. */
+  const toggleToken = (token: string, from = part) => {
     const now = useStore.getState().request
     if (!now) return
-    const token = `{sg:${category.toLowerCase()}}`
-    const many = categories.get(category.toLowerCase())?.count
-    const pictures = now.count
-    const part = cardTargetOf(useStore.getState())
-    const draws = many == null ? t('each of the {0} {0|picture|pictures} draws one of the {1} styles.', pictures, category) : t('each of the {0} {0|picture|pictures} draws one of {1} {2} styles.', pictures, many, category)
-    if (part >= 0 && now.regions) {
-      // Into the words of the part `Cards go to` names.
-      const was = now.regions
-      const notice = t('{0} is in region {1}’s prompt: {2}', token, part + 1, draws)
-      const run = () => {
-        const after = useStore.getState().request
-        if (after) useStore.setState({ request: { ...after, regions: after.regions ? { ...after.regions, prompts: was.prompts } : after.regions }, notice: '', noticeUndo: null })
-      }
-      setRequest({ regions: { ...was, prompts: was.prompts.map((text, index) => (index === part ? withToken(text, token) : text)) } })
-      useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
-      return
-    }
-    const was = now.prompt
-    const notice = t('{0} is in the prompt: {1}', token, draws)
-    const run = () => {
+    const words = from >= 0 && now.regions ? now.regions.prompts[from] : now.prompt
+    const there = tokensOf(words).find((one) => one.text.toLowerCase() === token.toLowerCase())
+    const next = there ? withoutToken(words, there.text) : withToken(words, token)
+    const write = (text: string) => {
       const after = useStore.getState().request
-      if (after) useStore.setState({ request: { ...after, prompt: was }, notice: '', noticeUndo: null })
+      if (!after) return
+      if (from >= 0) {
+        if (after.regions) setRequest({ regions: { ...after.regions, prompts: after.regions.prompts.map((old, index) => (index === from ? text : old)) } })
+      } else setRequest({ prompt: text })
     }
-    setRequest({ prompt: withToken(was, token) })
+    write(next)
+    const notice = there ? t('Removed: {0}', there.text) : from >= 0 ? t('Added to region {0}: {1}', from + 1, token) : t('Added: {0}', token)
+    const run = () => {
+      write(words)
+      useStore.setState({ notice: '', noticeUndo: null })
+    }
     useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
   }
   // A line under the words for each token in them, three at most.
@@ -1110,12 +1097,18 @@ export function ComposeStation() {
       layLow()
       before = group
       cells.push(
-        <h3 key={`group:${group}`} className="col-span-full mt-3 flex h-7 items-center gap-2 text-xs text-muted-foreground first:mt-0">
+        <h3
+          key={`group:${group}`}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            setCategoryAsk({ category: card.category, source: card.source, x: event.clientX, y: event.clientY })
+          }}
+          className="col-span-full mt-3 flex h-7 items-center gap-2 text-xs text-muted-foreground first:mt-0">
           <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
           <span className="text-base font-semibold text-foreground">{categoryName(card.category)}</span>
           <span className="text-sm tabular-nums">{sizes.get(group) ?? ''}</span>
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
-          <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
+          <TokenChip category={card.category} count={categories.get(card.category.toLowerCase())?.count ?? 0} words={targetWords} toggle={toggleToken} />
           {/* At the far end: it makes the previews of the tiles, and changes nothing in the prompt. */}
           <span className="ml-auto">
             <MakeChip
@@ -1150,9 +1143,10 @@ export function ComposeStation() {
           references={refCount}
           favourites={favourites}
           pack={pack}
-          source={source}
+          source={middle === 'results' || regionsOpen || guideView.mode !== 'none' ? ELSEWHERE : source}
           category={category}
           make={setMakeAsk}
+          askCategory={setCategoryAsk}
           choose={(nextSource, nextCategory) => {
             setSource(nextSource)
             setCategory(nextCategory)
@@ -1171,6 +1165,22 @@ export function ComposeStation() {
           }}
         />
       )}
+      <CategoryMenu
+        ask={categoryAsk}
+        count={categories.get(categoryAsk?.category.toLowerCase() ?? '')?.count ?? 0}
+        holds={(token) => hasToken(targetWords, token)}
+        onClose={() => setCategoryAsk(null)}
+        onToken={toggleToken}
+        onPick={setPickFrom}
+        onPreviews={(ask) => setMakeAsk({ kind: 'category', source: ask.source, category: ask.category })}
+      />
+      <PickStyles
+        category={pickFrom}
+        read={async (category) => (await Promise.all((categories.get(category.toLowerCase())?.names ?? [category]).map((name) => allCardNames(name)))).flat()}
+        onClose={() => setPickFrom('')}
+        onToken={toggleToken}
+      />
+      <MakeDialog ask={makeAsk} onClose={() => setMakeAsk(null)} />
       <main className="flex min-w-0 flex-1 flex-col">
         {failed && (
           <p role="alert" className="shrink-0 border-b bg-destructive/15 px-4 py-1.5 text-xs text-destructive">
@@ -1191,14 +1201,14 @@ export function ComposeStation() {
               setMiddle(next)
             }}
             items={[
-              { value: 'styles', label: t('Styles'), hint: t('Styles, models, presets and reference images to choose from') },
+              { value: 'styles', label: shelfKind(source) ? KIND_NAMES[shelfKind(source) as ModelKind].many : source === REFERENCES ? t('Reference images') : source === FAVOURITES ? t('Favourites') : source === PRESETS ? t('Presets') : t('Styles'), hint: t('Styles, models, presets and reference images to choose from') },
               { value: 'results', label: <>{t('Results')}{made > 0 && <span className="tabular-nums text-muted-foreground">{made}</span>}</>, hint: t('The pictures made, newest first') },
             ]}
           />
           {middle === 'results' && !regionsOpen && guideView.mode === 'none' && <ResultsBar />}
         </div>
         {regionsOpen ? (
-          <RegionEditor onBack={closeRegions} />
+          <RegionEditor whole={composed?.prompt ?? prompt} onBack={closeRegions} />
         ) : guideView.mode === 'edit' ? (
           <GuideEditor
             key={guideView.index}
@@ -1209,6 +1219,10 @@ export function ComposeStation() {
         ) : guideView.mode === 'pick' ? (
           <ReferenceGrid
             picking={{
+              about:
+                guideView.what === 'mask'
+                  ? t('ControlNet acts only where this picture is white.')
+                  : t('The new picture repeats the pose, lines or depth of this one. Add a file or click a picture below: it is connected at once.'),
               title: guideView.what === 'mask' ? t('Pick a mask for ControlNet {0}', guideView.index + 1) : t('Pick the picture for ControlNet {0}', guideView.index + 1),
               onPick: picked,
               onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
@@ -1324,7 +1338,6 @@ export function ComposeStation() {
               ref={placeGrid}
               onScroll={(event) => (gridTop.current = event.currentTarget.scrollTop)}
               className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2"
-              onPointerLeave={() => point(null)}
               onKeyDown={(event) => {
                 // Alt+0 the whole frame, Alt+1 to Alt+4 a part, while the grid has focus.
                 const number = /^Digit([0-4])$/.exec(event.code)?.[1]
@@ -1353,9 +1366,7 @@ export function ComposeStation() {
                 </div>
               )}
             </div>
-            <InfoLine />
             <CardMenu card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ kind: 'card', card })} />
-            <MakeDialog ask={makeAsk} onClose={() => setMakeAsk(null)} />
             {tiles === 'S' && <HoverPicture card={rest?.card ?? null} anchor={rest?.rect ?? null} />}
           </>
         )}
@@ -1400,8 +1411,25 @@ export function ComposeStation() {
                       <span>{t('Click a style to add it')}</span>
                     )}
                   </BlockHead>
-                  {cards.length > 0 && (
+                  {(cards.length > 0 || tokens.length > 0) && (
                     <ul className="flex flex-wrap gap-1">
+                      {tokens.map((token) => (
+                        <li key={token.text} className="max-w-full">
+                          <button
+                            type="button"
+                            aria-label={t('Remove the random style {0}', token.text)}
+                            title={`${tokenLines.find((line) => line.text.includes(token.text))?.text ?? token.text}\n${t('Click to remove.')}`}
+                            onClick={() => toggleToken(token.text, -1)}
+                            className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-dashed border-chosen/55 px-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
+                          >
+                            {token.kind === 'sgd' ? <Shuffle className="size-3.5 shrink-0" aria-hidden /> : <Dices className="size-3.5 shrink-0" aria-hidden />}
+                            <span className="truncate">{t('random: {0}', categoryName(categories.get(token.category)?.shown ?? token.category))}</span>
+                            <span aria-hidden className="text-muted-foreground">
+                              ×
+                            </span>
+                          </button>
+                        </li>
+                      ))}
                       {cards.map((card, index) => {
                         const known = title(card)
                         return (
@@ -1550,32 +1578,11 @@ export function ComposeStation() {
                 </Fold>
               ),
               prompt: (
-                <Fold keep="nyxdiffusion.panel.prompt" label={t('Full prompt')} summary={composed?.prompt || undefined}>
-                  <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-                    {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
-                  </p>
-                  <span className="text-xs text-muted-foreground">{t('Repeated tags are used only once.')}</span>
-                </Fold>
-              ),
-              held: (
-                <>
-                {composed?.negative && (
-                  <Fold
-                    keep={HELD_KEY}
-                    label={t('Full negative prompt')}
-                    summary={heldTags > 0 ? t('{0} {0|tag|tags}', heldTags) : undefined}
-                  >
-                    <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-                      {composed.negative}
-                    </p>
-                    {composed.dropped.length > 0 && (
-                      <p className="text-xs leading-snug text-muted-foreground">
-                        {t('Left out of the negative prompt because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
-                      </p>
-                    )}
-                  </Fold>
-                )}
-                </>
+                <FinalPrompt
+                  composed={composed}
+                  requestKey={`${prompt}\n${negative}\n${cardsKey}`}
+                  named={(category) => categoryName(categories.get(category.toLowerCase())?.shown ?? category)}
+                />
               ),
             }
             const inUse: Record<string, boolean> = {
@@ -1635,7 +1642,10 @@ export function ComposeStation() {
                 form && 'bg-accent text-foreground',
               )}
             >
-              <span className="line-clamp-2 min-w-0 flex-1 leading-snug tabular-nums">
+              <Settings2 className="size-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1 leading-snug tabular-nums">
+                <span className="block font-medium text-foreground">{t('Generation settings')}</span>
+                <span className="line-clamp-2">
                 {settings}
                 {samplingLabels && (
                   <span data-sampling-part className="hover:underline">
@@ -1643,6 +1653,7 @@ export function ComposeStation() {
                     · {samplingLabels}
                   </span>
                 )}
+                </span>
               </span>
               <ChevronDown className="size-3.5 shrink-0" aria-hidden />
             </button>
@@ -1665,10 +1676,12 @@ export function ComposeStation() {
             <Button
               className={cn('h-9 min-w-0 flex-1', DISABLED)}
               disabled={!ready || !!blocked}
+              aria-label={busy ? t('Add {0} to the queue', request.count) : t('Generate {0}', request.count)}
               onClick={() => void makeSheet()}
               title={t('Ctrl+Enter in the prompt')}
             >
-              {busy ? t('Add {0} to the queue', request.count) : t('Generate {0}', request.count)}
+              {/* The words of the label without the number: `Generate` alone is the station's name, a noun in some languages. */}
+              {busy ? t('Add to the queue') : t('Generate {0}', '').trim()}
             </Button>
           </div>
           {blocked && <p className="text-xs leading-snug text-muted-foreground">{blocked}</p>}

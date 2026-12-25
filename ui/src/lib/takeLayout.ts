@@ -5,7 +5,6 @@ import { useStore } from '@/store'
 export const LAYOUT_WORDS: Record<LayoutName, [string, string]> = {
   standard: [t('Standard'), t('Every station and field')],
   minimal: [t('Minimal'), t('Generate, Fix and the library, few fields')],
-  artist: [t('Artist'), t('Generation and Fix')],
   comics: [t('Comics'), t('Generation, Fix and Letter')],
   research: [t('Researcher'), t('X/Y/Z plot, statistics and merging')],
   video: [t('Video'), t('Opens on Video, sound beside it')],

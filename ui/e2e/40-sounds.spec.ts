@@ -120,7 +120,8 @@ test('on: a sheet done and a pick are heard; the switch and volume kept after a 
   await openSounds(page)
   await page.getByRole('slider').focus()
   await page.keyboard.press('Home')
-  await expect(page.getByText('0%', { exact: true })).toBeVisible()
+  // The volume's own number: a share of the job at work may stand on the station's sign too.
+  await expect(page.getByRole('button').filter({ hasText: /^0%$/ })).toBeVisible()
   // No job may end meanwhile: what is heard from here is only the try.
   await settled(request)
   await page.waitForTimeout(1500)

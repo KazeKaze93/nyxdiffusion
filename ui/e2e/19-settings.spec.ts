@@ -203,7 +203,6 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await page.getByRole('button', { name: 'Generate panel', exact: true }).click()
   await expect(row(page, 'cards').getByRole('switch')).toHaveCount(0)
   await row(page, 'negative').getByRole('switch', { name: 'Show Negative prompt' }).click()
-  await row(page, 'held').getByRole('switch', { name: 'Show Full negative prompt' }).click()
   await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Generate', exact: true }).click()
   await expect(column.getByLabel('Negative prompt', { exact: true })).toHaveCount(0)
   const said = column.getByRole('button', { name: '1 hidden block in use: show them' })
@@ -212,7 +211,7 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await expect(column.getByLabel('Negative prompt', { exact: true })).toHaveValue('lowres')
   await column.getByLabel('Negative prompt', { exact: true }).fill('')
   await column.getByRole('button', { name: 'Hide optional blocks again' }).click()
-  await expect(column.getByRole('button', { name: 'Show the 2 blocks hidden in Settings' })).toBeVisible()
+  await expect(column.getByRole('button', { name: 'Show the 1 block hidden in Settings' })).toBeVisible()
 
   // Fix: a section of the panel of Anatomy hidden, and shown again from the panel.
   const answer = await request.post('/nyxdiffusion/sheet', {

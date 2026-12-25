@@ -517,6 +517,7 @@ export function SettingsView() {
     ['look', t('Interface animation'), '', '[data-setting="motion"]'],
     ['look', t('Live preview'), t('Show each step on the tile'), '[data-setting="live"]'],
     ['look', t('Start screen'), '', '[data-setting="start"]'],
+    ['look', t('Session'), t('Restore the last session'), '[data-setting="session"]'],
     ['sounds', t('Volume'), '', ''],
     ['fonts', t('Google Fonts'), '', ''],
     ['tags', t('Danbooru’s tags'), '', ''],

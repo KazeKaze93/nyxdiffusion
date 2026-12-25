@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownUp, Dices, Grid3x3, Recycle } from 'lucide-react'
 
 import { api } from '@/api'
-import { HintScope, HintStrip } from '@/components/Hint'
+import { HintScope, HintNote } from '@/components/Hint'
 import { FIELD } from '@/components/Sheet'
-import { DISABLED, ProgressLine, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
+import { DISABLED, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
@@ -352,11 +352,10 @@ export function CompareStation() {
               </div>
             )}
           </div>
-          <HintStrip className="mx-3 mb-2" />
+          <HintNote />
         </aside>
       </HintScope>
       <main className="relative flex min-w-0 flex-1 flex-col">
-        <ProgressLine className="top-0 z-20" />
         <div ref={area} className="flex min-h-0 flex-1 flex-col">
           {shown.length === 0 ? (
             <EmptyState icon={Grid3x3} title={t('Compare settings on one seed')}>

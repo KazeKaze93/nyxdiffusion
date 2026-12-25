@@ -26,7 +26,7 @@ import { fontFamilyOf } from '@/stations/text/fonts'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
-import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 import { t } from '@/lib/i18n'
 
@@ -845,7 +845,7 @@ export function SidePanel() {
           )}
         </div>
       )}
-      <HintStrip className="mx-3 mb-2" />
+      <HintNote />
     </ToolPanel>
     </HintScope>
   )

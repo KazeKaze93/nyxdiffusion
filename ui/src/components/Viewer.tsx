@@ -3,7 +3,7 @@ import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
 import { ExportDialog } from '@/components/ExportDialog'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Eye, EyeOff, History, Sparkles, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Eye, EyeOff, History, Sparkles, Wand2, X } from 'lucide-react'
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
@@ -15,6 +15,7 @@ import { alreadySeen, arrive } from '@/lib/motion'
 import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/paintmap'
 import { detailsOn, finishingSentence, plainWhy } from '@/lib/loras'
 import { layoutOf } from '@/lib/regions'
+import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
@@ -580,10 +581,10 @@ export function Viewer() {
     const onKey = (event: KeyboardEvent) => {
       const state = useStore.getState()
       const now = state.viewing
-      if (!now || event.ctrlKey || event.metaKey || event.altKey) return
+      if (!now || state.pictureMenu || event.ctrlKey || event.metaKey || event.altKey) return
       const here = now.ids[now.index]
       const picture = state.find(here)
-      const key = event.key.toLowerCase()
+      const key = keyOf(event)
       if (key === 'escape') {
         // A panel over the picture closes first (it hears the key itself); the viewer on the next press.
         if (over.current) return
@@ -610,6 +611,7 @@ export function Viewer() {
       else if (picture && (key === 'p' || key === ' ')) void state.mark(here, { picked: !picture.picked })
       else if (picture && key === 'x') void state.mark(here, { rejected: !picture.rejected })
       else if (picture && key === 'm') void state.moreLike(here)
+      else if (picture && key === 'f') void state.sendTo(here, 'fix')
       else return
       // The page under the viewer must not hear the same key.
       event.preventDefault()
@@ -850,6 +852,11 @@ export function Viewer() {
             <Sparkles className="size-3.5" aria-hidden />
             {words && t('More like this')}
             <Key>M</Key>
+          </button>
+          <button type="button" onClick={() => void useStore.getState().sendTo(id, 'fix')} title={t('Send to Fix: repaint a part, extend, correct (F)')} className={CHIP}>
+            <Wand2 className="size-3.5" aria-hidden />
+            {t('Fix')}
+            <Key>F</Key>
           </button>
         </>
       )}

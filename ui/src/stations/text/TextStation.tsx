@@ -5,6 +5,7 @@ import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { useStore as useWorks } from '@/store'
 
@@ -130,7 +131,7 @@ export function TextStation() {
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
         event.preventDefault()
         void state.blend()
-      } else if (!typing && (event.key === 'o' || event.key === 'O') && state.resultVersion !== null) {
+      } else if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && keyOf(event) === 'o' && state.resultVersion !== null) {
         state.setView(state.view === 'image' ? 'result' : 'image')
       }
     }

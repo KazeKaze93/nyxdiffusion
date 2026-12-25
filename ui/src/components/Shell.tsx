@@ -5,7 +5,7 @@ import { Popover } from 'radix-ui'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
-import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { useHeaderPlace } from '@/lib/headerPlace'
 import { arrive } from '@/lib/motion'
@@ -20,6 +20,7 @@ import type { ToolId } from '@/lib/layout'
 import { useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
+import { menuOf } from '@/components/PictureMenu'
 import { t } from '@/lib/i18n'
 
 /** The height of the tray with something in work, and with nothing. What is sized by the room
@@ -103,18 +104,6 @@ export function jobLine(job: Job, jobs?: Job[]) {
 /** The disabled look of a main button: never a dimmed orange one. */
 /** Disabled, the same for a button made by hand as for Button: the reason goes in its title. */
 export const DISABLED = 'disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground disabled:opacity-100 disabled:shadow-none'
-
-/** The share of the jobs' work that is done, as a thin line along an edge. */
-export function ProgressLine({ className }: { className?: string }) {
-  const job = useStore((state) => active(state.jobs)[0])
-  if (!job) return null
-  const share = Math.round(job.progress * 100)
-  return (
-    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className={cn('pointer-events-none absolute inset-x-0 h-0.5 overflow-hidden', className)}>
-      <div className="nx-fill h-full bg-primary" style={{ transform: `scaleX(${share / 100})` }} />
-    </div>
-  )
-}
 
 /** The model a station of its own kind makes with, and its state in words; null where it is the checkpoint. */
 function useOwnModel(station: string): { name: string; hint: string } | null {
@@ -206,8 +195,7 @@ export function TopBar() {
   )
 }
 
-const NOTICE_MS = 8000
-const NOTICE_UNDO_MS = 20000
+const NOTICE_MS = 5000
 
 /** An error or a notice, floating over the bottom of the work area: it moves nothing. It lies
  * over the large view too, so that a notice of something done there can be undone there. */
@@ -222,15 +210,14 @@ export function Message() {
   const undo = useStore((state) => state.noticeUndo)
   const [closed, setClosed] = useState('') // the failed job whose message was closed
   const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
-  // A notice leaves by itself, later when it has an Undo; never while it is pointed at or has
+  // A notice leaves by itself; never while it is pointed at or has
   // the focus. An error stays until it is closed.
   const [held, setHeld] = useState(false)
-  const undoable = !!undo && undo.notice === notice
   useEffect(() => {
     if (wrong || !notice || held) return
-    const timer = window.setTimeout(dismiss, undoable ? NOTICE_UNDO_MS : NOTICE_MS)
+    const timer = window.setTimeout(dismiss, NOTICE_MS)
     return () => window.clearTimeout(timer)
-  }, [wrong, notice, held, undoable, dismiss])
+  }, [wrong, notice, held, dismiss])
   if (!wrong && !notice) return null
   const close = () => {
     if (failed) setClosed(failed.id)
@@ -308,8 +295,9 @@ function Finishing({ waiting }: { waiting: number }) {
   // Two plain values: a selector that makes an object anew each time would never settle.
   const asked = { width: useStore((state) => state.request?.width ?? 0), height: useStore((state) => state.request?.height ?? 0) }
   const said = useStore((state) => state.options?.descriptions)
-  const { setFinish, finishPicked } = useStore.getState()
-  const [open, setOpen] = useState(false)
+  const { setFinish, finishPicked, setOpenPanel } = useStore.getState()
+  const open = useStore((state) => state.openPanel === 'finish')
+  const setOpen = (next: boolean) => setOpenPanel('finish', next)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
   if (!finish) return null
@@ -379,15 +367,19 @@ function Finishing({ waiting }: { waiting: number }) {
         title={`${sentence}\n${t('Hires fix of the picked pictures: upscaler, denoising strength and detailers. Press to change it.')}`}
         onClick={() => setOpen(!open)}
         className={cn(
-          'flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+          'flex h-[38px] min-w-0 items-center gap-2 rounded-md border border-input px-2.5 text-left text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
           open && 'bg-accent text-foreground',
         )}
       >
-        <span className="truncate">{[`×${finish.scale}`, becomes, only ? t('enlarge only') : ''].filter(Boolean).join(' · ')}</span>
-        <Settings2 className="size-3.5 shrink-0" aria-hidden />
+        <Settings2 className="size-4 shrink-0" aria-hidden />
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate font-medium text-foreground">{t('Hires fix settings')}</span>
+          <span className="block truncate text-2xs">{[`×${finish.scale}`, becomes, only ? t('enlarge only') : ''].filter(Boolean).join(' · ')}</span>
+        </span>
       </button>
       <Button
-        className={cn('shrink-0', DISABLED)}
+        variant="outline"
+        className="shrink-0 border-primary text-foreground hover:bg-primary/15 disabled:border-input"
         disabled={!waiting}
         onClick={() => void finishPicked()}
         title={t('Enlarge the picked pictures and go over them with the model')}
@@ -546,7 +538,7 @@ function Finishing({ waiting }: { waiting: number }) {
           </div>
           <FolderFinish />
           </div>
-          <HintStrip className="mx-4 mb-3" />
+          <HintNote />
         </div>
         </HintScope>
       )}
@@ -601,7 +593,7 @@ function FolderFinish() {
             className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <Folder className="size-3" aria-hidden />
-            {t('Hires fix a folder…')}</button>
+            {t('Hires fix for a folder…')}</button>
         </Popover.Trigger>
         {/* Not in a portal: the finishing panel stays open while this is used. */}
         <Popover.Content
@@ -609,13 +601,13 @@ function FolderFinish() {
           align="start"
           sideOffset={6}
           collisionPadding={8}
-          aria-label={t('Hires fix a folder')}
+          aria-label={t('Hires fix for a folder')}
           // Esc closes this alone, not the finishing panel under it.
           onEscapeKeyDown={(event) => event.stopPropagation()}
           className="z-40 flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-lg border bg-card p-3.5 shadow-lg outline-none"
         >
           <div>
-            <h3 className="text-sm font-bold">{t('Hires fix a folder')}</h3>
+            <h3 className="text-sm font-bold">{t('Hires fix for a folder')}</h3>
             <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
               {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the prompt stored in its file.')}</p>
           </div>
@@ -726,6 +718,10 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           aria-expanded={open}
           // Onto a panel of a comic page (Letter).
           draggable={pageable(picture)}
+          onContextMenu={(event) => {
+            now(false)
+            menuOf(picture.id)(event)
+          }}
           onDragStart={(event) => {
             now(false)
             event.dataTransfer.setData(PICTURE_DRAG, picture.clean || picture.id)
