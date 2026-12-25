@@ -21,15 +21,14 @@ import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
 import { ModelsSection } from './ModelsSection'
 import { names } from './names'
+import { sectionGroups, settingRows, type Section, type SettingRow } from './rows'
 import { MiniWindow, PlacePreview } from './Preview'
 import { SoundsSection } from './SoundsSection'
 import { StorageSection } from './StorageSection'
 import { TagsSection } from './TagsSection'
 import { TransferSection } from './TransferSection'
-import { UpdatesSection, desktopInvoke } from './UpdatesSection'
+import { UpdatesSection } from './UpdatesSection'
 import { t } from '@/lib/i18n'
-
-type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'transfer' | 'storage' | 'updates' | 'developer'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -553,62 +552,23 @@ export function SettingsView() {
   useEffect(() => {
     if (!ask) return
     setSection(ask as Section)
-    useStore.setState({ settingsAsk: '' })
+    setTarget(useStore.getState().settingsAt)
+    useStore.setState({ settingsAsk: '', settingsAt: '' })
   }, [ask])
   const [words, setWords] = useState('')
   const [target, setTarget] = useState('')
   const setup = useStore((state) => state.options?.setup)
   const area = useRef<HTMLElement>(null)
-  const groups: [string, [Section, string][]][] = [
-    [t('General'), [
-      ['look', t('Appearance')],
-      ['sounds', t('Sounds')],
-      // Only in the desktop app's window: a browser tab has nothing to update.
-      ...(desktopInvoke() ? [['updates', t('Updates')] as [Section, string]] : []),
-    ]],
-    [t('Workspace'), [
-      ['setups', t('Layouts')],
-      ['stations', t('Stations')],
-      ['fixTools', t('Fix tools')],
-      ['request', t('Generation fields')],
-      ['compose', t('Right panel of Generate')],
-      ['fixPanel', t('Anatomy panel')],
-    ]],
-    [t('Resources'), [
-      ['models', t('Optional models')],
-      ['transfer', t('Transfer from WebUI')],
-      ['tags', t('Tag suggestions')],
-      ['fonts', t('Fonts')],
-      ['storage', t('Storage')],
-      ['developer', t('Diagnostics')],
-    ]],
-  ]
+  const groups = sectionGroups()
   const sections = groups.flatMap(([, list]) => list)
   useSayPlace(sections.find(([id]) => id === section)?.[1] ?? '')
 
-  // Every setting by its name and its line, found by any word of either; its section's name counts.
+  // Found by any word of a setting's name or line; a section's name counts.
   const asked = words.trim().toLowerCase()
-  const named = names()
-  const inside: [Section, string, string, string][] = [
-    ...(['stations', 'fixTools', 'request', 'compose', 'fixPanel'] as const).flatMap((place) =>
-      arranged(place, setup).map(({ id }): [Section, string, string, string] => [place, named[id]?.[0] ?? id, named[id]?.[1] ?? '', `[data-part="${id}"]`]),
-    ),
-    ['look', t('Language'), '', '[data-setting="language"]'],
-    ['look', t('Theme'), `${t('Dark')} ${t('Light')}`, '[data-setting="theme"]'],
-    ['look', t('Accent colour'), t('For what is chosen or switched on, sliders and progress.'), '[data-setting="accent"]'],
-    ['look', t('Interface size'), '', '[data-setting="scale"]'],
-    ['look', t('Interface animation'), '', '[data-setting="motion"]'],
-    ['look', t('Live preview'), t('Show each step on the tile'), '[data-setting="live"]'],
-    ['look', t('Start screen'), '', '[data-setting="start"]'],
-    ['look', t('Session'), t('Restore the last session'), '[data-setting="session"]'],
-    ['sounds', t('Volume'), '', ''],
-    ['fonts', t('Google Fonts'), '', ''],
-    ['tags', t('Danbooru’s tags'), '', ''],
-    ['tags', t('Tags in the list'), `${t('Spaces in place of underscores')} ${t('Comma after a tag put in')}`, ''],
-  ]
+  const inside = settingRows(setup)
   const found = asked
     ? [
-        ...sections.filter(([, label]) => label.toLowerCase().includes(asked)).map(([id, label]): [Section, string, string, string] => [id, label, '', '']),
+        ...sections.filter(([, label]) => label.toLowerCase().includes(asked)).map(([id, label]): SettingRow => [id, label, '', '']),
         ...inside.filter(([, label, hint]) => `${label} ${hint}`.toLowerCase().includes(asked)),
       ]
     : []

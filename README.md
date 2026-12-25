@@ -110,6 +110,8 @@ On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`), not y
 4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed, and the result takes its place.
 5. Point at a picture in the tray and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
 
+`Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there.
+
 The rail at the left holds the stations: `Generate` and `Fix`, then `X/Y/Z plot`, `Letter`, `Video`, `Audio` and `3D`; lower down `Library`, `Recipes`, `Statistics`, `Catalog`, `Merge` and `Add-ons`; `Settings` at the foot. In a low window the lower group folds under `More`. The logo at the top opens the list of layouts. The top bar says where you are and which checkpoint is loaded.
 
 Point at a setting, and the foot of its panel explains it.
