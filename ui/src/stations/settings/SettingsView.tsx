@@ -513,6 +513,7 @@ export function SettingsView() {
     ),
     ['look', t('Language'), '', '[data-setting="language"]'],
     ['look', t('Theme'), `${t('Dark')} ${t('Light')}`, '[data-setting="theme"]'],
+    ['look', t('Accent colour'), t('For what is chosen or switched on, sliders and progress.'), '[data-setting="accent"]'],
     ['look', t('Interface size'), '', '[data-setting="scale"]'],
     ['look', t('Interface animation'), '', '[data-setting="motion"]'],
     ['look', t('Live preview'), t('Show each step on the tile'), '[data-setting="live"]'],

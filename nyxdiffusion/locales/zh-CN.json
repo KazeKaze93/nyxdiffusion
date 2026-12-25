@@ -5373,6 +5373,11 @@
   "You can also drop files right onto a panel, or press Ctrl+V.": "也可以把文件直接拖到分格上，或按 Ctrl+V。",
   "Send backward": "后移",
   "{0}, {1} already here, {2} to download": "共 {0}，已有 {1}，还需下载 {2}",
-  "Download · {0}": "下载 · {0}"
+  "Download · {0}": "下载 · {0}",
+  "Its brightness is adjusted to the theme, so that it can always be read. The main button and the logo keep their colours.": "亮度会随主题调整，确保始终清晰可读。主按钮和徽标的颜色不变。",
+  "Accent colour": "强调色",
+  "For what is chosen or switched on, sliders and progress.": "用于已选中或已开启的项目、滑块和进度。",
+  "As in the theme": "跟随主题",
+  "Teal": "青色"
  }
 }
