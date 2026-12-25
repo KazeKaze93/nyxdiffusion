@@ -97,6 +97,7 @@ FAMILIES = {
                     "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 8, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
 FAMILIES.update(speech_cpp.FAMILIES)
+HEARING = "hearing"  # the name of the one that writes down what is said (speech_cpp.HEARING)
 
 MAX_COUNT = 64           # sounds of one sheet
 MAX_TEXT = 4000
@@ -133,7 +134,7 @@ def folder_of(family, folders):
     # type: (str, Iterable[str]) -> Optional[str]
     """The folder of the kind that has the files of an engine that runs apart and its packages, or
     None; also while one of the packages is still on its way (its .part is there)."""
-    parts = FAMILIES[family]
+    parts = speech_cpp.HEARING if family == HEARING else FAMILIES[family]
     for folder in folders:
         inner = os.path.join(folder, parts.get("within") or family)
         packages = os.path.join(folder, *parts["packages"].split("/"))
@@ -300,10 +301,10 @@ def write_sound(samples, rate, path):
             out.mux(packet)
 
 
-def options(models):
-    # type: (Dict[str, str]) -> Dict[str, Any]
+def options(models, hearing=False):
+    # type: (Dict[str, str], bool) -> Dict[str, Any]
     """What the page needs for the Audio station: the audio models there are ({name: family})
-    and each family's settings."""
+    and each family's settings; `hearing`: whether what is said in a sound can be written down."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
@@ -312,5 +313,5 @@ def options(models):
                             "speaks": list(parts.get("languages") or []), "named": bool(parts.get("named")), "tongues": dict(parts.get("tongues") or {}),
                             "voices": list(parts.get("voices") or []), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
-            "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT,
+            "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT, "hearing": hearing,
             "mostSpeech": MAX_SPEECH}

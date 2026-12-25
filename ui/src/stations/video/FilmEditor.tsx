@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, GripVertical, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
+import { KitInstall } from '@/components/KitInstall'
 import { Button } from '@/components/ui/button'
 import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
+import { FIELD } from '@/components/Sheet'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
+import { srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
+import { useStore } from '@/store'
 import type { EditClip, EditTitle, FilmEdit, Picture } from '@/types'
 
 const EDIT_KEY = 'nyxdiffusion.video.edit'
 const NO_MUSIC = 'none'
 const MOST_CLIPS = 50
-const MOST_TITLES = 10
+const MOST_TITLES = 300
+/** More titles than this are listed in rows, and one is opened to be set. */
+const FEW_TITLES = 10
 
 const tenths = (value: number) => Math.round(value * 10) / 10
 
@@ -109,7 +115,7 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, onDr
         onChange={(from) => onChange({ from: Math.min(tenths(from), tenths(clip.to - 0.1)) })} />
       <SliderField label={t('End')} value={clip.to} min={0} max={seconds} step={0.1} format={(value) => t('{0} s', value.toFixed(1))}
         onChange={(to) => onChange({ to: Math.max(Math.min(seconds, tenths(to)), tenths(clip.from + 0.1)) })} />
-      <SliderField label={t('Speed')} hint={t('Below 1 slows the clip down, above 1 speeds it up. Its sound follows the speed.')}
+      <SliderField label={t('Playback speed')} hint={t('Below 1 slows the clip down, above 1 speeds it up. Its sound follows the speed.')}
         value={clip.speed} min={0.25} max={4} step={0.25} format={(value) => `${value}×`} onChange={(speed) => onChange({ speed })} />
     </li>
   )
@@ -166,6 +172,19 @@ function TitleCard({ title, index, total, onChange, onRemove }: {
   )
 }
 
+/** A title as a row: when, what, away. Its time opens the card with the rest. */
+function TitleRow({ title, index, onChange, onOpen, onRemove }: { title: EditTitle; index: number; onChange: (changes: Partial<EditTitle>) => void; onOpen: () => void; onRemove: () => void }) {
+  return (
+    <li aria-label={t('Title {0}', index + 1)} className="flex items-center gap-2">
+      <Button size="sm" variant="ghost" className="w-28 shrink-0 justify-start tabular-nums" onClick={onOpen} title={t('Set its time, place and size')}>
+        {title.from.toFixed(1)} – {t('{0} s', title.to.toFixed(1))}
+      </Button>
+      <input aria-label={t('Words of title {0}', index + 1)} value={title.text.replace(/\n/g, ' ')} maxLength={200} onChange={(event) => onChange({ text: event.target.value })} className={cn(FIELD, 'h-8 min-w-0 flex-1')} />
+      <Button size="icon-sm" variant="ghost" onClick={onRemove} aria-label={t('Remove the title')} title={t('Remove the title')}><X /></Button>
+    </li>
+  )
+}
+
 /** The film editor, a tool of the Video station: films of the library on a line, trimmed,
  * reordered, sped up or slowed, joined by cuts or crossfades, with music, titles and a shape. */
 export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMade: () => void; onClose: () => void }) {
@@ -173,7 +192,10 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   const [sounds, setSounds] = useState<Picture[]>([])
   const [preview, setPreview] = useState('')
   const [made, setMade] = useState<Picture | null>(null)
-  const [busy, setBusy] = useState<'' | 'preview' | 'make'>('')
+  const [busy, setBusy] = useState<'' | 'preview' | 'make' | 'listen'>('')
+  const hearing = useStore((state) => state.options?.audio?.hearing)
+  const [wanted, setWanted] = useState(false)
+  const [opened, setOpened] = useState(-1)
   const [error, setError] = useState('')
   const dragged = useRef(-1)
   const sources = new Map<string, Source>()
@@ -227,6 +249,36 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     return `${words.length > 40 ? `${words.slice(0, 40)}…` : words} · ${t('{0} s', (found.audio?.seconds ?? 0).toFixed(0))}`
   }
 
+  /** What is said in the clips, as titles at the bottom; those made so before give way, the others stay. */
+  const listen = async () => {
+    if (!hearing) return setWanted(true)
+    setBusy('listen')
+    setError('')
+    const said = new Map<string, SaidLine[]>()
+    let failure = ''
+    for (const id of new Set(edit.clips.map((clip) => clip.id))) {
+      try {
+        said.set(id, (await api.wordsIn(id)).lines)
+      } catch (failed) {
+        failure = (failed as Error).message
+      }
+    }
+    setBusy('')
+    if (!said.size) return setError(failure)
+    if (!titlesOf(edit.clips, said).length) return setError(t('Nothing is said in the parts of the videos that are kept.'))
+    setOpened(-1)
+    setEdit((was) => {
+      const own = was.titles.filter((title) => !title.said)
+      return { ...was, titles: [...own, ...titlesOf(was.clips, said).slice(0, MOST_TITLES - own.length).map((title) => ({ ...title, said: true }))] }
+    })
+  }
+  const saveSrt = () => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([srtOf(edit.titles)], { type: 'application/x-subrip' }))
+    link.download = 'subtitles.srt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
   const look = async () => {
     setBusy('preview')
     setError('')
@@ -339,13 +391,23 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
             <Plus />
             {t('Add a title')}
           </Button>
+          <Button size="sm" variant="outline" disabled={edit.clips.length === 0 || busy !== ''} onClick={() => void listen()}
+            title={t('What is said in the videos, written at the bottom at its time. The titles you wrote stay.')}>
+            <Captions />
+            {busy === 'listen' ? t('Listening…') : t('Subtitles from speech')}
+          </Button>
+          {edit.titles.some((title) => title.text.trim()) && <Button size="sm" variant="ghost" onClick={saveSrt}>{t('Save as .srt')}</Button>}
         </div>
+        {wanted && !hearing && <KitInstall id="speech-words" className="max-w-md rounded-md border bg-card p-3" />}
         {edit.titles.length > 0 && (
-          <ol className="grid gap-2 md:grid-cols-2">
-            {edit.titles.map((title, i) => (
+          <ol className={edit.titles.length > FEW_TITLES ? 'flex flex-col gap-1' : 'grid gap-2 md:grid-cols-2'}>
+            {edit.titles.map((title, i) => (edit.titles.length > FEW_TITLES && i !== opened ? (
+              <TitleRow key={i} title={title} index={i} onChange={(changes) => setTitle(i, changes)} onOpen={() => setOpened(i)}
+                onRemove={() => { setOpened(-1); setEdit((was) => ({ ...was, titles: was.titles.filter((_, at) => at !== i) })) }} />
+            ) : (
               <TitleCard key={i} title={title} index={i} total={total} onChange={(changes) => setTitle(i, changes)}
                 onRemove={() => setEdit((was) => ({ ...was, titles: was.titles.filter((_, at) => at !== i) }))} />
-            ))}
+            )))}
           </ol>
         )}
       </section>

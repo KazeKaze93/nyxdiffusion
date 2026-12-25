@@ -71,13 +71,13 @@ def pieces(text, most=PIECE):
     return found
 
 
-def listened(path, rate):
-    # type: (str, int) -> Any
-    """The sound of a file (a film's too), one channel at `rate`, SAMPLE_SECONDS of it at most.
+def listened(path, rate, seconds=SAMPLE_SECONDS):
+    # type: (str, int, float) -> Any
+    """The sound of a file (a film's too), one channel at `rate`, `seconds` of it at most.
     Needs PyAV, as write_sound does."""
     import av
 
-    most, found, length = int(SAMPLE_SECONDS * rate), [], 0  # type: int, List[Any], int
+    most, found, length = int(seconds * rate), [], 0  # type: int, List[Any], int
     # The channels are mixed here: FFmpeg's own way of mixing them makes two alike ones louder.
     to = av.AudioResampler(format="fltp", rate=rate)
     with av.open(path) as opened:

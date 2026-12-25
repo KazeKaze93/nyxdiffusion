@@ -119,6 +119,7 @@ export function AudioStation() {
   const [found, setSheets] = useState<Sheet[] | null>(null)
   const [error, setError] = useState('')
   const [taking, setTaking] = useState(false)
+  const [listening, setListening] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const player = useSoundPlayer()
   const voiceFile = useRef<HTMLInputElement>(null)
@@ -186,6 +187,18 @@ export function AudioStation() {
       setTaking(false)
       if (file.current) file.current.value = ''
       if (voiceFile.current) voiceFile.current.value = ''
+    }
+  }
+  const writeDown = async () => {
+    setError('')
+    setListening(true)
+    try {
+      const { text } = await api.wordsIn(sample)
+      setFormState((was) => was && { ...was, words: { ...was.words, [sample]: text.slice(0, 2000) } })
+    } catch (failed) {
+      setError((failed as Error).message)
+    } finally {
+      setListening(false)
     }
   }
   // The engine in use may not listen to a sample: then the first that does takes its place.
@@ -274,6 +287,11 @@ export function AudioStation() {
                 : t('What is said in it, word for word: the voice comes out closer. Empty: by the sound alone.')}>
                 <Textarea aria-label={t('Words of the sample')} value={form.words[sample] ?? ''} maxLength={2000} rows={2}
                   onChange={(event) => setForm({ words: { ...form.words, [sample]: event.target.value } })} />
+                {sound.hearing && (
+                  <Button variant="outline" size="sm" className="mt-1.5 w-full" disabled={listening} onClick={() => void writeDown()}>
+                    {listening ? t('Listening…') : t('Write down what is said')}
+                  </Button>
+                )}
               </Field>
             )}
             {family.traits.length > 0 && !sample && (
@@ -300,7 +318,7 @@ export function AudioStation() {
         ) : (
           <>
         <Field
-          label={family.lyrics ? t('Style') : t('What it sounds like')}
+          label={family.lyrics ? t('Style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
             : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
             : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.')}

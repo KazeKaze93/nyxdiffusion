@@ -62,6 +62,9 @@ def main(family, folder, device, native=""):
         try:
             torch.manual_seed(ask["seed"])
             numpy.random.seed(ask["seed"])
+            if ask.get("hear"):
+                answer(engine.hear(ask))
+                continue
             with torch.inference_mode():
                 wave = engine.say(ask)
             numpy.asarray(wave, dtype=numpy.float32).reshape(-1).tofile(ask["out"])

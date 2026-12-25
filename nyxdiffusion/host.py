@@ -438,6 +438,16 @@ class Host(object):
         None when it was stopped."""
         raise RuntimeError("Sounds can be made only with ComfyUI or NyxDiffusion's engine.")
 
+    def hears_words(self):
+        # type: () -> bool
+        """Whether words_in() can write down what is said in a sound."""
+        return False
+
+    def words_in(self, path):
+        # type: (str) -> Dict[str, Any]
+        """What is said in a sound or a film: {"text", "language", "words": [[start, end, word]]}, in seconds."""
+        raise RuntimeError("This engine cannot write down speech.")
+
     def mesh_models(self):
         # type: () -> Dict[str, str]
         """The 3D models this host can make meshes with, as {name: family} (nyxdiffusion.mesh).
@@ -906,7 +916,15 @@ class FakeHost(Host):
     def audio_models(self):
         return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio",
                 "flash-song.safetensors": "ace_music_flash", "VoxCPM2": "voxcpm2", "Supertonic 3": "supertonic3", "OmniVoice": "omnivoice",
-                "KittenTTS 2 Mini": "kitten2_mini", "Chatterbox": "chatterbox", "PocketTTS": "pocket_tts"} if self.sounds else {}
+                "KittenTTS 2 Mini": "kitten2_mini", "Chatterbox": "chatterbox", "PocketTTS": "pocket_tts", "MOSS-SoundEffect v2": "moss_soundeffect"} if self.sounds else {}
+
+    def hears_words(self):
+        return self.sounds
+
+    def words_in(self, path):
+        said = "The_ferry_leaves_at_nine._Bring_a_warm_coat.".replace("_", " ")
+        return {"text": said, "language": "English",
+                "words": [[0.02 * n, 0.02 * n + 0.018, word.strip(".")] for n, word in enumerate(said.split())]}
 
     def make_sound(self, request, path, stopped, sample=None):
         import numpy as np

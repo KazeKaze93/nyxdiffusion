@@ -1595,6 +1595,94 @@
   ]
  },
  {
+  "id": "speech-words",
+  "name": "Qwen3-ASR 1.7B",
+  "license": "Apache-2.0",
+  "memory": 5,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf",
+    "folder": "speech/qwen3-asr",
+    "size": 2473017600,
+    "sha256": "3bc2462eca3a3a8f56abcd860d0943ffdc0546547dde55a9d08589607d6f3936"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf",
+    "folder": "speech/qwen3-asr",
+    "size": 1142622368,
+    "sha256": "d37d7be5f34ee71a495fe7f391267f1cab88e91b7b7b257df07061eecdea936e"
+   }
+  ]
+ },
+ {
+  "id": "sound-effects",
+  "name": "MOSS-SoundEffect v2",
+  "license": "Apache-2.0",
+  "memory": 8,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf",
+    "folder": "speech/moss-soundeffect-v2",
+    "size": 4001175520,
+    "sha256": "99feab80176e5fdd178aa005fa5e4079f8f6a8c45e576b8c4b48f26981ce63a1"
+   }
+  ]
+ },
+ {
   "id": "transparent",
   "name": "LayerDiffuse (SDXL)",
   "license": "CreativeML OpenRAIL-M",

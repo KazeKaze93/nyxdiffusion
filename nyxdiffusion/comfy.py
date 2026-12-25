@@ -26,7 +26,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, tiled, video
+from . import audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .shared import tensors_of
 
@@ -2799,7 +2799,7 @@ class ComfyHost(Host):
                 if family and name not in found:
                     found[name] = family
         for family, parts in audio.FAMILIES.items():
-            if parts.get("speech") and self._speech_folder(family):
+            if (parts.get("speech") or parts.get("apart")) and self._speech_folder(family):
                 found.setdefault(parts["name"], family)
         return found
 
@@ -2808,7 +2808,7 @@ class ComfyHost(Host):
         """The folder with the files of a speech engine, or None."""
         import folder_paths
 
-        parts = audio.FAMILIES[family]
+        parts = speech_cpp.HEARING if family == audio.HEARING else audio.FAMILIES[family]
         try:
             folders = [folder for folder in folder_paths.get_folder_paths(parts["folder"]) if folder]
             return audio.folder_of(family, folders) if parts.get("apart") else speech_engine(family).folder_in(folders)
@@ -2842,30 +2842,48 @@ class ComfyHost(Host):
         return folder
 
     def _apart(self, request, sample, stopped, said):
-        """Speech by an engine in a process of its own, which stays for the next text. ComfyUI does
-        not see its memory: what was on the card is taken off for it, and it goes for others (rest)."""
+        """Speech by an engine in a process of its own, which stays for the next text."""
+        speaker = self._speaker_of(request["family"])
+        if not speaker.ready(stopped):
+            return None, 0
+        made = speaker.say(dict(request, language=audio.tongue(request)), sample, stopped, said)
+        return made, speaker.rate  # the rate after it: some know theirs only by the first sound
+
+    def hears_words(self):
+        return bool(self._speech_folder(audio.HEARING))
+
+    def words_in(self, path):
+        def never():
+            return False
+
+        def work():
+            speaker = self._speaker_of(audio.HEARING)
+            speaker.ready(never)
+            return speaker.hear(path, never)
+
+        return self._on_queue(work, never)
+
+    def _speaker_of(self, family):
+        # type: (str) -> Any
+        """The engine of a family, running. ComfyUI does not see its memory: what was on the card is
+        taken off for it, and it goes for others (rest)."""
         import comfy.model_management
 
-        family = request["family"]
         if self._speaker is not None and (self._speaker.family != family or not self._speaker.alive()):
             self.rest()
         if self._speaker is None:
             from . import speech_apart
 
-            parts = audio.FAMILIES[family]
+            parts = speech_cpp.HEARING if family == audio.HEARING else audio.FAMILIES[family]
             comfy.model_management.unload_all_models()
             comfy.model_management.soft_empty_cache()
             device = str(comfy.model_management.get_torch_device()) if parts["card"] else "cpu"
             within = self._speech_files(family)
-            self._speaker = speech_apart.Speaker(parts["speech"], os.path.join(within, parts.get("within") or family),
+            self._speaker = speech_apart.Speaker(parts.get("engine") or parts["speech"], os.path.join(within, parts.get("within") or family),
                                                  os.path.join(within, *parts["packages"].split("/")),
-                                                 os.path.join(ENGINE_DIR, "speech", parts["speech"]), device, parts.get("native"))
+                                                 os.path.join(ENGINE_DIR, "speech", parts.get("engine") or parts["speech"]), device, parts.get("native"))
             self._speaker.family = family
-        speaker = self._speaker
-        if not speaker.ready(stopped):
-            return None, 0
-        made = speaker.say(dict(request, language=audio.tongue(request)), sample, stopped, said)
-        return made, speaker.rate  # the rate after it: some know theirs only by the first sound
+        return self._speaker
 
     def rest(self):
         speaker, self._speaker = self._speaker, None
@@ -2959,7 +2977,7 @@ class ComfyHost(Host):
         def work():
             if not audio.FAMILIES[request["family"]].get("apart"):
                 self.rest()
-            if audio.FAMILIES[request["family"]].get("speech"):
+            if audio.FAMILIES[request["family"]].get("speech") or audio.FAMILIES[request["family"]].get("apart"):
                 return self._spoken(request, path, sample, stopped)
             return self._made_sound(request, path)
 

@@ -35,7 +35,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
+from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, subtitles, video
 from .shared import Guard
 from .library import ADJUSTED, LETTERED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
 
@@ -1996,7 +1996,7 @@ class Works(object):
                      # How the page is laid out (setups.py): None for the usual layout.
                      "setup": self.setups.current(),
                      "video": self.video_options(),
-                     "audio": audio.options(self.host.audio_models()),
+                     "audio": audio.options(self.host.audio_models(), self.host.hears_words()),
                      "mesh": mesh.options(self.host.mesh_models(), bool(self._background_model()), self.host.mesh_refines()),
                      "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
@@ -3695,10 +3695,29 @@ class Works(object):
             wrong = self._words_of(request)
             if wrong:
                 return 400, {"error": wrong}
+        elif audio.unspoken(request):
+            return 400, {"error": "This model understands English and Chinese only: describe the sound in one of them."}
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "Sound"
         count = request.pop("count")
         return 200, {"job": self.queue.submit("audio", request, count), "sheet": request["sheet"]}
+
+    def answer_words(self, body):
+        """What is said in a sound or a film of the library, body {"id"}: {"text", "language",
+        "lines": [{"from", "to", "text"}]}, the lines as subtitles (subtitles.py), in its seconds."""
+        if not self.host.hears_words():
+            return 400, {"error": "Nothing here can write down speech: install it in Settings › Optional models › Audio."}
+        path = self._voice_of(str((body or {}).get("id") or ""))[0]
+        if path is None:
+            return 400, {"error": "This video has no sound, or it is no longer in the library."}
+        try:
+            heard = self.host.words_in(path)
+        except RuntimeError as error:
+            return 400, {"error": str(error)}
+        found = subtitles.lines(heard["text"], heard["words"])
+        if not found:
+            return 400, {"error": "Nothing is said in this sound."}
+        return 200, {"text": " ".join(heard["text"].split()), "language": heard["language"], "lines": found}
 
     def _run_audio(self, job):
         # type: (Job) -> None
@@ -5303,6 +5322,7 @@ def routes(works, tools):
         ("POST", "/portrait", "json", works.answer_portrait),
         ("POST", "/portrait/film", "bytes", works.answer_portrait_film),
         ("POST", "/audio", "json", works.answer_audio),
+        ("POST", "/audio/words", "json", works.answer_words),
         ("POST", "/mesh", "json", works.answer_mesh),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),

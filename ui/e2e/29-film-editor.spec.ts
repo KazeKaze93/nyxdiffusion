@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 
+import { srtOf, titlesOf } from '../src/lib/subtitles'
 import { goTo, open, settled } from './helpers'
 
 // The film editor of the Video station (server cutting.rs): films of the library on a line,
@@ -130,4 +131,69 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   await goTo(page, 'Video')
   await page.getByRole('button', { name: 'Edit video' }).click()
   await expect(page.getByRole('main', { name: 'Video editor' }).locator('[data-clip]')).toHaveCount(2)
+})
+
+test('[VIDEO-020] subtitles are written from what is said, laid by the clips; own titles stay; they are saved as .srt', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.edit'))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  const [film] = await filmIds(request)
+  const titles = editor.getByRole('region', { name: 'Titles' })
+  const listen = titles.getByRole('button', { name: 'Subtitles from speech' })
+  await expect(listen).toBeDisabled()
+  await editor.locator(`[data-add="${film}"]`).click()
+  // Slowed to a quarter: a line of four hundredths of a second stays for 0.16.
+  await editor.locator('[data-clip]').getByRole('slider').nth(2).focus()
+  await page.keyboard.press('Home')
+  await titles.getByRole('button', { name: 'Add a title' }).click()
+  await titles.getByLabel('Words of title 1').fill('My own')
+
+  // Refused by the server: why is said, and nothing is lost.
+  await page.route('**/nyxdiffusion/audio/words', (route) => route.fulfill({ status: 400, json: { error: 'Nothing is said in this sound.' } }))
+  await listen.click()
+  await expect(editor.getByRole('alert')).toHaveText('Nothing is said in this sound.')
+  await expect(titles.getByRole('listitem')).toHaveCount(1)
+
+  await page.route('**/nyxdiffusion/audio/words', (route) => route.fulfill({ json: { text: '', language: 'English', lines: [{ from: 900, to: 902, text: 'cut off' }] } }))
+  await listen.click()
+  await expect(editor.getByRole('alert')).toHaveText('Nothing is said in the parts of the videos that are kept.')
+
+  // Twelve lines, a few hundredths of a second each: rows, of which one opens to be set.
+  const lines = Array.from({ length: 12 }, (_, n) => ({ from: n * 0.04, to: n * 0.04 + 0.04, text: `Line ${n + 1}` }))
+  await page.route('**/nyxdiffusion/audio/words', (route) => route.fulfill({ json: { text: '', language: 'English', lines } }))
+  await listen.click()
+  await expect(titles.getByRole('listitem')).toHaveCount(13)
+  await expect(titles.getByLabel('Words of title 1', { exact: true })).toHaveValue('My own')
+  await expect(titles.getByLabel('Words of title 13')).toHaveValue('Line 12')
+  // Asked again, they are written anew, not twice.
+  await listen.click()
+  await expect(titles.getByRole('listitem')).toHaveCount(13)
+  await titles.getByLabel('Words of title 3').fill('Line two, mended')
+  const saving = page.waitForEvent('download')
+  await titles.getByRole('button', { name: 'Save as .srt' }).click()
+  const saved = await saving
+  expect(saved.suggestedFilename()).toBe('subtitles.srt')
+  const srt = Buffer.concat(await (await saved.createReadStream()).toArray()).toString()
+  expect(srt).toContain('00:00:00,160 --> 00:00:00,320\nLine two, mended\n')
+  await titles.getByRole('listitem', { name: 'Title 2', exact: true }).getByRole('button').first().click()
+  await expect(titles.getByRole('listitem', { name: 'Title 2', exact: true }).getByRole('radio', { name: 'Small' })).toBeChecked()
+
+  // The server takes them, with the mark of where they came from.
+  const answer = await request.post('/nyxdiffusion/video/edit', { data: { edit: { clips: [{ id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }], music: null, sound: true, shape: 'film', fit: 'crop',
+    titles: Array.from({ length: 60 }, () => ({ text: 'a', from: 0, to: 0.5, place: 'bottom', size: 'small', said: true })) } } })
+  expect(answer.ok(), await answer.text()).toBe(true)
+})
+
+test('[VIDEO-021] lines move and speed up with their clip; one mostly cut off goes; none lies over the next', () => {
+  const clip = (changes: object) => ({ id: 'a', from: 0, to: 10, speed: 1, fade: 0, ...changes })
+  const said = new Map([['a', [{ from: 1, to: 3, text: 'one' }, { from: 4, to: 8, text: 'two' }]]])
+  const placed = (clips: ReturnType<typeof clip>[]) => titlesOf(clips, said).map((title) => [title.from, title.to, title.text])
+  expect(placed([clip({})])).toEqual([[1, 3, 'one'], [4, 8, 'two']])
+  expect(placed([clip({ from: 2.5, to: 8, speed: 2 })])).toEqual([[0.75, 2.75, 'two']])
+  expect(placed([clip({ to: 3 }), clip({ from: 1, to: 8, fade: 1 })])).toEqual([[1, 2, 'one'], [2, 4, 'one'], [5, 9, 'two']])
+  expect(titlesOf([clip({ id: 'b' })], said)).toEqual([])
+  expect(srtOf([{ text: ' late ', from: 3661.5, to: 3662, place: 'bottom', size: 'small' }, { text: '', from: 0, to: 1, place: 'bottom', size: 'small' }]))
+    .toBe('1\n01:01:01,500 --> 01:01:02,000\nlate\n')
 })
