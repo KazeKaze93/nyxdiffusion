@@ -57,3 +57,38 @@ for (const room of ROOMS)
       expect(wrong).toEqual([])
       await context.close()
     })
+
+// Seen in the program's own window at 150 %: one saved as 1440×900 has 960×600 there, the least it may be.
+test('[UI-011] the narrowest window: a tray of three groups folds into one, nothing of it is cut off', async ({ page, request }) => {
+  if (!(await sheets(request)).length) await makeSheet(request, 'a harbour at dawn', 4)
+  const [{ pictures }] = await sheets(request)
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const many = (count: number, state: string, more: object) => Array.from({ length: count }, (_, index) => ({ ...pictures[0], ...more, id: `${state}-${index}`, picked: true }))
+    const tray = [...many(12, 'draft', { final: '' }), ...many(1, 'finished', { final: pictures[0].id, last: 'finished' }), ...many(18, 'fixed', { final: pictures[0].id, last: 'fixed' })]
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), tray } })
+  })
+  const tray = page.locator('footer')
+  for (const code of ['ru', 'en', 'zh-CN']) {
+    await page.setViewportSize({ width: 960, height: 600 })
+    await page.goto('/nyxdiffusion/ui')
+    await page.evaluate(`localStorage.setItem('nyxdiffusion.language', '${code}')`)
+    await page.reload()
+    // The short words of the other languages leave the groups their room.
+    if (code === 'ru') await expect(tray.getByRole('group')).toHaveCount(1)
+    else await expect(tray.getByRole('group').first()).toBeVisible()
+    await page.waitForTimeout(400)
+    expect(await outOfReach(page), code).toEqual([])
+    if (code === 'ru') {
+      // All of them are behind the one button.
+      await tray.getByRole('group').getByRole('button', { name: '31' }).click()
+      await expect(page.locator('[data-tray-panel]')).toContainText('31')
+      await page.keyboard.press('Escape')
+    }
+    // With room again they stand in their groups, as before.
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await expect(tray.getByRole('group')).toHaveCount(3)
+    expect(await outOfReach(page), `${code}, wide`).toEqual([])
+  }
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
