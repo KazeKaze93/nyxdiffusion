@@ -165,5 +165,52 @@ class RoutesTest(unittest.TestCase):
         self.assertIn("ControlNet", switch_conflict({"switch": {"model": "fake-b", "at": 0.5}, "controls": [{"type": "depth"}]}))
 
 
+class PoseFinderTest(unittest.TestCase):
+    """[CN-005] The preprocessors of a pose with a figure their finder of people does not know."""
+
+    def made(self, answers):
+        import numpy  # noqa: F401
+        import torch
+        from PIL import Image
+        from nyxdiffusion import comfy
+        asked = []
+
+        class Node(object):
+            FUNCTION = "estimate"
+
+            @classmethod
+            def INPUT_TYPES(cls):
+                return {"required": {"image": ("IMAGE",)}, "optional": {"detect_body": (["enable", "disable"], {"default": "enable"}),
+                                                                        "bbox_detector": (["yolox_l.onnx", "None"], {"default": "yolox_l.onnx"})}}
+
+            def estimate(self, image, detect_body, bbox_detector):
+                asked.append(bbox_detector)
+                return {"ui": {}, "result": (torch.zeros_like(image) + len(asked) / 10.0, answers[bbox_detector])}
+
+        mappings, comfy._node_mappings = comfy._node_mappings, lambda: {"DWPreprocessor": Node}
+        try:
+            return asked, comfy.ComfyHost._preprocessed("DWPreprocessor", Image.new("RGB", (16, 24)), 0)
+        finally:
+            comfy._node_mappings = mappings
+
+    def person(self, sure, hand=0.0):
+        return {"pose_keypoints_2d": [1.0, 1.0, sure] * 18, "hand_left_keypoints_2d": [1.0, 1.0, hand] * 21}
+
+    def test_the_whole_picture_is_the_figure_when_nobody_was_found(self):
+        found, nobody = [{"people": [self.person(0.9)]}], [{"people": []}]
+        asked, _picture = self.made({"yolox_l.onnx": found, "None": nobody})
+        self.assertEqual(asked, ["yolox_l.onnx"])
+        asked, picture = self.made({"yolox_l.onnx": nobody, "None": found})
+        self.assertEqual((asked, picture.getpixel((0, 0))[0]), (["yolox_l.onnx", "None"], 51))
+
+    def test_nobody_at_all_is_said_and_a_hand_alone_is_enough(self):
+        nobody = [{"people": []}]
+        with self.assertRaises(RuntimeError) as told:
+            self.made({"yolox_l.onnx": nobody, "None": [{"people": [self.person(0.1)]}]})
+        self.assertIn("No person was detected", str(told.exception))
+        asked, _picture = self.made({"yolox_l.onnx": nobody, "None": [{"people": [self.person(0.0, hand=0.8)]}]})
+        self.assertEqual(len(asked), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

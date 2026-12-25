@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy } from 'lucide-react'
+import { Copy, CopyPlus } from 'lucide-react'
 
 import { active } from '@/components/Shell'
+import { ICON_GHOST } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
 import { copyText, parametersOf } from '@/lib/parameters'
 import { cn } from '@/lib/utils'
@@ -30,16 +31,12 @@ function Marked({ text, named }: { text: string; named: (category: string) => st
   )
 }
 
-function CopyButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+/** An icon alone; what it copies is its tooltip. `all`: both prompts and the settings. */
+function CopyButton({ label, title = label, all, onClick }: { label: string; title?: string; all?: boolean; onClick: () => void }) {
+  const Icon = all ? CopyPlus : Copy
   return (
-    <button
-      type="button"
-      title={title}
-      onClick={onClick}
-      className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-    >
-      <Copy className="size-3" aria-hidden />
-      {label}
+    <button type="button" aria-label={label} title={title} onClick={onClick} className={ICON_GHOST}>
+      <Icon aria-hidden />
     </button>
   )
 }
@@ -77,10 +74,18 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
     const { seed, ...rest } = request
     return parametersOf({ params: { ...rest, prompt, negative, model: request.model || model, ...(seed >= 0 ? { seed } : {}) }, width: request.width, height: request.height })
   }
+  const copyAll = prompt && (
+    <CopyButton
+      all
+      label={t('Copy all')}
+      title={t('Copy both prompts and the settings, as A1111, Forge and reForge read them')}
+      onClick={() => void copyText(everything(), t('All parameters copied. They can be pasted into A1111, Forge or reForge.'))}
+    />
+  )
   return (
     <Fold keep="nyxdiffusion.panel.prompt" label={t('Full prompt')} summary={prompt || undefined}>
       {picture && (
-        <div role="radiogroup" aria-label={t('Whose prompt is shown')} className="flex gap-1">
+        <div role="radiogroup" aria-label={t('Whose prompt is shown')} className="flex min-w-0 items-center gap-1">
           {(['picture', 'next'] as const).map((one) => (
             <button
               key={one}
@@ -89,18 +94,22 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
               aria-checked={(shown ? 'picture' : 'next') === one}
               onClick={() => setOf(one)}
               className={cn(
-                'h-6 rounded-md px-2 text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                'h-6 min-w-0 truncate rounded-md px-2 text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 (shown ? 'picture' : 'next') === one ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
               {one === 'next' ? t('Next generation') : pointed ? t('Picture · seed {0}', String(picture.params.seed ?? '')) : t('Last picture')}
             </button>
           ))}
+          <span className="ml-auto">{copyAll}</span>
         </div>
       )}
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-medium text-success">{t('Positive')}</h4>
-        {prompt && <CopyButton label={t('Copy')} title={t('Copy prompt')} onClick={() => void copyText(prompt, t('Prompt copied.'))} />}
+        <h4 className="text-xs font-medium">{t('Positive')}</h4>
+        <span className="flex">
+          {prompt && <CopyButton label={t('Copy prompt')} onClick={() => void copyText(prompt, t('Prompt copied.'))} />}
+          {!picture && copyAll}
+        </span>
       </div>
       <p data-final="prompt" className={WORDS}>
         {prompt ? <Marked text={prompt} named={named} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
@@ -118,8 +127,8 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
         </ul>
       )}
       <div className="mt-1 flex items-center justify-between">
-        <h4 className="text-xs font-medium text-destructive">{t('Negative')}</h4>
-        {negative && <CopyButton label={t('Copy')} title={t('Copy negative prompt')} onClick={() => void copyText(negative, t('Negative prompt copied.'))} />}
+        <h4 className="text-xs font-medium">{t('Negative')}</h4>
+        {negative && <CopyButton label={t('Copy negative prompt')} onClick={() => void copyText(negative, t('Negative prompt copied.'))} />}
       </div>
       <p data-final="negative" className={WORDS}>
         {negative || <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
@@ -129,16 +138,7 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
           {t('Left out of the negative prompt because the prompt asks for them:')} {composed.dropped.join(', ')}
         </p>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{making && !shown ? '' : t('Repeated tags are used only once.')}</span>
-        {prompt && (
-          <CopyButton
-            label={t('Copy all')}
-            title={t('Copy both prompts and the settings, as A1111, Forge and reForge read them')}
-            onClick={() => void copyText(everything(), t('All parameters copied. They can be pasted into A1111, Forge or reForge.'))}
-          />
-        )}
-      </div>
+      {!(making && !shown) && <p className="text-xs text-muted-foreground">{t('Repeated tags are used only once.')}</p>}
     </Fold>
   )
 }

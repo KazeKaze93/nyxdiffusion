@@ -83,6 +83,7 @@ pub mod references;
 pub mod setups;
 pub mod slices;
 pub mod sound_import;
+pub mod storage;
 pub mod strokes;
 pub mod tags;
 pub mod themes;
@@ -298,6 +299,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
+        .route(&format!("{PREFIX}/storage"), get(storage_list))
+        .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
+        .route(&format!("{PREFIX}/storage/clear"), axum::routing::post(storage_clear))
+        .route(&format!("{PREFIX}/storage/open"), axum::routing::post(storage_open))
         .route(&format!("{PREFIX}/image/{{id}}/{{size}}"), get(library_image))
         .route(&format!("{PREFIX}/library/{{id}}/video"), get(|state, path, request| library_beside(state, path, request, "video")))
         .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
@@ -632,7 +637,7 @@ async fn library_sheets(State(shared): State<Shared>) -> Response {
 /// The sheets of films, sounds or meshes, newest first (`Works.answer_videos` and its kin).
 async fn medium_sheets(State(shared): State<Shared>, medium: &'static str) -> Response {
     match ask_library(&shared, move |library, _| library.sheets(medium)).await {
-        Ok(sheets) => answered(200, json!({"sheets": sheets, "keep": library::KEEP_SHEETS})),
+        Ok(sheets) => answered(200, json!({"sheets": sheets, "keep": storage::kept_number(&shared.config.data)})),
         Err(response) => response,
     }
 }
@@ -1217,7 +1222,7 @@ fn bring_edit(library: &library::Library, packs: &cards::Places, draft: &str, fr
     let mut params = making::carried(record.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
     params.insert("fixed".into(), json!("edit"));
     let sheet = importing::text_or_empty(record.get("sheet"));
-    let keep = library::Keep { sheet: &sheet, infotext: "", kind: "final", parent: draft, made_from: from };
+    let keep = library::Keep { sheet: &sheet, infotext: "", kind: "final", parent: draft, made_from: from, took: None };
     let made = library::Made { rgb: opened.rgb, alpha: opened.alpha };
     let added = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
     Ok(Some(importing::text_or_empty(added.get("id"))))
@@ -1476,8 +1481,7 @@ async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes
     let (index, listed, hashes) = (shared.model_index.clone(), kind.clone(), shared.hashes.clone());
     let (entries, reading) = on_files(move || {
         let mut reading = 0;
-        let entries: Vec<Value> = index
-            .listed(&listed, &models::folders_of(&facts, &listed), "")
+        let entries: Vec<Value> = models::shown_at(&index, &facts, &listed, "")
             .into_iter()
             .map(|(mut entry, path)| {
                 if entry.get("sha256").and_then(Value::as_str).is_some_and(str::is_empty) {
@@ -1602,6 +1606,37 @@ async fn hf_download(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     };
     let (status, answer) = hf::answer_download(&shared.downloads, &shared.config.data, &facts, &object_of(&body)).await;
     answered(status, answer)
+}
+
+/// Settings, Storage (storage.rs). While the engine is away its folders are not known, and the
+/// rest is told without them.
+async fn storage_list(State(shared): State<Shared>) -> Response {
+    let facts = facts_of(&shared).await.ok();
+    let data = shared.config.data.clone();
+    match ask_library(&shared, move |library, _| storage::answer(library, &data, facts.as_ref())).await {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+async fn storage_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || storage::answer_keep(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+async fn storage_clear(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || storage::answer_clear(&shared.config.data)).await;
+    answered(status, answer)
+}
+
+async fn storage_open(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = facts_of(&shared).await.ok();
+    let id = civitai::text_or(object_of(&body).get("id"));
+    let Some(folder) = storage::folder_of(&shared.config.data, facts.as_ref(), &id) else {
+        return answered(404, json!({"error": "No such folder."}));
+    };
+    opened(on_files(move || std::fs::create_dir_all(&folder).and_then(|()| open_folder(&folder))).await)
 }
 
 /// The optional tools' models: what is here, one set fetched, its folder opened (kits.rs).
@@ -2390,7 +2425,7 @@ async fn sounds_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         params.insert("prompt".into(), json!(sound_import::words_of(&name)));
         params.insert("imported".into(), json!(name.chars().take(200).collect::<String>()));
         let sheet = library::token();
-        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "" };
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "", took: None };
         let beside = library::Beside { key: "audio", about, file: sound.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
         if kept.is_err() {
@@ -2508,7 +2543,7 @@ async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         let words = collage::words_of(&pieces.iter().map(prompt_of).collect::<Vec<_>>(), &behind.map(prompt_of).unwrap_or_default());
         let first = pieces.first().and_then(|record| record.get("params")).and_then(Value::as_object).cloned().unwrap_or_default();
         let params = collage::params_of(&first, &words, &asked);
-        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "" };
+        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "", took: None };
         let record = library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         let id = importing::text_or_empty(record.get("id"));
         library.answer_mark(json!({"id": id, "picked": true}).as_object().expect("an object"))?;
@@ -2645,7 +2680,7 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     params.insert("adjust".into(), Value::Object(grade));
     let sheet = importing::text_or_empty(record.get("sheet"));
     let parent = importing::text_or_empty(record.get("id"));
-    let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source };
+    let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source, took: None };
     library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
@@ -3137,7 +3172,7 @@ async fn frame_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         params.insert("frame".into(), json!({"from": source, "frame": wanted.wire()}));
         let sheet = importing::text_or_empty(record.get("sheet"));
         let parent = importing::text_or_empty(record.get("id"));
-        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
+        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source, took: None };
         let made = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         Ok((200, json!({"picture": made, "tray": library.tray()?})))
     })
@@ -3208,7 +3243,7 @@ async fn pixel_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         params.insert("pixel".into(), json!({"from": source, "pixel": wanted.wire()}));
         let sheet = importing::text_or_empty(record.get("sheet"));
         let parent = importing::text_or_empty(record.get("id"));
-        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
+        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source, took: None };
         let made = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         Ok((200, json!({"picture": made, "tray": library.tray()?})))
     })
@@ -3365,7 +3400,7 @@ fn kept_version(library: &library::Library, packs: &cards::Places, record: &serd
     params.insert(tool.into(), told);
     let sheet = importing::text_or_empty(record.get("sheet"));
     let parent = importing::text_or_empty(record.get("id"));
-    let keep = library::Keep { sheet: &sheet, infotext, kind: "final", parent: &parent, made_from: source };
+    let keep = library::Keep { sheet: &sheet, infotext, kind: "final", parent: &parent, made_from: source, took: None };
     let made = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
     Ok((200, json!({"picture": made, "tray": library.tray()?})))
 }
@@ -3638,7 +3673,7 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
         let fps = made.settings.fps;
         let about = json!({"frames": count, "fps": fps, "seconds": made.settings.seconds, "sound": null});
         let sheet = library::token();
-        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source };
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source, took: None };
         let beside = library::Beside { key: "video", about, file: film.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
         if kept.is_err() {
@@ -3726,7 +3761,7 @@ async fn relight_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         params.insert("relight".into(), json!({"from": made.source, "light": light}));
         let sheet = importing::text_or_empty(made.record.get("sheet"));
         let parent = importing::text_or_empty(made.record.get("id"));
-        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source };
+        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source, took: None };
         let kept = library.add(&library::Made { rgb, alpha: made.alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         Ok(json!({"picture": kept, "tray": library.tray()?}))
     })
@@ -3839,7 +3874,7 @@ async fn character_sheet_make(State(shared): State<Shared>, body: axum::body::By
         let words = importing::text_or_empty(first.get("prompt"));
         let mut params = collage::params_of(&first, &words, &asked);
         params.insert("character_sheet".into(), json!(sources.len()));
-        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "" };
+        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "", took: None };
         let record = library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         let id = importing::text_or_empty(record.get("id"));
         library.answer_mark(json!({"id": id, "picked": true}).as_object().expect("an object"))?;
@@ -3928,7 +3963,7 @@ async fn warp_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Res
         params.insert("warp".into(), json!({"from": made.source, "warp": made.warp.wire(false)}));
         let sheet = importing::text_or_empty(made.record.get("sheet"));
         let parent = importing::text_or_empty(made.record.get("id"));
-        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source };
+        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source, took: None };
         let kept = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         Ok(json!({"picture": kept, "tray": library.tray()?}))
     })
@@ -4002,7 +4037,7 @@ async fn warp_film_keep(State(shared): State<Shared>, body: axum::body::Bytes) -
         params.insert("warp_loop".into(), made.warp.wire(true));
         let about = json!({"frames": count, "fps": made.warp.fps, "seconds": made.warp.seconds, "sound": null});
         let sheet = library::token();
-        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source };
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source, took: None };
         let beside = library::Beside { key: "video", about, file: film.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
         if kept.is_err() {
@@ -4101,7 +4136,7 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let mut params = making::carried(&params);
         params.insert("loop".into(), settings.wire());
         let about = json!({"frames": count, "fps": fps, "seconds": (count as f64 / fps as f64 * 100.0).round() / 100.0, "sound": null});
-        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &id };
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &id, took: None };
         let beside = library::Beside { key: "video", about, file: made.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
         if kept.is_err() {
@@ -4245,7 +4280,7 @@ async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let seconds = asked.edit.length();
         let about = json!({"frames": (seconds * f64::from(asked.fps)).round() as u64, "fps": asked.fps, "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
         let sheet = library::token();
-        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &asked.edit.clips[0].id };
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &asked.edit.clips[0].id, took: None };
         let beside = library::Beside { key: "video", about, file: made.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
         if kept.is_err() {
@@ -4414,10 +4449,15 @@ fn making_file(data: &std::path::Path, key: &str, name: &str) -> Option<std::pat
     (meta.is_file() && !meta.file_type().is_symlink()).then_some(path)
 }
 
+/// How long the engine says a picture took, when it says a time at all.
+fn seconds_of(given: Option<&Value>) -> Option<f64> {
+    given.and_then(Value::as_f64).filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+}
+
 /// POST /worker/pictures/keep: a picture the engine made, kept as `Library.add` keeps it (and a
 /// film's, sound's or mesh's cover with its file beside it, as `_add_beside`). The body is a
 /// handed picture (handed_picture) whose JSON has {params, sheet, infotext, kind, parent,
-/// made_from} and, for a file beside it, beside {key, file, about}. Answers {"record"}.
+/// made_from, took} and, for a file beside it, beside {key, file, about}. Answers {"record"}.
 async fn worker_keep(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
     if !from_the_engine(&shared, &headers) {
         return not_the_engine();
@@ -4447,7 +4487,7 @@ async fn worker_keep(State(shared): State<Shared>, headers: axum::http::HeaderMa
     let answer = ask_library(&shared, move |library, packs| {
         let text = |key: &str| given.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let (sheet, infotext, kind, parent, made_from) = (text("sheet"), text("infotext"), text("kind"), text("parent"), text("made_from"));
-        let keep = library::Keep { sheet: &sheet, infotext: &infotext, kind: &kind, parent: &parent, made_from: &made_from };
+        let keep = library::Keep { sheet: &sheet, infotext: &infotext, kind: &kind, parent: &parent, made_from: &made_from, took: seconds_of(given.get("took")) };
         let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
         let record = match beside {
             Some(beside) => library.add_beside(&made, params, &keep, beside, &card_of)?,
@@ -4476,7 +4516,7 @@ async fn worker_carried(State(shared): State<Shared>, headers: axum::http::Heade
     let id = importing::text_or_empty(given.get("id"));
     let answer = ask_library(&shared, move |library, packs| {
         let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
-        Ok(json!({"record": library.carried_on(&id, &made, &card_of)?}))
+        Ok(json!({"record": library.carried_on(&id, &made, seconds_of(given.get("took")), &card_of)?}))
     })
     .await;
     match answer {

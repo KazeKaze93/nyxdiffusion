@@ -72,6 +72,41 @@ pub fn hide_user(text: &str) -> String {
     text
 }
 
+/// Keys and tokens out of a text: a word that begins as one does, and what stands after a name of
+/// one (`token=…`, `Authorization: Bearer …`).
+pub fn hide_keys(text: &str) -> String {
+    const BEGIN: [&str; 6] = ["hf_", "ghp_", "gho_", "github_pat_", "sk-", "eyJ"];
+    const NAMES: [&str; 8] = ["token=", "key=", "api_key=", "apikey=", "secret=", "password=", "bearer ", "token: "];
+    let part = |c: char| c.is_ascii_alphanumeric() || "_-.~+/=".contains(c);
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(next) = text[at..].chars().next() {
+        let rest = &text[at..];
+        let fresh = !out.chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric());
+        let named = NAMES.iter().find(|name| rest.get(..name.len()).is_some_and(|head| head.eq_ignore_ascii_case(name)));
+        let word = |from: &str| from.chars().take_while(|c| part(*c)).map(char::len_utf8).sum::<usize>();
+        if let Some(name) = named {
+            let long = word(&rest[name.len()..]);
+            if long >= 8 {
+                out.push_str(&rest[..name.len()]);
+                out.push_str("<hidden>");
+                at += name.len() + long;
+                continue;
+            }
+        } else if fresh && BEGIN.iter().any(|begin| rest.starts_with(begin)) {
+            let long = word(rest);
+            if long >= 20 {
+                out.push_str("<hidden>");
+                at += long;
+                continue;
+            }
+        }
+        out.push(next);
+        at += next.len_utf8();
+    }
+    out
+}
+
 fn tail(path: &Path, count: usize) -> Vec<String> {
     let text = std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
@@ -113,7 +148,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
         engine = if engine_lines.is_empty() { "(none)".to_string() } else { engine_lines.join("\n") },
         shell = tail(&places.logs.join("shell.log"), SHELL_LINES).join("\n"),
     );
-    hide_user(&text)
+    hide_keys(&hide_user(&text))
 }
 
 fn encode(text: &str) -> String {
@@ -162,6 +197,20 @@ mod tests {
         assert!(address.len() < MOST_IN_ADDRESS * 3 + 600);
         assert!(address.contains("on%20the%20clipboard"));
         assert_eq!(address.matches("%60%60%60").count() % 2, 0, "the code block is closed");
+    }
+
+    #[test]
+    fn keys_are_taken_out() {
+        let key = "a1B2".repeat(8);
+        for (text, wanted) in [
+            (format!("GET /x?token={key}&page=2"), "GET /x?token=<hidden>&page=2".to_string()),
+            (format!("Authorization: Bearer {key}"), "Authorization: Bearer <hidden>".to_string()),
+            (format!("the key hf_{key} was refused"), "the key <hidden> was refused".to_string()),
+            ("CLIP token=77, seed=12".to_string(), "CLIP token=77, seed=12".to_string()),
+            ("модель hf_x и task-force".to_string(), "модель hf_x и task-force".to_string()),
+        ] {
+            assert_eq!(hide_keys(&text), wanted);
+        }
     }
 
     #[test]

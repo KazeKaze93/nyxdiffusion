@@ -189,12 +189,9 @@ class Cards(object):
                     if not all(word in text for word in words):
                         continue
                 mine.append(card)
-            # In a pack the categories come as packs() lists them: the largest first. A card
+            # In a pack the categories come by the alphabet, as the page's list of them. A card
             # keeps its place of the file among the cards of its category.
-            sizes = {}  # type: Dict[str, int]
-            for card in cards:
-                sizes[card["category"]] = sizes.get(card["category"], 0) + 1
-            mine.sort(key=lambda card: (-sizes[card["category"]], card["category"].lower()))
+            mine.sort(key=lambda card: (card["category"].lower(), card["category"]))
             for card in mine:
                 if groups and groups[-1]["source"] == pack and groups[-1]["category"] == card["category"]:
                     groups[-1]["count"] += 1

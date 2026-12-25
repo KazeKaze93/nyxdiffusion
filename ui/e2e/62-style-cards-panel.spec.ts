@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { plainPrompt, styleWords } from '../src/lib/styleWords'
-import { goTo, open, unfold } from './helpers'
+import { goTo, open, splitFrame, unfold } from './helpers'
 
 // Remarks 18g and 18h: the tiles of the styles, and the request panel of Generate in short lines.
 
@@ -38,18 +38,16 @@ test('panel: each block one line while empty, + where something is added', async
   await expect(panel(page).getByRole('heading', { name: 'Prompt and settings' })).toBeVisible()
   await expect(panel(page)).toContainText('Styles0')
   await expect(panel(page)).toContainText('ControlNet0/4')
-  await expect(panel(page)).toContainText('Regional Prompter off')
-  // What regions are is not explained to someone who does not use them; the tooltip has it.
+  await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
+  // What regions are is not explained to someone who does not use them; the place it opens has it.
   await expect(panel(page)).not.toContainText('One prompt for the whole frame')
-  const split = panel(page).getByRole('button', { name: 'Split the frame' })
-  await expect(split).toHaveAttribute('title', /^One prompt for the whole frame/)
   // The prompt is the largest field, on the screen without scrolling.
   const words = (await panel(page).getByLabel('Prompt', { exact: true }).boundingBox())!
   expect(words.height).toBeGreaterThan(110)
   expect(words.y + words.height).toBeLessThan(page.viewportSize()!.height)
 
   // The + of LoRAs opens their shelf, from the regions editor too.
-  await split.click()
+  await splitFrame(page)
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   await expect(panel(page)).toContainText('Regional Prompter2/4')
   await panel(page).getByRole('button', { name: 'Choose LoRAs' }).click()

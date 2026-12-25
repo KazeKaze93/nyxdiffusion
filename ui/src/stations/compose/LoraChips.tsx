@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { GOING_ON, modelOf, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
 import { t } from '@/lib/i18n'
-import { AddButton, BlockHead } from './PanelBlock'
+import { BlockOpen } from './PanelBlock'
 
 /* The LoRAs of the request as chips: the block in the request panel, each
  * chip with its popover, and the trigger words as check chips (used by the shelf's detail
@@ -254,8 +254,8 @@ export function ChipList() {
   )
 }
 
-/** The block `LoRAs N +` of the request panel. LoRAs are picked on their shelf, under LoRAs in the
- *  left list: the `+` goes there. */
+/** The block `LoRAs N` of the request panel. LoRAs are picked on their shelf, under LoRAs in the
+ *  left list: the line goes there. */
 export function LorasBlock({ onAdd }: { onAdd: () => void }) {
   const count = useStore((state) => state.request?.loras?.length ?? 0)
   // The index of the LoRAs is read once: the chips need their trigger words and notes.
@@ -271,9 +271,7 @@ export function LorasBlock({ onAdd }: { onAdd: () => void }) {
   }, [])
   return (
     <section aria-label="LoRAs" className="flex flex-col gap-1.5">
-      <BlockHead label={t('LoRAs')} count={count}>
-        <AddButton label={t('Choose LoRAs')} onClick={onAdd} />
-      </BlockHead>
+      <BlockOpen label={t('LoRAs')} count={count} action={t('Choose LoRAs')} onClick={onAdd} />
       <ChipList />
     </section>
   )

@@ -582,7 +582,7 @@ impl Library {
 
     /// GET /library.
     pub fn answer_library(&self) -> Result<Value, Trouble> {
-        self.with(|state| Ok(json!({"sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state), "keep": KEEP_SHEETS})))
+        self.with(|state| Ok(json!({"sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state), "keep": crate::storage::kept_number(&self.folder)})))
     }
 
     /// GET /picture/versions: (status, answer).
@@ -880,6 +880,9 @@ fn versions(state: &State, id: &str) -> Option<(String, Vec<Value>)> {
                                  "height": entry.get("height").cloned().unwrap_or(Value::Null), "from": source});
         if let Some(finish) = finish {
             version["finish"] = Value::Object(finish);
+        }
+        if let Some(took) = entry.get("took") {
+            version["took"] = took.clone();
         }
         listed.push(version);
     }
@@ -1359,7 +1362,7 @@ fn disk(folder: &Path, code: &Path, gone: usize) -> Value {
     }
     let real = plain_path(folder);
     let inside = real.starts_with(plain_path(code)) && real != plain_path(code);
-    json!({"files": files, "bytes": size, "folder": real.to_string_lossy(), "gone": gone, "keep": KEEP_SHEETS,
+    json!({"files": files, "bytes": size, "folder": real.to_string_lossy(), "gone": gone, "keep": crate::storage::kept_number(folder),
            "inside": inside, "open": true})
 }
 

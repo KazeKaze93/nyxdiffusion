@@ -81,6 +81,12 @@ class EngineSideTest(unittest.TestCase):
         self.assertEqual(freeu["settings"][0], ["b1", 1.3, 0.0, 10.0])
         json.dumps(facts)  # all of it is JSON
 
+    def test_what_the_engine_runs_on(self):
+        status, about = self.works.answer_about()
+        self.assertEqual((status, about["card"], about["torch"]), (200, "Fake Card 16", "2.9.0+cu130"))
+        self.assertEqual(about["python"], "%d.%d.%d" % sys.version_info[:3])
+        self.assertIsInstance(json.dumps(web.Host().about()), str)   # with torch or without it
+
     def test_the_rev_changes_with_any_fact_and_with_nothing_else(self):
         first = self.works.host_facts()
         self.assertEqual(self.works.host_facts(), first, "asked twice, the same")

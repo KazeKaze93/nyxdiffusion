@@ -910,6 +910,8 @@ export interface Picture {
   mesh?: { vertices: number; faces: number }
   /** For a film on a sheet of films: its newest finished version, or ''. */
   finished?: string
+  /** The seconds it took to make, loading the model included; none for one taken in or made before this was kept. */
+  took?: number
   /** Shown as it looked at half of its steps; carried on to the end in the background. */
   early?: boolean
   /** The picture this one was made from, or ''. */
@@ -1061,6 +1063,37 @@ export interface Sheet {
 }
 
 /** What the data folder holds, counted when Statistics is opened. */
+export interface EngineAbout {
+  python: string
+  torch: string
+  /** '' without CUDA. */
+  cuda: string
+  /** '' on the processor. */
+  card: string
+  memory: number
+  free: number
+}
+
+/** One kind of thing on the disk, with the folder its button opens. */
+export interface StoragePart {
+  id: 'pictures' | 'films' | 'sounds' | 'meshes' | 'references' | 'previews' | 'fonts' | 'backups' | 'cache' | 'checkpoints' | 'loras' | 'embeddings' | 'tools'
+  files: number
+  bytes: number
+  folder: string
+}
+
+export interface StorageState {
+  parts: StoragePart[]
+  /** Whether the models are among the parts: not while the engine is away. */
+  models: boolean
+  /** Bytes left on the disk of the pictures; null where that cannot be told. */
+  free: number | null
+  /** How many batches keep all their drafts; 0: every one. */
+  keep: number
+  /** What each choice leaves outside now: drafts nobody picked, and their size. */
+  choices: { batches: number; drafts: number; bytes: number }[]
+}
+
 export interface Disk {
   /** Picture files; thumbnails are not counted here but are in `bytes`. */
   files: number
@@ -1132,6 +1165,8 @@ export interface Version {
   from: string
   /** A finished version: how it was finished. */
   finish?: Partial<FinishHow>
+  /** The seconds it took to make, when it was kept. */
+  took?: number
 }
 
 /** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints

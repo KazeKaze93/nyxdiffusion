@@ -1,17 +1,17 @@
 import { useId, useState, type ReactNode } from 'react'
-import { ChevronRight, Plus } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
-/* What the blocks of the request panel are made of: a heading in one line with its count, a `+`
- * that adds to the block, and a block folded to one line whose state is remembered. */
+/* What the blocks of the request panel are made of: a heading in one line with its count, a line
+ * pressed as a whole that opens where one adds to the block, and a block folded to one line whose state is remembered. */
 
 const RING = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The heading of a block: its name, how many are in it, and what can be done, at the right. */
-export function BlockHead({ label, count, title, children }: { label: string; count?: ReactNode; title?: string; children?: ReactNode }) {
+export function BlockHead({ label, count, children }: { label: string; count?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex min-h-[26px] items-center gap-2 text-sm" title={title}>
+    <div className="flex min-h-[26px] items-center gap-2 text-sm">
       <span className="font-medium">
         {label}
         {count !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{count}</span>}
@@ -21,19 +21,29 @@ export function BlockHead({ label, count, title, children }: { label: string; co
   )
 }
 
-/** The `+` of a block: `label` is its name for the pointer and for a reader. */
-export function AddButton({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
+/** The heading of a block one adds to: the whole line is the button. `action` says what a press
+ * does; `why`, for what reason it cannot now; `note` stands at the right; `children` are other
+ * actions, beside the button. */
+export function BlockOpen({ label, count, action, why, note, onClick, children }: { label: string; count?: ReactNode; action: string; why?: string; note?: ReactNode; onClick: () => void; children?: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn('flex size-[26px] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:text-disabled-foreground', RING)}
-    >
-      <Plus className="size-4" aria-hidden />
-    </button>
+    <div className="-mx-1 flex min-h-7 items-center gap-1">
+      <button
+        type="button"
+        aria-label={action}
+        aria-disabled={why ? true : undefined}
+        title={why || action}
+        onClick={why ? undefined : onClick}
+        className={cn('flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded px-1 text-left text-sm', why ? 'cursor-not-allowed' : 'hover:bg-accent active:bg-selected', RING)}
+      >
+        <span className="shrink-0 font-medium">
+          {label}
+          {count !== undefined && <span className="ml-1.5 font-normal tabular-nums text-muted-foreground">{count}</span>}
+        </span>
+        {note && <span className="min-w-0 truncate text-xs text-muted-foreground">{note}</span>}
+        <ChevronRight className={cn('ml-auto size-4 shrink-0', why ? 'text-disabled-foreground' : 'text-muted-foreground')} aria-hidden />
+      </button>
+      {children}
+    </div>
   )
 }
 

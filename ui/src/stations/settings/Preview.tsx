@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 
 import { FIX_TOOLS, TOOL_GROUPS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
-import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, STATION_GROUP, TOOL_GROUP, columnsOf, shown, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
+import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, STATION_GROUP, TOOL_GROUP, columnsOf, shown, type LayoutName, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Setup } from '@/types'
@@ -13,8 +13,55 @@ import { names } from './names'
 /* Drawings of the page beside its settings: what is shown, in its order, with its names. They are
  * drawings, not the page: nothing in them is pressed. */
 
+const CELL = 'rounded-sm bg-secondary'
+
+/** What the middle of the page is about in a layout: a batch, one picture, the frames of a comic
+ * page, a plot with its axes, or a film over its line. */
+function MiniWork({ kind }: { kind: LayoutName }) {
+  const box = 'min-w-0 flex-1 p-1.5'
+  if (kind === 'minimal') return <span className={cn(box, 'flex')}><span className={cn(CELL, 'flex-1 ring-1 ring-chosen')} /></span>
+  if (kind === 'comics')
+    return (
+      <span className={cn(box, 'flex justify-center')}>
+        <span className="grid w-[58px] grid-cols-2 grid-rows-[3fr_2fr_3fr] gap-[3px] rounded-sm bg-foreground/80 p-[3px]">
+          <span className={cn(CELL, 'relative col-span-2')}><span className="absolute right-1 top-1 h-2 w-3.5 rounded-full bg-foreground/80" /></span>
+          <span className={CELL} />
+          <span className={CELL} />
+          <span className={cn(CELL, 'relative col-span-2')}><span className="absolute bottom-1 left-1 h-2 w-4 rounded-full bg-foreground/80" /></span>
+        </span>
+      </span>
+    )
+  if (kind === 'research')
+    return (
+      <span className={cn(box, 'grid grid-cols-[6px_1fr_1fr_1fr] grid-rows-[4px_1fr_1fr_1fr] gap-[3px]')}>
+        {Array.from({ length: 16 }, (_, index) => (
+          <span key={index} className={cn(index === 0 ? '' : index < 4 || index % 4 === 0 ? 'rounded-sm bg-chosen/60' : CELL)} />
+        ))}
+      </span>
+    )
+  if (kind === 'video')
+    return (
+      <span className={cn(box, 'flex flex-col gap-1')}>
+        <span className={cn(CELL, 'flex flex-1 items-center justify-center')}>
+          <span className="border-y-[6px] border-l-[10px] border-y-transparent border-l-foreground/70" />
+        </span>
+        <span className="flex h-2.5 gap-[2px]">
+          {Array.from({ length: 8 }, (_, index) => <span key={index} className={cn(CELL, 'flex-1', index === 2 && 'ring-1 ring-chosen')} />)}
+        </span>
+        <span className="h-[3px] rounded-sm bg-muted-foreground/40" />
+      </span>
+    )
+  return (
+    <span className={cn(box, 'grid grid-cols-2 content-start gap-1')}>
+      {[0, 1, 2, 3].map((index) => (
+        <span key={index} className={cn('h-[34px]', CELL, index === 1 && 'ring-1 ring-chosen')} />
+      ))}
+    </span>
+  )
+}
+
 /** The page, small: its rail, its settings, its pictures and its panel. */
-export function MiniWindow({ setup = null, className, style }: { setup?: Setup | null; className?: string; style?: CSSProperties }) {
+export function MiniWindow({ setup = null, kind = 'standard', className, style }: { setup?: Setup | null; kind?: LayoutName; className?: string; style?: CSSProperties }) {
   const stations = shown('stations', setup).length
   const fields = shown('request', setup).length
   const blocks = shown('compose', setup).length
@@ -26,11 +73,7 @@ export function MiniWindow({ setup = null, className, style }: { setup?: Setup |
           <span key={index} className={cn('h-[3px] w-2.5 rounded-sm', index === 0 ? 'bg-foreground' : 'bg-faint')} />
         ))}
       </span>
-      <span className="grid flex-1 grid-cols-2 content-start gap-1 p-1.5">
-        {[0, 1, 2, 3].map((index) => (
-          <span key={index} className={cn('h-[34px] rounded-sm bg-secondary', index === 1 && 'ring-1 ring-chosen')} />
-        ))}
-      </span>
+      <MiniWork kind={kind} />
       <span className="flex w-[36%] shrink-0 flex-col gap-1 border-l bg-card p-1.5">
         {Array.from({ length: Math.min(4, Math.ceil(blocks / 2)) }, (_, index) => (
           <span key={index} className="h-1.5 rounded-sm bg-muted-foreground/40" />

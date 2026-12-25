@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
-import { Popover } from 'radix-ui'
+import { ArrowUp, Box, ChevronDown, ChevronRight, Eraser, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
+import { DropdownMenu, Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
@@ -942,6 +942,41 @@ function TrayMore({ label, pictures, hidden, small, open, setOpen }: { label: st
   )
 }
 
+const MENU_ROW = 'flex cursor-default select-none flex-col rounded-md px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-accent'
+
+/** Taking pictures off the tray: its drafts, or all of them. */
+function TrayClear({ tray }: { tray: Picture[] }) {
+  const drafts = tray.filter((picture) => stateOf(picture) === 'draft')
+  const keep = useStore((state) => state.keep)
+  const { clearTray } = useStore.getState()
+  const row = (label: string, pictures: Picture[]) => (
+    <DropdownMenu.Item className={MENU_ROW} onSelect={() => void clearTray(pictures.map((picture) => picture.id))}>
+      <span className="flex gap-3">
+        <span className="flex-1">{label}</span>
+        <span className="tabular-nums text-muted-foreground">{pictures.length}</span>
+      </span>
+    </DropdownMenu.Item>
+  )
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger aria-label={t('Clear the tray')} title={t('Clear the tray')} className={ICON_GHOST}>
+        <Eraser aria-hidden />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content side="top" align="start" sideOffset={6} collisionPadding={8} className="z-50 flex w-72 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none">
+          {drafts.length > 0 && drafts.length < tray.length && row(t('Take the drafts off'), drafts)}
+          {row(drafts.length === tray.length ? t('Take the drafts off') : t('Take everything off'), tray)}
+          {/* What becomes of the files, by the rule of Settings, Storage. */}
+          {keep > 0 && drafts.length > 0 && (
+            <p className="px-2 pb-1.5 pt-1 text-xs leading-snug text-muted-foreground">
+              {t('The files stay. Drafts outside the {0} newest batches are deleted with the next generation, as any that is not picked.', keep)}</p>
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
 export function Tray() {
   const tray = useStore((state) => state.tray)
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
@@ -996,6 +1031,7 @@ export function Tray() {
       <span className="shrink-0 text-xs text-muted-foreground">
         {t('Tray')}<span className="ml-1 tabular-nums text-foreground">{tray.length}</span>
       </span>
+      {tray.length > 0 && <TrayClear tray={tray} />}
       {tray.length === 0 ? (
         <span className="truncate text-xs text-muted-foreground">{t('Pick pictures in the results: they stay here, also after a restart.')}</span>
       ) : (

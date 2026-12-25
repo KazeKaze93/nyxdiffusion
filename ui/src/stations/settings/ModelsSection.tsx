@@ -1,37 +1,91 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Search } from 'lucide-react'
 
 import { KitInstall } from '@/components/KitInstall'
+import { ToggleGroup } from '@/components/ui/controls'
+import { FIELD } from '@/components/Sheet'
+import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
-import { STARTERS } from '@/lib/kits'
+import { KIT_WORDS, kitState } from '@/lib/kits'
+import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import type { Kit, KitId } from '@/types'
 
-// The one for Fix is among the tools' own.
-const forPictures = (id: string) => id !== 'edit' && STARTERS.some((one) => one === id)
+/** The sets by what they do. One of an id not named here goes under the last of the tools. */
+const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
+  { title: t('Editing pictures'), ids: ['colour', 'edit', 'cutout', 'masks', 'erase'] },
+  { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags'] },
+  { title: t('Animation'), ids: ['face'] },
+  { title: t('Generation'), ids: ['control', 'transparent'] },
+  { title: t('Models to make pictures with'), note: t('A few to start with. More are in Catalog.'), ids: ['anime', 'photo', 'light'] },
+]
+type Which = 'all' | 'installed' | 'available' | 'coming'
 
 /** Settings, Optional models: every set a tool can use, what is here and what is not; under them
  * the models to make pictures with that a first start offers. */
 export function ModelsSection() {
   const kits = useStore((state) => state.kits)
+  const free = useStore((state) => state.kitsFree)
   const failed = useStore((state) => state.kitsError)
-  const pictures = kits?.filter((kit) => forPictures(kit.id)) ?? []
+  const downloads = useStore((state) => state.downloads)
+  const [words, setWords] = useState('')
+  const [which, setWhich] = useState<Which>('all')
   useEffect(() => void useStore.getState().readKits(), [])
+  const coming = useMemo(() => new Set((kits ?? []).filter((kit) => ['running', 'waiting', 'failed'].includes(kitState(kit, downloads).state)).map((kit) => kit.id)), [kits, downloads])
+  const installed = (kits ?? []).filter((kit) => kit.ready)
+  const asked = words.trim().toLowerCase()
+  const fits = (kit: Kit) =>
+    (which === 'all' || (which === 'installed' ? kit.ready : which === 'coming' ? coming.has(kit.id) : !kit.ready)) &&
+    (!asked || `${KIT_WORDS[kit.id]?.title ?? ''} ${KIT_WORDS[kit.id]?.about ?? ''} ${kit.name}`.toLowerCase().includes(asked))
+  const rest = (kits ?? []).filter((kit) => !GROUPS.some((group) => group.ids.includes(kit.id))).map((kit) => kit.id)
+  const groups = GROUPS.map((group, index) => ({ ...group, kits: [...group.ids, ...(index === 3 ? rest : [])].map((id) => kits?.find((kit) => kit.id === id)).filter((kit): kit is Kit => !!kit && fits(kit)) })).filter((group) => group.kits.length)
+  const tab = (value: Which, label: string, count: number) => ({ value, label: `${label} ${count}` })
   return (
-    <div className="flex flex-col gap-1">
-      <h2 className="text-base font-semibold">{t('Optional models')}</h2>
-      <p className="pb-2 text-sm text-muted-foreground">{t('Some tools need a model of their own. Install the ones you want; the tool works at once, without a restart.')}</p>
-      {!kits && failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
-      <div className="flex flex-col divide-y">
-        {kits?.filter((kit) => !forPictures(kit.id)).map((kit) => <KitInstall key={kit.id} id={kit.id} row className="py-3" />)}
+    <div className="flex flex-col">
+      <h2 className="sr-only">{t('Optional models')}</h2>
+      <div className="sticky -top-4 z-10 -mx-1 flex flex-col gap-2 border-b bg-background px-1 pb-3 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative block w-72 max-w-full">
+            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <input type="search" aria-label={t('Find a model or a tool')} placeholder={t('Find a model or a tool')} value={words} onChange={(event) => setWords(event.target.value)} className={cn(FIELD, 'h-8 pl-7')} />
+          </label>
+          {kits && (
+            <ToggleGroup
+              label={t('Models shown')}
+              value={which}
+              onValueChange={setWhich}
+              items={[
+                tab('all', t('All'), kits.length),
+                tab('installed', t('Installed'), installed.length),
+                tab('available', t('Not installed'), kits.length - installed.length),
+                ...(coming.size || which === 'coming' ? [tab('coming', t('Downloading'), coming.size)] : []),
+              ]}
+            />
+          )}
+          {kits && (
+            <p className="ml-auto text-xs tabular-nums text-muted-foreground">
+              {t('Installed: {0}', fileSize(installed.reduce((sum, kit) => sum + kit.size, 0)))}
+              {free !== null && ` · ${t('free on the disk: {0}', fileSize(free))}`}
+            </p>
+          )}
+        </div>
       </div>
-      {pictures.length > 0 && (
-        <>
-          <h2 className="pt-6 text-base font-semibold">{t('Models to make pictures with')}</h2>
-          <p className="pb-2 text-sm text-muted-foreground">{t('A few to start with. More are in Catalog.')}</p>
-          <div className="flex flex-col divide-y">
-            {pictures.map((kit) => <KitInstall key={kit.id} id={kit.id} row className="py-3" />)}
-          </div>
-        </>
-      )}
+      <p className="py-3 text-xs text-muted-foreground">{t('Some tools need a model of their own. Install the ones you want; the tool works at once, without a restart.')}</p>
+      {!kits && failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
+      {kits && !groups.length && <p role="status" className="text-sm text-muted-foreground">{t('Nothing matches.')}</p>}
+      <div className="flex flex-col gap-6">
+        {groups.map((group) => (
+          <section key={group.title} aria-label={group.title}>
+            <div className="flex flex-wrap items-baseline gap-x-3 pb-1.5">
+              <h3 className="text-base font-semibold">{group.title}</h3>
+              {group.note && (group.kits.length > 1 || group.ids.length < 2) && <p className="text-xs text-muted-foreground">{group.note}</p>}
+            </div>
+            <div className="divide-y rounded-[6px] border bg-card">
+              {group.kits.map((kit) => <KitInstall key={kit.id} id={kit.id} row className="px-3 py-2.5" />)}
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   )
 }

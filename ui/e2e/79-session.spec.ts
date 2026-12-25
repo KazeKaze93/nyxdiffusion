@@ -87,7 +87,7 @@ for (const [name, text] of [
     await goTo(page, 'Generate')
     await expect(prompt(page)).toHaveValue('')
     await expect(panel(page)).toContainText('Styles0')
-    await expect(panel(page)).toContainText('Regional Prompter off')
+    await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
   })
 
 // ---- The rules themselves.

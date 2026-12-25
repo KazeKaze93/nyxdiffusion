@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Maximize2, SlidersHorizontal, Undo2, Wand2, X } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, SlidersHorizontal, Undo2, Wand2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
@@ -30,7 +30,7 @@ import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
 import { alongside } from '@/lib/sizes'
 import type { Job, Matrix, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
-import { headingOf, plotName } from '@/lib/axes'
+import { headingOf, lasting, plotName } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 
 export const FIELD =
@@ -663,6 +663,9 @@ const SMALL_BUTTON =
 /** The request in one line above the sheets: its words (a button that opens the whole form),
  * its settings as a sentence, the size of the tiles, and the button that asks for a sheet.
  * While a job runs, how far it has got stands in place of that button. */
+/** How many of the newest batches Results show (library.KEEP_SHEETS). */
+const SHOWN_BATCHES = 12
+
 /** How many batches there are of those kept, and at the limit what the next one deletes; a press explains. */
 function BatchHistory() {
   const keep = useStore((state) => state.keep)
@@ -672,8 +675,10 @@ function BatchHistory() {
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
-  if (!count || keep <= 0) return null
-  const said = `${t('Batch history · {0}/{1}', count, keep)}${going > 0 ? ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}` : ''}`
+  if (!count) return null
+  // Results show the newest batches; where more are kept, the count says nothing of a limit.
+  const limited = keep > 0 && keep <= SHOWN_BATCHES
+  const said = `${limited ? t('Batch history · {0}/{1}', count, keep) : t('Batch history · {0}', count)}${going > 0 ? ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}` : ''}`
   return (
     <div ref={inside} className="nx-roomy-shrink relative flex min-w-0">
       <button
@@ -690,13 +695,27 @@ function BatchHistory() {
         {/* No room for the words beside the tabs: the sign and the numbers (index.css, nx-tight). */}
         <span className="nx-tight flex items-center gap-1">
           <History className="size-3.5 shrink-0" aria-hidden />
-          {count}/{keep}
+          {limited ? `${count}/${keep}` : count}
         </span>
         <span className="nx-roomy">{said}</span>
       </button>
       {open && (
         <div role="dialog" aria-label={t('Batch history')} className="absolute right-0 top-full z-30 mt-1 w-[320px] rounded-lg border bg-card p-3 text-xs leading-snug text-muted-foreground shadow-lg">
-          {t('Results keep the {0} newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.', keep)}
+          {limited
+            ? t('Results keep the {0} newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.', keep)
+            : keep > 0
+              ? t('Results show the {0} newest batches, the older ones are in Library. The drafts of the {1} newest are kept.', SHOWN_BATCHES, keep)
+              : t('Results show the {0} newest batches, the older ones are in Library. No draft is deleted by itself.', SHOWN_BATCHES)}
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              useStore.getState().showSettings('storage')
+            }}
+            className="mt-2 block rounded text-foreground underline underline-offset-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          >
+            {t('How many to keep')}
+          </button>
           {cleared > 0 && (
             <button
               type="button"
@@ -880,9 +899,10 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
       {picture.early && (
         <span
           title={t('Shown at half of its steps. It is being completed, and is whole before Hires fix or fixing.')}
-          className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-overlay/70 px-1.5 py-0.5 text-2xs font-medium leading-none text-on-overlay backdrop-blur-sm group-focus-within:opacity-0 group-hover:opacity-0"
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-overlay/70 px-2 py-1.5 text-xs font-medium text-on-overlay group-focus-within:opacity-0 group-hover:opacity-0"
         >
-          {t('Half-way')}</span>
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          {t('Not finished yet')}</span>
       )}
       {picture.picked && (
         <span className="pointer-events-none absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-chosen text-chosen-foreground shadow-elevation-1">
@@ -930,6 +950,11 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
         </div>
       )}
       <LiveFinish id={picture.id} />
+      {!!picture.took && !picture.rejected && (
+        <span data-took className="pointer-events-none absolute right-2 top-2 hidden rounded bg-overlay/70 px-1.5 py-1 text-2xs font-medium leading-none tabular-nums text-on-overlay group-focus-within:block group-hover:block">
+          {lasting(picture.took)}
+        </span>
+      )}
     </div>
   )
 }
@@ -1006,6 +1031,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
   const cards = first?.params.cards?.length ?? 0
   const picked = sheet.pictures.filter((picture) => picture.picked).length
   const rejected = sheet.pictures.filter((picture) => picture.rejected).length
+  const took = sheet.pictures.reduce((sum, picture) => sum + (picture.took ?? 0), 0)
   const coming = job ? Math.max(0, job.total - sheet.pictures.length) : 0
   const shape = first ? `${first.width} / ${first.height}` : `${request?.width ?? 1} / ${request?.height ?? 1}`
   const ratio = first ? first.width / first.height : (request?.width ?? 1) / (request?.height ?? 1)
@@ -1021,6 +1047,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         t('{0} {0|picture|pictures}', sheet.pictures.length),
         picked ? t('{0} picked', picked) : '',
         rejected ? t('{0} rejected', rejected) : '',
+        took ? t('made in {0}', lasting(took)) : '',
         // The oldest of the kept sheets: what the next sheet deletes of it, by the server's count.
         oldest ? (sheet.deletable ? t('the next generation deletes {0} {0|draft|drafts}', sheet.deletable) : t('nothing here will be deleted')) : '',
       ]

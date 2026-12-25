@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { choose, goTo, makeSheet, notice, open, results, settled, station } from './helpers'
+import { choose, goTo, makeSheet, notice, open, results, settled, station, splitFrame } from './helpers'
 
 // Letter beside the path, regions on Compose, and the check's mark. The fake host
 // has no tagger, so the check is put into the library's answer by the test itself.
@@ -21,13 +21,13 @@ test('the rail has Compose › Pick › Fix, then Compare, Letter, Video, Audio 
 test('regions: split, shares, parts, the request sent, and taken off with Undo', async ({ page, request }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await expect(panel(page)).toContainText('Regional Prompter off')
+  await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
   // Between Guides and Your own words.
   const text = await panel(page).first().innerText()
   expect(text.indexOf('ControlNet')).toBeLessThan(text.indexOf('Regional Prompter'))
   expect(text.indexOf('Regional Prompter')).toBeLessThan(text.search(/^Prompt$/m))
 
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
   await expect(panel(page)).toContainText('Regional Prompter2/4')
   await expect(panel(page)).toContainText('Columns · 50 : 50')
@@ -102,11 +102,11 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
 
   // × takes them off, Undo brings them back; Clear likewise.
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
-  await expect(panel(page)).toContainText('Regional Prompter off')
+  await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(panel(page)).toContainText('Regional Prompter2/4')
   await page.getByRole('button', { name: 'Clear the prompt' }).click()
-  await expect(panel(page)).toContainText('Regional Prompter off')
+  await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(panel(page)).toContainText('Regional Prompter2/4')
 })
@@ -132,7 +132,7 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
   // Without regions, a Character reference stops `Split the frame`.
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await choose(page, kind, 'Character')
-  await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
+  await expect(panel(page).getByRole('button', { name: 'Open Regional Prompter' })).toBeDisabled()
   await expect(panel(page)).toContainText('Regions work only with a Pose reference. Remove the Character or Style reference first.')
 })
 

@@ -35,7 +35,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
@@ -94,6 +94,23 @@ def _row(record, seq, rev=0):
             int(bool(record.get("gone"))), json.dumps(record, ensure_ascii=False), rev)
 
 
+def kept_sheets(folder):
+    # type: (str) -> Optional[int]
+    """How many of the newest sheets keep all their drafts, by storage.json of the data folder
+    ({"batches": 50}, written by the app's server, app/server/src/storage.rs); None: every one. No
+    file: KEEP_SHEETS. One that cannot be read keeps everything: a broken file loses no draft."""
+    try:
+        with open(os.path.join(folder, "storage.json"), encoding="utf-8") as file:
+            batches = json.load(file)["batches"]
+    except FileNotFoundError:
+        return KEEP_SHEETS
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if type(batches) is not int or batches <= 0:
+        return None
+    return max(KEEP_SHEETS, batches)
+
+
 class Library(object):
     def __init__(self, folder):
         # type: (str) -> None
@@ -105,6 +122,9 @@ class Library(object):
         # under the app (POST /worker/pictures/keep and /carried, app/server/src/lib.rs); None:
         # the engine on its own keeps them itself (_write).
         self.keeper = None  # type: Any
+        # clock(): how many seconds the picture being kept took to make, None when no job made it
+        # (Works._took).
+        self.clock = lambda: None  # type: Callable[[], Optional[float]]
         self.images = os.path.join(folder, "images")
         self.index_file = os.path.join(folder, DATABASE)
         self.backups = os.path.join(folder, "backups")
@@ -377,12 +397,15 @@ class Library(object):
 
     def _prune(self):
         # type: () -> int
-        """Throw away the drafts of the sheets older than the newest KEEP_SHEETS: their files go,
+        """Throw away the drafts of the sheets outside the kept ones (kept_sheets()): their files go,
         their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
         were thrown away; the caller holds the lock and saves the index."""
+        kept = kept_sheets(self.folder)
+        if kept is None:
+            return 0
         drafts = [record for record in self._records.values() if record.get("kind", "draft") == "draft" and not record.get("gone")]
         older = [pictures for medium in MEDIA
-                 for _sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[KEEP_SHEETS:]]
+                 for _sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[kept:]]
         if not older:
             return 0
         parents = self._parents()
@@ -416,14 +439,17 @@ class Library(object):
         made_from: for a final or a variant, the version it was made from: the parent itself or
         a live final of the same parent; anything else is kept as "" (versions() then falls
         back)."""
+        took = self.clock()
         if self.keeper is not None:
             return self._kept("/worker/pictures/keep", image, {"params": dict(params), "sheet": sheet, "infotext": infotext or "",
-                                                                "kind": kind, "parent": parent or "", "made_from": made_from or ""})
+                                                                "kind": kind, "parent": parent or "", "made_from": made_from or "", "took": took})
         picture_id = uuid.uuid4().hex
         image = self._write(picture_id, image, params, infotext)
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
                   "params": dict(params), "picked": False, "rejected": False, "station": "pick",
                   "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
+        if took:
+            record["took"] = took
         with self._lock:
             if record["kind"] != "draft":
                 record["from"] = self._checked_from(made_from, record["parent"])
@@ -473,9 +499,10 @@ class Library(object):
 
     def _add_beside(self, made, where, key, cover, params, sheet, infotext, kind, parent, about):
         """A record whose picture stands for a file kept beside it (a film, a sound)."""
+        took = self.clock()
         if self.keeper is not None and os.path.dirname(os.path.abspath(made)) == os.path.abspath(self.images):
             return self._kept("/worker/pictures/keep", cover, {"params": dict(params), "sheet": sheet, "infotext": infotext or "", "kind": kind,
-                                                                "parent": parent or "", "made_from": parent or "",
+                                                                "parent": parent or "", "made_from": parent or "", "took": took,
                                                                 "beside": {"key": key, "file": os.path.basename(made), "about": about}})
         picture_id = uuid.uuid4().hex
         image = self._write(picture_id, cover, params, infotext)
@@ -483,6 +510,8 @@ class Library(object):
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
                   "params": dict(params), "picked": False, "rejected": False, "station": "pick",
                   "kind": kind if kind in KINDS else "draft", "parent": parent or "", key: about}
+        if took:
+            record["took"] = took
         with self._lock:
             if record["kind"] != "draft":
                 record["from"] = self._checked_from(parent, record["parent"])
@@ -600,8 +629,9 @@ class Library(object):
         # type: (str, Optional[Image.Image]) -> Optional[Dict[str, Any]]
         """The picture made whole: its files are now `image`, and it is no longer early. Without
         an image it only stops being early (its state was lost: it stays as it looked)."""
+        took = self.clock()
         if self.keeper is not None and image is not None:
-            return self._kept("/worker/pictures/carried", image, {"id": picture_id})
+            return self._kept("/worker/pictures/carried", image, {"id": picture_id, "took": took})
         with self._lock:
             record = self._live(picture_id)
             if record is None:
@@ -609,6 +639,8 @@ class Library(object):
             if image is not None:
                 image = self._write(picture_id, image, record["params"])
                 record["width"], record["height"] = image.width, image.height
+                if took:
+                    record["took"] = round((record.get("took") or 0) + took, 1)
             record.pop("early", None)
             self._touch(picture_id)
             self._save()
@@ -684,6 +716,8 @@ class Library(object):
             if made == "finished":
                 # How it was finished, for the large view's line: in tiles, or why not.
                 version["finish"] = dict(finish)
+            if entry.get("took"):
+                version["took"] = entry["took"]
             listed.append(version)
         return draft_id, listed
 

@@ -124,6 +124,7 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   await openSettings(page)
   await row(page, 'stats').getByRole('switch', { name: 'Show Statistics' }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Layouts', exact: true }).click()
+  await page.getByRole('button', { name: 'Save as a new layout' }).click()
   await page.getByLabel('Name', { exact: true }).first().fill('Quiet desk')
   await page.getByRole('button', { name: 'Save the layout' }).click()
   const card = page.locator('li[data-setup="Quiet desk"]')
@@ -163,7 +164,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await strip.click()
 
   await openSettings(page)
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Generation settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Generation fields', exact: true }).click()
   await expect(row(page, 'model').getByRole('switch')).toHaveCount(0)
   await row(page, 'seamless').getByRole('switch', { name: 'Show Seamless tile' }).click()
   await row(page, 'seed').getByRole('button', { name: 'Move Seed (-1: random) up' }).click()
@@ -200,7 +201,7 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await column.getByLabel('Negative prompt', { exact: true }).fill('lowres')
 
   await openSettings(page)
-  await page.getByRole('button', { name: 'Generate panel', exact: true }).click()
+  await page.getByRole('button', { name: 'Right panel of Generate', exact: true }).click()
   await expect(row(page, 'cards').getByRole('switch')).toHaveCount(0)
   await row(page, 'negative').getByRole('switch', { name: 'Show Negative prompt' }).click()
   await page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Generate', exact: true }).click()

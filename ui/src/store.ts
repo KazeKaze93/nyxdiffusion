@@ -126,6 +126,8 @@ interface State {
   readDownloads: () => Promise<void>
   /** The sets of models of the optional tools and what of them is here; null until first read. */
   kits: Kit[] | null
+  /** Bytes left on the disk the sets go to; null until read, or where it cannot be told. */
+  kitsFree: number | null
   kitsError: string
   readKits: () => Promise<void>
   /** Whether the dialog of a draft post on Civitai is open. */
@@ -315,6 +317,8 @@ name`. */
   clearedSheets: string[]
   /** Take every batch that is made off the results, with Undo; show them again. */
   clearResults: () => void
+  /** Pictures taken off the tray, with Undo. */
+  clearTray: (ids: string[]) => Promise<void>
   /** One batch taken off the results, the files kept. */
   hideSheet: (id: string) => void
   /** A batch's prompt, styles and settings put into the form. */
@@ -723,13 +727,14 @@ const readTurbo = () => {
   }
 }
 
-const EARLY_KEY = 'nyxdiffusion.early'
-/** Whether sheets are shown at half of their steps: on unless turned off in this browser. */
+// A name of its own: under the old one, `nyxdiffusion.early`, browsers kept it on without being asked.
+const EARLY_KEY = 'nyxdiffusion.halfway'
+/** Whether pictures are shown at half of their steps: off unless turned on in this browser. */
 const readEarly = () => {
   try {
-    return window.localStorage.getItem(EARLY_KEY) !== '0'
+    return window.localStorage.getItem(EARLY_KEY) === '1'
   } catch {
-    return true
+    return false
   }
 }
 
@@ -1021,11 +1026,12 @@ ${one.name}`, one])) } }))
     loadLibraryAgain: () => loadLibrary(),
 
     kits: null,
+    kitsFree: null,
     kitsError: '',
     readKits: async () => {
       try {
-        const { kits } = await api.kits()
-        set({ kits, kitsError: '' })
+        const { kits, free } = await api.kits()
+        set({ kits, kitsFree: free ?? null, kitsError: '' })
       } catch (error) {
         set({ kitsError: (error as Error).message })
       }
@@ -1307,6 +1313,18 @@ ${one.name}`, one])) } }))
         set({ clearedSheets: before, notice: '', noticeUndo: null })
       }
       set({ clearedSheets: gone, error: '', notice, noticeUndo: { notice, run } })
+    },
+    clearTray: async (ids) => {
+      await Promise.all(ids.map((id) => get().mark(id, { picked: false })))
+      const left = new Set(get().tray.map((picture) => picture.id))
+      const gone = ids.filter((id) => !left.has(id))
+      if (!gone.length) return
+      const notice = t('Taken off the tray: {0} {0|picture|pictures}.', gone.length)
+      const run = () => {
+        set({ notice: '', noticeUndo: null })
+        void Promise.all(gone.map((id) => get().mark(id, { picked: true })))
+      }
+      set({ error: '', notice, noticeUndo: { notice, run } })
     },
     hideSheet: (id) => {
       const before = get().clearedSheets
@@ -2404,3 +2422,6 @@ useStore.subscribe((state, before) => {
 useStore.subscribe((state) => {
   if (state.cardTarget >= 0 && cardTargetOf(state) < 0) useStore.setState({ cardTarget: -1 })
 })
+
+/** What went wrong, said in the page's line of messages. */
+export const fail = (error: unknown) => useStore.setState({ notice: '', error: error instanceof Error ? error.message : String(error) })

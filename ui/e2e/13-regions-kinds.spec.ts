@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, notice, open } from './helpers'
+import { goTo, notice, open, splitFrame } from './helpers'
 
 // Regions as bands, a 2 × 2 grid or painted parts, and cards per part. The fake
 // host reads no pose, so From the pose is checked on the hosts themselves.
@@ -17,7 +17,7 @@ async function split(page: Page) {
   if (await panel(page).getByRole('button', { name: 'Remove regions' }).count()) {
     await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   }
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()
 }
 

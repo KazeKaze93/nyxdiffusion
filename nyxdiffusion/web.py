@@ -12,6 +12,7 @@ import os
 import random
 import re
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -36,7 +37,7 @@ from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
 from .shared import Guard
-from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, medium_of, read_parameters
+from .library import ADJUSTED, LETTERED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxdiffusion"
@@ -404,7 +405,7 @@ class Works(object):
         self.setups = setups.Setups(self.folder, lambda: self.addons.files("setups"))
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
-        self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
+        self.model_index = ModelIndex(self._listed_folders, os.path.join(self.folder, "models-index.json"))
         # NyxDiffusion's own notes on them: favourites, weight, chosen trigger words (model_notes.py).
         self.model_notes = ModelNotes(os.path.join(self.folder, "model-notes.json"))
         # Civitai: search, downloads into the host's folders, lookups by hash (civitai.py).
@@ -416,6 +417,8 @@ class Works(object):
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         # How the picture being made looks, for the page's tile (live.py).
         self.live = host.live = Live()
+        self._making = threading.local()  # the job of this thread, for how long its pictures take
+        self.library.clock = self._took
         self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps)
         # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
         # engine on its own keeps them itself.
@@ -592,6 +595,26 @@ class Works(object):
             if line:
                 made[name] = line
         return made
+
+    def _listed_folders(self):
+        # type: () -> Dict[str, List[str]]
+        """The folders the index lists each kind from. Checkpoints are listed from the diffusion
+        models' folders too: Anima, FLUX, Z-Image and the like are kept there."""
+        found = model_folders_of(self.host)
+        found["checkpoints"] = found["checkpoints"] + part_folders_of(self.host)["diffusion_models"]
+        return found
+
+    def _models_shown(self, kind, query=""):
+        # type: (str, str) -> List[Dict[str, Any]]
+        """The index's models of a kind, without the files of the diffusion models' folders the
+        host makes no pictures with (a video model, a part of another tool)."""
+        entries = self.model_index.list(kind, query)
+        if kind != "checkpoints":
+            return entries
+        own = model_folders_of(self.host)["checkpoints"]
+        offered = set(str(name).replace("\\", "/").lower() for name in self.host.models())
+        return [entry for entry in entries if entry["file"].lower() in offered
+                or any(os.path.isfile(os.path.join(folder, entry["file"])) for folder in own)]
 
     def _checkpoints_by_name(self):
         # type: () -> Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]
@@ -1343,10 +1366,46 @@ class Works(object):
     def _run(self, job):
         # type: (Job) -> None
         self.live.open(job.id, lambda: len(job.pictures), job.kind in ("sheet", "like", "matrix", "finish"))
+        # A paused job lets another run inside it: its own time goes on where it stopped.
+        above = getattr(self._making, "job", None)
+        began = time.time()
+        self._making.job = {"since": began, "share": 0.0, "left": 0,
+                            "batch": self._at_once(job), "total": job.total}
         try:
             self._run_kind(job)
         finally:
+            self._making.job = above
+            if above is not None:
+                above["since"] += time.time() - began
             self.live.close()
+
+    @staticmethod
+    def _at_once(job):
+        # type: (Job) -> int
+        """How many pictures of this job are made in one pass."""
+        request = job.request
+        if job.kind not in ("sheet", "like") or request.get("cells") is not None or request.get("refs") or batching.why_not(request):
+            return 1
+        return batching.size(request)
+
+    def _took(self):
+        # type: () -> Optional[float]
+        """How many seconds the picture being kept took: since the one before it in its job (or
+        the job's start, loading the model included). Those of one batch are made at once: each
+        has an equal share. None outside a job: a picture taken in was not made here."""
+        making = getattr(self._making, "job", None)
+        if making is None:
+            return None
+        now = time.time()
+        if making["left"] > 0:
+            making["left"] -= 1
+        else:
+            many = max(1, min(making["batch"], making["total"]))
+            making["share"] = (now - making["since"]) / many
+            making["left"] = many - 1
+            making["total"] -= many
+        making["since"] = now
+        return round(max(0.1, making["share"]), 1)
 
     def _run_kind(self, job):
         # type: (Job) -> None
@@ -1754,7 +1813,7 @@ class Works(object):
     def answer_control_preview(self, parts):
         """What the model is shown of a card by a type's preprocessor, before a sheet: the
         query's "ref", "type", "preprocessor" and "resolution". None when any is not one the
-        host has, or the host cannot make it."""
+        host has, or the host cannot make it; (400, {"error"}) when it says why it found nothing."""
         kind, preprocessor = str(parts.get("type") or ""), str(parts.get("preprocessor") or "")
         offered = self._control_types().get(kind) or {}
         if preprocessor not in (offered.get("preprocessors") or []):
@@ -1771,7 +1830,10 @@ class Works(object):
         except ValueError:
             asked = {}
         settings = controls.clean_settings(asked, (offered.get("settings") or {}).get(preprocessor) or [])
-        made = self.host.preprocess(image, kind, preprocessor, max(0, min(controls.LIMITS["resolution"][1], resolution)), settings)
+        try:
+            made = self.host.preprocess(image, kind, preprocessor, max(0, min(controls.LIMITS["resolution"][1], resolution)), settings)
+        except RuntimeError as error:
+            return 400, {"error": str(error)}
         if made is None:
             return None
         buffer = io.BytesIO()
@@ -2141,7 +2203,7 @@ class Works(object):
             return 400, {"error": "There is no such kind of model: %s." % kind}
         use = recipes.model_use(self.library.records()).get(kind) if kind in ("checkpoints", "loras") else None
         found = []
-        for entry in self.model_index.list(kind, str(query.get("q") or "")):
+        for entry in self._models_shown(kind, str(query.get("q") or "")):
             entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or ""))
             if use is not None:
                 key = recipes.lora_key(entry["name"]) if kind == "loras" else recipes.model_file(entry["file"]).lower()
@@ -2165,7 +2227,7 @@ class Works(object):
         kind, file = str(body.get("kind") or ""), str(body.get("file") or "")
         if kind not in model_index.KINDS:
             return 400, {"error": "There is no such kind of model: %s." % kind}
-        entry = next((one for one in self.model_index.list(kind) if one["file"] == file), None)
+        entry = next((one for one in self._models_shown(kind) if one["file"] == file), None)
         if entry is None:
             return 404, {"error": "There is no such model here."}
         note = self.model_notes.change(kind, file, dict((field, body[field]) for field in model_notes.FIELDS if field in body),
@@ -2646,7 +2708,7 @@ class Works(object):
         folder = os.path.realpath(self.folder)
         inside = folder.startswith(os.path.realpath(BASE_DIR) + os.sep)
         return {"files": files, "bytes": size, "folder": folder, "gone": self.library.gone_count(),
-                "keep": KEEP_SHEETS, "inside": inside, "open": self.may_open(client)}
+                "keep": kept_sheets(self.folder) or 0, "inside": inside, "open": self.may_open(client)}
 
     def may_open(self, client):
         # type: (str) -> bool
@@ -3480,7 +3542,7 @@ class Works(object):
 
     def answer_videos(self, _body=None):
         """The sheets of films, newest first (Library.sheets with films)."""
-        return 200, {"sheets": self.library.sheets(medium="film"), "keep": KEEP_SHEETS}
+        return 200, {"sheets": self.library.sheets(medium="film"), "keep": kept_sheets(self.folder) or 0}
 
     def answer_video_finish(self, body):
         """A film made again as it was asked, with the full steps of its model and without the
@@ -3620,7 +3682,7 @@ class Works(object):
 
     def answer_meshes(self, _body=None):
         """The sheets of meshes, newest first (Library.sheets of the medium "mesh")."""
-        return 200, {"sheets": self.library.sheets(medium="mesh"), "keep": KEEP_SHEETS}
+        return 200, {"sheets": self.library.sheets(medium="mesh"), "keep": kept_sheets(self.folder) or 0}
 
     def mesh_file(self, picture_id):
         """(file, type, caching) of a mesh of the library, for the viewer; None when there is none."""
@@ -3629,7 +3691,7 @@ class Works(object):
 
     def answer_sounds(self, _body=None):
         """The sheets of sounds, newest first (Library.sheets of the medium "sound")."""
-        return 200, {"sheets": self.library.sheets(medium="sound"), "keep": KEEP_SHEETS}
+        return 200, {"sheets": self.library.sheets(medium="sound"), "keep": kept_sheets(self.folder) or 0}
 
     def sound_file(self, picture_id):
         """(file, type, caching) of a sound of the library, for its player; None when there is none."""
@@ -3757,6 +3819,10 @@ class Works(object):
 
     # ------------------------------------------------------------ Fix's Face (nyxdiffusion.portrait)
 
+    def answer_about(self, _query=None):
+        """What the engine runs on, for Settings, Diagnostics (Host.about); nothing of the user's."""
+        return 200, dict(self.host.about(), python="%d.%d.%d" % sys.version_info[:3])
+
     def answer_portrait_state(self, _query=None):
         """Whether a face can be moved here: {"missing": what is still needed, in words, or ""}."""
         return 200, {"missing": self.host.portrait_missing()}
@@ -3837,7 +3903,7 @@ class Works(object):
         return 200, {"job": job}
 
     def answer_library(self, _body=None):
-        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray(), "keep": KEEP_SHEETS}
+        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray(), "keep": kept_sheets(self.folder) or 0}
 
     def answer_mark(self, body):
         """Pick or reject a picture. The answer brings the sheets again: picking changes how many
@@ -5071,7 +5137,8 @@ def routes(works, tools):
                   of the path and the query. What it serves never changes, so the browser may
                   keep it for good; a third value in the answer is another Cache-Control.
       "picture"   handler(parts) -> (name, PNG bytes) or None: a picture that does change; a
-                  third value in the answer is another media type.
+                  third value in the answer is another media type. (status, body) as "json"
+                  when it can say why there is none.
     (Files to save, setups' and recipes', are handed out by the app's server.)
     tools: the tools' own web modules by name, for keeping what one of them made."""
     def keep(body):
@@ -5138,6 +5205,7 @@ def routes(works, tools):
         ("POST", "/video/sound", "json", works.answer_video_sound),
         ("POST", "/video/upscale", "json", works.answer_video_upscale),
         ("POST", "/video/smooth", "json", works.answer_video_smooth),
+        ("GET", "/about", "json", works.answer_about),
         ("GET", "/portrait", "json", works.answer_portrait_state),
         ("POST", "/portrait", "json", works.answer_portrait),
         ("POST", "/portrait/film", "bytes", works.answer_portrait_film),
@@ -5248,6 +5316,8 @@ def add_aiohttp(table, found):
             answer = await threaded(handler, dict(query, **parts))
             if answer is None:
                 return reply(NOT_HERE)
+            if isinstance(answer[0], int):
+                return reply(answer)
             return aio.Response(body=answer[1], content_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
         return route
 

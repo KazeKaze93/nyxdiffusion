@@ -1,16 +1,16 @@
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Shuffle, Star } from 'lucide-react'
+import { Check, ChevronDown, Dices, GripVertical, ImagePlus, Loader2, MoreHorizontal, Settings2, Shuffle, Star, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { Button, FOCUS, QUIET_LINK } from '@/components/ui/button'
+import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
 import { NumberStepper } from '@/components/ui/number'
 import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
 import { packName } from '@/lib/packName'
 import { ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
-import { active, counted, DISABLED, jobLine } from '@/components/Shell'
+import { active, counted, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
 import { arrive } from '@/lib/motion'
@@ -29,7 +29,7 @@ import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } fr
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
 import { FinalPrompt } from './FinalPrompt'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
-import { BlockHead, Fold } from './PanelBlock'
+import { BlockOpen, Fold } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, PickForGuide, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
@@ -85,8 +85,10 @@ const ALL_PACKS = '*'
 
 const LIST = keptWidth('nyxdiffusion.styleList', { least: 176, usual: 224, most: 420 })
 
-/** A row of the left list with a `···` at its end (on hover or focus) and the same menu on a
- * right-click: one item, `item`. */
+/** The "…" at the end of a row of the left list, seen when the row is pointed at. */
+const MORE =
+  'flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100 data-[state=open]:opacity-100'
+
 /** A row of the left list with a "…" menu of one item. `hint` says what the item does; `off`, why it cannot (the item is then disabled). */
 function RowMore({ label, item, hint, off, onPick, className, children }: { label: string; item: string; hint: string; off?: string; onPick: () => void; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -103,7 +105,8 @@ function RowMore({ label, item, hint, off, onPick, className, children }: { labe
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
           aria-label={t('More for {0}', label)}
-          className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100 data-[state=open]:opacity-100"
+          title={t('More for {0}', label)}
+          className={MORE}
         >
           <MoreHorizontal className="size-3.5" aria-hidden />
         </Popover.Trigger>
@@ -187,10 +190,8 @@ function PackList({
   const categories = useMemo(() => {
     const sum = new Map<string, number>()
     for (const entry of packs) for (const one of entry.categories) sum.set(one.name, (sum.get(one.name) ?? 0) + one.count)
-    // By how many all packs have, whichever pack is chosen: a category keeps its place in the list.
-    return (chosen ? [...chosen.categories] : [...sum].map(([name, count]) => ({ name, count }))).sort(
-      (a, b) => (sum.get(b.name) ?? 0) - (sum.get(a.name) ?? 0) || a.name.localeCompare(b.name),
-    )
+    // By the alphabet, as they are read: a category is found without reading them all.
+    return (chosen ? [...chosen.categories] : [...sum].map(([name, count]) => ({ name, count }))).sort((a, b) => categoryName(a.name).localeCompare(categoryName(b.name)))
   }, [packs, chosen])
   const row = (id: string, label: string, count: number | null, on: boolean, onClick: () => void) => (
     <button
@@ -230,7 +231,6 @@ function PackList({
             onClick={() => choose(FAVOURITES, '')}
             className={cn(ROW, 'min-w-0 flex-1 items-center', source !== FAVOURITES && 'hover:bg-accent hover:text-foreground')}
           >
-            <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t('Favourites')}</span>
             {favourites !== null && <span className="shrink-0 tabular-nums">{favourites}</span>}
           </button>
@@ -265,18 +265,39 @@ function PackList({
         ) : (
           row('all', t('All categories'), total, whole, () => choose('', ''))
         )}
-        {categories.map((entry) => (
-          <div
-            key={`c:${entry.name}`}
-            className="flex"
-            onContextMenu={(event) => {
-              event.preventDefault()
-              askCategory({ category: entry.name, source: pack, x: event.clientX, y: event.clientY })
-            }}
-          >
-            {row(`c:${entry.name}`, categoryName(entry.name), entry.count, inPack && category === entry.name, () => choose(pack, entry.name))}
-          </div>
-        ))}
+        {categories.map((entry) => {
+          const on = inPack && category === entry.name
+          return (
+            <div
+              key={`c:${entry.name}`}
+              className={cn('group flex items-stretch rounded', on ? 'bg-secondary text-foreground' : 'text-muted-foreground')}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                askCategory({ category: entry.name, source: pack, x: event.clientX, y: event.clientY })
+              }}
+            >
+              <button type="button" aria-pressed={on} onClick={() => choose(pack, entry.name)} className={cn(ROW, 'min-w-0 flex-1', !on && 'hover:bg-accent hover:text-foreground')}>
+                <span className="min-w-0 flex-1 truncate" title={categoryName(entry.name)}>
+                  {categoryName(entry.name)}
+                </span>
+                <span className="shrink-0 tabular-nums">{entry.count}</span>
+              </button>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-label={t('More for {0}', categoryName(entry.name))}
+                title={t('Previews and random styles of {0}', categoryName(entry.name))}
+                onClick={(event) => {
+                  const box = event.currentTarget.getBoundingClientRect()
+                  askCategory({ category: entry.name, source: pack, x: box.right + 4, y: box.top })
+                }}
+                className={MORE}
+              >
+                <MoreHorizontal className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          )
+        })}
       </nav>
       <PullEdge side="right" label={t('Width of the list')} width={width} kept={LIST} />
     </div>
@@ -312,7 +333,7 @@ type TileEvents = {
 const aboutStyle = (card: Card) =>
   [
     `${card.title} · ${categoryName(card.category)} · ${packName(card.source)}`,
-    card.description,
+    card.description && styleWords({ description: card.description, prompt: '', negative: '' }),
     card.prompt && t('Adds: {0}', card.prompt),
     card.negative && t('Negative: {0}', card.negative),
   ]
@@ -375,6 +396,7 @@ const CardTile = memo(function CardTile({
         type="button"
         aria-pressed={place > 0}
         title={aboutStyle(card)}
+        data-tip-beside
         onClick={() => toggle(card)}
         onPointerEnter={enter}
         onPointerLeave={() => {
@@ -389,7 +411,7 @@ const CardTile = memo(function CardTile({
         className={cn(
           'flex h-full w-full items-center gap-2 rounded-lg px-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
           // Room for the star where it shows; none where it is absent.
-          liked ? 'pr-[34px]' : 'group-hover:pr-[34px] group-focus-within:pr-[34px]',
+          liked ? 'pr-[34px] group-hover:pr-[58px] group-focus-within:pr-[58px]' : 'group-hover:pr-[58px] group-focus-within:pr-[58px]',
           wide && 'shadow-lg',
           place > 0
             ? 'bg-raised shadow-[inset_0_0_0_2px_hsl(var(--chosen))]'
@@ -421,7 +443,20 @@ const CardTile = memo(function CardTile({
           </span>
         )}
       </button>
-      {/* Beside the tile's button, not in it: a click marks the card and does not choose it. */}
+      {/* Beside the tile's button, not in it: a click on them does not choose the card. */}
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-label={t('More for {0}', card.title)}
+        title={t('Preview, and the styles it works with')}
+        onClick={(event) => {
+          const cell = event.currentTarget.closest('[data-cell]')
+          if (cell) events.menu(card, cell.getBoundingClientRect())
+        }}
+        className="pointer-events-none absolute right-[30px] top-1/2 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground opacity-0 outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+      >
+        <MoreHorizontal className="size-3.5" aria-hidden />
+      </button>
       <button
         type="button"
         aria-label={liked ? t('Remove from favourites') : t('Mark as favourite')}
@@ -483,6 +518,7 @@ const PictureTile = memo(function PictureTile({
         aria-pressed={place > 0}
         aria-label={card.title}
         title={aboutStyle(card)}
+        data-tip-beside
         onClick={() => toggle(card)}
         className={cn(
           'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
@@ -583,8 +619,8 @@ const PictureTile = memo(function PictureTile({
         )}
         <button
           type="button"
-          aria-label={t('The preview of {0}', card.title)}
-          title={t('Style preview')}
+          aria-label={t('More for {0}', card.title)}
+          title={t('Preview, and the styles it works with')}
           onClick={(event) => {
             event.stopPropagation()
             menu(event)
@@ -798,6 +834,14 @@ export function ComposeStation() {
                   ? t('Presets')
                   : [source ? packName(source) : t('All packs'), category && categoryName(category)].filter(Boolean).join(' · '),
   )
+  /** The styles in the middle column: the pack worked in, unless its styles or the favourites are there. */
+  const goStyles = () => {
+    if (source === REFERENCES || source === PRESETS || shelfKind(source)) setSource(pack)
+    setShelfSelect('')
+    setMiddle('styles')
+    setRegionsOpen(false)
+    setGuideView({ mode: 'none' })
+  }
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
   const openGuides = (view: GuideView) => {
     setRegionsOpen(false)
@@ -1021,11 +1065,24 @@ export function ComposeStation() {
   // The chips' marks: the pictures of the chosen cards and of the cards in parts.
   const markOf = useCardMarks([...cards, ...(request?.regions?.cards?.flat() ?? [])])
 
+  // The chip of a chosen style being dragged, and the one it is over.
+  const [dragged, setDragged] = useState<number | null>(null)
+  const [over, setOver] = useState<number | null>(null)
+  const noModel = useStore((state) => !!state.options && !state.options.models.length)
   const tipo = useStore((state) => !!state.options?.tipo?.length)
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
   // The words or a card are enough: the prompt as it will be comes a moment later.
   const ready = !!prompt.trim() || cards.length > 0 || !!composed?.prompt.trim()
+  /** Why Generate cannot be pressed, '' when it can. */
+  const why = blocked || (noModel ? t('No model is installed to make pictures with.') : ready ? '' : t('Write a prompt or choose a style to generate.'))
+  /** A chosen style put in the place of another: the order is that of the prompt. */
+  const moveCard = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= cards.length) return
+    const next = [...cards]
+    next.splice(to, 0, ...next.splice(from, 1))
+    setRequest({ cards: next })
+  }
   /** The place of each chosen card in the prompt, by pack and name. */
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
   const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
@@ -1066,7 +1123,7 @@ export function ComposeStation() {
     }
     useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
   }
-  // A line under the words for each token in them, three at most.
+  // What each token of the words draws: the tooltip of its chip.
   const tokenLines = tokens.map((token) => {
     const known = categories.get(token.category)
     const names = named[token.category]
@@ -1075,8 +1132,7 @@ export function ComposeStation() {
   })
   // And one for each variant, {a|b}, and wildcard list, __name__.
   for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
-  // What will not be drawn (no such pack, card or list) first: it is never behind "and n more".
-  tokenLines.sort((one, other) => Number(other.skipped) - Number(one.skipped))
+  const skipped = tokenLines.filter((line) => line.skipped)
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
   // In a group the styles with a picture come first; those without lie under them as low tiles.
@@ -1367,7 +1423,19 @@ export function ComposeStation() {
                 </div>
               )}
             </div>
-            <CardMenu card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ kind: 'card', card })} />
+            <CardMenu
+              chosen={cards}
+              categories={packs?.find((entry) => entry.source === menu?.card.source)?.categories.map((one) => one.name) ?? []}
+              onToggle={toggleCard}
+              onCategory={(of, name) => {
+                setSource(of)
+                setPack(of)
+                setCategory(name)
+                setQuery('')
+                keepPack(of, name)
+                gridTop.current = 0
+              }}
+              card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ kind: 'card', card })} />
             {tiles === 'S' && <HoverPicture card={rest?.card ?? null} anchor={rest?.rect ?? null} />}
           </>
         )}
@@ -1380,7 +1448,7 @@ export function ComposeStation() {
           // Ctrl+Enter anywhere in the request makes it, as the button does.
           if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return
           event.preventDefault()
-          if (ready && !blocked) void makeSheet()
+          if (!why) void makeSheet()
         }}
       >
         {form && <RequestForm onClose={() => setForm(false)} />}
@@ -1399,19 +1467,13 @@ export function ComposeStation() {
               cards: (
                 <>
                 <div className="flex flex-col gap-1.5">
-                  <BlockHead label={t('Styles')} count={cards.length} title={cards.length ? t('Chosen styles, in prompt order') : undefined}>
-                    {cards.length > 0 ? (
-                      <button
-                        type="button"
-                        className={cn('rounded underline-offset-2 hover:text-foreground hover:underline', FOCUS)}
-                        onClick={() => setRequest({ cards: [] })}
-                      >
-                        {t('Remove all styles')}
+                  <BlockOpen label={t('Styles')} count={cards.length} action={t('Choose styles')} onClick={goStyles}>
+                    {cards.length > 0 && (
+                      <button type="button" aria-label={t('Remove all styles')} title={t('Remove all styles')} className={ICON_GHOST} onClick={() => setRequest({ cards: [] })}>
+                        <X aria-hidden />
                       </button>
-                    ) : (
-                      <span>{t('Click a style to add it')}</span>
                     )}
-                  </BlockHead>
+                  </BlockOpen>
                   {(cards.length > 0 || tokens.length > 0) && (
                     <ul className="flex flex-wrap gap-1">
                       {tokens.map((token) => (
@@ -1434,14 +1496,47 @@ export function ComposeStation() {
                       {cards.map((card, index) => {
                         const known = title(card)
                         return (
-                          <li key={keyOf(card)} className="max-w-full">
+                          <li
+                            key={keyOf(card)}
+                            className={cn('max-w-full rounded-[13px]', dragged === index && 'opacity-40', dragged !== null && dragged !== index && over === index && 'ring-2 ring-chosen')}
+                            onDragOver={(event) => {
+                              if (dragged === null) return
+                              event.preventDefault()
+                              event.dataTransfer.dropEffect = 'move'
+                              setOver(index)
+                            }}
+                            onDrop={(event) => {
+                              if (dragged === null) return
+                              event.preventDefault()
+                              moveCard(dragged, index)
+                              setDragged(null)
+                            }}
+                          >
                             <button
                               type="button"
+                              data-style-chip
+                              draggable={cards.length > 1}
+                              onDragStart={(event) => {
+                                event.dataTransfer.effectAllowed = 'move'
+                                event.dataTransfer.setData('text/plain', known?.title ?? card.name)
+                                setDragged(index)
+                                setOver(null)
+                              }}
+                              onDragEnd={() => setDragged(null)}
+                              onKeyDown={(event) => {
+                                if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+                                event.preventDefault()
+                                moveCard(index, index + (event.key === 'ArrowLeft' ? -1 : 1))
+                              }}
                               aria-label={t('Remove {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
-                              title={t('{0} · {1}. Click to remove.', known?.category ?? '', packName(card.source))}
+                              title={
+                                t('{0} · {1}. Click to remove.', categoryName(known?.category ?? ''), packName(card.source)) +
+                                (cards.length > 1 ? `\n${t('Drag to change the order in the prompt, or press Alt+← and Alt+→.')}` : '')
+                              }
                               onClick={() => toggleCard(card)}
                               className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                             >
+                              {cards.length > 1 && <GripVertical className="-ml-0.5 -mr-1 size-3.5 shrink-0 cursor-grab text-muted-foreground" aria-hidden />}
                               <Place place={index + 1} />
                               <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? known?.category ?? ''} />
                               <span className="truncate">{known?.title ?? card.name}</span>
@@ -1554,14 +1649,14 @@ export function ComposeStation() {
                   >
                     {t('Write it out')}</button>
                 )}
-                {tokenLines.length > 0 && (
-                  <ul aria-label={t('The wildcards in the prompt')} className="-mt-2 flex flex-col gap-0.5 text-2xs leading-snug text-muted-foreground">
-                    {tokenLines.slice(0, 3).map((line) => (
+                {/* Only what will not be drawn: no such pack, style or list. */}
+                {skipped.length > 0 && (
+                  <ul aria-label={t('What the prompt asks for and is not here')} className="-mt-2 flex flex-col gap-0.5 text-xs leading-snug text-warning">
+                    {skipped.map((line) => (
                       <li key={line.text} className="break-words">
                         {line.text}
                       </li>
                     ))}
-                    {tokenLines.length > 3 && <li>{t('and {0} more', tokenLines.length - 3)}</li>}
                   </ul>
                 )}
                 </>
@@ -1665,17 +1760,18 @@ export function ComposeStation() {
               {t('Pictures')}<NumberStepper whole label={t('Pictures')} min={limits?.[0]} max={limits?.[1]} value={request.count} onChange={(count) => setRequest({ count })} className="h-9 w-[92px] text-foreground" />
             </span>
             <Button
-              className={cn('h-9 min-w-0 flex-1', DISABLED)}
-              disabled={!ready || !!blocked}
+              className="h-9 min-w-0 flex-1"
+              aria-disabled={why ? true : undefined}
+              aria-describedby={why ? 'why-not' : undefined}
               aria-label={busy ? t('Add {0} to the queue', request.count) : t('Generate {0}', request.count)}
-              onClick={() => void makeSheet()}
-              title={t('Ctrl+Enter in the prompt')}
+              onClick={() => !why && void makeSheet()}
+              title={why || t('Ctrl+Enter in the prompt')}
             >
               {/* The words of the label without the number: `Generate` alone is the station's name, a noun in some languages. */}
               {busy ? t('Add to the queue') : t('Generate {0}', '').trim()}
             </Button>
           </div>
-          {blocked && <p className="text-xs leading-snug text-muted-foreground">{blocked}</p>}
+          {why && <p id="why-not" className="text-xs leading-snug text-muted-foreground">{why}</p>}
         </div>
       </aside>
     </div>

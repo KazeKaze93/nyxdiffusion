@@ -31,10 +31,27 @@ def inpaint_controlnet(names):
     return found[0] if found else ""
 
 
+def _running_on():
+    # type: () -> Dict[str, Any]
+    """{"torch", "cuda", "card", "memory", "free"}: the memory in bytes; on the processor "card" is
+    "" and there is no memory to speak of."""
+    import torch
+    found = {"torch": str(torch.__version__), "cuda": str(torch.version.cuda or ""), "card": "", "memory": 0, "free": 0}
+    if torch.cuda.is_available():
+        free, whole = torch.cuda.mem_get_info()
+        found.update(card=str(torch.cuda.get_device_name()), memory=int(whole), free=int(free))
+    return found
+
+
 class Host(object):
     name = "none"
     # Told how the work looks while it is made (nyxdiffusion.live); the core puts its own here.
     live = Live()
+
+    def about(self):
+        # type: () -> Dict[str, Any]
+        """What the pictures are made with (_running_on)."""
+        return _running_on()
 
     def on_processor(self):
         # type: () -> bool
@@ -590,6 +607,9 @@ class FakeHost(Host):
     name = "fake"
     # What the fake pose estimator finds (pose_points): set by a test, nothing by default.
     poses = None  # type: Any
+
+    def about(self):
+        return {"torch": "2.9.0+cu130", "cuda": "13.0", "card": "Fake Card 16", "memory": 16 * 1024 ** 3, "free": 12 * 1024 ** 3}
 
     def __init__(self, delay=0.0, models=None):
         # type: (float, Optional[str]) -> None

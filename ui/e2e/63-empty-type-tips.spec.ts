@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { splitKeys } from '../src/lib/tips'
-import { goTo, open, results, station, tab } from './helpers'
+import { goTo, open, results, station, tab, splitFrame } from './helpers'
 
 // Remark 18j (the results before the first picture) and 18p (sizes of text, tooltips, the size of
 // the interface, the sign).
@@ -50,7 +50,7 @@ test('no pictures yet: two ways to begin, then what will be made and its button'
 
   // A reason not to generate is said, and the button waits.
   await whole(page)
-  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await splitFrame(page)
   await results(page)
   const make = empty.getByRole('button', { name: /^Generate \d+$/ })
   await expect(make).toBeDisabled()
@@ -149,11 +149,10 @@ test('tooltips: a title that goes or changes under the pointer does not come bac
   await goTo(page, 'Generate')
   await page.locator('main').getByRole('button', { name: 'Random style per image' }).first().hover()
   await expect(tip(page)).toBeVisible()
-  // The split button has a title only while it can be pressed.
   await whole(page)
-  const split = panel(page).getByRole('button', { name: 'Split the frame' })
+  const split = panel(page).getByRole('button', { name: 'Open Regional Prompter' })
   await split.hover()
-  await expect(tip(page)).toContainText('One prompt for the whole frame')
+  await expect(tip(page)).toContainText('Open Regional Prompter')
   await split.click()
   await expect(tip(page)).toHaveCount(0)
   // Star: its words change with the press, under the pointer.
@@ -174,21 +173,21 @@ test('tooltips: a title that goes or changes under the pointer does not come bac
 test('tooltips: a press on plain words takes it away; a title gone meanwhile is not put back', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await page.locator('main').getByRole('button', { name: 'Knight', exact: true }).click()
-  const head = panel(page).locator('[title="Chosen styles, in prompt order"]')
+  // Words that are no button: the heading of the panel, given a tip for this.
+  await panel(page).getByRole('heading', { name: 'Prompt and settings' }).evaluate((one) => one.setAttribute('title', 'Plain words'))
+  const head = panel(page).locator('[title="Plain words"]')
   await expect(head).toHaveCount(1)
   const box = (await head.boundingBox())!
   const [x, y] = [box.x + 12, box.y + box.height / 2]
   await page.evaluate('document.activeElement?.blur()') // or the press would move the focus, and that hides it too
   await page.mouse.move(x, y)
-  await expect(tip(page)).toHaveText('Chosen styles, in prompt order')
+  await expect(tip(page)).toHaveText('Plain words')
   await page.mouse.down()
   await expect(tip(page)).toHaveCount(0)
   await page.mouse.up()
 
-  // The last style goes, the pointer still on the heading and the focus nowhere: it has no title any more.
-  await panel(page).getByRole('button', { name: /^Remove Knight, number 1/ }).dispatchEvent('click')
-  await expect(panel(page).getByRole('button', { name: /^Remove Knight/ })).toHaveCount(0)
+  // The title goes, the pointer still on the words and the focus nowhere: it is not put back.
+  await panel(page).getByRole('heading', { name: 'Prompt and settings' }).evaluate((one) => one.removeAttribute('title'))
   await page.locator('header h1').hover()
   await expect(head).toHaveCount(0)
 })

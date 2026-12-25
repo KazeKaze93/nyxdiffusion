@@ -779,7 +779,7 @@ pub fn answer_note(index: &ModelIndex, data: &Path, facts: &Value, body: &Map<St
     if !KINDS.contains(&kind.as_str()) {
         return (400, json!({"error": format!("There is no such kind of model: {kind}.")}));
     }
-    let entry = index.list(&kind, &folders_of(facts, &kind), "").into_iter().find(|one| one.get("file") == Some(&json!(file)));
+    let entry = shown(index, facts, &kind, "").into_iter().find(|one| one.get("file") == Some(&json!(file)));
     let Some(entry) = entry else { return (404, json!({"error": "There is no such model here."})) };
     let given: Map<String, Value> = FIELDS.iter().filter_map(|field| body.get(*field).map(|value| (field.to_string(), value.clone()))).collect();
     let sha = entry.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
@@ -862,7 +862,7 @@ pub fn answer_merge_blocks(facts: &Value, name: &str) -> (u16, Value) {
     if !truthy(facts.get("merges")) {
         return (200, json!({"blocks": []}));
     }
-    let file = folders_of(facts, "checkpoints").iter().map(|folder| Path::new(folder).join(name)).find(|path| path.is_file());
+    let file = said(facts, "modelFolders", "checkpoints").iter().map(|folder| Path::new(folder).join(name)).find(|path| path.is_file());
     (200, json!({"blocks": file.map(|path| blocks_of(&path)).unwrap_or_default()}))
 }
 
@@ -879,7 +879,7 @@ pub fn checkpoint_entry(index: &ModelIndex, facts: &Value, name: &str) -> Option
         return None;
     }
     let mut by_path: Vec<(String, Value)> = Vec::new();
-    for entry in index.list("checkpoints", &folders_of(facts, "checkpoints"), "") {
+    for entry in shown(index, facts, "checkpoints", "") {
         let path = entry.get("file").map(py::py_str).unwrap_or_default().replace('\\', "/").to_lowercase();
         // A dict keeps the first place of a key and the last value.
         match by_path.iter_mut().find(|(kept, _)| *kept == path) {
@@ -896,20 +896,57 @@ pub fn checkpoint_entry(index: &ModelIndex, facts: &Value, name: &str) -> Option
         .map(|(_, entry)| entry.clone())
 }
 
-/// The folders of a kind in the host's facts.
+fn said(facts: &Value, folders: &str, kind: &str) -> Vec<String> {
+    facts.get(folders).and_then(|folders| folders.get(kind)).and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect()
+}
+
+/// The folders a kind of model is listed from. Checkpoints are listed from the diffusion models'
+/// folders too: Anima, FLUX, Z-Image and the like are kept there, and are chosen as any other.
 pub fn folders_of(facts: &Value, kind: &str) -> Vec<String> {
-    facts.get("modelFolders").and_then(|folders| folders.get(kind)).and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect()
+    let mut found = said(facts, "modelFolders", kind);
+    if kind == "checkpoints" {
+        found.extend(said(facts, "partFolders", "diffusion_models"));
+    }
+    found
+}
+
+/// Every model file under some folders, each once.
+pub fn files_under(folders: &[String]) -> Vec<PathBuf> {
+    walked_files(&roots(folders)).0.into_iter().map(|(_, path)| path).collect()
+}
+
+/// Whether the host makes pictures with a file of the diffusion models' folders: it lists the
+/// name. A file of the checkpoints' own folders is always shown, one of a video model or a part
+/// of another tool lying among the diffusion models is not.
+fn offered(facts: &Value, path: &Path, file: &str, parts: &[PathBuf]) -> bool {
+    if !parts.iter().any(|root| path.starts_with(root)) {
+        return true;
+    }
+    let plain = |name: &str| name.replace('\\', "/").to_lowercase();
+    facts.get("models").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).any(|name| plain(name) == plain(file))
+}
+
+/// The models of a kind the user has, each with what is known of it.
+pub fn shown(index: &ModelIndex, facts: &Value, kind: &str, query: &str) -> Vec<Value> {
+    shown_at(index, facts, kind, query).into_iter().map(|(entry, _)| entry).collect()
+}
+
+/// `shown`, each with the path its file was found at.
+pub fn shown_at(index: &ModelIndex, facts: &Value, kind: &str, query: &str) -> Vec<(Value, PathBuf)> {
+    let parts = if kind == "checkpoints" { roots(&said(facts, "partFolders", "diffusion_models")) } else { Vec::new() };
+    let listed = index.listed(kind, &folders_of(facts, kind), query);
+    listed.into_iter().filter(|(entry, path)| offered(facts, path, &entry.get("file").map(py::py_str).unwrap_or_default(), &parts)).collect()
 }
 
 /// The folders a downloaded file of a kind may go to: the listed kinds' ("modelFolders"), or the
 /// folders of the parts a model loaded in parts is made of ("partFolders": diffusion models,
 /// text encoders, VAEs).
 pub fn download_folders_of(facts: &Value, kind: &str) -> Vec<String> {
-    let listed = folders_of(facts, kind);
+    let listed = said(facts, "modelFolders", kind);
     if !listed.is_empty() {
         return listed;
     }
-    facts.get("partFolders").and_then(|folders| folders.get(kind)).and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect()
+    said(facts, "partFolders", kind)
 }
 
 /// GET /models (Works.answer_models): query kind, q, sort, favourites.
@@ -927,7 +964,7 @@ pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Opt
     let notes = notes(data);
     let text_of = |entry: &Value, key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
     let mut found: Vec<Value> = Vec::new();
-    for mut entry in index.list(&kind, &folders_of(facts, &kind), &given("q")) {
+    for mut entry in shown(index, facts, &kind, &given("q")) {
         let Some(map) = entry.as_object_mut() else { continue };
         let sha = map.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
         let file = map.get("file").map(py::py_str).unwrap_or_default();

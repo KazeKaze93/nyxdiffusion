@@ -298,6 +298,43 @@ def seen_clearly(frames, points=6, sure=0.3):
     return False
 
 
+NO_FIGURE = ("No person was detected in the ControlNet picture. Use a picture with a large, fully visible figure, set the "
+             "pose by hand, or remove this ControlNet.")
+
+
+def hand_seen(frames, points=10, sure=0.3):
+    # type: (Any, int, float) -> bool
+    """Is there a hand in what a pose estimator found: enough of its 21 points sure enough? A
+    picture of a hand alone has no body, and its map still leads the drawing."""
+    for frame in frames or []:
+        for person in (frame.get("people") if isinstance(frame, dict) else None) or []:
+            for side in ("hand_left_keypoints_2d", "hand_right_keypoints_2d"):
+                if sum(1 for value in (person.get(side) or [])[2::3] if isinstance(value, (int, float)) and value > sure) >= points:
+                    return True
+    return False
+
+
+def pose_frames(result):
+    # type: (Any) -> Optional[List[Any]]
+    """What a pose preprocessor found, from what its node gives beside its picture (the DWPose
+    node: the points; the others: the same as JSON for the page). None when it says nothing
+    of figures, as every other preprocessor."""
+    made = result.get("result") if isinstance(result, dict) else getattr(result, "result", result)
+    for one in list(made or [])[1:]:
+        if isinstance(one, list) and one and all(isinstance(frame, dict) and "people" in frame for frame in one):
+            return one
+    shown = result.get("ui") if isinstance(result, dict) else getattr(result, "ui", None)
+    told = shown.get("openpose_json") if isinstance(shown, dict) else None
+    if not told:
+        return None
+    try:
+        read = json.loads(told[0]) if isinstance(told[0], str) else told[0]
+    except (TypeError, ValueError, KeyError, IndexError):
+        return None
+    read = read if isinstance(read, list) else [read]
+    return read if all(isinstance(frame, dict) and "people" in frame for frame in read) else None
+
+
 def lora_name(file_name):
     # type: (str) -> str
     """What a LoRA file is called by in a prompt: the file without its folder and ending."""
@@ -4397,8 +4434,22 @@ class ComfyHost(Host):
                     given[key] = spec[1]["default"]
                 elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
                     given[key] = spec[0][0]
-        run = getattr(found(), found.FUNCTION) if getattr(found, "FUNCTION", None) else found.execute
-        made = run(**given)
+        def run():
+            return (getattr(found(), found.FUNCTION) if getattr(found, "FUNCTION", None) else found.execute)(**given)
+
+        made = run()
+        # A pose: a skeleton with nobody in it is a black picture, which the model follows by
+        # doing nothing. As for a Pose reference (_skeleton): the finder of people, taught on
+        # photographs, misses drawn figures, so the whole picture is taken for the figure; and
+        # when that finds nobody either, it is said.
+        body = given.get("detect_body") != "disable"
+        if name in CONTROL_NODES["pose"] and body and not seen_clearly(pose_frames(made)):
+            if given.get("bbox_detector") not in (None, "None"):
+                given["bbox_detector"] = "None"
+                made = run()
+            frames = pose_frames(made)
+            if frames is not None and not seen_clearly(frames) and not hand_seen(frames):
+                raise RuntimeError(NO_FIGURE)
         result = made.get("result") if isinstance(made, dict) else getattr(made, "result", made)
         pixels = (result[0][0, :, :, :3].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
         return Image.fromarray(pixels)

@@ -19,6 +19,7 @@
         "minWidth": 960,
         "minHeight": 520,
         "center": true,
+        "dragDropEnabled": false,
         "backgroundColor": "#13161c"
       }
     ],
