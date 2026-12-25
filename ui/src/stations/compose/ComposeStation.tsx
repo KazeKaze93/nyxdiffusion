@@ -31,7 +31,7 @@ import { addPacks, deleteOwn, OWN_PACK, StyleDialog, type StyleAsk } from './Own
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
 import { FinalPrompt } from './FinalPrompt'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
-import { BlockOpen, Fold } from './PanelBlock'
+import { BlockOpen } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, PickForGuide, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
