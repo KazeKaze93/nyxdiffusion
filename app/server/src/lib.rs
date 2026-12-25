@@ -61,6 +61,7 @@ pub mod using;
 pub mod looks;
 pub mod locales;
 pub mod page;
+pub mod page_settings;
 pub mod importing;
 pub mod picture_read;
 pub mod character_sheet;
@@ -209,6 +210,7 @@ struct Shared {
     client: Client<HttpConnector, Body>,
     library: Arc<library::Library>,
     setups: Arc<setups::Setups>,
+    page_settings: Arc<page_settings::PageSettings>,
     looks: Arc<looks::Looks>,
     recipes: Arc<recipes::Recipes>,
     host: Arc<host::HostFacts>,
@@ -248,13 +250,14 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
+    let page_settings = Arc::new(page_settings::PageSettings::new(config.data.clone()));
     let looks = Arc::new(looks::Looks::new(config.data.clone()));
     let recipes = Arc::new(recipes::Recipes::new(config.data.clone()));
     let host = Arc::new(host::HostFacts::default());
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
@@ -314,6 +317,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/scene-wallpaper"), get(library_scene_wallpaper))
         .route(&format!("{PREFIX}/library/{{id}}/gif"), get(library_gif))
         .route(&format!("{PREFIX}/library/{{id}}/webm"), get(library_webm))
+        .route(
+            &format!("{PREFIX}/page-settings"),
+            get(page_settings_get).post(page_settings_change).layer(axum::extract::DefaultBodyLimit::max(page_settings::LARGEST)),
+        )
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
         .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
@@ -707,6 +714,17 @@ async fn open_addons_folder(State(shared): State<Shared>) -> Response {
 /// Runs file work on a thread of its own.
 async fn on_files<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(work).await.expect("file work does not panic")
+}
+
+async fn page_settings_get(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.page_settings.answer()).await;
+    answered(status, answer)
+}
+
+async fn page_settings_change(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.page_settings.answer_change(&given)).await;
+    answered(status, answer)
 }
 
 async fn setup_current(State(shared): State<Shared>) -> Response {

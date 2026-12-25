@@ -1,7 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-// First: the texts of the language chosen are read as this module is evaluated, before App's.
+// Before all: the settings the browser lost are put back.
+import './lib/pageSettings'
+// Then the texts of the language chosen are read as this module is evaluated, before App's.
 import './lib/i18n'
 import App from './App'
 import { applyTheme, storedChoice } from './lib/theme'
