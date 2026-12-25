@@ -201,6 +201,7 @@ test('[CHANGE-002] the person in the clothes of one picture and the pose of anot
   const main = side.getByRole('button', { name: /^Change · 1 variant/ })
   await expect(main).toBeDisabled()
   await expect(side).toContainText('Choose a picture for the clothes, for the pose or for both.')
+  await expect(side).toContainText('FLUX.2 Klein 9B does this best.')
   const [clothes, pose] = ['Clothes from', 'Pose from'].map((name) => side.getByRole('group', { name }))
   const asked = async () => {
     const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))

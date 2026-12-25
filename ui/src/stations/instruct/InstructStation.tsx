@@ -307,6 +307,7 @@ export function InstructStation() {
           </Field>
         )}
         <EditModel models={models} value={chosen} onChange={setModel} />
+        {dressing && !!chosen && !/klein.*9b/i.test(chosen) && <p className="text-2xs leading-snug text-warning">{t('FLUX.2 Klein 9B does this best. With other models the pose or the clothes are often missed.')}</p>}
         <p className="text-2xs leading-snug text-muted-foreground">
           {t('The model redraws the whole picture at about a million pixels. Areas you didn\'t ask to change should stay the same, but small details may shift.')}
         </p>
