@@ -191,7 +191,7 @@ test('[GEN-008] the panel begins with the prompt and the negative prompt, the st
   await goTo(page, 'Generate')
   const prompt = (await page.getByLabel('Prompt', { exact: true }).boundingBox())!.y
   const negative = (await page.getByLabel('Negative prompt', { exact: true }).boundingBox())!.y
-  const chosen = (await panel(page).getByText('Styles', { exact: true }).first().boundingBox())!.y
+  const chosen = (await panel(page).getByText(/^Styles\d+$/).first().boundingBox())!.y
   expect(prompt).toBeLessThan(negative)
   expect(negative).toBeLessThan(chosen)
 })
