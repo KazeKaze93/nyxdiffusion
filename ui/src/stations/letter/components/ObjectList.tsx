@@ -4,9 +4,9 @@ import { chosenKey, useStore, worded } from '../store'
 import { Button, Icon, IconButton } from './controls'
 import { ObjectPanel } from './ObjectPanel'
 import { RowText } from './TextBox'
+import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 
-const DRAG = 'application/x-nyx-letter-area'
 
 const SHAPES: Record<LetterObject['kind'] | 'text' | 'painted' | 'box', ReactNode> = {
   bubble: <path d="M8 2.5c3.300 0 5.800 2 5.800 4.500s-2.500 4.500-5.800 4.500c-.6 0-1.200-.1-1.700-.2L3.400 13.500l.7-2.900C2.900 9.800 2.200 8.500 2.200 7c0-2.500 2.500-4.500 5.800-4.500z" />,
@@ -39,15 +39,14 @@ const LOCK = (
 )
 
 /** One object: what it is, its text to type in, lock and hide; its settings under it while it is picked. */
-function Row({ object, chosen, fresh, onDropped }: { object: LetterObject; chosen: boolean; fresh?: boolean; onDropped: (id: string) => void }) {
+function Row({ object, index, count, chosen, fresh, ordering }: { object: LetterObject; index: number; count: number; chosen: boolean; fresh?: boolean; ordering: Ordering }) {
   const row = useRef<HTMLLIElement>(null)
   // Picked on the picture: its row is brought into sight.
   useEffect(() => {
     if (chosen) row.current?.scrollIntoView({ block: 'nearest' })
   }, [chosen])
   const [naming, setNaming] = useState<string | null>(null)
-  const [over, setOver] = useState(false)
-  const { choose, setFlag, setHover, orderRegion } = useStore.getState()
+  const { choose, setFlag, setHover } = useStore.getState()
   const id = areaOf(object.key)
   const label = object.label || t('No text')
   const named = () => {
@@ -55,32 +54,16 @@ function Row({ object, chosen, fresh, onDropped }: { object: LetterObject; chose
     if (naming !== null) setFlag(object.key, { name: naming.trim() || undefined })
     setNaming(null)
   }
-  const move = (by: number) => {
-    const { slots, source } = useStore.getState()
-    const at = slots[source]?.regions.findIndex((region) => region.id === id) ?? -1
-    if (id && at >= 0) orderRegion(id, at + by)
-  }
   return (
     <li
       ref={row}
       aria-label={label}
-      className={`border-b border-cl-border ${chosen ? 'bg-cl-raised/60 shadow-[inset_3px_0_0_hsl(var(--chosen))]' : ''} ${over ? 'ring-1 ring-inset ring-cl-accent' : ''}`}
-      onDragOver={(event) => {
-        if (!id || !event.dataTransfer.types.includes(DRAG)) return
-        event.preventDefault()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(event) => {
-        setOver(false)
-        if (!id || !event.dataTransfer.types.includes(DRAG)) return
-        event.preventDefault()
-        event.stopPropagation()
-        onDropped(event.dataTransfer.getData(DRAG))
-      }}
+      className={`relative border-b border-cl-border ${chosen ? 'bg-cl-raised/60 shadow-[inset_3px_0_0_hsl(var(--chosen))]' : ''} ${ordering.dragged === index ? 'opacity-40' : ''}`}
+      {...ordering.item(index)}
       onPointerEnter={() => setHover(id)}
       onPointerLeave={() => setHover(null)}
     >
+      <InsertLine side={ordering.side(index)} axis="y" />
       <div className="flex min-h-9 items-start gap-1 px-2 py-1">
         {naming === null ? (
           <button
@@ -88,21 +71,13 @@ function Row({ object, chosen, fresh, onDropped }: { object: LetterObject; chose
             aria-pressed={chosen}
             aria-label={`${object.sort}: ${label}`}
             title={id ? t('Double-click to rename, drag to change the order') : t('Double-click to rename')}
+            {...ordering.handle(index, label, 'li')}
             draggable={id !== null}
-            onDragStart={(event) => {
-              if (!id) return
-              event.dataTransfer.setData(DRAG, id)
-              event.dataTransfer.effectAllowed = 'move'
-            }}
             onClick={() => choose(object.key)}
             onDoubleClick={() => setNaming(object.label)}
             onKeyDown={(event) => {
               if (event.key === 'F2') setNaming(object.label)
-              if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-                event.preventDefault()
-                event.stopPropagation()
-                move(event.key === 'ArrowUp' ? 1 : -1)
-              }
+              else ordering.keys(index, count)(event)
             }}
             className={`flex h-7 w-24 xl:w-28 shrink-0 items-center gap-1.5 rounded px-1 text-left text-xs outline-none hover:bg-cl-raised focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring ${object.hidden ? 'text-cl-muted' : 'text-cl-text'}`}
           >
@@ -163,12 +138,22 @@ export function ObjectList() {
   const spill = useStore((state) => Boolean(state.settings.spill))
   const chosen = useStore(chosenKey)
   const { setTool, choose, orderRegion } = useStore.getState()
-  if (!slot) return null
-  const drawn = objectsOf(slot, text, spill)
+  const drawn = slot ? objectsOf(slot, text, spill) : []
   const coming = chosen && !drawn.some((object) => object.key === chosen) ? objectToCome(chosen) : null
   // The caption stands behind the effects; a new effect in front of all.
   const at = coming?.kind === 'caption' ? drawn.filter((object) => object.kind === 'sfx').length : 0
   const objects = coming ? [...drawn.slice(0, at), coming, ...drawn.slice(at)] : drawn
+  // The front one is first here and last among the areas. Only an area trades places, and with areas.
+  const place = (index: number) => slot?.regions.findIndex((region) => region === objects[index]?.region) ?? -1
+  const ordering = useOrdering({
+    axis: 'y',
+    may: (from, to) => place(from) >= 0 && place(to) >= 0,
+    onMove: (from, to) => {
+      const id = areaOf(objects[from].key)
+      if (id) orderRegion(id, place(to))
+    },
+  })
+  if (!slot) return null
   const effects = slot.items.filter(ownEffect).length
   return (
     <section aria-labelledby="cl-objects">
@@ -185,14 +170,16 @@ export function ObjectList() {
         </Button>
       </div>
       {objects.length > 0 ? (
-        <ul aria-label={t('Objects')}>
-          {objects.map((object) => (
+        <ul aria-label={t('Objects')} {...ordering.list}>
+          {objects.map((object, index) => (
             <Row
+              index={index}
+              count={objects.length}
               key={object.key}
               object={object}
               chosen={object.key === chosen}
               fresh={object === coming}
-              onDropped={(id) => orderRegion(id, slot.regions.findIndex((region) => region === object.region))}
+              ordering={ordering}
             />
           ))}
         </ul>

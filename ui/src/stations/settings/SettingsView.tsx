@@ -28,6 +28,7 @@ import { StorageSection } from './StorageSection'
 import { TagsSection } from './TagsSection'
 import { TransferSection } from './TransferSection'
 import { UpdatesSection } from './UpdatesSection'
+import { InsertLine, useOrdering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 
 const AREA =
@@ -35,63 +36,39 @@ const AREA =
 const ARROW =
   'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 
-/** What is dragged now: a row of one list may be let go only on a row of its own group. */
-let dragged: { place: PlaceName; id: string } | null = null
-
 /** The parts of one place: shown or hidden, dragged by the handle or moved a step by the arrows. */
 function PartList({ place, parts, only, absent, waits }: { place: PlaceName; parts: Arranged[]; only?: (id: string) => boolean; absent?: (id: string) => boolean; waits?: (id: string) => boolean }) {
   const arrange = useStore((state) => state.arrange)
-  const [over, setOver] = useState('')
   const named = names()
   const listed = parts.filter((part) => (!only || only(part.id)) && !absent?.(part.id))
+  // A row stands only among those of its own group.
+  const put = (from: number, to: number) => (listed[from] && listed[to] ? movedTo(place, parts, listed[from].id, listed[to].id) : parts)
+  const ordering = useOrdering({ axis: 'y', may: (from, to) => put(from, to) !== parts, onMove: (from, to) => void arrange(place, put(from, to)) })
   return (
-    <ul className="divide-y rounded-[6px] border bg-card">
-      {listed.map((part) => {
+    <ul {...ordering.list} className="divide-y rounded-[6px] border bg-card">
+      {listed.map((part, index) => {
         const [label, hint] = named[part.id] ?? [part.id, '']
         const fixed = FIXED[place].includes(part.id)
         const still = pinned(place, part.id)
         const up = moved(place, parts, part.id, -1, absent)
         const down = moved(place, parts, part.id, 1, absent)
         const Shown = part.hidden ? EyeOff : Eye
-        const takes = () => (dragged?.place === place ? movedTo(place, parts, dragged.id, part.id) : parts)
         return (
           <li
             key={part.id}
-            className={cn('group flex items-center gap-2 px-2 py-1.5', over === part.id && 'bg-chosen-soft shadow-[inset_0_0_0_1px_hsl(var(--chosen))]')}
+            className={cn('group relative flex items-center gap-2 px-2 py-1.5', ordering.dragged === index && 'opacity-40')}
             data-part={part.id}
-            onDragOver={(event) => {
-              if (takes() === parts) return
-              event.preventDefault()
-              if (over !== part.id) setOver(part.id)
-            }}
-            onDragLeave={() => setOver('')}
-            onDrop={(event) => {
-              const next = takes()
-              setOver('')
-              if (next === parts) return
-              event.preventDefault()
-              void arrange(place, next)
-            }}
+            {...ordering.item(index)}
           >
+            <InsertLine side={ordering.side(index)} axis="y" />
             {still ? (
               <span className="w-4 shrink-0" />
             ) : (
               <span
-                draggable
+                {...ordering.handle(index, label, 'li')}
                 aria-hidden
                 title={t('Drag to change the order')}
                 className="flex h-7 shrink-0 cursor-grab items-center text-muted-foreground hover:text-foreground active:cursor-grabbing"
-                onDragStart={(event) => {
-                  dragged = { place, id: part.id }
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', label)
-                  const row = event.currentTarget.closest('li')
-                  if (row) event.dataTransfer.setDragImage(row, 10, 10)
-                }}
-                onDragEnd={() => {
-                  dragged = null
-                  setOver('')
-                }}
               >
                 <GripVertical className="size-4" />
               </span>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
 import { cn } from '@/lib/utils'
+import { reordered } from '@/lib/order'
+import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
 import { useStore } from '@/store'
@@ -61,7 +63,7 @@ interface Source {
   height: number
 }
 
-function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, onDragFrom, onDropOn }: {
+function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, ordering }: {
   clip: EditClip
   index: number
   count: number
@@ -69,35 +71,20 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, onDr
   onChange: (changes: Partial<EditClip>) => void
   onMove: (to: number) => void
   onRemove: () => void
-  onDragFrom: () => void
-  onDropOn: () => void
+  ordering: Ordering
 }) {
   const seconds = source?.seconds ?? clip.to
-  const [over, setOver] = useState(false)
   return (
     <li
-      draggable
+      {...ordering.item(index)}
       data-clip={index}
       aria-label={t('Clip {0}', index + 1)}
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = 'move'
-        event.dataTransfer.setData('text/plain', String(index))
-        onDragFrom()
-      }}
-      onDragOver={(event) => {
-        event.preventDefault()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(event) => {
-        event.preventDefault()
-        setOver(false)
-        onDropOn()
-      }}
-      className={cn('flex w-60 shrink-0 flex-col gap-2 rounded-md border bg-card p-2', over && 'ring-2 ring-ring/60')}
+      className={cn('relative flex w-60 shrink-0 flex-col gap-2 rounded-md border bg-card p-2', ordering.dragged === index && 'opacity-40')}
     >
-      <div className="flex items-center gap-1 text-xs">
-        <GripVertical className="size-3.5 cursor-grab text-muted-foreground" aria-hidden />
+      <InsertLine side={ordering.side(index)} axis="x" gap={4} />
+      {/* Taken by its head: the sliders below are dragged for themselves. */}
+      <div {...ordering.handle(index, t('Clip {0}', index + 1), 'li')} className="flex cursor-grab items-center gap-1 text-xs">
+        <GripVertical className="size-3.5 text-muted-foreground" aria-hidden />
         <span className="flex-1 font-medium">{t('Clip {0}', index + 1)}</span>
         <span className="tabular-nums text-muted-foreground">{t('{0} s', clipLength(clip).toFixed(1))}</span>
         <Button size="icon-sm" variant="ghost" disabled={index === 0} onClick={() => onMove(index - 1)} aria-label={t('Move earlier')} title={t('Move earlier')}>
@@ -197,7 +184,6 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   const [wanted, setWanted] = useState(false)
   const [opened, setOpened] = useState(-1)
   const [error, setError] = useState('')
-  const dragged = useRef(-1)
   const sources = new Map<string, Source>()
   for (const film of films) {
     const id = film.finished || film.id
@@ -228,12 +214,10 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     setEdit((was) => ({ ...was, clips: was.clips.map((clip, at) => (at === i ? { ...clip, ...changes } : clip)) }))
   const move = (from: number, to: number) =>
     setEdit((was) => {
-      if (from < 0 || from >= was.clips.length || to < 0 || to >= was.clips.length || from === to) return was
-      const clips = [...was.clips]
-      const [taken] = clips.splice(from, 1)
-      clips.splice(to, 0, taken)
-      return { ...was, clips }
+      const clips = reordered(was.clips, from, to)
+      return clips === was.clips ? was : { ...was, clips: [...clips] }
     })
+  const ordering = useOrdering({ axis: 'x', onMove: move, ready: edit.clips.length > 1 })
   const add = (source: Source) =>
     setEdit((was) => (was.clips.length >= MOST_CLIPS ? was : {
       ...was,
@@ -341,13 +325,12 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
           )}
         </div>
         {edit.clips.length > 0 && (
-          <ol className="scroll-thin flex items-stretch gap-1 overflow-x-auto pb-2">
+          <ol {...ordering.list} className="scroll-thin flex items-stretch gap-1 overflow-x-auto pb-2">
             {edit.clips.flatMap((clip, i) => {
               const card = (
                 <ClipCard key={`clip-${i}`} clip={clip} index={i} count={edit.clips.length} source={sources.get(clip.id)}
                   onChange={(changes) => setClip(i, changes)} onMove={(to) => move(i, to)}
-                  onRemove={() => setEdit((was) => ({ ...was, clips: was.clips.filter((_, at) => at !== i) }))}
-                  onDragFrom={() => { dragged.current = i }} onDropOn={() => move(dragged.current, i)} />
+                  onRemove={() => setEdit((was) => ({ ...was, clips: was.clips.filter((_, at) => at !== i) }))} ordering={ordering} />
               )
               return i === 0 ? [card] : [<Join key={`join-${i}`} clips={edit.clips} index={i} onChange={(fade) => setClip(i, { fade })} />, card]
             })}
