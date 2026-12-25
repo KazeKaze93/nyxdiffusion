@@ -33,6 +33,8 @@ PAUSE = 0.25         # seconds of silence between two pieces, and between two pa
 PARAGRAPH = 0.6
 SAMPLE_SECONDS = 30  # how much of a sample is listened to
 TRIES = 3            # a piece that does not end by itself is said again, this many times in all
+LOUD = 0.1           # how loud speech is made (-20 dB), and the most a quiet piece is raised (30 dB)
+RAISED = 32.0
 LONGEST = 6.0        # steps of sound a token of text may take before the piece counts as not ending
 
 AUDIO_START, SAMPLE_START, SAMPLE_END = 101, 103, 104
@@ -550,6 +552,31 @@ def listened(path, rate):
     return wave
 
 
+def evened(wave, rate):
+    # type: (Any, int) -> Any
+    """A piece as loud as any other, without the silence around it. The model says one text at -10 dB
+    and the next at -48, by the seed; and it may stay silent for seconds after the last word."""
+    frame = max(1, rate // 50)
+    count = wave.shape[0] // frame
+    if not count:
+        return wave
+    levels = wave[:count * frame].view(count, frame).pow(2).mean(dim=1).sqrt()
+    heard = levels > levels.max() * 0.1  # speech itself, without its pauses
+    if float(levels.max()) < 1e-4:
+        return wave
+    # The quiet ends of words are kept: a hundredth of the loudest still counts, and a tenth of a second around it.
+    kept, around = (levels > levels.max() * 0.01).nonzero(), 5
+    wave = wave[max(0, int(kept[0]) - around) * frame:(int(kept[-1]) + 1 + around) * frame]
+    gain = min(LOUD / float(levels[heard].pow(2).mean().sqrt()), RAISED, 0.95 / float(wave.abs().max()))
+    wave = wave * gain
+    edge = min(rate // 200, wave.shape[0] // 2)  # no click where a piece is cut
+    if edge:
+        ramp = torch.linspace(0, 1, edge)
+        wave[:edge] *= ramp
+        wave[-edge:] *= ramp.flip(0)
+    return wave
+
+
 class Speaker(nn.Module):
     """VoxCPM2 as one module, for the host to move between the memory of the card and the computer."""
 
@@ -615,7 +642,7 @@ class Speaker(nn.Module):
                 unended += 1
             if sample is None:
                 sample = latents
-            waves.append(self.codec.decode(latents.float().flatten(0, 1).T).cpu())
+            waves.append(evened(self.codec.decode(latents.float().flatten(0, 1).T).float().cpu(), self.rate))
             if index < len(parts) - 1:
                 waves.append(torch.zeros(int(pause * self.rate)))
             done()

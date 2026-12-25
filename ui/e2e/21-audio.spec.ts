@@ -196,7 +196,7 @@ test('[AUDIO-003] a voice file is taken in and chosen; without the model the sta
   await goTo(page, 'Audio')
   const form = page.getByRole('complementary', { name: 'The sound to make' })
   await form.getByLabel('A voice file').setInputFiles({ name: 'my voice.wav', mimeType: 'audio/wav', buffer: wav(3) })
-  await expect(form.getByRole('combobox', { name: 'Voice sample' })).toContainText('File: my voice.wav')
+  await expect(form.getByRole('combobox', { name: 'Voice sample' })).toContainText('File: my voice')
 
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()

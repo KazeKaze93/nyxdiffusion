@@ -45,6 +45,24 @@ class PiecesTest(unittest.TestCase):
     def test_a_paragraph_ends_with_a_longer_pause(self):
         self.assertEqual([pause for _part, pause in voxcpm.pieces("One.\nTwo. Three.", 5)][0], voxcpm.PARAGRAPH)
 
+    def test_AUDIO_004_every_piece_is_as_loud_and_has_no_long_silence(self):
+        """[AUDIO-004] The model says a text at -10 or at -48 dB and may stay silent after it."""
+        rate = 48000
+        at = torch.arange(rate) / rate
+        levels = []
+        for loud in (0.9, 0.05, 0.006):
+            tone = torch.sin(at * 2764.6) * loud
+            made = voxcpm.evened(torch.cat((torch.zeros(rate), tone, torch.zeros(2 * rate))), rate)
+            self.assertAlmostEqual(made.shape[0] / rate, 1.2, delta=0.05)
+            levels.append(float(made[rate // 4:rate].pow(2).mean().sqrt()))
+        for level in levels:
+            self.assertAlmostEqual(level, voxcpm.LOUD, delta=0.01)
+        # Nothing at all stays nothing, and a peak does not go over the top.
+        self.assertEqual(float(voxcpm.evened(torch.zeros(rate), rate).abs().max()), 0)
+        click = torch.sin(at * 2764.6) * 0.01
+        click[rate // 2] = 0.9
+        self.assertLessEqual(float(voxcpm.evened(click, rate).abs().max()), 0.96)
+
     def test_the_voice_cannot_close_its_own_brackets(self):
         self.assertEqual(voxcpm.told("old (very)\n man", "Hi"), "(old very man)Hi")
         self.assertEqual(voxcpm.told(" () ", "Hi"), "Hi")
