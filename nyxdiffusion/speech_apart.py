@@ -14,6 +14,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import zipfile
@@ -23,14 +24,15 @@ from .speech import evened, listened, pieces
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "speech_engines")
 MARK = "unpacked.txt"
+PACKED = (".whl", ".zip", ".tar.gz")
 HEARD = 24000          # the rate a sample is handed on with
 LOADING = 900          # the most seconds an engine may say nothing: a cold disk, the first run on a card
 
 
 def unpacked(packages, site):
     # type: (str, str) -> str
-    """The folder of the wheels' files, unpacked anew when they are not those it was made of."""
-    wheels = sorted(name for name in os.listdir(packages) if name.endswith(".whl")) if os.path.isdir(packages) else []
+    """The folder of the files of the wheels and other archives, unpacked anew when they are not those it was made of."""
+    wheels = sorted(name for name in os.listdir(packages) if name.endswith(PACKED)) if os.path.isdir(packages) else []
     told = "\n".join("%s %d" % (name, os.path.getsize(os.path.join(packages, name))) for name in wheels)
     mark = os.path.join(site, MARK)
     try:
@@ -45,8 +47,13 @@ def unpacked(packages, site):
             shutil.rmtree(old)
     os.makedirs(fresh)
     for name in wheels:
-        with zipfile.ZipFile(os.path.join(packages, name)) as wheel:
-            wheel.extractall(fresh)  # zipfile keeps every path inside the folder
+        path = os.path.join(packages, name)  # either way no file gets outside the folder
+        if name.endswith(".tar.gz"):
+            with tarfile.open(path) as archive:
+                archive.extractall(fresh, filter="data")
+        else:
+            with zipfile.ZipFile(path) as archive:
+                archive.extractall(fresh)
     with open(os.path.join(fresh, MARK), "w", encoding="utf-8", newline="") as opened:
         opened.write(told)
     os.rename(fresh, site)
@@ -56,8 +63,8 @@ def unpacked(packages, site):
 class Speaker(object):
     """One engine at work. `folder`: its files; `packages`: its wheels, unpacked to `site`."""
 
-    def __init__(self, engine, folder, packages, site, device):
-        # type: (str, str, str, str, str) -> None
+    def __init__(self, engine, folder, packages, site, device, native=None):
+        # type: (str, str, str, str, str, Optional[Dict[str, Any]]) -> None
         self.family, self.rate = engine, 0
         self.lines = queue.Queue()  # type: Any
         roads = [unpacked(packages, site), os.path.join(HERE, "stand_in")]
@@ -65,7 +72,7 @@ class Speaker(object):
         environment = dict(os.environ, PYTHONPATH=os.pathsep.join(roads), PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
                            HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", USE_HUB_KERNELS="0", HF_HUB_DISABLE_TELEMETRY="1")
         flags = 0x08000000 if os.name == "nt" else 0  # no console window
-        self.process = subprocess.Popen([sys.executable, "-B", "-W", "ignore", os.path.join(HERE, "run.py"), engine, folder, device],
+        self.process = subprocess.Popen([sys.executable, "-B", "-W", "ignore", os.path.join(HERE, "run.py"), engine, folder, device] + ([json.dumps(native)] if native else []),
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=environment, creationflags=flags)
         reader = threading.Thread(target=self._read, daemon=True)
         reader.start()
@@ -143,8 +150,9 @@ class Speaker(object):
                 heard = os.path.join(scratch, "sample.f32")  # its rate, then the sound (speech_engines/sound.py)
                 np.concatenate([np.array([HEARD], dtype=np.float32), listened(sample, HEARD).numpy()]).astype(np.float32).tofile(heard)
             for number, (part, pause) in enumerate(parts):
-                ask = {"text": part, "seed": (int(request["seed"]) + number * 7919) % 2 ** 31, "steps": request["steps"], "sample": heard,
-                       "words": request.get("words") or "", "voice": request.get("voice") or "", "speaker": request.get("speaker") or "", "out": out}
+                ask = {"text": part, "seed": (int(request["seed"]) + number * 7919) % 2 ** 31, "steps": request.get("steps") or 0, "sample": heard,
+                       "words": request.get("words") or "", "voice": request.get("voice") or "", "speaker": request.get("speaker") or "",
+                       "language": request.get("language") or "", "out": out}
                 try:
                     self.process.stdin.write((json.dumps(ask) + "\n").encode("utf-8"))
                     self.process.stdin.flush()
@@ -154,6 +162,7 @@ class Speaker(object):
                 if answer is None:
                     return None
                 unended += int(bool(answer.get("unended")))
+                self.rate = int(answer.get("rate") or self.rate)  # some know it only by their first sound
                 wave = torch.from_numpy(np.fromfile(out, dtype=np.float32))
                 if not wave.shape[0] or not bool(torch.isfinite(wave).all()):
                     raise RuntimeError("The speech engine gave no sound for: %s" % part[:60])

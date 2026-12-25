@@ -941,6 +941,660 @@
   ]
  },
  {
+  "id": "speech-kitten",
+  "name": "KittenTTS 2 Mini",
+  "license": "Apache-2.0",
+  "memory": 2,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/a8/26/258c0cd43b9bc1043301c5f61767d6a6c3b679df82790c9cb43a3277b865/espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl",
+    "path": "espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl",
+    "folder": "speech/audiocpp",
+    "size": 9892565,
+    "sha256": "d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "path": "espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "folder": "speech/audiocpp",
+    "size": 10078484,
+    "sha256": "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d",
+    "os": "linux"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/9d/ed/a3d872fbad4f3a3f3db0e8c31768ab14e77cd77306de16b8b20b1e1df7ea/espeakng_loader-0.2.4-py3-none-win_amd64.whl",
+    "path": "espeakng_loader-0.2.4-py3-none-win_amd64.whl",
+    "folder": "speech/audiocpp",
+    "size": 9437292,
+    "sha256": "41f1e08ac9deda2efd1ea9de0b81dab9f5ae3c4b24284f76533d0a7b1dd7abd7",
+    "os": "windows"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "KittenTTS-GGUF/kitten-tts-2-mini-f32.gguf",
+    "folder": "speech/kitten-tts-2-mini",
+    "size": 388796544,
+    "sha256": "25d3209988f19f74a9236902270ff9bc06720eb4f484f994974a712cfcf2cb54"
+   }
+  ]
+ },
+ {
+  "id": "speech-gigaedge",
+  "name": "GigaEdge TTS",
+  "license": "MIT",
+  "memory": 1,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "amx-community/GigaEdge-TTS-GGUF",
+    "rev": "dd803565303cc04039d1d35c599b16e125a43db0",
+    "path": "gigaedge-tts-f32.gguf",
+    "folder": "speech/gigaedge-tts",
+    "size": 306263584,
+    "sha256": "ff250ee4c1ab6f22404e5d7ad2edf949c991bb1819bca7f1adef4bdf7e911ab1"
+   }
+  ]
+ },
+ {
+  "id": "speech-kokoro",
+  "name": "Kokoro 82M",
+  "license": "Apache-2.0",
+  "memory": 2,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/a8/26/258c0cd43b9bc1043301c5f61767d6a6c3b679df82790c9cb43a3277b865/espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl",
+    "path": "espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl",
+    "folder": "speech/audiocpp",
+    "size": 9892565,
+    "sha256": "d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "path": "espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "folder": "speech/audiocpp",
+    "size": 10078484,
+    "sha256": "08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d",
+    "os": "linux"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/9d/ed/a3d872fbad4f3a3f3db0e8c31768ab14e77cd77306de16b8b20b1e1df7ea/espeakng_loader-0.2.4-py3-none-win_amd64.whl",
+    "path": "espeakng_loader-0.2.4-py3-none-win_amd64.whl",
+    "folder": "speech/audiocpp",
+    "size": 9437292,
+    "sha256": "41f1e08ac9deda2efd1ea9de0b81dab9f5ae3c4b24284f76533d0a7b1dd7abd7",
+    "os": "windows"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Kokoro-82M-GGUF/kokoro-82m-multilingual-q8_0.gguf",
+    "folder": "speech/kokoro",
+    "size": 932617696,
+    "sha256": "c6864b5b66e94c83b94c45ad71f6cd1a445f25db19cfc0e59de28c694424ab18"
+   }
+  ]
+ },
+ {
+  "id": "speech-pocket",
+  "name": "PocketTTS",
+  "license": "CC-BY-4.0",
+  "memory": 1,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/pocket-tts-english-q8_0.gguf",
+    "folder": "speech/pocket-tts",
+    "size": 127867968,
+    "sha256": "3f71cf6a51f93c2f2e554e98970a3f49fb9a98d0c64bed5a815e65be3d2ff588"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/alba.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "69c32db63ca56843d994f81f343f62e0bf2d73f7e4c9bc73e44bb1110b1d8845"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/anna.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 7816440,
+    "sha256": "5ea82f78db006c9fd34e32ddd5aae82674b5b32646097977436458d00af80dfa"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/azelma.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 7963896,
+    "sha256": "9f3e69f29075f991fd47774566865ef0e0e637cb5a35992c9919761b5b84b1de"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/charles.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "299edc20182eeccfbf94e308626f259da4fbf339daa8d5905218f2b1774639b8"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/cosette.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "c4fdc15f5a3a20c44dd0064a37e87d15d25562936e8dbad7e07b9832015a545d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/eponine.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6931704,
+    "sha256": "bda3b76a384ff355fe0350736387765946304ae8ca16e59f60ea3296a1c99cc6"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/eve.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6538488,
+    "sha256": "ea9c2faf862a6c9d2cb61910fdf02842ae56940382cc8c1000fdb1b43269692b"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/fantine.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6538488,
+    "sha256": "51a8a4355d7f912d4959e4b1918314fda85ad47eba0a33a1d78a4a505d3465f5"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/george.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6243576,
+    "sha256": "0c1c6c57c55a98d81254b33728150c7776f40647fe95258d1a6c1a02780b5d02"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/jane.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 7374072,
+    "sha256": "37386227ca8ec5bf1b8e516c13d132ce5ff5437a304fe90129a1c62f41d9a008"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/javert.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "0ae88e03ca4e76a0e16cbf321a807428febda9d9e9bc0358c02e7f9c9e2c263b"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/jean.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "90be4b8f50bb4d2dbe27e3fb4e31417cf6a57928931f0a60426a1748821a3d12"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/marius.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "04f84efcb77a0547ba582c058db496f7ff4920891d49d37b9950d128422582a8"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/mary.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6194424,
+    "sha256": "a8f2adf260cab966fe0a113d6b549d6efdeaa79de544ae0ff34b5b6a41445a59"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/michael.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 7275768,
+    "sha256": "8937f724ac4719b9aa51ea0ba1f18f9de0af7a663ad6263558266c1a53c9722d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/paul.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6980856,
+    "sha256": "ed7a019168f94dfe77009f1b0de59387abc6fbb0db954d38ce722ecb77da61aa"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "PocketTTS-GGUF/english/embeddings/vera.safetensors",
+    "folder": "speech/pocket-tts/embeddings",
+    "size": 6735096,
+    "sha256": "4bf50ddd957b5d218b264fdcf18efbbc7384d12da3eca98ca19b9e8dd6976acc"
+   }
+  ]
+ },
+ {
+  "id": "speech-ming",
+  "name": "Ming 3.0 TTS 0.5B",
+  "license": "MIT",
+  "memory": 4,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/Ming-3.0-TTS-0.5B-GGUF",
+    "rev": "2eb8d37c7f10672e69c8aa33091baa04c461b66c",
+    "path": "ming-3.0-tts-0.5b-q8_0.gguf",
+    "folder": "speech/ming-3.0-tts",
+    "size": 1742280896,
+    "sha256": "fcf2aa25e8e9cf2065a936e506581735c64d6255fb7869f09fbb61a2dde09aa1"
+   }
+  ]
+ },
+ {
+  "id": "speech-zonos",
+  "name": "ZONOS3 Mini",
+  "license": "Apache-2.0",
+  "memory": 2,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "Zyphra/ZONOS3-Mini",
+    "rev": "8843977b1f3340c2bd8d7082692809ad5189e33c",
+    "path": "gguf/backbone-ptq.gguf",
+    "folder": "speech/zonos3-mini",
+    "size": 663150624,
+    "sha256": "66fceb6d73a8c30bde80249e4112bb308380ab7f3384fa11c8e4048115e4ceec"
+   },
+   {
+    "repo": "Zyphra/ZONOS3-Mini",
+    "rev": "8843977b1f3340c2bd8d7082692809ad5189e33c",
+    "path": "gguf/zac-keep2.gguf",
+    "folder": "speech/zonos3-mini",
+    "size": 452325440,
+    "sha256": "834e5b70b88294afc3c702a478487e0664dcc6b574c16fc6167d72444aabeafd"
+   },
+   {
+    "repo": "Zyphra/ZONOS3-Mini",
+    "rev": "8843977b1f3340c2bd8d7082692809ad5189e33c",
+    "path": "gguf/spk-encoder.gguf",
+    "folder": "speech/zonos3-mini",
+    "size": 45385728,
+    "sha256": "9539f340b70be246005403b9c254732e180e85e0b3c57fb1973f0d6bc6c59bdc"
+   }
+  ]
+ },
+ {
+  "id": "speech-cosyvoice",
+  "name": "CosyVoice 3",
+  "license": "Apache-2.0",
+  "memory": 3,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/audiocpp",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "CosyVoice3-GGUF/cosyvoice3-q8_0.gguf",
+    "folder": "speech/cosyvoice3",
+    "size": 2257658336,
+    "sha256": "d13bd731ead92d6d514d5749d9b59ea1b3ae735569fa46978250caaf5c983133"
+   }
+  ]
+ },
+ {
+  "id": "speech-chatterbox",
+  "name": "Chatterbox Multilingual",
+  "license": "MIT",
+  "memory": 4,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "Chatterbox-GGUF/chatterbox-q8_0.gguf",
+    "folder": "speech/chatterbox",
+    "size": 2088399204,
+    "sha256": "45d71d8d248ba831014813bbbbba74c7d786dd9447c02090fe05c44344f69453"
+   }
+  ]
+ },
+ {
+  "id": "speech-vibevoice",
+  "name": "VibeVoice 1.5B",
+  "license": "MIT",
+  "memory": 5,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "VibeVoice-1.5B-GGUF/vibevoice-1.5b-q8_0.gguf",
+    "folder": "speech/vibevoice-1.5b",
+    "size": 3224706114,
+    "sha256": "e9ca80a31ffe7e4726fcad9798ba10ba1e514d89174fd48ea548d21022e0e6f8"
+   }
+  ]
+ },
+ {
+  "id": "speech-dots",
+  "name": "dots.tts SOAR",
+  "license": "Apache-2.0",
+  "memory": 10,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "url": "https://files.pythonhosted.org/packages/d6/5b/545e9267a1cc080c8a1be2746113a063e34bcdd0f5173fd665a5c13cb234/num2words-0.5.14-py3-none-any.whl",
+    "path": "num2words-0.5.14-py3-none-any.whl",
+    "folder": "speech/audiocpp",
+    "size": 163525,
+    "sha256": "1c8e5b00142fc2966fd8d685001e36c4a9911e070d1b120e1beb721fa1edb33d"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "DotTTS-SOAR-GGUF/dots-tts-soar-q8_0.gguf",
+    "folder": "speech/dots-tts",
+    "size": 2962751232,
+    "sha256": "2ac144eacc02ff47b37988a924a0480ed2fe3756790c51c1943348eba34dae27"
+   }
+  ]
+ },
+ {
+  "id": "speech-indextts",
+  "name": "IndexTTS 2.5",
+  "license": "bilibili Model License",
+  "memory": 6,
+  "files": [
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "path": "audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
+    "folder": "speech/audiocpp",
+    "size": 37539093,
+    "sha256": "dc7f26aae76fb0bb75e70c136e607ad21b472e71d5abb80aa5266b2ce05d8935",
+    "os": "windows"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "path": "audio-v0.9.9-lib-ubuntu-x64-vulkan-portable.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 49528667,
+    "sha256": "1328cff31bbf6ffa7caaa87e325f818bb172c01236f87769d874efe4fae2b0e7",
+    "os": "linux"
+   },
+   {
+    "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "path": "audio-v0.9.9-lib-macos-arm64-metal.tar.gz",
+    "folder": "speech/audiocpp",
+    "size": 18976160,
+    "sha256": "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    "os": "macos"
+   },
+   {
+    "repo": "audio-cpp/audio.cpp-gguf",
+    "rev": "b0cc520b36ebcf0434a97184224a670677379895",
+    "path": "IndexTTS2.5-GGUF/index-tts2_5-q8_0.gguf",
+    "folder": "speech/indextts-2.5",
+    "size": 3502960096,
+    "sha256": "d1ab7b5c3f5ecf2bcd285753be76c7290b0a54939a76b7c39e8f886f80cf6b5c"
+   }
+  ]
+ },
+ {
   "id": "transparent",
   "name": "LayerDiffuse (SDXL)",
   "license": "CreativeML OpenRAIL-M",

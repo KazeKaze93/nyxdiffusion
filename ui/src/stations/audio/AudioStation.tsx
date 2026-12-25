@@ -26,7 +26,14 @@ const KNOWS: Record<string, string> = {
   supertonic3: t('31 languages, told by the text itself: English, Russian, German and others, but not Chinese. A long text is said in pieces.'),
   omnivoice: t('Over 600 languages, told by the text itself. A long text is said in pieces, in one voice where there is a sample.'),
   qwen3tts: t('10 languages, told by the text itself: English, Russian, Chinese, Japanese, Korean, German, French, Spanish, Italian, Portuguese.'),
+  dots_tts: t('Many languages, told by the text itself: English, Russian, German, Spanish, Italian and others. A long text is said in pieces.'),
   qwen3tts_sample: t('10 languages, told by the text itself: English, Russian, Chinese, Japanese, Korean, German, French, Spanish, Italian, Portuguese.'),
+}
+const BY_TEXT = 'text'
+/** A language by its code, in the words of the page. */
+const languageName = (code: string) => {
+  const name = new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'language' }).of(code) ?? code
+  return name[0].toUpperCase() + name.slice(1)
 }
 /** What a voice is made of, for the engines that know only these (their `traits`, in this order). */
 const TRAIT_NAMES = [t('Voice'), t('Age'), t('Pitch'), t('Manner'), t('Accent, in English')]
@@ -56,6 +63,8 @@ interface Form {
   /** What is said in a sample, by its id. */
   words: Record<string, string>
   traits: string[]
+  /** The language the text is said in, for the engines it can be named to; '' by the text. */
+  spoken: string
   prompt: string
   lyrics: string
   seconds: number
@@ -68,8 +77,13 @@ interface Form {
 
 const modelsOf = (sound: AudioOptions, mode: Mode) => {
   const those = sound.models.filter((one) => sound.families[one.family].speech === (mode === 'speech'))
-  const easy = ({ family }: { family: string }) => (!sound.families[family].hears ? 0 : sound.families[family].words === 'must' ? 1 : 2)
-  // The first is the usual one: of the speech engines one that takes any voice, and does not ask for the words of a sample.
+  // The first is the usual one: of the speech engines one that speaks at once, in the language of the page, takes any
+  // voice without asking for the words of a sample, and is told in words how.
+  const easy = ({ family }: { family: string }) => {
+    const { needs, speaks, hears, words, told } = sound.families[family]
+    const reads = !speaks.length || speaks.includes(document.documentElement.lang.split('-')[0] || 'en')
+    return (needs ? 0 : 8) + (reads ? 4 : 0) + (hears && words !== 'must' ? 2 : 0) + (told === true ? 1 : 0)
+  }
   return mode === 'speech' ? those.sort((a, b) => easy(b) - easy(a)) : those
 }
 
@@ -77,7 +91,7 @@ function startForm(sound: AudioOptions): Form {
   const [model, speaker] = (['sound', 'speech'] as const).map((mode) => modelsOf(sound, mode)[0])
   const defaults = model ? sound.families[model.family].defaults : { seconds: 10 } as AudioOptions['families'][string]['defaults']
   const usual: Form = {
-    mode: model || !speaker ? 'sound' : 'speech', model: model?.name ?? '', speaker: speaker?.name ?? '', text: '', voice: '', ready: {}, sample: '', words: {}, traits: [], prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
+    mode: model || !speaker ? 'sound' : 'speech', model: model?.name ?? '', speaker: speaker?.name ?? '', text: '', voice: '', ready: {}, sample: '', words: {}, traits: [], spoken: '', prompt: '', lyrics: '', seconds: defaults.seconds, seed: -1,
     bpm: defaults.bpm ?? 120, key: defaults.key ?? 'C major', language: defaults.language ?? 'en', meter: defaults.meter ?? '4',
   }
   try {
@@ -145,7 +159,11 @@ export function AudioStation() {
   const model = here.find((one) => one.name === modelName) ?? here[0]
   const family = model && sound.families[model.family]
   const [shortest, longest] = family?.seconds ?? [1, 1]
-  const ready = family?.voices.find((one) => one === form.ready[model.family]) ?? family?.voices[0]
+  const ready = family?.voices.find((one) => one === form.ready[model.family]) ?? family?.voices.find((one) => family.tongues[one] === document.documentElement.lang.split('-')[0]) ?? family?.voices[0]
+  // Where a voice speaks one language only, the language is chosen first and leaves its own voices.
+  const tongue = ready && family?.tongues[ready]
+  const voices = tongue ? family.voices.filter((one) => family.tongues[one] === tongue) : family?.voices ?? []
+  const spoken = family?.named && family.speaks.includes(form.spoken) ? form.spoken : ''
   const seconds = Math.min(longest, Math.max(shortest, form.seconds))
   const sheets = found ?? []
   const nameOf = (id: string) => { const one = heard.get(id); return one ? soundTitle(one) : '' }
@@ -182,10 +200,11 @@ export function AudioStation() {
     try {
       await api.makeAudio(speaking ? {
         model: model.name, prompt: form.text, count, seed: form.seed,
-        ...(!family.told ? {} : { voice: family.traits.length ? family.traits.flat().filter((one) => form.traits.includes(one)).join(', ') : form.voice }),
+        ...(!family.told || (sample && family.told === 'alone') ? {} : { voice: family.traits.length ? family.traits.flat().filter((one) => form.traits.includes(one)).join(', ') : form.voice }),
         ...(family.hears ? { sample } : {}),
         ...(askWords ? { words: form.words[sample] ?? '' } : {}),
-        ...(ready ? { speaker: ready } : {}),
+        ...(ready && !sample ? { speaker: ready } : {}),
+        ...(spoken ? { language: spoken } : {}),
       } : {
         model: model.name, prompt: form.prompt, seconds, count, seed: form.seed,
         ...(family.lyrics ? { lyrics: form.lyrics } : {}),
@@ -219,20 +238,29 @@ export function AudioStation() {
         <>
         {speaking ? (
           <>
-            <Field label={t('Text')} hint={KNOWS[model.family]}>
+            <Field label={t('Text')} hint={KNOWS[model.family] ?? (family.speaks.length ? t('Speaks: {0}. A long text is said in pieces.', family.speaks.map(languageName).join(', ')) : undefined)}>
               <Textarea aria-label={t('Text')} value={form.text} maxLength={sound.mostSpeech} rows={8} onChange={(event) => setForm({ text: event.target.value })}
                 placeholder={t('e.g. {0}', t('Good evening. Tonight we go up to the lighthouse.'))} />
             </Field>
-            {ready && (
+            {(tongue || family.named) && (
+              <Field label={t('Language')}>
+                <Select label={t('Language')} value={tongue || spoken || BY_TEXT} options={[...(tongue ? [] : [BY_TEXT]), ...family.speaks]}
+                  renderOption={(one) => (one === BY_TEXT ? t('By the text') : languageName(one))}
+                  onValueChange={(one) => setForm(tongue
+                    ? { ready: { ...form.ready, [model.family]: family.voices.find((voice) => family.tongues[voice] === one) ?? ready } }
+                    : { spoken: one === BY_TEXT ? '' : one })} />
+              </Field>
+            )}
+            {ready && !sample && (
               <Field label={t('Voice')}>
-                <Select label={t('Voice')} value={ready} options={family.voices} renderOption={readyVoice}
+                <Select label={t('Voice')} value={ready} options={voices} renderOption={readyVoice}
                   onValueChange={(voice) => setForm({ ready: { ...form.ready, [model.family]: voice } })} />
               </Field>
             )}
             {family.hears && (
             <Field label={t('Voice sample')} hint={t('The text is said in the voice of this sound: its first 30 seconds are listened to. Take only a voice you may use.')}>
               <Select label={t('Voice sample')} value={sample || NO_SAMPLE} options={[NO_SAMPLE, ...heard.keys()]}
-                renderOption={(id) => (id === NO_SAMPLE ? t('None') : nameOf(id))}
+                renderOption={(id) => (id === NO_SAMPLE ? (family.needs ? t('Choose a sound') : ready ? t('None: a ready voice') : t('None')) : nameOf(id))}
                 onValueChange={(id) => setForm({ sample: id === NO_SAMPLE ? '' : id })} />
               <input ref={voiceFile} type="file" accept={SOUND_FILES} hidden aria-label={t('A voice file')} onChange={(event) => void takeIn(event.target.files?.[0], true)} />
               <Button variant="outline" size="sm" className="mt-1.5 w-full" disabled={taking} onClick={() => voiceFile.current?.click()}>
@@ -259,7 +287,7 @@ export function AudioStation() {
                 ))}
               </div>
             )}
-            {family.told && !family.traits.length && (
+            {family.told && !family.traits.length && !(sample && family.told === 'alone') && (
             <Field label={sample || ready ? t('How to speak') : t('Voice')}
               hint={sample ? t('The mood and the pace, in your own words. Empty: as in the sample.')
                 : ready ? t('The mood and the pace, in your own words. Empty: in the voice’s own way.')

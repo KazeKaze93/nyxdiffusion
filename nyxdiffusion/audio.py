@@ -27,6 +27,9 @@ A family:
   apart      it runs in a process of its own (speech_apart.py): the files and folders that tell it is here;
              `within` is its folder in `folder`, where that is not called as the engine, `packages` the
              folder there of the wheels its code needs
+  needs      it says nothing without a sample (else told by the rest: no voice in words, no ready voices)
+  native, languages, named, tongues
+             of the engines of audio.cpp (speech_cpp.py)
   card       whether it runs on the graphics card; else it does on the processor
   lyrics     it sings words given apart from the description (a song)
   tune       it is told the beats a minute, key, language and meter (else it plans them itself)
@@ -42,6 +45,9 @@ import os
 import random
 import re
 from typing import Any, Dict, Iterable, List, Optional
+
+from . import speech_cpp
+from .speech_language import language_of, written
 
 FAMILIES = {
     # Stable Audio Open 1.0: sounds, ambience and short music from a description, up to 47 s.
@@ -90,6 +96,7 @@ FAMILIES = {
                     "voices": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"], "card": False,
                     "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 8, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
+FAMILIES.update(speech_cpp.FAMILIES)
 
 MAX_COUNT = 64           # sounds of one sheet
 MAX_TEXT = 4000
@@ -124,12 +131,16 @@ def family_of_names(names, checkpoint=False):
 
 def folder_of(family, folders):
     # type: (str, Iterable[str]) -> Optional[str]
-    """The folder of the kind that has the files of an engine that runs apart and its packages, or None."""
+    """The folder of the kind that has the files of an engine that runs apart and its packages, or
+    None; also while one of the packages is still on its way (its .part is there)."""
     parts = FAMILIES[family]
     for folder in folders:
         inner = os.path.join(folder, parts.get("within") or family)
         packages = os.path.join(folder, *parts["packages"].split("/"))
-        if all(os.path.exists(os.path.join(inner, *name.split("/"))) for name in parts["apart"]) and os.path.isdir(packages):
+        if not all(os.path.exists(os.path.join(inner, *name.split("/"))) for name in parts["apart"]):
+            continue
+        here = os.listdir(packages) if os.path.isdir(packages) else []
+        if any(name.endswith((".whl", ".zip", ".tar.gz")) for name in here) and not any(name.endswith(".part") for name in here):
             return folder
     return None
 
@@ -167,9 +178,14 @@ def clean(body, family, seed=None):
                    "voice": voice, "sample": sample,
                    "words": " ".join(str(body.get("words") or "").split())[:MAX_WORDS] if sample and parts.get("words") else "",
                    "speaker": choice("speaker", parts["voices"], parts["voices"][0]) if parts["voices"] else "",
-                   "steps": number("steps", 1, 200, defaults["steps"], int), "seed": int(given_seed),
+                   "language": choice("language", parts["languages"], "") if parts.get("named") else "",
+                   "steps": number("steps", 1, 200, defaults["steps"], int) if defaults["steps"] else 0, "seed": int(given_seed),
                    "count": number("count", 1, MAX_COUNT, 1, int)}
-        return dict((key, value) for key, value in request.items() if key not in ("voice", "sample", "words", "speaker") or value)
+        if parts.get("hears") and sample:
+            request["speaker"] = ""  # the sample's voice is taken
+            if parts["told"] == "alone":
+                request["voice"] = ""
+        return dict((key, value) for key, value in request.items() if key not in ("voice", "sample", "words", "speaker", "language", "steps") or value)
     request = {
         "prompt": str(body.get("prompt") or "")[:MAX_TEXT],
         "model": str(body.get("model") or ""),
@@ -188,6 +204,33 @@ def clean(body, family, seed=None):
                         "language": choice("language", LANGUAGES, defaults["language"]),
                         "meter": choice("meter", METERS, defaults["meter"])})
     return request
+
+
+def needs_sample(family):
+    # type: (str) -> bool
+    """Whether the engine speaks only in the voice of a sample."""
+    parts = FAMILIES[family]
+    return bool(parts.get("needs", not parts["told"] and not parts["voices"]))
+
+
+def tongue(request):
+    # type: (Dict[str, Any]) -> str
+    """The language a speech engine of audio.cpp is told for a request: the one chosen, that of the
+    ready voice, or the likeliest by the text."""
+    parts = FAMILIES[request["family"]]
+    return request.get("language") or parts.get("tongues", {}).get(request.get("speaker")) or language_of(request["prompt"], parts.get("languages") or [])
+
+
+def unspoken(request):
+    # type: (Dict[str, Any]) -> bool
+    """Whether the text is surely in a language the engine, or the ready voice, does not speak: by its letters."""
+    parts = FAMILIES[request["family"]]
+    voice = parts.get("tongues", {}).get(request.get("speaker"))
+    code, known = written(request.get("prompt") or ""), [voice] if voice else parts.get("languages") or []
+    if not known:
+        return False
+    # In Latin letters nothing is sure but for a voice that reads other ones; names are read by all.
+    return code not in known if code else False
 
 
 def describe(request):
@@ -264,8 +307,9 @@ def options(models):
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
-        families[family] = {"speech": bool(parts.get("speech")), "hears": bool(parts.get("hears")), "told": bool(parts.get("told")),
-                            "words": parts.get("words") or "", "traits": list(parts.get("traits") or []),
+        families[family] = {"speech": bool(parts.get("speech")), "hears": bool(parts.get("hears")), "told": parts.get("told") or False,
+                            "words": parts.get("words") or "", "traits": list(parts.get("traits") or []), "needs": bool(parts.get("speech")) and needs_sample(family),
+                            "speaks": list(parts.get("languages") or []), "named": bool(parts.get("named")), "tongues": dict(parts.get("tongues") or {}),
                             "voices": list(parts.get("voices") or []), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT,

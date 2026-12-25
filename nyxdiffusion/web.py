@@ -3499,8 +3499,12 @@ class Works(object):
         the words put into the request, those of a sample said here being known. The error, or ""."""
         parts = audio.FAMILIES[request["family"]]
         need = parts.get("words")
-        if not request.get("sample") and not parts["told"] and not parts["voices"]:
+        if not request.get("sample") and audio.needs_sample(request["family"]):
             return "This engine speaks in the voice of a sample: choose one."
+        if audio.unspoken(request):
+            if parts.get("tongues"):
+                return "The chosen voice speaks another language than the text: choose another voice."
+            return "This engine does not speak the language of the text: choose another model."
         if not request.get("sample") or not need:
             return ""
         about = (self.library.get(request["sample"]) or {}).get("params") or {}

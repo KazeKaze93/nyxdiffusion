@@ -71,10 +71,16 @@ function Bars({ wave, className }: { wave: number[]; className: string }) {
   )
 }
 
-/** The name of a ready voice: F1 is the first of the women's. */
+/** The name of a ready voice: F1 is the first of the women's, af_heart a woman called Heart. */
 export const readyVoice = (id: string) => {
+  const [, whose, name] = /^[a-z]([fm])_(\w+)$/.exec(id) ?? []
+  if (name) {
+    const called = name[0].toUpperCase() + name.slice(1)
+    return whose === 'f' ? t('{0}, female', called) : t('{0}, male', called)
+  }
+  if (id === 'voice_1' || id === 'voice_2') return id === 'voice_1' ? t('Female') : t('Male')
   const [, kind, number] = /^([FM])(\d+)$/.exec(id) ?? []
-  return !kind ? id.replace('_', ' ') : kind === 'F' ? t('Female {0}', number) : t('Male {0}', number)
+  return !kind ? id[0].toUpperCase() + id.slice(1).replace('_', ' ') : kind === 'F' ? t('Female {0}', number) : t('Male {0}', number)
 }
 
 /** Seconds as a player shows them: 0:23. */
