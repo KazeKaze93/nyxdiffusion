@@ -97,7 +97,7 @@ test('references: one place to drop a picture, which is kept and not read for it
   await open(page)
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
-  const zone = page.getByRole('button', { name: 'Drop a picture here, or choose a file' })
+  const zone = page.getByRole('button', { name: 'Drop a picture here, press Ctrl+V or choose a file' })
   await expect(zone).toHaveCount(1)
   // Tall once the list is read; a row until then.
   await expect.poll(async () => (await zone.locator('xpath=..').boundingBox())!.height).toBeGreaterThan(200)

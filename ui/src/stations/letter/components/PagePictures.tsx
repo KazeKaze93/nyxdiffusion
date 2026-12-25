@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 
 import { api as works } from '@/api'
+import { latest, useLibrarySearch, usePastedPictures, useRecentPictures } from '@/components/PicturePicker'
 import { t } from '@/lib/i18n'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { useStore as useWorks } from '@/store'
-import type { LibraryFound } from '@/types'
+import type { Picture } from '@/types'
 
 import { api } from '../api'
 import { layoutRects, readingOrder } from '../pageLayout'
@@ -16,7 +17,6 @@ import { TRAY_DRAG } from './PagePanels'
  * puts one into the picked panel (or the first empty one), a drag into the panel it is dropped on. */
 
 const THUMB = 'relative block aspect-square w-full overflow-hidden rounded border bg-cl-raised outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
-const PAGE = 48
 
 /** The numbers of the panels the library's pictures are in. */
 function usePlaces() {
@@ -62,44 +62,32 @@ function Grid({ children }: { children: ReactNode }) {
   )
 }
 
-function InWork() {
-  const tray = useWorks((state) => state.tray)
+/** Pictures of the program as tiles; a page kept from Letter is not put into a page. */
+function Pictures({ pictures, idOf, nothing }: { pictures: Picture[]; idOf: (picture: Picture) => string; nothing: string }) {
   const places = usePlaces()
-  const pictures = tray.filter(pageable)
-  if (!pictures.length) return <p className="text-2xs leading-snug text-cl-muted">{t('Nothing in work yet. Pick pictures in the results, or take them from the library.')}</p>
+  const there = pictures.filter(pageable)
+  if (!there.length) return <p className="text-2xs leading-snug text-cl-muted">{nothing}</p>
   return (
     <Grid>
-      {pictures.map((picture) => {
-        const id = picture.clean || picture.id
-        return <PictureTile key={picture.id} id={id} name={t('seed {0}', String(picture.params.seed ?? ''))} place={places.get(id)} />
-      })}
+      {there.map((picture) => (
+        <PictureTile key={picture.id} id={idOf(picture)} name={t('seed {0}', String(picture.params.seed ?? ''))} place={places.get(idOf(picture))} />
+      ))}
     </Grid>
   )
 }
 
+function InWork() {
+  const tray = useWorks((state) => state.tray)
+  return <Pictures pictures={tray} idOf={(picture) => picture.clean || picture.id} nothing={t('Nothing in work yet. Pick pictures in the results, or take them from the library.')} />
+}
+
+function Recent() {
+  return <Pictures pictures={useRecentPictures()} idOf={latest} nothing={t('No results yet.')} />
+}
+
 function FromLibrary() {
   const places = usePlaces()
-  const [words, setWords] = useState('')
-  const [found, setFound] = useState<LibraryFound | null>(null)
-  const [failed, setFailed] = useState('')
-  const [loading, setLoading] = useState(false)
-  const asking = useRef(0)
-  const ask = (offset: number, before: LibraryFound['pictures']) => {
-    const mine = ++asking.current
-    setLoading(true)
-    setFailed('')
-    works
-      .searchLibrary({ words, offset, limit: PAGE })
-      .then((answer) => mine === asking.current && setFound({ ...answer, pictures: [...before, ...answer.pictures] }))
-      .catch((error: Error) => mine === asking.current && setFailed(error.message))
-      .finally(() => mine === asking.current && setLoading(false))
-  }
-  useEffect(() => {
-    const timer = setTimeout(() => ask(0, []), words ? 250 : 0)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [words])
-  const pictures = found?.pictures ?? []
+  const { words, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
   return (
     <div className="flex flex-col gap-1.5">
       <input
@@ -112,17 +100,16 @@ function FromLibrary() {
         className="h-7 w-full rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint"
       />
       {failed && <p className="text-2xs text-cl-danger">{failed}</p>}
-      {found && !pictures.length && <p className="text-2xs text-cl-muted">{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</p>}
+      {read && !pictures.length && <p className="text-2xs text-cl-muted">{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</p>}
       <div className="scroll-thin flex max-h-72 flex-col gap-1.5 overflow-y-auto">
         <div className="grid grid-cols-4 gap-1.5">
-          {pictures.map((picture) => {
-            const id = picture.final || picture.id
-            return <PictureTile key={picture.id} id={id} name={t('seed {0}', String(picture.params.seed ?? ''))} place={places.get(id)} />
-          })}
+          {pictures.map((picture) => (
+            <PictureTile key={picture.id} id={latest(picture)} name={t('seed {0}', String(picture.params.seed ?? ''))} place={places.get(latest(picture))} />
+          ))}
         </div>
-        {found && pictures.length < found.total && (
+        {more && (
           <div>
-            <Button disabled={loading} onClick={() => ask(pictures.length, pictures)}>
+            <Button disabled={loading} onClick={more}>
               {t('Show more')}</Button>
           </div>
         )}
@@ -157,7 +144,7 @@ function FromFiles() {
         />
       </div>
       {files.length === 0 ? (
-        <p className="text-2xs leading-snug text-cl-muted">{t('You can also drop files right onto a panel.')}</p>
+        <p className="text-2xs leading-snug text-cl-muted">{t('You can also drop files right onto a panel, or press Ctrl+V.')}</p>
       ) : (
         <Grid>
           {files.map((image) => (
@@ -195,18 +182,20 @@ function FromFiles() {
 
 export function PagePictures() {
   const from = useStore((state) => state.picturesFrom)
+  usePastedPictures((files) => void useStore.getState().addFiles(files))
   return (
     <>
       <Segmented
         value={from}
         options={[
           { value: 'tray', label: t('Tray') },
+          { value: 'recent', label: t('Recent') },
           { value: 'library', label: t('Library') },
           { value: 'files', label: t('Files') },
         ]}
         onChange={(value) => useStore.setState({ picturesFrom: value })}
       />
-      {from === 'tray' ? <InWork /> : from === 'library' ? <FromLibrary /> : <FromFiles />}
+      {from === 'tray' ? <InWork /> : from === 'recent' ? <Recent /> : from === 'library' ? <FromLibrary /> : <FromFiles />}
     </>
   )
 }

@@ -2,9 +2,8 @@ import { useRef, useState } from 'react'
 import { ArrowLeftRight, ArrowRight, Film, ImagePlus, Plus, X } from 'lucide-react'
 
 import { api } from '@/api'
-import { PicturePicker } from '@/components/PicturePicker'
+import { PicturePicker, useDroppedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { t } from '@/lib/i18n'
-import { PICTURE_DRAG } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 
 /* The video to be made, as it will stand: its first and last frame in its own shape, what it
@@ -39,7 +38,8 @@ export function FrameSlot({ label, shape, value, crop, onChange, onCrop, onRemov
   whole?: boolean
   note?: string
 }) {
-  const [over, setOver] = useState(false)
+  const { takeFiles, takePicture } = usePictureIntake('picture', onChange)
+  const [over, drop] = useDroppedPictures({ onFiles: (files) => void takeFiles(files), onPicture: takePicture })
   const [own, setOwn] = useState<{ id: string; width: number; height: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number; from: Crop } | null>(null)
@@ -64,21 +64,7 @@ export function FrameSlot({ label, shape, value, crop, onChange, onCrop, onRemov
       role="group"
       aria-label={label}
       data-frame-slot
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes(PICTURE_DRAG)) return
-        event.preventDefault()
-        event.stopPropagation()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(event) => {
-        const id = event.dataTransfer.getData(PICTURE_DRAG)
-        setOver(false)
-        if (!id) return
-        event.preventDefault()
-        event.stopPropagation()
-        onChange(id)
-      }}
+      {...drop}
       className={cn('group relative min-w-[96px] flex-1 overflow-hidden rounded-lg border bg-card', !value && 'border-dashed border-input', over && 'ring-2 ring-chosen')}
       style={{ aspectRatio: `${shape.width} / ${shape.height}`, maxWidth: Math.round((shape.tall * shape.width) / shape.height) }}
     >
