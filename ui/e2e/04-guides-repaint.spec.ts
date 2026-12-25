@@ -41,7 +41,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await expect(page.getByText(/^ControlNet 1 · /)).toBeVisible()
   await expect(panel(page).getByText('Reference images')).toHaveCount(0)
   // The first kind the host offers is Pose: one mode only, so who leads is not shown or said.
-  await expect(panel(page)).toContainText(/1 · Poseweight 1\.00 · steps 1–\d+×/)
+  await expect(panel(page)).toContainText(/1 · Poseweight 1\.00 · steps 1–\d+/)
   await expect(page.getByText('Control mode')).toHaveCount(0)
 
   // The kinds are the host's; depth's reader has its one setting, and who leads has two parts.

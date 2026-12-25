@@ -3,7 +3,7 @@ import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, Messag
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper } from '@/components/ui/number'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
@@ -116,8 +116,7 @@ function useOwnModel(station: string): { name: string; hint: string } | null {
   return { name, hint: !name ? t('This station needs a model of its own') : making ? t('Working now') : t('The model this station uses. It is loaded when the generation starts.') }
 }
 
-const ICON =
-  'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
+const ICON = cn(ICON_GHOST, 'size-[30px]')
 /** The bar above the work area: the station's name and what it does, and at the right its own
  * controls. In a tool: the picture's line, undo and redo, Keep, and Close last; elsewhere the
  * model loaded. The stations themselves are in the rail (Rail.tsx). */
@@ -263,7 +262,7 @@ export function Message() {
         type="button"
         aria-label={t('Close the message')}
         onClick={close}
-        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+        className={cn(ICON_GHOST, 'size-5 rounded')}
       >
         <X className="size-3.5" aria-hidden />
       </button>
@@ -573,7 +572,7 @@ function FolderFinish() {
         <Popover.Trigger asChild>
           <button
             type="button"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            className={cn(QUIET_LINK, 'flex items-center gap-1.5')}
           >
             <Folder className="size-3" aria-hidden />
             {t('Hires fix for a folder…')}</button>
