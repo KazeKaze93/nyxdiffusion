@@ -1038,7 +1038,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
     >
       <header className="flex h-7 items-center gap-3" title={prompt || undefined}>
         <span className="shrink-0 text-sm font-semibold tabular-nums">{waiting && !first ? t('now') : time(sheet.created)}</span>
-        <h2 className="min-w-0 max-w-[560px] truncate text-sm">
+        <h2 className="min-w-0 max-w-[560px] shrink-[99] truncate text-sm">
           {what}
           {more && <span className={cn('text-xs text-muted-foreground', what && 'ml-2')}>{more}</span>}
         </h2>
@@ -1047,7 +1047,8 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
             {t('{0} {0|style|styles}', cards)}
           </span>
         )}
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+        {/* After the words the counts give way, never the menu at the end. */}
+        <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground" title={counts || undefined}>
           {cursor && t('cursor on seed {0} · ', cursor)}
           {counts}
         </span>

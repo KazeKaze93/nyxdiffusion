@@ -59,14 +59,17 @@ for (const room of ROOMS)
     })
 
 // Seen in the program's own window at 150 %: one saved as 1440×900 has 960×600 there, the least it may be.
-test('[UI-011] the narrowest window: a tray of three groups folds into one, nothing of it is cut off', async ({ page, request }) => {
+test('[UI-011] the narrowest window: a tray of three groups folds into one, a long heading of a batch leaves its menu in reach', async ({ page, request }) => {
   if (!(await sheets(request)).length) await makeSheet(request, 'a harbour at dawn', 4)
   const [{ pictures }] = await sheets(request)
   await page.route('**/nyxdiffusion/library', async (route) => {
     const answer = await route.fetch()
     const many = (count: number, state: string, more: object) => Array.from({ length: count }, (_, index) => ({ ...pictures[0], ...more, id: `${state}-${index}`, picked: true }))
     const tray = [...many(12, 'draft', { final: '' }), ...many(1, 'finished', { final: pictures[0].id, last: 'finished' }), ...many(18, 'fixed', { final: pictures[0].id, last: 'fixed' })]
-    await route.fulfill({ response: answer, json: { ...(await answer.json()), tray } })
+    // The oldest batch says besides what the next generation deletes of it: the longest heading there is.
+    const { sheets: made, ...rest } = await answer.json()
+    const last = made[made.length - 1]
+    await route.fulfill({ response: answer, json: { ...rest, tray, keep: made.length, sheets: [...made.slice(0, -1), { ...last, deletable: 3 }] } })
   })
   const tray = page.locator('footer')
   for (const code of ['ru', 'en', 'zh-CN']) {
