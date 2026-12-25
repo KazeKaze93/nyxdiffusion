@@ -69,6 +69,55 @@ class PiecesTest(unittest.TestCase):
 
 
 @unittest.skipIf(torch is None, "needs torch")
+class SayTest(unittest.TestCase):
+    """Speaker.say with networks that only count."""
+
+    def speaker(self, ends=lambda call: True):
+        calls = self.calls = []
+
+        class Voice(object):
+            def say(self, tokens, sample, most, steps, cfg, stopped):
+                calls.append(sample)
+                if stopped():
+                    return None, False
+                return torch.full((10, 4, 64), float(len(calls))), ends(len(calls))
+
+        class Codec(object):
+            rate = 48000
+
+            def decode(self, latents):
+                return torch.sin(torch.arange(latents.shape[-1] * 1920) / 17.0) * 0.01
+
+        made = voxcpm.Speaker.__new__(voxcpm.Speaker)
+        torch.nn.Module.__init__(made)
+        made.voice, made.codec, made.tokens = Voice(), Codec(), lambda text: list(text)
+        return made
+
+    TEXT = "One. " + "a" * 299 + ".\nThree."
+
+    def test_AUDIO_005_the_share_said_grows_to_the_whole(self):
+        """[AUDIO-005] The progress of a text stood at nothing until its end."""
+        shares = []
+        made = self.speaker().say(self.TEXT, "", None, 1, 10, 2.0, lambda: False, shares.append)
+        self.assertEqual(len(shares), len(voxcpm.pieces(self.TEXT)))
+        self.assertGreater(shares[0], 0)
+        self.assertEqual((shares, shares[-1]), (sorted(shares), 1.0))
+        self.assertEqual(made["unended"], 0)
+        # The first piece gives its voice to the rest.
+        self.assertIsNone(self.calls[0])
+        self.assertTrue(all(float(sample[0, 0, 0]) == 1.0 for sample in self.calls[1:]))
+
+    def test_a_piece_that_does_not_end_is_said_again_and_counted(self):
+        self.assertEqual(self.speaker(lambda call: call == 2).say("One.", "", None, 1, 10, 2.0, lambda: False)["unended"], 0)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.speaker(lambda call: False).say("One.", "", None, 1, 10, 2.0, lambda: False)["unended"], 1)
+        self.assertEqual(len(self.calls), voxcpm.TRIES)
+
+    def test_a_stop_gives_nothing(self):
+        self.assertIsNone(self.speaker().say(self.TEXT, "", None, 1, 10, 2.0, lambda: True))
+
+
+@unittest.skipIf(torch is None, "needs torch")
 class FilesTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()

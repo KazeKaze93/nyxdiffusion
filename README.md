@@ -402,7 +402,7 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 - Say what it should sound like and, for a song, its words; then the duration and the seed, and for ACE-Step the tempo, the beats per bar, the key and the language.
 - Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most.
 - `Use this sound` in the Video station puts a sound under a video.
-- On a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s; ACE Music V1 Flash, a song of 40 s in 34 s.
+- On a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s; ACE Music V1 Flash, a song of 40 s in 34 s; VoxCPM2, 33 s of speech in 19 s.
 
 ## 3D
 

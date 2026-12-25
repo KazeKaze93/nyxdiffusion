@@ -2838,9 +2838,16 @@ class ComfyHost(Host):
         comfy.model_management.load_models_gpu([patcher], memory_required=2 * 1024 ** 3, force_full_load=True)
         speaker = patcher.model.to(patcher.load_device)
         heard = speaker.heard(voxcpm.listened(sample, speaker.codec.heard)) if sample else None
-        bar = comfy.utils.ProgressBar(max(1, len(voxcpm.pieces(request["prompt"]))))
-        made = speaker.say(request["prompt"], request.get("voice") or "", heard, request["seed"], request["steps"],
-                           audio.FAMILIES[request["family"]]["cfg"], stopped, lambda: bar.update(1))
+
+        def said(share):
+            self._part = share
+
+        said(0.0)
+        try:
+            made = speaker.say(request["prompt"], request.get("voice") or "", heard, request["seed"], request["steps"],
+                               audio.FAMILIES[request["family"]]["cfg"], stopped, said)
+        finally:
+            said(0.0)
         if made is None:
             return None
         wave = made["wave"].float().numpy()

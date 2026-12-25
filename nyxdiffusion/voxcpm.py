@@ -125,6 +125,9 @@ def told(voice, text):
 
 
 # ------------------------------------------------------------ the networks
+#
+# The layers are small and there are hundreds of them in a step of sound, so the time goes into
+# starting each operation, not into the card's work: the fewer operations a layer has, the better.
 
 class Norm(nn.Module):
     def __init__(self, size, eps):
@@ -133,15 +136,17 @@ class Norm(nn.Module):
         self.eps = eps
 
     def forward(self, x):
-        wide = x.float().pow(2).mean(dim=-1, keepdim=True)
-        return (x * torch.rsqrt(wide + self.eps)).to(x.dtype) * self.weight
+        wide = torch.linalg.vector_norm(x, dim=-1, keepdim=True, dtype=torch.float32)
+        return x * torch.rsqrt(wide * wide / x.shape[-1] + self.eps).to(x.dtype) * self.weight
 
 
-def _turned(x, cos, sin):
-    kind = x.dtype
-    x = x.float()
+def _turned(query, key, cos, sin):
+    """Both turned by their places, in one go."""
+    heads = query.shape[1]
+    x = torch.cat((query, key), dim=1).float()
     first, second = x.chunk(2, dim=-1)
-    return (x * cos + torch.cat((-second, first), dim=-1) * sin).to(kind)
+    x = torch.addcmul(x * cos, torch.cat((-second, first), dim=-1), sin).to(query.dtype)
+    return x[:, :heads], x[:, heads:]
 
 
 class Attention(nn.Module):
@@ -160,16 +165,17 @@ class Attention(nn.Module):
         key = self.k_proj(x).view(batch, length, self.pairs, self.size).transpose(1, 2)
         value = self.v_proj(x).view(batch, length, self.pairs, self.size).transpose(1, 2)
         if place is not None:
-            query, key = _turned(query, *place), _turned(key, *place)
+            query, key = _turned(query, key, *place)
         if cache is not None:
             keys, values = cache
             keys[:, :, start:start + length], values[:, :, start:start + length] = key, value
             key, value = keys[:, :, :start + length], values[:, :, :start + length]
-        # Contiguous: a fault of Apple's MPS with others (pytorch issue 163597).
         times = self.heads // self.pairs
-        key = key.repeat_interleave(times, dim=1).contiguous()
-        value = value.repeat_interleave(times, dim=1).contiguous()
-        made = F.scaled_dot_product_attention(query.contiguous(), key, value, is_causal=causal and length > 1)
+        if times > 1:
+            key, value = (one.unsqueeze(2).expand(-1, -1, times, -1, -1).flatten(1, 2) for one in (key, value))
+        if x.device.type == "mps":  # a fault of Apple's MPS with others (pytorch issue 163597)
+            query, key, value = query.contiguous(), key.contiguous(), value.contiguous()
+        made = F.scaled_dot_product_attention(query, key, value, is_causal=causal and length > 1)
         return self.o_proj(made.transpose(1, 2).reshape(batch, length, -1))
 
 
@@ -195,8 +201,8 @@ class Layer(nn.Module):
         self.scale = config["scale_depth"] / math.sqrt(config["num_hidden_layers"]) if config.get("use_mup") else 1.0
 
     def forward(self, x, place, causal, cache, start):
-        x = x + self.self_attn(self.input_layernorm(x), place, causal, cache, start) * self.scale
-        return x + self.mlp(self.post_attention_layernorm(x)) * self.scale
+        x = torch.add(x, self.self_attn(self.input_layernorm(x), place, causal, cache, start), alpha=self.scale)
+        return torch.add(x, self.mlp(self.post_attention_layernorm(x)), alpha=self.scale)
 
 
 class Transformer(nn.Module):
@@ -210,6 +216,7 @@ class Transformer(nn.Module):
         self.norm = Norm(config["hidden_size"], config["rms_norm_eps"])
         self.places = places
         self.cache, self.read = None, 0  # type: Any, int
+        self._turns = None  # type: Any
 
     def remember(self, length, device, kind):
         shape = (1, self.config["num_key_value_heads"], length, self.config["kv_channels"])
@@ -220,12 +227,19 @@ class Transformer(nn.Module):
         self.cache, self.read = None, 0
 
     def _place(self, start, length, x):
+        """The turns of the places from `start`: a table worked out once, longer when it is needed."""
+        table = self._turns
+        if table is None or table[0].shape[0] < start + length or table[0].device != x.device or table[0].dtype != x.dtype:
+            table = self._turns = self._table(max(64, 2 * (start + length)), x)
+        return table[0][start:start + length], table[1][start:start + length]
+
+    def _table(self, count, x):
         config, size = self.config, self.config["kv_channels"]
         rope = config["rope_scaling"]
         whole, usual = config["max_position_embeddings"], rope["original_max_position_embeddings"]
         factors = torch.tensor(rope["long_factor"] if whole > usual else rope["short_factor"], dtype=torch.float32, device=x.device)
         turns = 1.0 / (config["rope_theta"] ** (torch.arange(0, size, 2, device=x.device).float() / size))
-        angles = torch.outer(torch.arange(start, start + length, device=x.device).float(), 1.0 / factors) * turns
+        angles = torch.outer(torch.arange(count, device=x.device).float(), 1.0 / factors) * turns
         angles = torch.cat((angles, angles), dim=-1)
         scale = math.sqrt(1 + math.log(whole / usual) / math.log(usual))
         # The authors' model keeps these in the weights' precision, and the model was judged so.
@@ -622,10 +636,11 @@ class Speaker(nn.Module):
         latents = self.codec.encode(wave.to(self.voice.stop_proj.weight.device))
         return latents.T.reshape(-1, self.voice.patch, self.voice.latents)
 
-    def say(self, text, voice, sample, seed, steps, cfg, stopped, done=lambda: None):
-        # type: (str, str, Any, int, int, float, Callable[[], bool], Callable[[], None]) -> Optional[Dict[str, Any]]
+    def say(self, text, voice, sample, seed, steps, cfg, stopped, said=lambda share: None):
+        # type: (str, str, Any, int, int, float, Callable[[], bool], Callable[[float], None]) -> Optional[Dict[str, Any]]
         """{"wave": [1, samples], "unended": pieces that never ended by themselves} of the whole text;
-        None when it was stopped. A voice not given by a sample is that of the first piece for the rest."""
+        None when it was stopped. A voice not given by a sample is that of the first piece for the rest.
+        `said` hears after each piece what share of the text is said."""
         torch.manual_seed(int(seed))
         waves, unended = [], 0  # type: List[Any], int
         parts = pieces(text)
@@ -645,5 +660,5 @@ class Speaker(nn.Module):
             waves.append(evened(self.codec.decode(latents.float().flatten(0, 1).T).float().cpu(), self.rate))
             if index < len(parts) - 1:
                 waves.append(torch.zeros(int(pause * self.rate)))
-            done()
+            said(sum(len(one) for one, _pause in parts[:index + 1]) / float(sum(len(one) for one, _pause in parts)))
         return {"wave": torch.cat(waves).unsqueeze(0), "unended": unended}
