@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use serde_json::{json, Value};
@@ -49,7 +49,7 @@ pub struct Places {
 }
 
 type Stamp = Vec<(PathBuf, String, Option<SystemTime>, u64)>;
-type Titles = HashMap<(String, String), Known>;
+type Titles = HashMap<(String, String), Arc<Known>>;
 
 /// One pack as read: its source, its full path, and the names of its cards in its order.
 #[derive(Clone, Debug, Default)]
@@ -59,17 +59,54 @@ pub struct Pack {
     pub names: Vec<String>,
 }
 
+/// One card of one pack, as a list of styles goes over them.
+pub struct Row {
+    /// The place of its pack in `Read::packs`.
+    pub pack: usize,
+    pub name: String,
+    pub known: Arc<Known>,
+    /// The place in `Read::same` of the cards equal to it in everything a pack says of them.
+    pub same: usize,
+    /// What a search looks in, in lower case: its names, what it is and its prompt, without the
+    /// names of other styles its description lists.
+    words: String,
+}
+
+impl Row {
+    pub fn says(&self, words: &[&str]) -> bool {
+        words.iter().all(|word| self.words.contains(word))
+    }
+}
+
+/// The packs as read, with all that is worked out of them once.
 #[derive(Default)]
-struct Read {
+pub struct Read {
     stamp: Stamp,
-    titles: Titles,
-    packs: Vec<Pack>,
+    /// Another for each reading: what is worked out of the rows elsewhere is kept by it.
+    pub serial: u64,
+    titles: Arc<Titles>,
+    pub packs: Vec<Pack>,
+    /// Every card: by pack, in a pack by category, in a category as in the file.
+    pub rows: Vec<Row>,
+    /// The rows by category, in a category by pack.
+    pub by_category: Vec<usize>,
+    /// The rows equal in their whole content, in the order of the packs. A card of one pack
+    /// only stands alone.
+    pub same: Vec<Vec<usize>>,
+    /// The place of a card in `rows`, by its pack and name.
+    places: HashMap<(String, String), usize>,
+}
+
+impl Read {
+    pub fn place(&self, source: &str, name: &str) -> Option<usize> {
+        self.places.get(&(source.to_string(), name.to_string())).copied()
+    }
 }
 
 /// The cards, read again only when a pack file has changed.
 #[derive(Default)]
 pub struct Cards {
-    read: Mutex<Read>,
+    read: Mutex<Arc<Read>>,
 }
 
 /// CARDS_PAGE (cards.PAGE): cards in one answer of find.
@@ -205,11 +242,56 @@ pub fn read_pack(path: &Path, source: &str) -> Vec<(String, Known)> {
     cards
 }
 
+/// A description without the lists of other styles in it (`Combos: …`, `Conflicts: …`, each to
+/// its full stop): a search for "boots" is not to find all that goes with boots.
+fn without_references(text: &str) -> String {
+    let mut rest = text.to_string();
+    for head in ["combos:", "combo:", "conflicts:", "conflict:"] {
+        while let Some(at) = rest.to_ascii_lowercase().find(head) {
+            let mut depth = 0usize;
+            let end = rest[at..].char_indices().find_map(|(place, one)| {
+                match one {
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
+                    '.' if depth == 0 => return Some(at + place + 1),
+                    _ => {}
+                }
+                None
+            });
+            rest.replace_range(at..end.unwrap_or(rest.len()), "");
+        }
+    }
+    rest
+}
+
+/// The rows of the packs, their order by category, and which are equal.
+fn rows_of(packs: &[Pack], titles: &Titles) -> (Vec<Row>, Vec<usize>, Vec<Vec<usize>>) {
+    let mut rows: Vec<Row> = Vec::with_capacity(titles.len());
+    let mut same: Vec<Vec<usize>> = Vec::new();
+    let mut met: HashMap<[&str; 5], usize> = HashMap::new();
+    for (place, pack) in packs.iter().enumerate() {
+        let mut mine: Vec<(&String, &Arc<Known>)> = pack.names.iter().map(|name| (name, &titles[&(pack.source.clone(), name.clone())])).collect();
+        mine.sort_by_cached_key(|(_, known)| (known.category.to_lowercase(), known.category.clone()));
+        for (name, known) in mine {
+            let content = [name.as_str(), &known.category, &known.description, &known.prompt, &known.negative];
+            let group = *met.entry(content).or_insert_with(|| {
+                same.push(Vec::new());
+                same.len() - 1
+            });
+            same[group].push(rows.len());
+            let words = [known.title.as_str(), name, &without_references(&known.description), &known.prompt].join(" ").to_lowercase();
+            rows.push(Row { pack: place, name: name.clone(), known: known.clone(), same: group, words });
+        }
+    }
+    let mut by_category: Vec<usize> = (0..rows.len()).collect();
+    by_category.sort_by_cached_key(|place| (rows[*place].known.category.to_lowercase(), rows[*place].known.category.clone()));
+    (rows, by_category, same)
+}
+
 impl Cards {
     /// What a card is called and its category, or None for one no pack has.
     pub fn title_of(&self, places: &Places, source: &str, name: &str) -> Option<Known> {
-        self.load(places);
-        self.read.lock().unwrap().titles.get(&(source.to_string(), name.to_string())).cloned()
+        self.load(places).titles.get(&(source.to_string(), name.to_string())).map(|known| known.as_ref().clone())
     }
 
     /// The whole card, as the engine's `Cards.get` gives it, or None for one no pack has.
@@ -218,24 +300,22 @@ impl Cards {
     }
 
     /// All of them at once, for an answer that looks up many.
-    pub fn all(&self, places: &Places) -> HashMap<(String, String), Known> {
-        self.load(places);
-        self.read.lock().unwrap().titles.clone()
+    pub fn all(&self, places: &Places) -> Arc<HashMap<(String, String), Arc<Known>>> {
+        self.load(places).titles.clone()
     }
 
     /// `Cards.path`: a pack's full path by its source, "" for one not found.
     pub fn path(&self, places: &Places, source: &str) -> String {
-        self.load(places);
-        let read = self.read.lock().unwrap();
-        read.packs.iter().find(|pack| pack.source == source).map(|pack| pack.path.to_string_lossy().into_owned()).unwrap_or_default()
+        self.load(places).packs.iter().find(|pack| pack.source == source).map(|pack| pack.path.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     /// `Cards.by_category`: every card of every pack by its category in lower case, in the order
     /// of the packs and of their rows, as Style Grid's tokens draw from them (wildcards.rs).
     pub fn by_category(&self, places: &Places) -> crate::wildcards::ByCategory {
-        let (packs, titles) = self.packs_read(places);
+        let read = self.load(places);
+        let (packs, titles) = (&read.packs, &read.titles);
         let mut made = crate::wildcards::ByCategory::new();
-        for pack in &packs {
+        for pack in packs {
             for name in &pack.names {
                 if let Some(known) = titles.get(&(pack.source.clone(), name.clone())) {
                     made.entry(known.category.to_lowercase()).or_default().push(crate::wildcards::Card {
@@ -250,21 +330,14 @@ impl Cards {
         made
     }
 
-    /// The packs and their cards as read, in order.
-    fn packs_read(&self, places: &Places) -> (Vec<Pack>, Titles) {
-        self.load(places);
-        let read = self.read.lock().unwrap();
-        (read.packs.clone(), read.titles.clone())
-    }
-
     /// `Cards.packs`: each pack with how many cards it has and its categories, the largest
     /// first, then by name in lower case.
     pub fn packs(&self, places: &Places) -> Vec<Value> {
-        let (packs, titles) = self.packs_read(places);
-        packs
+        let read = self.load(places);
+        read.packs
             .iter()
             .map(|pack| {
-                let counts = counted(pack, &titles);
+                let counts = counted(pack, &read.titles);
                 json!({"source": pack.source, "count": pack.names.len(),
                     "categories": counts.iter().map(|(name, count)| json!({"name": name, "count": count})).collect::<Vec<_>>()})
             })
@@ -276,15 +349,16 @@ impl Cards {
     /// name, description or prompt; grouped by pack, and in a pack by category as packs()
     /// orders them, a card keeping its file's order in its category.
     pub fn find(&self, places: &Places, source: &str, category: &str, query: &str) -> Found {
-        let (packs, titles) = self.packs_read(places);
+        let read = self.load(places);
+        let (packs, titles) = (&read.packs, &read.titles);
         let lowered = query.to_lowercase();
         let words: Vec<&str> = lowered.split(py::is_space).filter(|word| !word.is_empty()).collect();
         let mut found = Found { groups: Vec::new(), cards: Vec::new() };
-        for pack in &packs {
+        for pack in packs {
             if !source.is_empty() && pack.source != source {
                 continue;
             }
-            let mut mine: Vec<(&String, &Known)> = Vec::new();
+            let mut mine: Vec<(&String, &Arc<Known>)> = Vec::new();
             for name in &pack.names {
                 let known = &titles[&(pack.source.clone(), name.clone())];
                 if !category.is_empty() && known.category != category {
@@ -313,7 +387,8 @@ impl Cards {
         found
     }
 
-    fn load(&self, places: &Places) {
+    /// The packs as they are on the disk now: read again only when a file of them has changed.
+    pub fn load(&self, places: &Places) -> Arc<Read> {
         let mut paths: Vec<(PathBuf, String)> = Vec::new();
         let mut seen: Vec<PathBuf> = Vec::new();
         for (path, source) in files(places) {
@@ -332,10 +407,10 @@ impl Cards {
             .collect();
         let mut read = self.read.lock().unwrap();
         if read.stamp == stamp && !stamp.is_empty() {
-            return;
+            return read.clone();
         }
         let mut packs: Vec<Pack> = Vec::new();
-        let mut index: HashMap<(String, String), Known> = HashMap::new();
+        let mut index: Titles = HashMap::new();
         for (path, source) in &paths {
             if packs.iter().any(|pack| &pack.source == source) {
                 continue;
@@ -343,7 +418,7 @@ impl Cards {
             let mut names = Vec::new();
             for (name, known) in read_pack(path, source) {
                 if let std::collections::hash_map::Entry::Vacant(place) = index.entry((source.clone(), name.clone())) {
-                    place.insert(known);
+                    place.insert(Arc::new(known));
                     names.push(name);
                 }
             }
@@ -352,7 +427,9 @@ impl Cards {
                 packs.push(Pack { source: source.clone(), path, names });
             }
         }
-        *read = Read { stamp, titles: index, packs };
+        let (rows, by_category, same) = rows_of(&packs, &index);
+        *read = Arc::new(Read { stamp, serial: read.serial + 1, places: rows.iter().enumerate().map(|(place, row)| ((packs[row.pack].source.clone(), row.name.clone()), place)).collect(), titles: Arc::new(index), packs, rows, by_category, same });
+        read.clone()
     }
 }
 

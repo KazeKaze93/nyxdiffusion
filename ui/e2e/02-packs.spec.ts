@@ -14,10 +14,10 @@ test('a pack chosen lists its categories, and is kept across stations and reload
   await open(page)
   await goTo(page, 'Generate')
 
-  // At first every pack, with the categories of all of them.
+  // At first every pack, each category once: Place is in both.
   await expect(pack(page)).toHaveText('All packs')
   await row(page, 'All categories').click()
-  await expect(headings(page)).toHaveCount(6)
+  await expect(headings(page)).toHaveCount(5)
   await expect(place(page)).toContainText('All packs')
 
   await choose(page, pack(page), /^Creatures/)
@@ -84,7 +84,7 @@ test('a pack that is gone: all packs again, with nothing broken', async ({ page 
   await expect(pack(page)).toHaveText('All packs')
   await expect(row(page, 'All categories')).toBeVisible()
   await row(page, 'All categories').click()
-  await expect(headings(page)).toHaveCount(6)
+  await expect(headings(page)).toHaveCount(5)
   expect(await page.evaluate(() => localStorage.getItem('nyxdiffusion.pack'))).toBe('{"source":"","category":""}')
 })
 

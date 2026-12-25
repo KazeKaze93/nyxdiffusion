@@ -419,6 +419,12 @@ export interface Card extends CardRef {
   description: string
   prompt: string
   negative: string
+  /** All packs together: the packs that have this very style (it stands once for all of them),
+   *  and those of them it is a favourite in. Absent for a style of one pack. */
+  copies?: string[]
+  likedIn?: string[]
+  /** Its picture is that of the same style in this other pack: it has none of its own. */
+  pictureFrom?: string
   /** Marked a favourite (the card lists of /cards/find say it). */
   favourite?: boolean
   /** The picture its tile shows, the first it has: chosen by hand, made for it, Style Grid's; '' none. */
@@ -476,10 +482,21 @@ export interface CardPictureModel {
 
 /** What the places that know a card by its pack and name show of it (`/cards/pictures/about`). */
 export interface CardMarkInfo extends CardRef {
+  pictureFrom?: string
   title: string
   category: string
   picture: CardPictureKind
   pv: number
+}
+
+/** A section of a list of styles: a category, with the packs its styles are in. */
+export interface CardGroup {
+  source: string
+  category: string
+  count: number
+  /** How many have no picture to show. */
+  without: number
+  packs: { source: string; count: number }[]
 }
 
 export interface Pack {

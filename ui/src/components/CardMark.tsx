@@ -3,6 +3,7 @@ import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { categoryColor } from '@/lib/category'
+import { packName } from '@/lib/packName'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardPictureKind, CardRef } from '@/types'
@@ -15,6 +16,7 @@ export type Pictured = CardRef & {
   pictureAt?: string
   pictureModel?: string
   pictureSeed?: number
+  pictureFrom?: string
 }
 
 const REST_MS = 500
@@ -38,6 +40,7 @@ export const shortModel = (name: string) =>
 
 /** Where the picture a card shows is from, in words. `full` adds how a made one was made. */
 export function pictureFrom(card: Pictured | Card, full = false) {
+  if (card.pictureFrom && card.picture) return t('the preview of the same style in {0}', packName(card.pictureFrom))
   const when = day(card.pictureAt)
   if (card.picture === 'stylegrid') return t('Style Grid’s picture')
   if (card.picture === 'chosen') return when ? t('chosen from a picture of {0}', when) : t('chosen for it')
@@ -71,7 +74,7 @@ export function HoverPicture({ card, anchor, side = 'right' }: { card: Pictured 
           {card?.picture && (
             <>
               <img src={api.cardPictureUrl(card, card.pv)} alt="" decoding="async" className="h-[240px] w-[180px] rounded-[5px] object-cover" />
-              {card.picture !== 'stylegrid' && <span className="px-0.5 text-2xs leading-snug text-muted-foreground">{pictureFrom(card)}</span>}
+              {(card.picture !== 'stylegrid' || card.pictureFrom) && <span className="px-0.5 text-2xs leading-snug text-muted-foreground">{pictureFrom(card)}</span>}
             </>
           )}
         </Popover.Content>

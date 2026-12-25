@@ -47,6 +47,23 @@ def parse(inner):
     return (category, (right.strip() or None)) if sep else (category, None)
 
 
+def _pack_word(source):
+    # type: (str) -> str
+    low = (source or "").lower()
+    return low[:-4] if low.endswith(".csv") else low
+
+
+def candidates_of(category, by_category):
+    # type: (str, Dict[str, List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str, Any]]]
+    """A token's category as (its category, the cards it draws from): {sg:hair@my_pack} draws
+    from that one pack, {sg:hair} from all of them. A category whose own name has an @ is itself."""
+    if category in by_category or "@" not in category:
+        return category, by_category.get(category) or []
+    bare, _, pack = category.rpartition("@")
+    bare, pack = bare.strip(), _pack_word(pack.strip())
+    return bare, [card for card in by_category.get(bare) or [] if _pack_word(card.get("source", "")) == pack]
+
+
 def normalized(spec):
     # type: (Optional[str]) -> str
     if spec is None:
@@ -161,10 +178,10 @@ def resolve(text, by_category, field="prompt", seed=0, index=0, paired=()):
         def replace(match):
             kind = match.group(1).lower()
             category, spec = parse(match.group(2))
-            candidates = by_category.get(category)
+            bare, candidates = candidates_of(category, by_category)
             if not candidates:
                 return match.group(0)
-            pool = slice_of(candidates, category, spec) if spec else candidates
+            pool = slice_of(candidates, bare, spec) if spec else candidates
             if spec and not pool:
                 return ""
             key = (kind, category, normalized(spec))

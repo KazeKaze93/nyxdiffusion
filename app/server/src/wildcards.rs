@@ -10,7 +10,8 @@
 //! picture, its seed the sheet's plus its number, its words drawn, the cards drawn in "drawn".
 //! A "matrix" job's cells are drawn each with its own seed. The engine then only makes them.
 
-use std::collections::{BTreeMap, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -103,6 +104,24 @@ fn parse(inner: &str) -> (String, Option<String>) {
     }
 }
 
+/// The part of a pack's file name a token names it by: without its ending, in lower case.
+fn pack_word(source: &str) -> String {
+    let low = source.to_lowercase();
+    low.strip_suffix(".csv").unwrap_or(&low).to_string()
+}
+
+/// A token's category as (its category, the cards it draws from): `{sg:hair@my_pack}` draws from
+/// that one pack, `{sg:hair}` from all of them. A category whose own name has an @ is itself.
+fn candidates_of<'a>(category: &'a str, by_category: &'a ByCategory) -> Option<(&'a str, Cow<'a, [Card]>)> {
+    if let Some(cards) = by_category.get(category) {
+        return (!cards.is_empty()).then_some((category, Cow::Borrowed(cards.as_slice())));
+    }
+    let (bare, pack) = category.rsplit_once('@')?;
+    let (bare, pack) = (py::strip(bare), pack_word(py::strip(pack)));
+    let cards: Vec<Card> = by_category.get(bare)?.iter().filter(|card| pack_word(&card.source) == pack).cloned().collect();
+    (!cards.is_empty()).then_some((bare, Cow::Owned(cards)))
+}
+
 fn normalized(spec: Option<&str>) -> String {
     let Some(spec) = spec else { return String::new() };
     let lower = spec.to_lowercase();
@@ -114,8 +133,9 @@ fn normalized(spec: Option<&str>) -> String {
 /// `deck_pool`: cards of one content once, the first kept, in the order of that content.
 fn deck_pool<'a>(pool: &[&'a Card]) -> Vec<&'a Card> {
     let mut unique: Vec<&Card> = Vec::new();
+    let mut met: HashSet<(&str, &str)> = HashSet::new();
     for card in pool {
-        if !unique.iter().any(|kept| kept.prompt == card.prompt && kept.negative == card.negative) {
+        if met.insert((&card.prompt, &card.negative)) {
             unique.push(card);
         }
     }
@@ -218,11 +238,11 @@ fn resolve(text: &str, by_category: &ByCategory, negative: bool, seed: i128, ind
         let made = token().replace_all(&text, |found: &regex::Captures| -> String {
             let kind = found[1].to_lowercase();
             let (category, spec) = parse(&found[2]);
-            let Some(candidates) = by_category.get(&category).filter(|cards| !cards.is_empty()) else {
+            let Some((bare, candidates)) = candidates_of(&category, by_category) else {
                 return found[0].to_string();
             };
             let pool: Vec<&Card> = match &spec {
-                Some(spec) => slice_of(candidates, &category, spec),
+                Some(spec) => slice_of(&candidates, bare, spec),
                 None => candidates.iter().collect(),
             };
             if spec.is_some() && pool.is_empty() {
@@ -653,7 +673,7 @@ fn drawn(request: &Map<String, Value>, seed: i128, index: i128, read: &mut Read)
         let against = expand(&text_or_empty(against), lists, seed, index, "negative");
         let (words, picks) = resolve(&text, by_category, false, seed, index, &[]);
         let (negative, _) = resolve(&against, by_category, true, seed, index, &picks);
-        let cards: Vec<Value> = picks.iter().map(|((_, category, _), card)| json!({"category": category, "name": card.name, "source": card.source})).collect();
+        let cards: Vec<Value> = picks.iter().map(|((_, category, _), card)| json!({"category": candidates_of(category, by_category).map_or(category.as_str(), |(bare, _)| bare), "name": card.name, "source": card.source})).collect();
         (words, negative, cards)
     };
     let (prompt, negative, mut cards) = draw(request.get("prompt"), request.get("negative"));

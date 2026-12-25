@@ -1062,7 +1062,7 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str,
     }
 }
 
-fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &HashMap<(String, String), Known>, names: &Names) -> Result<Value, Trouble> {
+fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &HashMap<(String, String), std::sync::Arc<Known>>, names: &Names) -> Result<Value, Trouble> {
     let query = clean(given);
     // Pictures only: films, sounds and meshes are not searched (Works.answer_library_search).
     let of_pictures = || state.in_order().filter(|(_, rec)| rec.medium == "picture");
@@ -1177,7 +1177,7 @@ fn values_of(records: &[&Rec], key: &str, names: &Names) -> Vec<Value> {
     counted.ranked(|name, _| name.to_lowercase()).into_iter().map(|(name, _, count)| json!({"name": name, "count": count})).collect()
 }
 
-fn choices(records: &[&Rec], titles: &HashMap<(String, String), Known>, names: &Names) -> Value {
+fn choices(records: &[&Rec], titles: &HashMap<(String, String), std::sync::Arc<Known>>, names: &Names) -> Value {
     let mut models: Counted<String> = Counted::new();
     let mut loras: Counted<String> = Counted::new();
     let mut cards: Counted<(String, String)> = Counted::new();
@@ -1295,7 +1295,7 @@ fn ranked<K: std::hash::Hash + Eq + Clone>(rows: &(Vec<K>, HashMap<K, Row>)) -> 
         .collect()
 }
 
-fn statistics(state: &State, titles: &HashMap<(String, String), Known>, names: &Names, query: &Query) -> Value {
+fn statistics(state: &State, titles: &HashMap<(String, String), std::sync::Arc<Known>>, names: &Names, query: &Query) -> Value {
     let every: Vec<&Rec> = state.in_order().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.imported).collect();
     let drafts: Vec<&Rec> = every.iter().copied().filter(|rec| matches(rec, query, None, "", names)).collect();
     let mut cards: Tally<(String, String)> = (Vec::new(), HashMap::new());

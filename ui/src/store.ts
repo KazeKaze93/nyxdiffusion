@@ -328,7 +328,8 @@ name`. */
   repeatSheet: (id: string) => Promise<void>
   showCleared: () => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
-  toggleCard: (card: CardRef) => void
+  /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
+  toggleCard: (card: CardRef & { copies?: string[] }) => void
   start: () => Promise<void>
   /** Read the options anew (an add-on was switched: its sampling options came or went). */
   reloadOptions: () => Promise<void>
@@ -1832,7 +1833,7 @@ ${one.name}`, one])) } }))
     toggleCard: (card) => {
       const request = get().request
       if (!request) return
-      const same = (entry: CardRef) => entry.source === card.source && entry.name === card.name
+      const same = (entry: CardRef) => entry.name === card.name && (entry.source === card.source || !!card.copies?.includes(entry.source))
       const target = cardTargetOf(get())
       if (target >= 0 && request.regions) {
         const regions = request.regions

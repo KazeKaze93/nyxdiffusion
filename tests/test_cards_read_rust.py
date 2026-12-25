@@ -229,7 +229,11 @@ class CardsReadTest(Folders):
 
     def test_the_packs(self):
         status, _headers, data = get(self.port, "/cards")
-        self.same_json([status, json.loads(data.decode("utf-8"))], list(self.works.answer_cards()), "/cards")
+        answer = json.loads(data.decode("utf-8"))
+        together = answer.pop("together")  # the page's own, not of the engine
+        self.same_json([status, answer], list(self.works.answer_cards()), "/cards")
+        self.assertEqual(together["total"], answer["total"])  # no two of these packs' cards are equal
+        self.assertEqual(sum(one["count"] for one in together["categories"]), together["total"])
 
     def test_searches(self):
         sources = ["", "pack.csv", "big.csv", "grid.csv", "imported.csv", "nope.csv", "ties.csv"]
@@ -260,6 +264,17 @@ class CardsReadTest(Folders):
         self.assertEqual(grid["Grid_Two"]["picture"], "stylegrid")
         self.assertEqual(grid["Old_Key"]["picture"], "stylegrid")
         self.assertTrue(found[("pack.csv", "Plain")]["favourite"])
+
+    def test_a_pack_brought_out_of_a_style_grid_keeps_its_thumbnails(self):
+        """[STYLE-007] A pack that lies in the styles folder and in Style Grid's too was read from
+        the first, and the thumbnails made for it in a WebUI were not found any more."""
+        shutil.copyfile(os.path.join(self.styles, "ties.csv"), os.path.join(self.grid, "ties.csv"))
+        self.thumbnail(md5("B_One::webui/ties.csv"))
+        self.thumbnail(md5("A_One::imports/ties.csv"))
+        self.thumbnail(md5("C_One::samples/ties.csv"))  # the samples of Style Grid are packs of its own
+        time.sleep(1.1)
+        shown = {card["name"]: card["picture"] for card in self.find({"source": "ties.csv"})["cards"]}
+        self.assertEqual((shown["B_One"], shown["A_One"], shown["C_One"]), ("stylegrid", "stylegrid", ""))
 
     def test_a_thumbnail_added_and_a_broken_index(self):
         self.find({"source": "pack.csv"})
@@ -378,6 +393,112 @@ class CardsReadTest(Folders):
         for kept in (("POST", "/cards/pictures/make"),):
             self.assertIn(kept, paths)
 
+
+ROW = u'"%s","%s","%s","%s","%s"\r\n'
+
+
+class ViewTest(Folders):
+    """GET /cards/find?view=1: the styles as the page lists them."""
+
+    def setUp(self):
+        super().setUp()
+        packs = {
+            # HAIR_Red is the same in three packs; HAIR_Blue differs in its description alone,
+            # HAIR_Long in its negative alone; SHOES_Boot in its category.
+            "p1.csv": [("HAIR_Red", "red hair", "", "Red", "HAIR"), ("HAIR_Blue", "blue hair", "", "Blue", "HAIR"),
+                       ("HAIR_Long", "long hair", "short", "", "HAIR"), ("SHOES_Boot", "boots", "", "Combos: HAIR_Red; HAIR_Blue (a. b). Of leather", "SHOES")],
+            "p2.csv": [("HAIR_Red", "red hair", "", "Red", "HAIR"), ("HAIR_Blue", "blue hair", "", "Bluer", "HAIR"),
+                       ("HAIR_Long", "long hair", "", "", "HAIR"), ("SHOES_Boot", "boots", "", "", "FEET")],
+            "p3.csv": [("HAIR_Red", "red hair", "", "Red", "HAIR"), ("HAIR_Own", "own hair", "", "", "HAIR")],
+        }
+        for name in STYLES:
+            os.remove(os.path.join(self.styles, name))
+        for name, rows in packs.items():
+            with io.open(os.path.join(self.styles, name), "w", encoding="utf-8", newline="") as handle:
+                handle.write(HEADER + u"".join(ROW % row for row in rows))
+        self.keep([["p2.csv", "HAIR_Own"]])
+
+    def keep(self, favourites):
+        with io.open(os.path.join(self.server_folder, web.CARD_FAVOURITES), "w", encoding="utf-8") as handle:
+            json.dump(favourites, handle)
+
+    def view(self, **query):
+        status, _headers, data = get(self.port, "/cards/find?" + urllib.parse.urlencode(dict({"view": 1}, **query)))
+        self.assertEqual(status, 200)
+        answer = json.loads(data.decode("utf-8"))
+        self.assertEqual(sum(group["count"] for group in answer["groups"]), answer["total"])
+        return answer
+
+    def named(self, answer, category="HAIR"):
+        return [(card["source"][:2], card["name"]) for card in answer["cards"] if card["category"] == category]
+
+    def test_all_packs_have_one_section_for_a_category_and_equal_styles_once(self):
+        """[STYLE-008] A category stood once for each pack, and equal styles two and three times."""
+        answer = self.view()
+        self.assertEqual([group["category"] for group in answer["groups"]].count("HAIR"), 1)
+        self.assertEqual(self.named(answer), [("p1", "HAIR_Red"), ("p1", "HAIR_Blue"), ("p1", "HAIR_Long"), ("p2", "HAIR_Blue"),
+                                              ("p2", "HAIR_Long"), ("p3", "HAIR_Own")])
+        hair = next(group for group in answer["groups"] if group["category"] == "HAIR")
+        self.assertEqual((hair["count"], hair["packs"]), (6, [{"source": "p1.csv", "count": 3}, {"source": "p2.csv", "count": 3}, {"source": "p3.csv", "count": 2}]))
+        red = answer["cards"][next(at for at, card in enumerate(answer["cards"]) if card["name"] == "HAIR_Red")]
+        self.assertEqual((red["copies"], red["likedIn"]), (["p1.csv", "p2.csv", "p3.csv"], []))
+        self.assertNotIn("copies", next(card for card in answer["cards"] if card["name"] == "HAIR_Own"))
+        # The two boots are of two categories: two styles.
+        self.assertEqual((self.named(answer, "SHOES"), self.named(answer, "FEET")), ([("p1", "SHOES_Boot")], [("p2", "SHOES_Boot")]))
+        together = json.loads(get(self.port, "/cards")[2].decode("utf-8"))["together"]
+        self.assertEqual((together["total"], next(one["count"] for one in together["categories"] if one["name"] == "HAIR")), (answer["total"], 6))
+
+    def test_a_category_is_narrowed_to_a_pack_and_the_others_stay(self):
+        whole = self.view()
+        answer = self.view(within=json.dumps({"HAIR": "p3.csv"}))
+        self.assertEqual(self.named(answer), [("p3", "HAIR_Red"), ("p3", "HAIR_Own")])
+        self.assertEqual(self.named(answer, "SHOES"), self.named(whole, "SHOES"))
+        hair = next(group for group in answer["groups"] if group["category"] == "HAIR")
+        self.assertEqual((hair["count"], len(hair["packs"])), (2, 3))  # the packs to choose from stay
+        for odd in ("not json", "[1]", '{"HAIR": 5}', '{"HAIR": ""}', '{"NONE": "p1.csv"}'):
+            self.assertEqual(self.named(self.view(within=odd)), self.named(whole), odd)
+        self.assertEqual(self.named(self.view(source="p2.csv", within='{"HAIR": "p3.csv"}')), [("p2", "HAIR_Red"), ("p2", "HAIR_Blue"), ("p2", "HAIR_Long")])
+
+    def test_the_favourite_stands_for_equal_ones_and_is_listed_once(self):
+        self.keep([["p3.csv", "HAIR_Red"], ["p2.csv", "HAIR_Red"], ["p1.csv", "HAIR_Blue"]])
+        red = next(card for card in self.view()["cards"] if card["name"] == "HAIR_Red")
+        self.assertEqual((red["source"], red["favourite"], red["likedIn"]), ("p2.csv", True, ["p2.csv", "p3.csv"]))
+        # In its own pack each has a star of its own.
+        self.assertFalse(next(card for card in self.view(source="p1.csv")["cards"] if card["name"] == "HAIR_Red")["favourite"])
+        self.assertEqual(self.named(self.view(favourites=1)), [("p1", "HAIR_Blue"), ("p2", "HAIR_Red")])
+
+    def test_an_equal_style_lends_its_picture_and_a_hidden_one_stays_hidden(self):
+        """[STYLE-009] A style without a preview stood bare though its twin in another pack has one."""
+        self.thumbnail(md5("HAIR_Red::p2.csv"))
+        self.thumbnail(md5("HAIR_Blue::p2.csv"))
+        time.sleep(1.1)
+        red = next(card for card in self.view()["cards"] if card["name"] == "HAIR_Red")
+        self.assertEqual((red["source"], red["picture"], red.get("pictureFrom")), ("p2.csv", "stylegrid", None))
+        cards = {card["name"]: card for card in self.view(source="p1.csv")["cards"]}
+        self.assertEqual((cards["HAIR_Red"]["picture"], cards["HAIR_Red"]["pictureFrom"], cards["HAIR_Red"]["stylegrid"]), ("stylegrid", "p2.csv", False))
+        self.assertEqual(cards["HAIR_Blue"]["picture"], "")  # another style of the same name lends nothing
+        without = {group["category"]: group["without"] for group in self.view(source="p1.csv")["groups"]}
+        self.assertEqual(without, {"HAIR": 2, "SHOES": 1})
+        _status, about = post(self.port, "/cards/pictures/about", json.dumps({"cards": [{"source": "p1.csv", "name": "HAIR_Red"}]}).encode("utf-8"))
+        self.assertEqual((about["cards"][0]["picture"], about["cards"][0]["pictureFrom"]), ("stylegrid", "p2.csv"))
+        post(self.port, "/cards/picture/hide", json.dumps({"source": "p2.csv", "name": "HAIR_Red"}).encode("utf-8"))
+        self.assertEqual(next(card for card in self.view(source="p2.csv")["cards"] if card["name"] == "HAIR_Red")["picture"], "")
+        self.assertEqual(next(card for card in self.view(source="p1.csv")["cards"] if card["name"] == "HAIR_Red")["picture"], "")
+
+    def test_a_search_passes_by_the_styles_a_description_only_names(self):
+        """[STYLE-010] A search for a style found all whose description lists it as a combo."""
+        self.assertEqual([card["name"] for card in self.view(q="hair_red")["cards"]], ["HAIR_Red"])
+        self.assertEqual([card["name"] for card in self.view(q="boots LEATHER")["cards"]], ["SHOES_Boot"])
+        self.assertEqual(self.view(q="nothing at all")["groups"], [])
+
+    def test_a_pack_changed_and_the_edges_of_pages(self):
+        self.assertEqual(self.view(offset=9999)["cards"], [])
+        self.assertEqual(self.view(offset=-5)["offset"], 0)
+        with io.open(os.path.join(self.styles, "p3.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write(HEADER + ROW % ("HAIR_New", "new", "", "", "HAIR"))
+        names = [card["name"] for card in self.view(category="HAIR")["cards"]]
+        self.assertIn("HAIR_New", names)
+        self.assertNotIn("HAIR_Own", names)
 
 if __name__ == "__main__":
     unittest.main()
