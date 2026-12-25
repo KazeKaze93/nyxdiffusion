@@ -19,6 +19,8 @@ export interface EditTitle {
   to: number
   place: 'top' | 'middle' | 'bottom'
   size: 'small' | 'medium' | 'large'
+  /** Written down from the speech of the clips, and written anew with it. */
+  said?: boolean
 }
 
 export interface FilmEdit {
@@ -1021,6 +1023,8 @@ export interface AudioOptions {
   keys: string[]
   meters: string[]
   languages: string[]
+  /** Whether what is said in a sound can be written down here. */
+  hearing: boolean
   most: number
   /** The most characters said in one go. */
   mostSpeech: number
@@ -1316,7 +1320,7 @@ export interface CivitaiDownload {
 }
 
 /** The sets of models of the optional tools (app/server/src/kits.json). */
-export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'anime' | 'photo' | 'light'
+export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-words' | 'sound-effects' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'favourites' | 'models'

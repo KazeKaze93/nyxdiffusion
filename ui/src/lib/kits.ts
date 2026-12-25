@@ -31,6 +31,8 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-vibevoice': { title: t('Say a text aloud: English and Chinese'), about: t('The voice of a recording in English and Chinese.') },
   'speech-dots': { title: t('Say a text aloud: 48 kHz'), about: t('Sound at 48 kHz, in the voice of a recording or one the model picks. For cards with 12 GB and more.') },
   'speech-indextts': { title: t('Say a text aloud: 5 languages, one voice'), about: t('The voice of a recording in English, Chinese, Japanese, Spanish and Arabic. Large companies need a licence of their own from bilibili.') },
+  'speech-words': { title: t('Subtitles from speech'), about: t('Writes down what is said in a video or a sound, with the time of each word. 30 languages. For Video › Edit video and for voice samples.') },
+  'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },

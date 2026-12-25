@@ -160,7 +160,7 @@ class ApartTest(unittest.TestCase):
         for family, parts in audio.FAMILIES.items():
             if not parts.get("apart"):
                 continue
-            self.assertTrue(os.path.isfile(os.path.join(ENGINES, "engine_%s.py" % parts["speech"])), family)
+            self.assertTrue(os.path.isfile(os.path.join(ENGINES, "engine_%s.py" % (parts.get("engine") or parts["speech"]))), family)
             folder = os.path.join(self.root, "speech-" + family)
             for name in parts["apart"]:
                 self.assertIsNone(audio.folder_of(family, [folder]))
@@ -246,7 +246,7 @@ class StandInTest(unittest.TestCase):
         import engine_audiocpp
 
         engine = engine_audiocpp.Engine.__new__(engine_audiocpp.Engine)
-        engine.rate, told = 100, []
+        engine.rate, engine.native, told = 100, {}, []
 
         def said(lengths):
             def one(ask):
@@ -266,6 +266,22 @@ class StandInTest(unittest.TestCase):
         self.assertEqual(said([5, 6, 7]), (7, 3, True))
         with self.assertRaises(RuntimeError):
             said([5, 6, None])
+        # A sound effect is as long as was asked.
+        engine.native = {"seconds": "duration_sec"}
+        self.assertEqual(said([5]), (5, 1, False))
+
+    def test_a_long_sound_is_cut_where_it_is_quiet(self):
+        """[AUDIO-015] None over 28 seconds, at a pause, nothing lost or said twice."""
+        from engine_audiocpp import quiet_cuts
+
+        wave = np.ones(100 * 70, dtype=np.float32)
+        wave[2300:2330] = 0
+        cuts = quiet_cuts(wave, 100)
+        self.assertTrue(2300 <= cuts[0][1] < 2330, cuts)
+        self.assertEqual((cuts[0][0], cuts[-1][1]), (0, 7000))
+        self.assertTrue(all(one[1] == after[0] for one, after in zip(cuts, cuts[1:])))
+        self.assertTrue(all(end - start <= 2800 for start, end in cuts))
+        self.assertEqual(quiet_cuts(wave[:900], 100), [(0, 900)])
 
 
 KNOWN_MEL = (0.03355042636394501, 0.01410350389778614, 5.459415435791016)

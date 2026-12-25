@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use serde_json::{json, Map, Value};
 
 pub const MOST_CLIPS: usize = 50;
-pub const MOST_TITLES: usize = 10;
+pub const MOST_TITLES: usize = 300;
 pub const MOST_LETTERS: usize = 200;
 pub const MOST_LINES: usize = 3;
 /// The longest edit, in seconds.
@@ -33,7 +33,7 @@ pub const SOUND_SWITCH: &str = "Original video sound is on or off.";
 pub const MUSIC: &str = "Choose music from the library, with volume and fade-out settings.";
 pub const MUSIC_VOLUME: &str = "The music's volume is 0 to 200%.";
 pub const MUSIC_FADE: &str = "The music's fade-out is 0 to 10 seconds.";
-pub const TITLE_COUNT: &str = "An edit has at most 10 titles.";
+pub const TITLE_COUNT: &str = "An edit has at most 300 titles.";
 pub const PLACE: &str = "A title goes at the top, the middle or the bottom.";
 pub const SIZE: &str = "A title is small, medium or large.";
 pub const SHAPE: &str = "The aspect ratio is the video's own, 16:9, 9:16 or 1:1.";
@@ -751,7 +751,7 @@ mod tests {
             (edit(json!({"music": {"id": "m", "volume": -0.1}})), MUSIC_VOLUME.into()),
             (edit(json!({"music": {"id": "m", "fade": 10.5}})), MUSIC_FADE.into()),
             (edit(json!({"music": {"id": "m", "fade": -1}})), MUSIC_FADE.into()),
-            (edit(json!({"titles": (0..11).map(|_| json!({"text": "x", "from": 0, "to": 1})).collect::<Vec<_>>()})), TITLE_COUNT.into()),
+            (edit(json!({"titles": (0..301).map(|_| json!({"text": "x", "from": 0, "to": 1})).collect::<Vec<_>>()})), TITLE_COUNT.into()),
             (edit(json!({"titles": "x"})), TITLE_COUNT.into()),
             (edit(json!({"titles": [{"text": "  \n ", "from": 0, "to": 1}]})), "Title 1 has no text.".into()),
             (edit(json!({"titles": [{"from": 0, "to": 1}]})), "Title 1 has no text.".into()),

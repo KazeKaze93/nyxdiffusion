@@ -26,6 +26,8 @@ HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "speech_engines"
 MARK = "unpacked.txt"
 PACKED = (".whl", ".zip", ".tar.gz")
 HEARD = 24000          # the rate a sample is handed on with
+HEARING = 16000        # the rate a sound is handed on with to one that writes down what is said
+HEARS = 1800           # the most seconds of it
 LOADING = 900          # the most seconds an engine may say nothing: a cold disk, the first run on a card
 
 
@@ -141,7 +143,8 @@ class Speaker(object):
         import numpy as np
         import torch
 
-        parts = pieces(request["prompt"])
+        whole_text = bool(request.get("seconds"))  # a sound told in words, not a text said
+        parts = [(request["prompt"], 0.0)] if whole_text else pieces(request["prompt"])
         waves, unended, whole, done = [], 0, sum(len(part) for part, _ in parts), 0  # type: List[Any], int, int, int
         with tempfile.TemporaryDirectory(prefix="nyxd-speech-") as scratch:
             out = os.path.join(scratch, "piece.f32")
@@ -152,7 +155,7 @@ class Speaker(object):
             for number, (part, pause) in enumerate(parts):
                 ask = {"text": part, "seed": (int(request["seed"]) + number * 7919) % 2 ** 31, "steps": request.get("steps") or 0, "sample": heard,
                        "words": request.get("words") or "", "voice": request.get("voice") or "", "speaker": request.get("speaker") or "",
-                       "language": request.get("language") or "", "out": out}
+                       "language": request.get("language") or "", "seconds": request.get("seconds") or 0, "out": out}
                 try:
                     self.process.stdin.write((json.dumps(ask) + "\n").encode("utf-8"))
                     self.process.stdin.flush()
@@ -166,9 +169,25 @@ class Speaker(object):
                 wave = torch.from_numpy(np.fromfile(out, dtype=np.float32))
                 if not wave.shape[0] or not bool(torch.isfinite(wave).all()):
                     raise RuntimeError("The speech engine gave no sound for: %s" % part[:60])
-                waves.append(evened(wave, self.rate))
+                waves.append(wave / max(1.0, float(wave.abs().max())) if whole_text else evened(wave, self.rate))
                 if number < len(parts) - 1:
                     waves.append(torch.zeros(int(pause * self.rate)))
                 done += len(part)
                 said(done / float(whole))
         return {"wave": torch.cat(waves)[None], "unended": unended}
+
+    def hear(self, path, stopped, language=""):
+        # type: (str, Callable[[], bool], str) -> Optional[Dict[str, Any]]
+        """What is said in a file, HEARS seconds of it at most: {"text", "language", "words"}. None when stopped."""
+        import numpy as np
+
+        with tempfile.TemporaryDirectory(prefix="nyxd-speech-") as scratch:
+            heard = os.path.join(scratch, "heard.f32")
+            try:
+                wave = listened(path, HEARING, HEARS)
+            except RuntimeError:
+                raise RuntimeError("Nothing is said in this sound.")
+            np.concatenate([np.array([HEARING], dtype=np.float32), wave.numpy()]).astype(np.float32).tofile(heard)
+            self.process.stdin.write((json.dumps({"hear": heard, "seed": 0, "language": language}) + "\n").encode("utf-8"))
+            self.process.stdin.flush()
+            return self._answer(stopped)

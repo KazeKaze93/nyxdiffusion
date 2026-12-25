@@ -1,5 +1,6 @@
 """Audio: the families, the request, the sounds in the library and the routes (nyxdiffusion/audio.py)."""
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -165,6 +166,45 @@ class LibraryTest(unittest.TestCase):
         self.assertFalse(os.path.exists(path))
 
 
+class SubtitlesTest(unittest.TestCase):
+    """[AUDIO-014] nyxdiffusion/subtitles.py: words with times into lines."""
+
+    def lines(self, text, words=None, pace=0.3):
+        from nyxdiffusion import subtitles
+
+        said = words or [[n * pace, n * pace + pace * 0.9, one] for n, one in enumerate(re.findall(r"[\w'-]+", text))]
+        return subtitles.lines(text, said)
+
+    def test_signs_and_figures_are_kept_and_a_pause_or_a_sentence_ends_a_line(self):
+        made = self.lines("At 14:30, Dr. Smith came. He sat - and said: “No!” Then he left",
+                          [[0, .2, "At"], [.2, .6, "14:30"], [.6, .8, "Dr"], [.8, 1, "Smith"], [1, 1.3, "came"], [1.4, 1.5, "He"], [1.5, 1.7, "sat"], [1.7, 1.8, "and"],
+                           [1.8, 2, "said"], [2, 2.4, "No"], [4, 4.2, "Then"], [4.2, 4.3, "he"], [4.3, 4.6, "left"]])
+        self.assertEqual([one["text"] for one in made], ["At 14:30, Dr. Smith came.", "He sat - and said: “No!”", "Then he left"])
+        self.assertEqual((made[1]["from"], made[1]["to"], made[2]), (1.4, 2.7, {"from": 4, "to": 5.0, "text": "Then he left"}))
+
+    def test_no_line_is_too_long_or_lies_over_the_next(self):
+        text = "the long road went on and on over the hills, past the old mill and the empty farm where nobody had lived for years " * 4
+        made = self.lines(text)
+        self.assertTrue(all(len(one["text"]) <= 84 and one["to"] - one["from"] <= 6.5 for one in made), made)
+        self.assertEqual(" ".join(one["text"] for one in made), text.strip())
+        self.assertTrue(all(one["to"] <= after["from"] for one, after in zip(made, made[1:])))
+
+    def test_a_long_sentence_is_parted_evenly_and_at_a_comma(self):
+        made = self.lines("The lighthouse stood at the very edge of the cape, and in the evenings its light was seen for thirty miles. He came up twice.")
+        self.assertEqual([one["text"] for one in made], ["The lighthouse stood at the very edge of the cape,", "and in the evenings its light was seen for thirty miles.", "He came up twice."])
+
+    def test_a_quote_opened_goes_with_what_is_quoted(self):
+        made = self.lines('It was torn. "Thank you for the light," he said.')
+        self.assertEqual([one["text"] for one in made], ["It was torn.", '"Thank you for the light," he said.'])
+
+    def test_signs_without_spaces_and_a_word_written_otherwise(self):
+        made = self.lines("今天天气很好，我们去散步吧。" * 5, [[n * .2, n * .2 + .2, one] for n, one in enumerate("今天天气很好我们去散步吧" * 5)])
+        self.assertEqual([one["text"] for one in made], ["今天天气很好，我们去散步吧。"] * 5)
+        made = self.lines("It cost $5 today.", [[0, .2, "It"], [.2, .4, "cost"], [.4, .9, "five"], [.9, 1.2, "today"]])
+        self.assertEqual([(one["text"], one["from"]) for one in made], [("It cost $5 today.", 0)])
+        self.assertEqual(self.lines("", [[0, 1, "x"]]), [])
+
+
 class RoutesTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
@@ -183,7 +223,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_a_sheet_of_sounds_is_made_and_kept_apart(self):
         works = self.works(FakeHost())
-        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["chatterbox", "ace_step15", "stable_audio", "ace_music_flash", "kitten2_mini", "omnivoice", "pocket_tts", "supertonic3", "voxcpm2"])
+        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["chatterbox", "ace_step15", "stable_audio", "ace_music_flash", "kitten2_mini", "moss_soundeffect", "omnivoice", "pocket_tts", "supertonic3", "voxcpm2"])
         self.assertEqual(works.answer_audio({"model": "nothing", "prompt": "x"})[0], 400)
         self.assertEqual(works.answer_audio({"model": "fake-song.safetensors", "prompt": " "})[0], 400)
         status, answer = works.answer_audio({"model": "fake-song.safetensors", "prompt": "a calm folk song", "lyrics": "[verse]\nla",
@@ -289,6 +329,30 @@ class RoutesTest(unittest.TestCase):
             self.assertEqual(language_of(text, among), code, text)
         self.assertEqual(language_of("Добрый вечер", ["en", "de"]), "en")
         self.assertEqual((written("Привіт, як її справи?"), written("Hello"), written("The word Да, said twice")), ("uk", None, None))
+
+    def test_what_is_said_is_written_down_as_subtitles(self):
+        """[AUDIO-012] A line for a sentence, the times the sound's; refused where there is nothing to do it with, or nothing to hear."""
+        host = FakeHost()
+        works = self.works(host)
+        first = self.said(works)
+        status, answer = works.answer_words({"id": first["id"]})
+        self.assertEqual((status, answer["language"]), (200, "English"))
+        self.assertEqual([one["text"] for one in answer["lines"]], ["The ferry leaves at nine.", "Bring a warm coat."])
+        self.assertEqual((answer["lines"][0]["from"], answer["lines"][0]["to"], answer["lines"][1]["from"]), (0.0, 0.1, 0.1))
+        self.assertIn("no longer in the library", works.answer_words({"id": "gone"})[1]["error"])
+        self.assertEqual(works.answer_words(None)[0], 400)
+        host.words_in = lambda path: {"text": " ", "language": "", "words": []}
+        self.assertIn("Nothing is said", works.answer_words({"id": first["id"]})[1]["error"])
+        host.sounds = False
+        self.assertIn("Optional models", works.answer_words({"id": first["id"]})[1]["error"])
+
+    def test_a_sound_told_in_a_language_the_model_does_not_know_is_refused(self):
+        """[AUDIO-013]"""
+        works = self.works(FakeHost())
+        status, answer = works.answer_audio({"model": "MOSS-SoundEffect v2", "prompt": "дождь по крыше"})
+        self.assertEqual((status, "English and Chinese" in answer["error"]), (400, True))
+        made = self.said(works, model="MOSS-SoundEffect v2", prompt="rain", seconds=99, steps=20)["params"]
+        self.assertEqual((made["seconds"], made["steps"]), (30.0, 20))
 
     def test_a_sound_is_put_on_a_film(self):
         import av

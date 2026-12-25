@@ -284,6 +284,28 @@ test('[AUDIO-006] an engine with ready voices asks for one of them alone; the vo
   await expect(page.getByRole('region', { name: 'Say a text aloud: fast' })).toBeVisible()
 })
 
+test('[AUDIO-012] the words of a sample are written down from its speech; a sound by words is told what languages it knows', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await choose(page, form.getByRole('combobox', { name: 'Model' }), 'MOSS-SoundEffect v2')
+  await expect(form).toContainText('What it sounds like, in English or Chinese')
+  await form.getByLabel('What it sounds like').fill('шаги по снегу')
+  await form.getByRole('button', { name: /^Generate \d+ sounds?$/ }).click()
+  await expect(form.getByRole('alert')).toContainText('English and Chinese only')
+  await form.getByLabel('What it sounds like').fill('steps in snow')
+  await form.getByRole('button', { name: /^Generate \d+ sounds?$/ }).click()
+  await settled(request)
+  await expect(form.getByRole('alert')).toHaveCount(0)
+
+  await form.getByRole('radio', { name: 'Speech' }).click()
+  await choose(page, form.getByRole('combobox', { name: 'Model' }), 'OmniVoice')
+  await choose(page, form.getByRole('combobox', { name: 'Voice sample' }), /steps in snow/)
+  await form.getByRole('button', { name: 'Write down what is said' }).click()
+  await expect(form.getByLabel(/^Words of the sample/)).toHaveValue('The ferry leaves at nine. Bring a warm coat.')
+})
+
 test('[AUDIO-008] a voice bound to a language is found by it; an engine told the language is told it; what it cannot read is said', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
   await open(page)

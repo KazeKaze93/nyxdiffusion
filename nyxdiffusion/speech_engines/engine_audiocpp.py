@@ -40,7 +40,10 @@ class Library(object):
         "request_set_option": [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p],
         "request_set_voice_id": [ctypes.c_void_p, ctypes.c_char_p],
         "request_set_voice_audio": [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int],
+        "request_set_audio": [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int],
         "result_audio": [ctypes.c_void_p] * 5,
+        "result_text": [ctypes.c_void_p] * 3,
+        "result_word": [ctypes.c_void_p, ctypes.c_size_t] + [ctypes.c_void_p] * 4,
     }
 
     def __init__(self, folder):
@@ -56,6 +59,7 @@ class Library(object):
             made.restype, made.argtypes = None, [ctypes.c_void_p]
         for name, kinds in self.CHECKED.items():
             getattr(self.dll, "audiocpp_" + name).argtypes = kinds
+        self.dll.audiocpp_result_word_count.argtypes, self.dll.audiocpp_result_word_count.restype = [ctypes.c_void_p], ctypes.c_size_t
         version = self.dll.audiocpp_abi_version()
         if version >> 16 != INTERFACE[0] or (version >> 8) & 0xFF < INTERFACE[1]:
             raise RuntimeError("This audio.cpp is of another version than NyxDiffusion knows.")
@@ -101,11 +105,25 @@ def library_folder():
     raise RuntimeError("The library of audio.cpp is not here.")
 
 
+def quiet_cuts(wave, rate, most=28.0, least=18.0):
+    """[(start, end)] of the pieces of a long sound, none over `most` seconds, each cut at the quietest
+    twentieth of a second after `least`: a word is not cut in two."""
+    cuts, start, frame = [], 0, max(1, rate // 20)
+    while wave.shape[0] - start > most * rate:
+        near = wave[start + int(least * rate):start + int(most * rate)]
+        near = near[:near.shape[0] // frame * frame].reshape(-1, frame)
+        end = start + int(least * rate) + int((near ** 2).mean(axis=1).argmin()) * frame + frame // 2
+        cuts.append((start, end))
+        start = end
+    return cuts + [(start, wave.shape[0])]
+
+
 class Engine(object):
     def __init__(self, folder, device, native):
         self.native = native
         # Before the library is loaded: it reads the surroundings it was started in.
         self.wants = dict(native.get("session") or {}, **(espeak(native["espeak"]) if "espeak" in native else {}))
+        self.wants.update((key, os.path.join(folder, *name.split("/"))) for key, name in (native.get("beside") or {}).items())
         self.library = Library(library_folder())
         self.registry = self.library.made("registry_create", None)
         config = ModelConfig(told(native["family"]), None, None, None)
@@ -132,14 +150,50 @@ class Engine(object):
                 if "produced no audio" not in str(error) or again == 2:
                     raise
                 continue
-            self.unended = wave.shape[0] * QUICKEST < len(ask["text"]) * self.rate
+            # A sound effect is as long as was asked, not as its words.
+            self.unended = "seconds" not in self.native and wave.shape[0] * QUICKEST < len(ask["text"]) * self.rate
             if not self.unended:
                 break
         return wave
 
+    def hear(self, ask):
+        """What is said in a sound: {"text", "language", "words": [[start, end, word]]}, the times in seconds."""
+        library = self.library
+        wave, rate = sample(ask["hear"])
+        heard = numpy.ascontiguousarray(wave, dtype=numpy.float32).reshape(-1)
+        text, language, words = [], "", []
+        for start, end in quiet_cuts(heard, rate):
+            one = self.heard(heard[start:end], rate, ask.get("language"))
+            text.append(one["text"].strip())
+            language = language or one["language"]
+            words += [[start / float(rate) + begins, start / float(rate) + ends, word] for begins, ends, word in one["words"]]
+        return {"text": " ".join(one for one in text if one), "language": language, "words": words}
+
+    def heard(self, heard, rate, language):
+        library = self.library
+        heard = numpy.ascontiguousarray(heard)
+        request, result = ctypes.c_void_p(library.dll.audiocpp_request_create()), None
+        try:
+            library("request_set_audio", request, heard.ctypes.data, heard.shape[0], rate, 1)
+            for key, value in dict(self.native.get("options") or {}, **({"language": language} if language else {})).items():
+                library("request_set_option", request, told(key), told(value))
+            result = library.made("session_run", self.session(self.native["task"]), request)
+            text, language = ctypes.c_char_p(), ctypes.c_char_p()
+            library("result_text", result, ctypes.byref(text), ctypes.byref(language))
+            words = []
+            for number in range(library.dll.audiocpp_result_word_count(result)):
+                word, start, end, sure = ctypes.c_char_p(), ctypes.c_int64(), ctypes.c_int64(), ctypes.c_float()
+                library("result_word", result, number, ctypes.byref(word), ctypes.byref(start), ctypes.byref(end), ctypes.byref(sure))
+                words.append([start.value / float(rate), end.value / float(rate), (word.value or b"").decode("utf-8", "replace")])
+            return {"text": (text.value or b"").decode("utf-8", "replace"), "language": (language.value or b"").decode("utf-8", "replace"), "words": words}
+        finally:
+            library.dll.audiocpp_request_free(request)
+            library.dll.audiocpp_result_free(result)
+
     def said(self, ask):
         native, library = self.native, self.library
         options = dict(native.get("options") or {}, seed=ask["seed"])
+        options.update((native[key], ask[key]) for key in ("seconds", "steps") if key in native and ask.get(key))
         text = spoken(ask["text"]) if native.get("numbers") else ask["text"]
         text = native["form"] % " ".join(text.split()) if "form" in native else text
         request = ctypes.c_void_p(library.dll.audiocpp_request_create())

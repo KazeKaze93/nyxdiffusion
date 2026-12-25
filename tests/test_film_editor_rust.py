@@ -221,7 +221,7 @@ class FilmEditorTest(unittest.TestCase):
             ({"clips": [self.clip("loud", 0, 1)], "titles": [{"text": "x" * 201, "from": 0, "to": 1}]}, 400, "Title 1 is longer than 200 letters."),
             ({"clips": [self.clip("loud", 0, 1)], "titles": [{"text": "a\nb\nc\nd", "from": 0, "to": 1}]}, 400, "Title 1 has more than 3 lines."),
             ({"clips": [self.clip("loud", 0, 1)], "titles": [{"text": "x", "from": 0, "to": 2}]}, 400, "Title 1 must start and end inside the video, 0 to 1.0 seconds."),
-            ({"clips": [self.clip("loud", 0, 1)], "titles": [{"text": "x", "from": 0, "to": 1}] * 11}, 400, "An edit has at most 10 titles."),
+            ({"clips": [self.clip("loud", 0, 1)], "titles": [{"text": "x", "from": 0, "to": 1}] * 301}, 400, "An edit has at most 300 titles."),
             ({"clips": [self.clip("loud", 0, 1)], "shape": "4:3"}, 400, "The aspect ratio is the video's own, 16:9, 9:16 or 1:1."),
             ({"clips": [self.clip("loud", 0, 1)], "fit": "stretch"}, 400, "The video is cropped or fitted with bars."),
             ({"clips": [self.clip("loud", 0, 1)], "sound": "on"}, 400, "Original video sound is on or off."),

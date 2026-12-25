@@ -9,6 +9,9 @@ families of audio.py. They share the engine speech_engines/engine_audiocpp.py, w
   card      it wants the graphics card by its name
   task_told, task_sample
             what it calls to speak in a voice in words, and in that of a sample (else "clon")
+  seconds, steps
+            what it calls the length and the steps, where they are told
+  beside    session options that name files of the model's folder
   options   told with every text; `wordless`: with a sample whose words are not known
   tells     the language is told to it: what it calls those it does not call by their codes
 
@@ -41,7 +44,7 @@ def _family(name, within, file, native, languages, voices=None, **more):
     if isinstance(voices, dict):
         tongues = {voice: code for code, names in voices.items() for voice in names.split()}
         voices = list(tongues)
-    entry = {"tell": [], "speech": "audiocpp", "name": name, "folder": "speech", "hears": False, "told": False, "voices": voices or [],
+    entry = {"tell": [], "engine": "audiocpp", "speech": "audiocpp", "name": name, "folder": "speech", "hears": False, "told": False, "voices": voices or [],
              "card": True, "apart": [file] + more.pop("beside", []), "packages": PACKAGES, "within": within, "native": dict(native, file=file),
              "languages": languages.split(), "tongues": tongues, "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 0, "seconds": 0.0}}
     entry.update(more)
@@ -73,4 +76,15 @@ FAMILIES = {
     "vibevoice": _family("VibeVoice 1.5B", "vibevoice-1.5b", "vibevoice-1.5b-q8_0.gguf",
                          {"family": "vibevoice", "card": True, "form": "Speaker 1: %s", "task_sample": "tts"}, "en zh", hears=True),
     "dots_tts": _family("dots.tts", "dots-tts", "dots-tts-soar-q8_0.gguf", {"family": "dots_tts", "numbers": True}, "", hears=True, needs=False),
+    # Sounds by words, not speech. Its weights as they are packed (q8) give even noise on Vulkan, whatever is asked.
+    "moss_soundeffect": _family("MOSS-SoundEffect v2", "moss-soundeffect-v2", "moss-soundeffect-v2-q8_0.gguf",
+                                {"family": "moss_soundeffect", "task": "gen", "seconds": "duration_sec", "steps": "num_steps",
+                                 "session": {"moss_soundeffect.weight_type": "f16"}},
+                                "en zh", speech="", seconds=(1.0, 30.0), defaults={"steps": 50, "seconds": 10.0}),
 }  # type: Dict[str, Dict[str, Any]]
+
+# Writes down what is said, with the time of each word (subtitles.py); no family of sounds.
+HEARING = _family("Qwen3-ASR 1.7B", "qwen3-asr", "qwen3-asr-1.7b-q8_0.gguf",
+                  {"family": "qwen3_asr", "task": "asr", "beside": {"qwen3_asr.forced_aligner_path": "qwen3-forced-aligner-0.6b-q8_0.gguf"},
+                   "options": {"return_timestamps": "true", "preserve_punctuation": "true", "audio_chunk_mode": "none"}}, "",
+                  beside=["qwen3-forced-aligner-0.6b-q8_0.gguf"])
