@@ -26,6 +26,7 @@ import { PanoramaView } from '@/components/PanoramaView'
 import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
 import { t } from '@/lib/i18n'
+import { ControlsMade } from '@/components/ControlMark'
 import { predictionWords } from '@/lib/sampling'
 
 interface Lens {
@@ -417,6 +418,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
           </>,
         )}
       {settings && block(t('Settings'), <p className="tabular-nums">{settings}</p>)}
+      <ControlsMade picture={picture} />
       {how &&
         block(
           t('Hires fix'),
@@ -608,6 +610,9 @@ export function Viewer() {
       } else if (key === 's') {
         if (!now.before || now.beside !== null || !oneShape(state.versions[here], now.before, here)) return
         switchMode()
+      } else if (key === 'v') {
+        // The key that opens it closes it, whatever lies over the picture; held down, it does not flicker.
+        if (!event.repeat) state.view(null)
       } else if (key === '0') setLens(START)
       else if (key === 'h' && now.beside === null && !now.before) setBare((was) => !was)
       else if (picture && (key === 'p' || key === ' ')) void state.mark(here, { picked: !picture.picked })

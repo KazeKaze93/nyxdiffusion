@@ -219,6 +219,8 @@ class ListsTest(Both):
             self.assertEqual([one["finished"] for one in many[1:]], ["", "", ""], "a variant is no finished version")
             # Of four drafts, one has finished versions and one a variant: two would go.
             self.assertEqual(sheets[0]["deletable"], 2)
+            self.assertEqual(len(sheets[0]["deletes"]), 2)
+            self.assertTrue(set(sheets[0]["deletes"]) <= set(one["id"] for one in many))
 
     def test_the_cross_medium_final_counts_for_neither(self):
         ids = build(self.engine_folder)

@@ -296,6 +296,9 @@ function SessionChoice() {
 /** The picture seen while it is made (lib/livePicture.ts). */
 function LiveChoice() {
   const [live, setLive] = useState(storedLive)
+  // The other way to see a picture early stands beside it: the same switch as in the generation settings.
+  const early = useStore((state) => state.early)
+  const canEarly = useStore((state) => !!state.options?.early?.length)
   return (
     <section data-setting="live" className="flex flex-col gap-2">
       <Heading hint={t('The steps come from the model itself and do not slow the generation down.')}>{t('Live preview')}</Heading>
@@ -309,6 +312,14 @@ function LiveChoice() {
             chooseLive(on)
           }}
         />
+        {canEarly && (
+          <SwitchField
+            label={t('Show pictures at halfway')}
+            hint={t('The whole batch is shown unfinished at half of its steps, then completed. The first look comes sooner, the finished pictures come later.')}
+            checked={early}
+            onChange={(on) => useStore.getState().setEarly(on)}
+          />
+        )}
       </div>
     </section>
   )

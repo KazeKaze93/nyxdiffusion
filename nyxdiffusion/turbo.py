@@ -31,6 +31,8 @@ try:
 except ImportError:  # pragma: no cover
     pass
 
+from .jobs import worded
+
 # torch-tensorrt and TensorRT for each torch the engine may run on: (torch "major.minor", CUDA).
 PACKAGES = {
     ("2.14", "13.0"): {
@@ -327,7 +329,7 @@ class Turbo(object):
             self._failed.pop(made_for, None)
             self._prune()
         except Exception as error:
-            self._failed[made_for] = "%s: %s" % (type(error).__name__, error)
+            self._failed[made_for] = worded(error)
             raise
         finally:
             with self._lock:

@@ -6,7 +6,7 @@ import { keyOf } from './keyOf'
 interface Pointed {
   box: HTMLElement
   /** Does what the key is for; false when it is not one of the tile's. */
-  act: { current: (key: string) => boolean }
+  act: { current: (key: string, held?: boolean) => boolean }
   x: number
   y: number
 }
@@ -24,7 +24,7 @@ function onKey(event: KeyboardEvent) {
   // Something opened over the tile since the mouse last moved: the key is not for the tile.
   const top = document.elementFromPoint(pointed.x, pointed.y)
   if (!top || !pointed.box.contains(top)) return
-  if (!pointed.act.current(keyOf(event))) return
+  if (!pointed.act.current(keyOf(event), event.repeat)) return
   event.preventDefault()
   event.stopPropagation()
 }

@@ -192,8 +192,10 @@ test('Settings: the switch is kept, and there is no replay of the steps any more
   await page.getByRole('searchbox').or(page.getByPlaceholder(/setting/i)).first().fill('live preview')
   await page.getByRole('button', { name: /Live preview/ }).first().click()
   const area = page.locator('[data-setting="live"]')
-  const toggle = area.getByRole('switch')
-  await expect(toggle).toHaveCount(1)
+  const toggle = area.getByRole('switch', { name: 'Show each step on the tile' })
+  // Beside it the other way to see a picture early, off until asked for.
+  await expect(area.getByRole('switch', { name: 'Show pictures at halfway' })).not.toBeChecked()
+  await expect(area.getByRole('switch')).toHaveCount(2)
   await expect(toggle).toBeChecked()
   await toggle.click()
   await expect(toggle).not.toBeChecked()

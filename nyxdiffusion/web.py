@@ -1724,6 +1724,13 @@ class Works(object):
             found = {}
         return dict((kind, found[kind]) for kind in controls.TYPES if kind in found)
 
+    def _control_bases(self):
+        # type: () -> Dict[str, str]
+        try:
+            return self.host.control_bases() or {}
+        except Exception:
+            return {}
+
     @staticmethod
     def _frame_of(body):
         # type: (Dict[str, Any]) -> Tuple[int, int]
@@ -2006,7 +2013,7 @@ class Works(object):
                                  "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
                                 for step in plan],
                      # ControlNet units: what each type has on this host, and the limits of a unit.
-                     "controls": {"types": self._control_types(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
+                     "controls": {"types": self._control_types(), "bases": self._control_bases(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model(),

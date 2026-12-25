@@ -795,7 +795,7 @@ class Library(object):
     def sheets(self, limit=KEEP_SHEETS, medium="picture"):
         # type: (int, str) -> List[Dict[str, Any]]
         """The latest sheets of one medium ("picture", "film", "sound"), newest first, each with
-        its pictures in the order they were made, and in "deletable" how many of them the pruning
+        its pictures in the order they were made, in "deletes" which and in "deletable" how many of them the pruning
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
         (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
         its newest finished version ("" for none)."""
@@ -812,7 +812,8 @@ class Library(object):
                     record["finished"] = finished.get(record["id"], "")
         latest = newest_first(records)[:max(1, int(limit))]
         return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
-                 "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents))}
+                 "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents)),
+                 "deletes": [picture["id"] for picture in pictures if not survives_pruning(picture, parents)]}
                 for sheet, pictures in latest]
 
     def cleared(self, picture_id):

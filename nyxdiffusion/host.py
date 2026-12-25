@@ -546,6 +546,11 @@ class Host(object):
         asked for."""
         return {}
 
+    def control_bases(self):
+        # type: () -> Dict[str, str]
+        """The base each ControlNet file is made for ("SD 1.5", "SDXL"), where it can be told."""
+        return {}
+
     def preprocess(self, image, kind, preprocessor, resolution, settings=None):
         # type: (Image.Image, str, str, int, Any) -> Image.Image
         """What a preprocessor of a type makes of a picture, as the model would be shown it;
@@ -902,6 +907,9 @@ class FakeHost(Host):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],
                           "settings": {"fake_depth": [{"name": "near", "label": "Near", "min": 0, "max": 255, "default": 100, "integer": True}]}},
                 "pose": {"preprocessors": ["fake_pose"], "models": ["fake-union"], "modes": ["balanced"]}}
+
+    def control_bases(self):
+        return {"fake-union": "SDXL"}
 
     colour_files = ["ddcolor_fake.pth"]
 

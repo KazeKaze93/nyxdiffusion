@@ -154,7 +154,7 @@ test('[GEN-002] clearing the results keeps the files, over a reload too; Undo an
     expect((await file.body()).length).toBeGreaterThan(100)
   }
   await page.getByRole('button', { name: /^Batch history/ }).click()
-  await page.getByRole('button', { name: /^Show the \d+ cleared/ }).click()
+  await page.getByRole('dialog', { name: 'Batch history' }).getByRole('button', { name: /^Show the \d+ cleared/ }).click()
   await expect(main(page).locator('[data-tile]').first()).toBeVisible()
 })
 

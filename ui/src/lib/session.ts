@@ -66,6 +66,17 @@ export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
   return [...(Array.isArray(kept.cards) ? kept.cards : []), ...regions].filter(isCard)
 }
 
+/** The fields that are simply absent while they are off. */
+const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'prediction', 'switch', 'mix', 'transparent', 'seamless'] as const
+
+/** A form without them. A start takes its settings from the last batch, and what a person has
+ * since taken off must not come back with those. */
+export const withoutExtras = (request: SheetRequest): SheetRequest => {
+  const made = { ...request }
+  for (const key of EXTRAS) delete made[key]
+  return made
+}
+
 /** The kept form over the one a start begins with: each field only where it is still what the
  * page can use, and the names of what is gone. */
 export function restored(kept: Record<string, unknown>, base: SheetRequest, here: Here): { request: SheetRequest; missing: string[] } {

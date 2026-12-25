@@ -487,6 +487,27 @@
   transform: scale(var(--nx-zoom)) translate(var(--nx-left), var(--nx-top));
 }
 
+/* The ControlNet editor: its settings beside the pictures, or under them where the middle is too
+ * narrow for both. Then it scrolls as one. */
+.nx-guide-room {
+  container-type: inline-size;
+}
+@container (max-width: 639px) {
+  .nx-guide {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .nx-guide > * {
+    width: 100%;
+    flex: none;
+    overflow: visible;
+  }
+  .nx-guide-pictures {
+    flex: none;
+    height: 220px;
+  }
+}
+
 /* The bar over the middle of Generate goes by its own room, not by the window's: the words of its
  * buttons where there is room for them, their signs alone where there is not. */
 .nx-middle {

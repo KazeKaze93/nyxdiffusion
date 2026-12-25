@@ -927,7 +927,7 @@ class RoutesTest(unittest.TestCase):
         film = self.wait(works, answer["job"]["id"]).pictures[0]
         status, answer = works.answer_video_smooth({"id": film})
         job = self.wait(works, answer["job"]["id"])
-        self.assertEqual((job.state, job.error), ("failed", "RuntimeError: out of memory"))
+        self.assertEqual((job.state, job.error), ("failed", "out of memory"))
         self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
         self.assertEqual(len(works.answer_videos()[1]["sheets"][0]["pictures"]), 1)
         # A film gone before it is smoothed fails the job.

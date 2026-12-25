@@ -680,6 +680,8 @@ export interface Options {
   /** The guides this host can follow: the kinds it has a model for, and the limits of a guide. */
   controls?: {
     types: Record<string, GuideKind>
+    /** The base each model is made for (`SD 1.5`, `SDXL`), where its file tells. */
+    bases?: Record<string, string>
     max: number
     defaults: { weight: number; start: number; end: number; resolution: number; mode: GuideMode }
     limits: Record<'weight' | 'start' | 'end' | 'resolution', [number, number]>
@@ -1060,6 +1062,8 @@ export interface Sheet {
    * ones: those that are not picked and nothing was made from. Counted by the server with the
    * rule the deleting itself follows. */
   deletable?: number
+  /** Which pictures those are. */
+  deletes?: string[]
 }
 
 /** What the data folder holds, counted when Statistics is opened. */
