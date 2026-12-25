@@ -8,7 +8,7 @@ npm install
 npm run build
 ```
 
-The build in `ui/dist` is committed, so the app needs no Node to run. Rebuild and commit it together with the sources. After a rebuild, reload the page in the app's window or the browser.
+The app and its installer take the page from `ui/dist` as it is, so build it before looking at a change and before `npx tauri build`. The copy in the repository is an old one and is not committed with changes: put it back with `git checkout -- ui/dist`. After a rebuild, reload the page in the app's window or the browser.
 
 `npm run dev` serves the page with hot reload and passes `/nyxdiffusion` on to the engine at `http://127.0.0.1:8190` (see `ui/vite.config.ts`).
 
@@ -78,9 +78,9 @@ Not covered there: the shell's window and tray, the work of the real models, and
 - Python 3.12: the code targets the Python of the engine's own venv (3.12.12).
 - The core (`nyxdiffusion/`) imports nothing of ComfyUI at import time; only the modules the engine alone loads (`engine.py`, `comfy.py`, `reforge_samplers.py`, `preprocess/`) touch ComfyUI's core. What the engine can do is asked through `Host` (`nyxdiffusion/host.py`), so the tests and the fake host run without it.
 - A route is a plain function that returns `(status, body)`, added to the table in `routes()`.
-- Nothing is downloaded at run time. A model that is not on disk means the feature is not offered, and the page or the job says what is missing.
+- Nothing is downloaded without the user's press (Catalog, the kits of models, the first models, updates). A model that is not on disk means the feature is not offered, and the page or the job says what is missing.
 - Errors are sentences for the user, not codes.
-- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down.
+- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down. A button is one of seven kinds: main action, button, icon button (`button.tsx`), row (`row.tsx`), chip or filter (`chip.tsx`, `filter.tsx`), mode switch (`controls.tsx`), tile (`tile.tsx`). Orange is for the main action alone, blue for what is picked or switched on. `npx vite build -c vite.sample.config.ts` in `ui/` makes a page of all of them in every state and both themes, `node_modules/.sample/index.html`.
 - A style is known by its pack and its name together, never by its name alone.
 - Every text the page shows goes through `t()` of `ui/src/lib/i18n.ts`, written whole in English: values as `{0}`, a word that goes by a number as `{0|picture|pictures}`, never English words glued on in code. After changing texts, `node scripts/strings.mjs` in `ui/` writes the template and says what each built-in translation lacks; `--missing ru` prints those texts to fill in.
 - What the server says to the page is written as whole sentences, values through `%s` or `{}`, not glued from pieces: the page finds and translates them that way. After changing them, run `python scripts/server_strings.py`, then `node scripts/strings.mjs`. The desktop app's tray and dialog texts go through `words.tr("…")`, its setup page's through `data-t` and `T('…')`; `strings.mjs` reads those too.
