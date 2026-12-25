@@ -911,12 +911,16 @@ class FakeHost(Host):
             return None
         if self.delay:
             time.sleep(self.delay)
+        self.voice_file = sample
         rate = 16000
         moments = np.arange(rate, dtype=np.float32) / rate
         tone = 0.4 * np.sin(2 * np.pi * (220 + int(request["seed"]) % 220) * moments)
         wave = np.stack([tone, tone * 0.5])
         audio.write_sound(wave, rate, path)
-        return {"cover": audio.waveform(wave, 256, 64), "seconds": 1.0, "rate": rate, "channels": 2}
+        made = {"cover": audio.waveform(wave, 256, 64), "seconds": 1.0, "rate": rate, "channels": 2}
+        if "never ends" in request["prompt"]:
+            made["unended"] = 1
+        return made
 
     def control_types(self):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],

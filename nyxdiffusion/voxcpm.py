@@ -12,6 +12,7 @@ from both, until the model says the text is over; the codec makes 48 kHz sound o
 The files (FILES, from WHERE) go into the models' `voxcpm` folder, or a folder of their own in it.
 Nothing is downloaded here."""
 
+import itertools
 import json
 import math
 import os
@@ -532,18 +533,17 @@ def listened(path, rate):
     import av
 
     most, found, length = int(SAMPLE_SECONDS * rate), [], 0  # type: int, List[Any], int
-    to = av.AudioResampler(format="flt", layout="mono", rate=rate)
+    # The channels are mixed here: FFmpeg's own way of mixing them makes two alike ones louder.
+    to = av.AudioResampler(format="fltp", rate=rate)
     with av.open(path) as opened:
         if not opened.streams.audio:
             raise RuntimeError("The voice sample has no sound.")
-        for frame in opened.decode(audio=0):
+        for frame in itertools.chain(opened.decode(audio=0), [None]):  # None: what the resampler still holds
             for one in to.resample(frame):
-                found.append(torch.from_numpy(one.to_ndarray().reshape(-1).copy()))
+                found.append(torch.from_numpy(one.to_ndarray()).mean(dim=0))
                 length += found[-1].shape[0]
             if length >= most:
                 break
-        else:
-            found.extend(torch.from_numpy(one.to_ndarray().reshape(-1).copy()) for one in to.resample(None))
     wave = torch.cat(found)[:most] if found else torch.zeros(0)
     if wave.shape[0] < rate or float(wave.abs().max()) < 1e-3:
         raise RuntimeError("The voice sample is too short or silent: it needs at least a second of speech.")

@@ -396,7 +396,9 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 | Stable Audio Open 1.0 | `stable-audio-open-1.0` in `checkpoints`, its VAE inside | `t5-base` in `text_encoders` | sounds and music from words, 1 to 47 seconds; 50 steps, CFG 5 |
 | ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae` | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
 | ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
+| VoxCPM2 | its four files in `voxcpm`, 5 GB; `Settings › Optional models › Audio` or the Audio station downloads them | nothing | speech, 48 kHz, as long as the text; 10 steps, CFG 2 |
 
+- `Speech` says a text aloud in 30 languages: in a voice you describe (`an old man, warm and slow`), in the voice of a recording (`Voice sample`, its first 30 seconds), or in one the model picks for the seed. A long text is said in pieces in one voice. A phrase the model cannot finish is said again by itself, and named if it still did not end.
 - Say what it should sound like and, for a song, its words; then the duration and the seed, and for ACE-Step the tempo, the beats per bar, the key and the language.
 - Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most.
 - `Use this sound` in the Video station puts a sound under a video.

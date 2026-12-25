@@ -134,11 +134,11 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 ## Audio
 
-`options.audio` says what the Audio station has: `models` (`name`, `family`), `families` (each with `lyrics`, whether it takes words of a song, `seconds`, the shortest and longest, and `defaults` {`steps`, `seconds`}), `keys`, `meters`, `languages` and `most` (sounds of one sheet).
+`options.audio` says what the Audio station has: `models` (`name`, `family`), `families` (each with `speech`, whether it says a text aloud, `lyrics`, whether it takes words of a song, `seconds`, the shortest and longest, and `defaults` {`steps`, `seconds`}), `keys`, `meters`, `languages`, `mostSpeech` (the most characters said in one go) and `most` (sounds of one sheet).
 
 | Route | Body | What it does |
 |---|---|---|
-| `POST /audio` | `model`, `prompt`, and any of `seconds`, `count`, `seed` (-1: any), `steps`; for ACE-Step 1.5 `lyrics` (empty: an instrumental), `bpm`, `key`, `meter`, `language`; for ACE Music Flash `lyrics` only | A sheet of sounds as a job of kind `audio`: `job`, `sheet`. Each sound is the next seed. 400 with no audio model, an unknown one or no words |
+| `POST /audio` | `model`, `prompt`, and any of `seconds`, `count`, `seed` (-1: any), `steps`; for ACE-Step 1.5 `lyrics` (empty: an instrumental), `bpm`, `key`, `meter`, `language`; for ACE Music Flash `lyrics` only; for VoxCPM2 `prompt` is the text said, `voice` who speaks and how in words, `sample` a sound or a film with sound in the library whose voice is taken (no `seconds`) | A sheet of sounds as a job of kind `audio`: `job`, `sheet`. Each sound is the next seed. 400 with no audio model, an unknown one or no words |
 | `GET /sounds` *server* | | `sheets` of sounds, newest first, each with `audio` {`seconds`, `rate`, `channels`}; `keep` |
 | `POST /sounds/import?name=` *server* | a sound file (256 MB at most) | Any file the app's ffmpeg reads (a song, a recorded voice, the sound of a film) kept as a `.flac` with a picture of its loudness, a sheet of its own: `sound`. 400 for a file it cannot read |
 | `GET /library/{id}/sound` *server* | | The `.flac` of a sound |

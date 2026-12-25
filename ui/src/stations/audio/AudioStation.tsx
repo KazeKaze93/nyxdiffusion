@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AudioLines, FileAudio } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
@@ -71,7 +71,7 @@ export function AudioStation() {
   const [count, setCount] = useVariants('audio', sound?.most)
 
   const [form, setFormState] = useState<Form | null>(() => (sound ? startForm(sound) : null))
-  const [sheets, setSheets] = useState<Sheet[]>([])
+  const [found, setSheets] = useState<Sheet[] | null>(null)
   const [error, setError] = useState('')
   const [taking, setTaking] = useState(false)
   const file = useRef<HTMLInputElement>(null)
@@ -106,6 +106,8 @@ export function AudioStation() {
     load()
   }, [load, soundsMade])
 
+  const heard = useMemo(() => new Map((found ?? []).flatMap((sheet) => sheet.pictures).map((one) => [one.id, one])), [found])
+
   if (!sound || !form) return <main className="flex-1" />
   const speaking = form.mode === 'speech'
   const here = modelsOf(sound, form.mode)
@@ -113,8 +115,10 @@ export function AudioStation() {
   const family = model && sound.families[model.family]
   const [shortest, longest] = family?.seconds ?? [1, 1]
   const seconds = Math.min(longest, Math.max(shortest, form.seconds))
-  const heard = sheets.flatMap((sheet) => sheet.pictures)
-  const sample = heard.find((one) => one.id === form.sample)
+  const sheets = found ?? []
+  const nameOf = (id: string) => { const one = heard.get(id); return one ? soundTitle(one) : '' }
+  // Until the sounds are read the sample stands as it was kept; one that is gone is no sample.
+  const sample = !found || heard.has(form.sample) ? form.sample : ''
   const takeIn = async (chosen: File | undefined, asVoice = false) => {
     if (!chosen) return
     setError('')
@@ -138,7 +142,7 @@ export function AudioStation() {
     if (!model || !family) return
     setError('')
     try {
-      await api.makeAudio(speaking ? { model: model.name, prompt: form.text, voice: form.voice, sample: sample?.id ?? '', count, seed: form.seed } : {
+      await api.makeAudio(speaking ? { model: model.name, prompt: form.text, voice: form.voice, sample, count, seed: form.seed } : {
         model: model.name, prompt: form.prompt, seconds, count, seed: form.seed,
         ...(family.lyrics ? { lyrics: form.lyrics } : {}),
         ...(family.tune ? { bpm: form.bpm, key: form.key, language: form.language, meter: form.meter } : {}),
@@ -153,6 +157,7 @@ export function AudioStation() {
       <aside aria-label={t('The sound to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <ToggleGroup label={t('What to make')} columns={2} value={form.mode} onValueChange={(mode) => setForm({ mode })}
           items={[{ value: 'sound', label: t('Sounds and music') }, { value: 'speech', label: t('Speech') }]} />
+        {error && !family && <p role="alert" className="text-xs text-destructive">{error}</p>}
         {!family ? (
           speaking ? <KitInstall id="speech" /> : (
             <div className="flex flex-col gap-2 text-xs text-muted-foreground">
@@ -170,8 +175,8 @@ export function AudioStation() {
                 placeholder={t('e.g. {0}', t('Good evening. Tonight we go up to the lighthouse.'))} />
             </Field>
             <Field label={t('Voice sample')} hint={t('The text is said in the voice of this sound: its first 30 seconds are listened to. Take only a voice you may use.')}>
-              <Select label={t('Voice sample')} value={sample?.id ?? NO_SAMPLE} options={[NO_SAMPLE, ...heard.map((one) => one.id)]}
-                renderOption={(id) => { const one = heard.find((other) => other.id === id); return one ? soundTitle(one) : t('None') }}
+              <Select label={t('Voice sample')} value={sample || NO_SAMPLE} options={[NO_SAMPLE, ...heard.keys()]}
+                renderOption={(id) => (id === NO_SAMPLE ? t('None') : nameOf(id))}
                 onValueChange={(id) => setForm({ sample: id === NO_SAMPLE ? '' : id })} />
               <input ref={voiceFile} type="file" accept={SOUND_FILES} hidden aria-label={t('A voice file')} onChange={(event) => void takeIn(event.target.files?.[0], true)} />
               <Button variant="outline" size="sm" className="mt-1.5 w-full" disabled={taking} onClick={() => voiceFile.current?.click()}>
@@ -263,11 +268,11 @@ export function AudioStation() {
             {taking ? t('Adding the sound…') : t('Add a sound file')}
           </Button>
         </div>
-        {sheets.length === 0 ? (
+        {!found ? null : sheets.length === 0 ? (
           <EmptyState icon={AudioLines} title={t('No sounds yet')}>{t('The sounds you make come here, newest first.')}</EmptyState>
         ) : (
           sheets.map((sheet, index) => <SoundBatch key={sheet.id} sheet={sheet} newest={index === 0} player={player}
-            onVoice={modelsOf(sound, 'speech').length ? takeVoice : undefined} voiceOf={(id) => { const one = heard.find((other) => other.id === id); return one ? soundTitle(one) : '' }} />)
+            onVoice={modelsOf(sound, 'speech').length ? takeVoice : undefined} voiceOf={nameOf} />)
         )}
         <audio ref={player.element} hidden />
       </main>
