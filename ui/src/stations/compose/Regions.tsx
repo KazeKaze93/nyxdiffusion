@@ -1,7 +1,7 @@
-import { SMALL_OUTLINE } from '@/components/ui/button'
+import { ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { WordsField } from '@/components/WordsField'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeft, Brush, ChevronDown, ChevronRight, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2 } from 'lucide-react'
+import { ArrowLeft, Brush, ChevronDown, ChevronRight, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, RotateCcw, Rows2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { HintScope, HintNote, Hinted } from '@/components/Hint'
@@ -52,10 +52,8 @@ import { BlockHead, Fold } from './PanelBlock'
 /* Regions on Compose: the `Regions` block of the request panel, and the
  * editor that opens over the card grid as a guide does. Everything applies at once. */
 
-const CHIP =
-  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
-const CHIP_ON = 'border-chosen bg-chosen-soft text-foreground'
-const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
+/** A button of the bar over the frame; the one in force is told by `aria-pressed`. */
+const CHIP = cn(SMALL_OUTLINE, 'font-normal text-muted-foreground')
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
@@ -243,16 +241,16 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           aria-label={t('Remove regions')}
           title={t('Remove regions: one prompt for the whole frame')}
           onClick={takeRegionsOff}
-          className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          className={ICON_GHOST}
         >
-          ×
+          <X aria-hidden />
         </button>
         <button
           type="button"
           aria-label={open ? t('Close the regions') : t('Open the regions')}
           aria-expanded={open}
           onClick={open ? onClose : onOpen}
-          className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          className={ICON_GHOST}
         >
           <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden />
         </button>
@@ -663,7 +661,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                 aria-pressed={on}
                 disabled={poseBusy}
                 onClick={() => void setLayout(kind, across)}
-                className={cn(CHIP, on ? CHIP_ON : CHIP_OFF)}
+                className={CHIP}
               >
                 <Icon className="size-3.5" aria-hidden />
                 {label}
@@ -684,7 +682,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                   aria-label={t('{0} {0|region|regions}', number)}
                   disabled={poseBusy}
                   onClick={() => setCount(number)}
-                  className={cn(CHIP, 'w-7 justify-center px-0 tabular-nums', count === number ? CHIP_ON : CHIP_OFF)}
+                  className={cn(CHIP, 'w-7 px-0 tabular-nums')}
                 >
                   {number}
                 </button>
@@ -699,7 +697,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
             title={t('Make them equal')}
             disabled={poseBusy || (layout === 'grid' ? left === 50 && top === 50 : isEqual(shares))}
             onClick={() => change({ ratios: layout === 'grid' ? [0.5, 0.5] : equalShares(count) })}
-            className={cn(CHIP, 'w-7 justify-center border-input px-0 text-foreground hover:bg-accent')}
+            className={cn(CHIP, 'w-7 px-0 text-foreground')}
           >
             <RotateCcw className="size-3.5" aria-hidden />
           </button>
@@ -710,7 +708,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
           disabled={!pose || poseBusy}
           title={pose ? t('One region for each figure of the Pose reference') : t('Add a Pose reference first.')}
           onClick={() => void fromPose()}
-          className={cn(CHIP, CHIP_OFF, !pose && 'pointer-events-auto cursor-not-allowed')}
+          className={CHIP}
         >
           {poseBusy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <PersonStanding className="size-3.5" aria-hidden />}
           {t('From the pose')}</button>
@@ -740,7 +738,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                   </button>
                 )
               })}
-              <button type="button" aria-pressed={erasing} onClick={() => setErasing(true)} className={cn(CHIP, erasing ? CHIP_ON : CHIP_OFF)}>
+              <button type="button" aria-pressed={erasing} onClick={() => setErasing(true)} className={CHIP}>
                 <Eraser className="size-3.5" aria-hidden />
                 {t('Erase')}</button>
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />
@@ -761,7 +759,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                   {t('Show the pose')}<Switch checked={showPose} onCheckedChange={setShowPose} aria-label={t('Show the pose')} />
                 </label>
               )}
-              <button type="button" onClick={clearPaint} className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline">
+              <button type="button" onClick={clearPaint} className={cn(QUIET_LINK, 'whitespace-nowrap')}>
                 {t('Clear the mask')}</button>
             </div>
           )}

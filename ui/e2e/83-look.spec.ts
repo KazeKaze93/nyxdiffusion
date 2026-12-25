@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { makeSheet, sheets } from './helpers'
+import { goTo, makeSheet, open, sheets } from './helpers'
 import { unclear } from './look'
 
 // What the eye would catch at every station, in both themes and the longest languages: words too
@@ -52,3 +52,16 @@ for (const theme of ['light', 'dark'])
       expect([...new Set(wrong)]).toEqual([])
       await context.close()
     })
+
+test('[UI-010] a long prompt cut in the folded Full prompt is said whole by its tip', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  const prompt = page.locator('aside').last().getByLabel('Prompt', { exact: true })
+  const words = 'a lighthouse at dusk over a rough sea, a small red boat under it, long shadows, warm light'
+  await prompt.fill(words)
+  const folded = page.locator('aside').last().getByRole('button', { name: /^Full prompt/ })
+  await expect(folded).toContainText(words)
+  expect(await unclear(page)).toEqual([])
+  await expect(folded.getByText(words)).toHaveAttribute('title', words)
+  await prompt.fill('')
+})

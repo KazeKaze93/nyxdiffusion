@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Slider as SliderPrimitive } from 'radix-ui'
 import { ArrowLeft, ChevronDown, ImagePlus, PersonStanding, X } from 'lucide-react'
 
-import { SMALL_OUTLINE } from '@/components/ui/button'
+import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
 import { NumberStepper } from '@/components/ui/number'
@@ -151,16 +151,16 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
               aria-label={t('Remove ControlNet {0}', index + 1)}
               title={t('Remove this ControlNet')}
               onClick={() => removeGuide(index)}
-              className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+              className={ICON_GHOST}
             >
-              ×
+              <X aria-hidden />
             </button>
             <button
               type="button"
               aria-label={open === index ? t('Close ControlNet {0}', index + 1) : t('Open ControlNet {0}', index + 1)}
               aria-expanded={open === index}
               onClick={() => (open === index ? onClose() : onOpen(index))}
-              className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+              className={ICON_GHOST}
             >
               <ChevronDown className={cn('size-4 transition-transform', open === index && 'rotate-180')} aria-hidden />
             </button>

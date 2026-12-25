@@ -74,7 +74,7 @@ export function Fold({ keep, label, summary, children }: { keep: string; label: 
       >
         <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} aria-hidden />
         <span className="shrink-0 font-medium">{label}</span>
-        {!open && summary && <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground">{summary}</span>}
+        {!open && summary && <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground" title={summary}>{summary}</span>}
       </button>
       {open && (
         <div id={id} className="flex flex-col gap-1.5">
