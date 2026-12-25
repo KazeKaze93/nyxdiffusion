@@ -9,6 +9,7 @@ import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { useHeaderPlace } from '@/lib/headerPlace'
+import { canUndo, leave, undo, useMessages, type Said } from '@/lib/messages'
 import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
@@ -197,75 +198,85 @@ export function TopBar() {
 
 const NOTICE_MS = 5000
 
-/** An error or a notice, floating over the bottom of the work area: it moves nothing. It lies
- * over the large view too, so that a notice of something done there can be undone there. */
+const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg'
+
+/** The errors and the notices, floating over the bottom of the work area: they move nothing.
+ * They lie over the large view too, so that a notice of something done there can be undone
+ * there. The newest stands lowest; an error lies under them all. */
 export function Message() {
   const error = useStore((state) => state.error)
-  const notice = useStore((state) => state.notice)
+  const said = useMessages((state) => state.said)
   const failed = useStore((state) => {
     const last = state.jobs[state.jobs.length - 1]
     return last?.state === 'failed' ? last : undefined
   })
-  const dismiss = useStore((state) => state.dismiss)
-  const undo = useStore((state) => state.noticeUndo)
   const [closed, setClosed] = useState('') // the failed job whose message was closed
   const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
-  // A notice leaves by itself; never while it is pointed at or has
-  // the focus. An error stays until it is closed.
+  // None leaves while one is pointed at or has the focus: they would move under the pointer.
   const [held, setHeld] = useState(false)
+  // One that went from under the pointer or the focus holds the rest no longer.
+  const count = said.length + (wrong ? 1 : 0)
+  const counted = useRef(count)
   useEffect(() => {
-    if (wrong || !notice || held) return
-    const timer = window.setTimeout(dismiss, NOTICE_MS)
-    return () => window.clearTimeout(timer)
-  }, [wrong, notice, held, dismiss])
-  if (!wrong && !notice) return null
+    if (count < counted.current) setHeld(false)
+    counted.current = count
+  }, [count])
+  if (!count) return null
   const close = () => {
     if (failed) setClosed(failed.id)
-    dismiss()
+    useStore.setState({ error: '' })
   }
   // The first sentence of an error says what went wrong; the rest explains.
   const cut = wrong.search(/[.!?](\s|$)/)
   const first = cut < 0 ? wrong : wrong.slice(0, cut + 1)
   return (
     <div
-      role={wrong ? 'alert' : 'status'}
-      onPointerEnter={() => setHeld(true)}
+      onPointerOver={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className={cn(
-        'absolute bottom-2 left-1/2 z-40 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg',
-        // A notice fades in; an error is there at once, to be read.
-        wrong ? 'border-destructive' : 'nx-show border-input',
-      )}
+      className="pointer-events-none absolute bottom-2 left-1/2 z-40 flex w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-1.5"
     >
-      <p className="min-w-0">
-        {wrong ? (
-          <>
+      {said.map((entry) => (
+        <Notice key={entry.id} entry={entry} undoable={canUndo(said, entry)} held={held} />
+      ))}
+      {wrong && (
+        // An error is there at once, to be read, and stays until it is closed.
+        <div role="alert" className={cn(MESSAGE, 'border-destructive')}>
+          <p className="min-w-0">
             <span className="font-semibold text-destructive">{first}</span>
             {wrong.slice(first.length)}
-          </>
-        ) : (
-          notice
-        )}
-      </p>
-      {!wrong && undo && undo.notice === notice && (
-        <button
-          type="button"
-          onClick={undo.run}
-          className={cn(SMALL_OUTLINE, '-my-0.5')}
-        >
-          {undo.label ?? t('Undo')}
+          </p>
+          <CloseMessage onClick={close} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CloseMessage({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" aria-label={t('Close the message')} onClick={onClick} className={cn(ICON_GHOST, 'size-5 rounded')}>
+      <X className="size-3.5" aria-hidden />
+    </button>
+  )
+}
+
+function Notice({ entry, undoable, held }: { entry: Said; undoable: boolean; held: boolean }) {
+  useEffect(() => {
+    if (held) return
+    const timer = window.setTimeout(() => leave(entry.id), NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [entry.id, held])
+  return (
+    <div role="status" className={cn(MESSAGE, 'nx-show border-input')}>
+      <p className="min-w-0">{entry.text}</p>
+      {undoable && (
+        <button type="button" onClick={() => undo(entry.id)} className={cn(SMALL_OUTLINE, '-my-0.5')}>
+          {entry.undo?.label ?? t('Undo')}
         </button>
       )}
-      <button
-        type="button"
-        aria-label={t('Close the message')}
-        onClick={close}
-        className={cn(ICON_GHOST, 'size-5 rounded')}
-      >
-        <X className="size-3.5" aria-hidden />
-      </button>
+      <CloseMessage onClick={() => leave(entry.id)} />
     </div>
   )
 }
