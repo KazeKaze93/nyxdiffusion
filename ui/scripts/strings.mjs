@@ -5,11 +5,13 @@
 //
 //   node scripts/strings.mjs              the template and the counts
 //   node scripts/strings.mjs --missing ru the texts ru.json lacks, as JSON to fill in
-//   node scripts/strings.mjs --check      as the counts, and exit 1 when a locale lacks any
+//   node scripts/strings.mjs --check      as the counts, and exit 1 when a locale lacks any or calls a
+//                                         term by another name than scripts/terms.json gives it
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { oldNames, termFaults } from './terms.mjs'
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const folder = path.resolve(ui, '..', 'nyxdiffusion', 'locales')
@@ -115,17 +117,21 @@ fs.writeFileSync(path.join(folder, 'template.json'), JSON.stringify(template, nu
 console.log(`${sorted.length} texts, ${server.length} of them the server's: nyxdiffusion/locales/template.json`)
 for (const place of unread) console.log(`not a written text, so not in the template: ${place}`)
 
+const terms = JSON.parse(fs.readFileSync(path.join(ui, 'scripts', 'terms.json'), 'utf8'))
+const misnamed = oldNames(terms, sorted)
 let short = false
 for (const name of locales) {
   const strings = readLocale(name).strings ?? {}
   const lacking = sorted.filter((text) => !strings[text]).length
   const unused = Object.keys(strings).filter((text) => !texts.has(text)).length
   if (lacking) short = true
+  misnamed.push(...termFaults(terms, name.replace('.json', ''), strings))
   console.log(`${name}: ${sorted.length - lacking} of ${sorted.length}, ${lacking} missing, ${unused} the page no longer uses`)
 }
+for (const fault of misnamed) console.log(fault)
 // A placeholder in the colour of readable text reads as typed text: hints in empty
 // fields take the faint colour, set once in index.css. A field class that paints them otherwise
 // fails the check.
 const loudHints = files.filter((file) => /placeholder:text-(?!faint)/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(ui, file))
 for (const file of loudHints) console.log(`a placeholder not in the faint colour: ${file}`)
-if (args.includes('--check') && (short || loudHints.length)) process.exit(1)
+if (args.includes('--check') && (short || misnamed.length || loudHints.length)) process.exit(1)

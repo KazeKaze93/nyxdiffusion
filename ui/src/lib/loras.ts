@@ -234,7 +234,7 @@ export function otherBase(entry: ModelEntry, against: { base: string; line: stri
 // ------------------------------------------------------------------ the finishing sentence
 
 /** How finishing is said everywhere on the page, as the tray says it:
- * `Lanczos × 1.5 · strength 0.4 · details: face, hands`. A part not given is left out;
+ * `Lanczos × 1.5 · denoising strength 0.4 · details: face, hands`. A part not given is left out;
  * `details` is the names of the steps that are on, or `'off'`. */
 /** The detailers of the host by name, as the page says them; a name of one's own stays. */
 const DETAILERS: Record<string, string> = { parts: t('body parts'), face: t('face'), hands: t('hands') }
@@ -251,7 +251,7 @@ export function finishingSentence(how: {
 }): string {
   return [
     how.scale !== undefined ? `${how.upscaler || t("the engine's upscaler")} × ${how.scale}` : how.upscaler || '',
-    how.enlargeOnly ? t('enlarge only') : how.denoise !== undefined ? t('strength {0}', how.denoise) : '',
+    how.enlargeOnly ? t('enlarge only') : how.denoise !== undefined ? t('denoising strength {0}', how.denoise) : '',
     how.tiles && !how.enlargeOnly ? t('in tiles') : '',
     how.details === 'off' ? t('details off') : how.details?.length ? t('details: {0}', how.details.map(detailerName).join(', ')) : '',
     how.poseKept && !how.enlargeOnly ? t('pose kept') : '',
@@ -308,7 +308,7 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
   }
   if (own.scheduler) {
     if (options.schedulers.includes(own.scheduler)) parts.push(own.scheduler)
-    else missing.push(t('Schedule “{0}” is missing. The form uses its current schedule.', own.scheduler))
+    else missing.push(t('Schedule type “{0}” is missing. The form uses its current one.', own.scheduler))
   }
   let upscaler = own.upscaler
   if (upscaler && !options.upscalers.includes(upscaler)) {

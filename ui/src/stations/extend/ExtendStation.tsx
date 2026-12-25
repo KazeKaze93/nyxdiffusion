@@ -467,7 +467,7 @@ export function ExtendStation() {
           {tallFull && <span className="text-xs text-muted-foreground">{t('The picture is {0} px tall already: the most there can be.', H)}</span>}
         </div>
         <SliderField
-          label={t('Strength')}
+          label={t('Denoising strength')}
           value={strength}
           min={limits?.limits.strength[0] ?? 0.5}
           max={limits?.limits.strength[1] ?? 1}

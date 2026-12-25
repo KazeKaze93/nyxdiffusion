@@ -299,7 +299,7 @@ export function Collage() {
                 {cutModel
                   ? t('Backgrounds are removed by {0}. ', cutModel)
                   : t('Pictures go on whole: a background removal model (BiRefNet) takes their backgrounds away. ')}
-                {t('The collage goes into the tray and opens in img2img: a strength of 0.3 to 0.5 blends the pieces into one picture.')}</p>
+                {t('The collage goes into the tray and opens in img2img: a denoising strength of 0.3 to 0.5 blends the pieces into one picture.')}</p>
               <Button className={cn('h-9', DISABLED)} disabled={!pieces.length || busy} onClick={() => void make()}>
                 {busy ? t('Making it…') : t('Make it and redraw')}
               </Button>

@@ -276,7 +276,7 @@
  "Each region needs its prompt: {0} masks, {1} prompts.",
  "Each style of a category in turn.",
  "Editing with a prompt runs on NyxDiffusion's own engine.",
- "Enlarges the model's own latent instead of the picture: needs a strength of about 0.5 or more.",
+ "Enlarges the model's own latent instead of the picture: needs a denoising strength of about 0.5 or more.",
  "Euler with a correction from the last step's direction: one model call per step, a little sharper.",
  "Even letters on straight lines.",
  "Even steps on a log scale.",

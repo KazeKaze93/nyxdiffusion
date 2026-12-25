@@ -706,7 +706,7 @@ function ModelPass() {
     return (
       <Section title={t('Model pass')}>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t('In ComfyUI the workflow runs the model pass: feed the node\'s')}{' '}<b>{t('image')}</b> {' '}{t('and')}{' '}<b>{t('mask')}</b> {' '}{t('outputs to an inpainting pass at a denoise of 0.25 to 0.35. What you select and type here is kept in the node.')}</p>
+          {t('In ComfyUI the workflow runs the model pass: feed the node\'s')}{' '}<b>{t('image')}</b> {' '}{t('and')}{' '}<b>{t('mask')}</b> {' '}{t('outputs to an inpainting pass at a denoising strength of 0.25 to 0.35. What you select and type here is kept in the node.')}</p>
       </Section>
     )
   }

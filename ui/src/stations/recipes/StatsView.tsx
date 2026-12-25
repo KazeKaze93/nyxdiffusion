@@ -241,7 +241,7 @@ export function StatsView() {
               </p>
             )}
             {stats.cards.length > 0 ? (
-              <Table title={t('Styles')} first={t('Style')}>
+              <Table title={t('Styles')} first={t('Name')}>
                 {stats.cards.map((card) => (
                   <Row
                     key={`${card.source}\n${card.name}`}

@@ -251,7 +251,7 @@ export function LibraryView() {
           options={(choices?.loras ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))}
         />
         <FilterChip
-          name={t('Style')}
+          name={t('Styles')}
           value={filters.card}
           onChange={(card) => change({ card })}
           options={(choices?.cards ?? []).map((one) => ({ value: `${one.source}\n${one.name}`, label: one.title, count: one.count }))}
