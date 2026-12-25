@@ -71,17 +71,23 @@ def normalized(spec):
     return SEPARATOR.join(sorted(part.strip() for part in spec.lower().split(SEPARATOR) if part.strip()))
 
 
-def deck_pool(pool):
+def distinct(pool):
     # type: (Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]
-    """Cards of one content once, the first kept, in the order of that content."""
+    """Cards of one content once, the first kept, in the order they stand. A style that several
+    packs have is drawn no oftener than one that a single pack has."""
     seen, unique = set(), []
     for entry in pool:
         key = (entry.get("prompt") or "", entry.get("negative_prompt") or "")
         if key not in seen:
             seen.add(key)
             unique.append(entry)
-    unique.sort(key=lambda entry: (entry.get("prompt") or "", entry.get("negative_prompt") or ""))
     return unique
+
+
+def deck_pool(pool):
+    # type: (Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]
+    """The same, in the order of their content."""
+    return sorted(distinct(pool), key=lambda entry: (entry.get("prompt") or "", entry.get("negative_prompt") or ""))
 
 
 def _matches(name, pattern, glob):
@@ -195,7 +201,7 @@ def resolve(text, by_category, field="prompt", seed=0, index=0, paired=()):
             if number < len(queue):
                 card = queue[number]
             elif kind == TOKEN_SG:
-                card = picker.choice(pool)
+                card = picker.choice(distinct(pool))
             else:
                 deck = deck_pool(pool)
                 counter = index * totals[key[1:]] + draw

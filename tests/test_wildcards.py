@@ -56,6 +56,16 @@ class WildcardsTest(unittest.TestCase):
         self.assertEqual(drawn("{sg:hair@gone}"), {""})
         self.assertEqual(drawn("{sg:odd@name}"), {"c"})                                        # a category's own @
 
+    def test_a_style_of_several_packs_is_drawn_no_oftener_than_the_others(self):
+        """[STYLE-020] A style in five packs came up five times as often as one in a single pack."""
+        red = [{"name": "HAIR_Red", "prompt": "red", "negative_prompt": "", "source": "%d.csv" % n} for n in range(5)]
+        alone = [{"name": "HAIR_Blue", "prompt": "blue", "negative_prompt": "", "source": "0.csv"},
+                 {"name": "HAIR_Red", "prompt": "red", "negative_prompt": "grey", "source": "9.csv"}]    # another negative: another style
+        drawn = [wildcards.resolve("{sg:hair}", {"hair": red + alone}, "prompt", seed)[1][0][1] for seed in range(900)]
+        for of in (red[0], alone[0], alone[1]):
+            self.assertTrue(240 < sum(card is of for card in drawn) < 360, of)
+        self.assertEqual(wildcards.distinct(POOL["hair"]), POOL["hair"])                       # none twice: the draws of old seeds stay
+
     def test_a_deck_gives_every_card_before_one_again(self):
         drawn = [wildcards.resolve("{sgd:hair}", POOL, "prompt", 11, index)[0] for index in range(6)]
         self.assertEqual(sorted(drawn[:3]), sorted(["red hair", "blue hair", "long blue hair"]))
