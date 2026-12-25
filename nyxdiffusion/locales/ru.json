@@ -5373,6 +5373,11 @@
   "You can also drop files right onto a panel, or press Ctrl+V.": "Файлы можно бросать и прямо на кадр или вставлять через Ctrl+V.",
   "Send backward": "Назад",
   "{0}, {1} already here, {2} to download": "{0}, уже есть {1}, скачать {2}",
-  "Download · {0}": "Скачать · {0}"
+  "Download · {0}": "Скачать · {0}",
+  "Its brightness is adjusted to the theme, so that it can always be read. The main button and the logo keep their colours.": "Яркость подстраивается под тему, чтобы всё читалось. Главная кнопка и логотип цвета не меняют.",
+  "Accent colour": "Акцентный цвет",
+  "For what is chosen or switched on, sliders and progress.": "Для выбранного и включённого, ползунков и хода работы.",
+  "As in the theme": "Как в теме",
+  "Teal": "Бирюзовый"
  }
 }

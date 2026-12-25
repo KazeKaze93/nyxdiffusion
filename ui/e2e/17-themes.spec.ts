@@ -111,3 +111,36 @@ test('a kept accent goes over a theme; the logo and the main button stay', async
   expect(await variable(page, '--chosen'), 'an accent that is no colour is as none').toBe('120 60% 50%')
   expect(await moon(), 'the moon of the logo').toBe(logo)
 })
+
+test('[STYLE-001] an accent is picked in Appearance: ready, of one’s own, kept, and given back to the theme', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Settings')
+  const accents = page.getByRole('group', { name: 'Accent colour' })
+  const theme = accents.getByRole('button', { name: 'As in the theme' })
+  const before = await variable(page, '--chosen')
+  await expect(theme).toHaveAttribute('aria-pressed', 'true')
+
+  await accents.getByRole('button', { name: 'Pink' }).click()
+  await expect(accents.getByRole('button', { name: 'Pink' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(theme).toHaveAttribute('aria-pressed', 'false')
+  const pink = await variable(page, '--chosen')
+  expect(pink).not.toBe(before)
+  expect(await variable(page, '--primary')).toBe('25 100% 55%')
+
+  // Another theme keeps it, fitted to its base; so does a reload.
+  await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /^Light/ }).click()
+  expect(await variable(page, '--chosen')).not.toBe(pink)
+  await accents.getByLabel('Another colour').fill('#8a2be2')
+  expect(await variable(page, '--chosen')).toBe(accentTokens('#8a2be2', 'light')!.chosen)
+  await expect(accents.locator('[aria-pressed="true"]')).toHaveCount(0)
+  await page.reload()
+  await expect(accents.getByLabel('Another colour')).toHaveValue('#8a2be2')
+  expect(await variable(page, '--chosen')).toBe(accentTokens('#8a2be2', 'light')!.chosen)
+
+  await theme.click()
+  await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /^Dark/ }).click()
+  expect(await variable(page, '--chosen')).toBe(before)
+  await page.reload()
+  await expect(theme).toHaveAttribute('aria-pressed', 'true')
+  expect(await variable(page, '--chosen')).toBe(before)
+})
