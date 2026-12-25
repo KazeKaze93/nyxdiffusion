@@ -43,6 +43,10 @@ export async function open(page: Page) {
   await expect(current(page)).toBeVisible()
 }
 
+/** For a page with a fake shell: it keeps its settings on the server (pageSettings.ts), and the next
+ * test would open where this one ended. Here nothing is kept. */
+export const ownSettings = (page: Page) => page.route('**/nyxdiffusion/page-settings', (route) => route.fulfill({ status: 404 }))
+
 /** Wait until no job is waiting or running. */
 export async function settled(request: APIRequestContext) {
   await expect
@@ -67,7 +71,7 @@ export async function sheets(request: APIRequestContext) {
   return found as { id: string; deletable: number; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
 }
 
-/** Unfold a block of the request panel of Generate (`Negative prompt`, `Full prompt`), if it is folded. */
+/** Unfold a block of the request panel of Generate (`Full prompt`), if it is folded. */
 export async function unfold(page: Page, label: string) {
   const line = page.locator('aside').last().getByRole('button', { name: new RegExp(`^${label}`) }).first()
   if ((await line.getAttribute('aria-expanded')) === 'false') await line.click()

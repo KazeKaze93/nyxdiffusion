@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { splitKeys } from '../src/lib/tips'
-import { goTo, open, results, station, tab, splitFrame } from './helpers'
+import { goTo, open, results, station, tab, splitFrame, ownSettings } from './helpers'
 
 // Remark 18j (the results before the first picture) and 18p (sizes of text, tooltips, the size of
 // the interface, the sign).
@@ -210,6 +210,7 @@ test('interface size: only in the app’s window, kept, by keys too', async ({ p
   await expect(page.getByText('In a browser, use the browser’s zoom')).toBeVisible()
   await expect(page.getByRole('radiogroup', { name: 'Interface size' })).toHaveCount(0)
 
+  await ownSettings(page)
   await page.addInitScript(`window.scaled = []; window.__TAURI__ = { core: { invoke: async (command, args) => { if (command === 'set_scale') window.scaled.push(args.percent); return null } } }`)
   await page.reload() // on Settings, as it was left
   const sizes = page.getByRole('radiogroup', { name: 'Interface size' })

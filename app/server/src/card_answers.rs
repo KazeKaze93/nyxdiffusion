@@ -426,6 +426,20 @@ pub fn answer_choose(cards: &Cards, pictures: &CardPictures, places: &Places, li
     Ok((200, json!({"card": card_shows(cards, pictures, places, &source, &name)})))
 }
 
+/// POST /cards/picture/file?source=…&name=…: the body is a picture file, the card's own picture.
+pub fn answer_file(cards: &Cards, pictures: &CardPictures, places: &Places, query: &Query, bytes: &[u8]) -> (u16, Value) {
+    let given = |key: &str| query.get(key).cloned().unwrap_or_default();
+    let Some((source, name)) = card_of(cards, places, &given("source"), &given("name")) else { return no_card() };
+    if bytes.len() > crate::references::MAX_BYTES {
+        return (400, json!({"error": "That file is too large."}));
+    }
+    let Some(opened) = crate::pictures::open(bytes) else { return (400, json!({"error": "That file is not a picture."})) };
+    if pictures.put(&source, &name, "chosen", &opened.rgb, Map::new(), true).is_err() {
+        return (500, json!({"error": "The style's preview could not be saved."}));
+    }
+    (200, json!({"card": card_shows(cards, pictures, places, &source, &name)}))
+}
+
 /// POST /cards/picture/undo.
 pub fn answer_undo(cards: &Cards, pictures: &CardPictures, places: &Places) -> (u16, Value) {
     let Some((source, name, put)) = pictures.undo() else {

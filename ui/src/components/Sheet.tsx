@@ -276,14 +276,14 @@ export function ClearButton() {
   return (
     <button
       type="button"
-      aria-label={t('Clear the prompt')}
+      
       title={t('Clears the prompt, styles, LoRAs, reference images, ControlNet and Regional Prompter. The negative prompt and the settings stay.')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
       className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground"
     >
       <Eraser className="size-3.5" aria-hidden />
-      {t('Clear')}</button>
+      {t('Clear the prompt')}</button>
   )
 }
 

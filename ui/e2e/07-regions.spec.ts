@@ -22,10 +22,10 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await open(page)
   await goTo(page, 'Generate')
   await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
-  // Between Guides and Your own words.
+  // After ControlNet, and all of them after the prompt.
   const text = await panel(page).first().innerText()
   expect(text.indexOf('ControlNet')).toBeLessThan(text.indexOf('Regional Prompter'))
-  expect(text.indexOf('Regional Prompter')).toBeLessThan(text.search(/^Prompt$/m))
+  expect(text.search(/^Prompt$/m)).toBeLessThan(text.indexOf('ControlNet'))
 
   await splitFrame(page)
   await expect(page.getByText('Regional Prompter · 2 regions')).toBeVisible()

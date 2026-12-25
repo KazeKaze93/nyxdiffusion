@@ -55,18 +55,13 @@ test('panel: each block one line while empty, + where something is added', async
   await expect(page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^LoRAs/ })).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('panel: the negative prompt and the full prompts are folded, show their start, and stay as left', async ({ page }) => {
+test('[GEN-009] panel: the negative prompt is an open field under the prompt; the full prompt is folded, shows its start, and stays as left', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const field = panel(page).getByLabel('Negative prompt', { exact: true })
-  const line = panel(page).getByRole('button', { name: /^Negative prompt/ })
-  await expect(line).toHaveAttribute('aria-expanded', 'false')
-  await expect(field).toHaveCount(0)
-  await unfold(page, 'Negative prompt')
+  await expect(field).toBeVisible()
+  await expect(panel(page).getByRole('button', { name: /^Negative prompt/ })).toHaveCount(0)
   await field.fill('lowres, watermark')
-  await line.click()
-  await expect(line).toContainText('lowres, watermark')
-  await expect(field).toHaveCount(0)
 
   // Folded, the full prompt still shows how it begins; unfolded, all of it.
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a quiet harbour')
@@ -76,16 +71,12 @@ test('panel: the negative prompt and the full prompts are folded, show their sta
   await expect(full).toHaveText('Full prompt')
   await expect(panel(page).getByText('Repeated tags are used only once.')).toBeVisible()
 
-  // Kept through a reload, each on its own.
+  // Kept through a reload.
   await page.reload()
   await goTo(page, 'Generate')
   await expect(full).toHaveAttribute('aria-expanded', 'true')
-  await expect(line).toHaveAttribute('aria-expanded', 'false')
-  // Folded, it is still sent.
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a quiet harbour')
-  await unfold(page, 'Negative prompt')
   await field.fill('lowres')
-  await line.click()
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await panel(page).getByRole('button', { name: /^Generate \d+$/ }).click()
   expect(((await sent).postDataJSON() as { request: { negative: string } }).request.negative).toBe('lowres')

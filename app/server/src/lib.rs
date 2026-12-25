@@ -18,6 +18,7 @@ pub mod pyrandom;
 pub mod wildcards;
 pub mod adjust;
 pub mod cards;
+pub mod own_styles;
 pub mod civitai;
 pub mod comics;
 pub mod downloads;
@@ -60,6 +61,7 @@ pub mod using;
 pub mod looks;
 pub mod locales;
 pub mod page;
+pub mod page_settings;
 pub mod importing;
 pub mod picture_read;
 pub mod character_sheet;
@@ -208,6 +210,7 @@ struct Shared {
     client: Client<HttpConnector, Body>,
     library: Arc<library::Library>,
     setups: Arc<setups::Setups>,
+    page_settings: Arc<page_settings::PageSettings>,
     looks: Arc<looks::Looks>,
     recipes: Arc<recipes::Recipes>,
     host: Arc<host::HostFacts>,
@@ -217,6 +220,8 @@ struct Shared {
     favourites: Arc<std::sync::Mutex<()>>,
     /// Held while card-presets.json is read and written.
     presets: Arc<std::sync::Mutex<()>>,
+    /// One writer of the own styles and the packs taken in at a time.
+    own_styles: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
@@ -245,14 +250,15 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
+    let page_settings = Arc::new(page_settings::PageSettings::new(config.data.clone()));
     let looks = Arc::new(looks::Looks::new(config.data.clone()));
     let recipes = Arc::new(recipes::Recipes::new(config.data.clone()));
     let host = Arc::new(host::HostFacts::default());
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
-        favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, host, settings, card_pictures,
+        favourites: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
@@ -311,6 +317,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/scene-wallpaper"), get(library_scene_wallpaper))
         .route(&format!("{PREFIX}/library/{{id}}/gif"), get(library_gif))
         .route(&format!("{PREFIX}/library/{{id}}/webm"), get(library_webm))
+        .route(
+            &format!("{PREFIX}/page-settings"),
+            get(page_settings_get).post(page_settings_change).layer(axum::extract::DefaultBodyLimit::max(page_settings::LARGEST)),
+        )
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
         .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
@@ -370,6 +380,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture/use-style-grid"), axum::routing::post(cards_use_style_grid))
         .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
         .route(&format!("{PREFIX}/cards/picture/choose"), axum::routing::post(cards_choose))
+        .route(&format!("{PREFIX}/cards/picture/file"), axum::routing::post(cards_picture_file).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024)))
+        .route(&format!("{PREFIX}/cards/own/save"), axum::routing::post(|state, body| cards_own(state, body, "save")))
+        .route(&format!("{PREFIX}/cards/own/delete"), axum::routing::post(|state, body| cards_own(state, body, "delete")))
+        .route(&format!("{PREFIX}/cards/packs/add"), axum::routing::post(cards_pack_add).layer(axum::extract::DefaultBodyLimit::max(own_styles::PACK_LARGEST + 1024)))
+        .route(&format!("{PREFIX}/cards/packs/remove"), axum::routing::post(|state, body| cards_own(state, body, "remove")))
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
@@ -699,6 +714,17 @@ async fn open_addons_folder(State(shared): State<Shared>) -> Response {
 /// Runs file work on a thread of its own.
 async fn on_files<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(work).await.expect("file work does not panic")
+}
+
+async fn page_settings_get(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.page_settings.answer()).await;
+    answered(status, answer)
+}
+
+async fn page_settings_change(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.page_settings.answer_change(&given)).await;
+    answered(status, answer)
 }
 
 async fn setup_current(State(shared): State<Shared>) -> Response {
@@ -2032,6 +2058,35 @@ async fn cards_choose(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// A picture file as a card's own picture.
+async fn cards_picture_file(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let (status, answer) = on_files(move || card_answers::answer_file(&shared.library.cards, &shared.card_pictures, &shared.packs(), &query, &body)).await;
+    answered(status, answer)
+}
+
+/// One of the user's own styles saved or deleted, or a pack put aside (own_styles.rs).
+async fn cards_own(State(shared): State<Shared>, body: axum::body::Bytes, what: &'static str) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || {
+        let (cards, places, lock) = (&shared.library.cards, shared.packs(), &shared.own_styles);
+        match what {
+            "save" => own_styles::answer_save(cards, &places, lock, &given),
+            "delete" => own_styles::answer_delete(&places, lock, &given),
+            _ => own_styles::answer_put_aside(&places, lock, &given),
+        }
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// A pack taken in from a file (own_styles.rs).
+async fn cards_pack_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let (status, answer) = on_files(move || own_styles::answer_add(&shared.packs(), &shared.own_styles, &name, &body)).await;
+    answered(status, answer)
 }
 
 /// The picture of NyxDiffusion's own on show taken off (Works.answer_card_picture_remove).

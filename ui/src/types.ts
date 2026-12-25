@@ -512,6 +512,8 @@ export interface Composed {
   /** Negative tags left out because the prompt has them too. */
   dropped: string[]
   used: Pick<Card, 'source' | 'name' | 'title' | 'category'>[]
+  /** The pairs of the styles that a pack says do not go together. */
+  conflicts?: [CardRef, CardRef][]
 }
 
 /** How a picked picture is finished: enlarged, then gone over by the model. */

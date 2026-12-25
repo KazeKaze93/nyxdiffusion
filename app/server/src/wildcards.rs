@@ -130,8 +130,9 @@ fn normalized(spec: Option<&str>) -> String {
     parts.join(",")
 }
 
-/// `deck_pool`: cards of one content once, the first kept, in the order of that content.
-fn deck_pool<'a>(pool: &[&'a Card]) -> Vec<&'a Card> {
+/// `distinct`: cards of one content once, the first kept, in the order they stand. A style that
+/// several packs have is drawn no oftener than one that a single pack has.
+fn distinct<'a>(pool: &[&'a Card]) -> Vec<&'a Card> {
     let mut unique: Vec<&Card> = Vec::new();
     let mut met: HashSet<(&str, &str)> = HashSet::new();
     for card in pool {
@@ -139,6 +140,12 @@ fn deck_pool<'a>(pool: &[&'a Card]) -> Vec<&'a Card> {
             unique.push(card);
         }
     }
+    unique
+}
+
+/// `deck_pool`: the same, in the order of their content.
+fn deck_pool<'a>(pool: &[&'a Card]) -> Vec<&'a Card> {
+    let mut unique = distinct(pool);
     unique.sort_by(|a, b| (&a.prompt, &a.negative).cmp(&(&b.prompt, &b.negative)));
     unique
 }
@@ -262,7 +269,8 @@ fn resolve(text: &str, by_category: &ByCategory, negative: bool, seed: i128, ind
             let card = if let Some(card) = queued {
                 card.clone()
             } else if kind == "sg" {
-                pool[picker.choice(pool.len())].clone()
+                let even = distinct(&pool);
+                even[picker.choice(even.len())].clone()
             } else {
                 let deck = deck_pool(&pool);
                 let total = totals.get(&(key.1.clone(), key.2.clone())).copied().unwrap_or(0) as i128;
@@ -781,5 +789,15 @@ mod tests {
         let (negative, _) = resolve("{SG:Scene}", &by_category, true, 5, 0, &picks);
         assert_eq!(negative, format!("not {}", picks[0].1.prompt));
         assert_eq!(resolve("{sg:scene:Dusk}", &by_category, false, 5, 0, &[]).0, "");
+    }
+
+    /// [STYLE-020] A style in five packs came up five times as often as one in a single pack.
+    #[test]
+    fn a_style_of_several_packs_is_drawn_no_oftener_than_the_others() {
+        let mut cards = vec![card("HAIR_Red", "red"); 5];
+        cards.push(card("HAIR_Blue", "blue"));
+        let by_category: ByCategory = [("hair".to_string(), cards)].into_iter().collect();
+        let red = (0..600).filter(|seed| resolve("{sg:hair}", &by_category, false, *seed, 0, &[]).0 == "red").count();
+        assert!((240..360).contains(&red), "{red} of 600");
     }
 }
