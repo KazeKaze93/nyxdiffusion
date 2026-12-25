@@ -327,6 +327,6 @@ test('a checkpoint of sounds or 3D is not among those that make pictures', async
   await shelfOf(page, 'Checkpoints')
   await expect(tile(page, 'a_mystery')).toBeVisible()
   // Nor in the folded group of other bases: the shelf counts three in all.
-  await expect(shelf(page)).toContainText(/3 Checkpoints/)
+  await expect(shelf(page)).toContainText(/3 checkpoints/)
   for (const name of ['a_song', 'a_mesh', 'a_video']) await expect(tile(page, name)).toHaveCount(0)
 })

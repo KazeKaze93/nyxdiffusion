@@ -243,6 +243,16 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(worded(KeyError("model")), "KeyError: 'model'")
         self.assertEqual(worded(OutOfMemoryError("full")), "OutOfMemoryError: full")
 
+    def test_a_damaged_model_file_is_named_and_what_to_do_is_said(self):
+        """[GEN-011] The engine's own words were shown: a header too large, a whole path, a ckpt or pt."""
+        from nyxdiffusion.jobs import worded
+
+        said = "The file “a b.safetensors” is damaged or was not downloaded whole. Download it again."
+        for end in ("corrupt or invalid. Make sure this is actually a safetensors file and not a ckpt or pt or other filetype.",
+                    "corrupt/incomplete. Check the file size and make sure you have copied/downloaded it correctly."):
+            for path in ("D:\\Models\\SDXL\\a b.safetensors", "/home/me/models/a b.safetensors"):
+                self.assertEqual(worded(ValueError("Why.\n\nFile path: %s\n\nThe safetensors file is %s" % (path, end))), said)
+
 
 def aio_call(table, method, path, query=None):
     """(status, JSON) of one request to an aiohttp application made of `table` (web.routes())."""

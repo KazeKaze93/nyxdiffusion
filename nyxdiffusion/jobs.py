@@ -12,6 +12,7 @@ same methods, asks the server for the next job and tells it how each ended. Queu
 this process, is for the engine run alone (tests, scripts).
 """
 import json
+import re
 import threading
 import time
 import traceback
@@ -30,12 +31,19 @@ WORKER_KEY_HEADER = "x-nyxd-worker-key"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+# A model file the engine could not read, as comfy.utils says it.
+_DAMAGED = re.compile(r"File path: (.+?)\s*\n\s*The safetensors file is corrupt")
+
+
 def worded(error):
     # type: (BaseException) -> str
     """What the page is told of an error. A RuntimeError is raised here with a sentence for a person:
     that sentence alone, as the page translates it by its words. Any other kind is named, as its
     text alone often says little (KeyError: 'model'), and so is one with no text."""
     said = str(error)
+    damaged = _DAMAGED.search(said)
+    if damaged:
+        return "The file “%s” is damaged or was not downloaded whole. Download it again." % re.split(r"[\\/]", damaged.group(1))[-1]
     return said if type(error) is RuntimeError and said else "%s: %s" % (type(error).__name__, said)
 
 
