@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser } from '@playwright/test'
 
 import { open } from './helpers'
 
@@ -25,10 +25,13 @@ async function appWindow(browser: Browser, base: Record<string, string> = {}, ap
 }
 const kept = (page: Awaited<ReturnType<typeof appWindow>>, key: string) => page.evaluate((key) => localStorage.getItem(key), key)
 
-test.afterAll(async ({ request }) => {
+// Before as well: an earlier file's test may have left settings of the app's.
+const clean = async ({ request }: { request: APIRequestContext }) => {
   const { rev, values } = await (await request.get(URL)).json()
   await request.post(URL, { data: { rev, changes: Object.fromEntries(Object.keys(values).map((key) => [key, null])) } })
-})
+}
+test.beforeAll(({ request }) => clean({ request }))
+test.afterAll(({ request }) => clean({ request }))
 
 test('[STORAGE-005] settings chosen in the app come back when the browser base was lost', async ({ browser, request }) => {
   const first = await appWindow(browser)

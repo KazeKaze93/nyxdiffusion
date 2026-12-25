@@ -14,16 +14,18 @@ export interface SoundSettings {
   volume: number
   /** The sounds left out while the rest play. */
   off: Sound[]
+  /** The end of a job is heard only while another window is in front. */
+  away: boolean
 }
 
 const KEY = 'nyxdiffusion.sounds'
-export const USUAL: SoundSettings = { on: false, volume: 0.5, off: [] }
+export const USUAL: SoundSettings = { on: false, volume: 0.5, off: [], away: false }
 
 export function soundSettings(): SoundSettings {
   try {
     const kept = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as Partial<SoundSettings> | null
     const volume = typeof kept?.volume === 'number' && Number.isFinite(kept.volume) ? Math.min(1, Math.max(0, kept.volume)) : USUAL.volume
-    return { on: kept?.on === true, volume, off: SOUNDS.filter((sound) => Array.isArray(kept?.off) && kept.off.includes(sound)) }
+    return { on: kept?.on === true, volume, off: SOUNDS.filter((sound) => Array.isArray(kept?.off) && kept.off.includes(sound)), away: kept?.away === true }
   } catch {
     return { ...USUAL }
   }
@@ -51,7 +53,9 @@ export function soundAddress(sound: Sound): string {
 /** Play a sound when sounds are on; `anyway` plays it to try it out while they are off. */
 export function play(sound: Sound, anyway = false) {
   const settings = current()
-  if (((!settings.on || settings.off.includes(sound)) && !anyway) || settings.volume <= 0) return
+  // A file saved or a picture picked is the user's own act: the window is in front anyway.
+  const seen = settings.away && (sound === 'done' || sound === 'failed') && !document.hidden && document.hasFocus()
+  if (((!settings.on || seen || settings.off.includes(sound)) && !anyway) || settings.volume <= 0) return
   try {
     const audio = new Audio(soundAddress(sound))
     audio.volume = settings.volume

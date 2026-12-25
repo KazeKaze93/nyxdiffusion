@@ -92,6 +92,15 @@ class BuiltInTest(unittest.TestCase):
             wrong = [english for english, text in strings.items() if word in text.lower() and "engine" in english.lower() and "server" not in english.lower() and "backend" not in english.lower()]
             self.assertEqual(wrong, [], name)
 
+    def test_a_batch_and_the_pictures_in_work_have_one_name_in_russian(self):
+        """[I18N-003] A batch was «серия» in one place and «батч» in the next, «В работе» was «лоток»."""
+        import re
+
+        strings = locales._read(os.path.join(locales.BUILT_IN, "ru.json"))["strings"]
+        wrong = [english for english, text in strings.items()
+                 if "in a series" not in english and re.search("сери[йяиею]|лот(ок|к)|«выбранных»", text.lower())]
+        self.assertEqual(wrong, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -468,7 +468,7 @@ const KEYS: [string, string][] = [
 /** The least width of a tile; Auto's is for the batches it does not show large. */
 const TILE_WIDTH: Record<TileSize, number> = { Auto: 150, S: 150, M: 180, L: 240 }
 
-const GROUP_NAMES: Record<RequestGroup, string> = {
+export const GROUP_NAMES: Record<RequestGroup, string> = {
   model: t('Model'),
   picture: t('Image'),
   sampling: t('Sampling'),

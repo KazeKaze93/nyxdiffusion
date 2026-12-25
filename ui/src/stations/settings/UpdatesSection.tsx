@@ -130,7 +130,7 @@ export function UpdatesSection() {
         ) : (
           <>
             <p className="text-xs text-muted-foreground">
-              {t('New versions come from the project’s releases on GitHub; only one signed by its author is installed. Your settings, models, pictures and the engine’s Python stay as they are.')}</p>
+              {t('Your models, pictures and settings stay as they are. Only versions signed by the author of NyxDiffusion are installed.')}</p>
             <SwitchField label={t('Look for a new version when the app starts')} checked={view.auto} onChange={(on) => void call('update_auto', { on })} />
             <div className="flex items-center gap-3">
               <Button variant="outline" className="h-8 w-fit" disabled={view.checking || view.installing} onClick={() => void call('update_check')}>

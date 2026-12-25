@@ -280,7 +280,7 @@ test('section 3a: Tag suggestions: where the tags come from, Danbooru fetched ag
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Layouts', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Tag suggestions' }).click()
   await expect(page.getByRole('status')).toHaveText(`Done: 100 000 tags, 61 000 aliases.`)
-  await expect(page.getByText(/^danbooru\.csv written /)).toBeVisible()
+  await expect(page.getByText(/^Last updated: /)).toBeVisible()
 })
 
 test('section 3a: Fonts: Google’s collection searched by name, kind and script, a family fetched', async ({ page }) => {

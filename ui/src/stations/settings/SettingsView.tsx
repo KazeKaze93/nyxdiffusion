@@ -4,13 +4,13 @@ import { ChevronDown, ChevronUp, Download, Eye, EyeOff, GripVertical, Lock, Rota
 import { api } from '@/api'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
-import { FIELD, Labeled } from '@/components/Sheet'
+import { FIELD, GROUP_NAMES, Labeled } from '@/components/Sheet'
 import { TOOL_GROUPS } from '@/components/FixPalette'
 import { useFaceMissing } from '@/components/KitInstall'
 import { PinButton, StationSign, UNAVAILABLE_WORDS } from '@/components/AddonFolder'
 import { folderRows } from '@/lib/addonStations'
 import { DISABLED } from '@/components/Shell'
-import { FIXED, LAYOUTS, PARTS, REQUEST_PRESETS, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, layoutOf, moved, movedTo, pinned, requestPreset, shown, usual, withColumns, type Arranged, type Group, type LayoutName, type PlaceName, type RequestPreset, type StationId, type ToolId } from '@/lib/layout'
+import { FIXED, LAYOUTS, PARTS, REQUEST_GROUP, REQUEST_GROUPS, REQUEST_PRESETS, STATION_GROUP, TOOL_GROUP, arranged, columnsOf, layoutOf, moved, movedTo, pinned, requestPreset, shown, usual, withColumns, type Arranged, type Group, type LayoutName, type PlaceName, type RequestPreset, type StationId, type ToolId } from '@/lib/layout'
 import { LAYOUT_WORDS, nowLayout, rememberLayout, takeLayout } from '@/lib/takeLayout'
 import { cn } from '@/lib/utils'
 import { useSayPlace } from '@/lib/headerPlace'
@@ -314,7 +314,12 @@ function RequestSection() {
         </Labeled>
       </div>
       <p className="text-xs text-muted-foreground">{t('A hidden field keeps its value and is still used; the settings line says so.')}</p>
-      <PartList place="request" parts={parts} />
+      {REQUEST_GROUPS.map((group) => (
+        <section key={group} className="mt-2 flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{GROUP_NAMES[group]}</h3>
+          <PartList place="request" parts={parts} only={(id) => REQUEST_GROUP[id] === group} />
+        </section>
+      ))}
     </div>
   )
 }
@@ -599,6 +604,7 @@ export function SettingsView() {
     ['sounds', t('Volume'), '', ''],
     ['fonts', t('Google Fonts'), '', ''],
     ['tags', t('Danbooru’s tags'), '', ''],
+    ['tags', t('Tags in the list'), `${t('Spaces in place of underscores')} ${t('Comma after a tag put in')}`, ''],
   ]
   const found = asked
     ? [
@@ -618,6 +624,8 @@ export function SettingsView() {
     window.setTimeout(() => node.classList.remove(FLASH), 1600)
   }, [target, section])
 
+  const [lit, setLit] = useState('')
+  const point = (event: { target: EventTarget }) => setLit((event.target as Element).closest?.('[data-part]')?.getAttribute('data-part') ?? '')
   const place = (['stations', 'fixTools', 'request', 'compose', 'fixPanel'] as const).find((one) => one === section)
   const wide = section === 'setups' || section === 'fonts' || section === 'look' || section === 'models'
   return (
@@ -674,7 +682,7 @@ export function SettingsView() {
       </nav>
       <main ref={area} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
         <div className="flex items-start gap-8">
-          <div key={section} className={cn('nx-show min-w-0 flex-1', wide ? 'max-w-6xl' : 'max-w-3xl')}>
+          <div key={section} className={cn('nx-show min-w-0 flex-1', wide ? 'max-w-6xl' : 'max-w-3xl')} onPointerOver={place && point} onPointerLeave={() => setLit('')} onFocus={place && point}>
             {place && <UsualPlace place={place} />}
             {section === 'look' ? <LookSection /> : section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? (
               <RequestSection />
@@ -705,7 +713,7 @@ export function SettingsView() {
           {place && (
             <aside aria-label={t('Preview')} className="sticky top-0 hidden w-[340px] shrink-0 flex-col gap-2 min-[1180px]:flex">
               <h3 className="text-xs text-muted-foreground">{t('Preview')}</h3>
-              <PlacePreview place={place} />
+              <PlacePreview place={place} lit={lit} />
             </aside>
           )}
         </div>

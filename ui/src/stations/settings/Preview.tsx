@@ -1,9 +1,10 @@
-import { Image as Picture } from 'lucide-react'
+import { LayoutDashboard } from 'lucide-react'
 import type { CSSProperties } from 'react'
 
 import { FIX_TOOLS, TOOL_GROUPS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, STATION_GROUP, TOOL_GROUP, columnsOf, shown, type LayoutName, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Setup } from '@/types'
@@ -93,7 +94,8 @@ const BOX = 'rounded-lg border bg-card p-3 text-xs'
 const Row = ({ label }: { label: string }) => <span className="flex h-7 items-center rounded-md border px-2 text-muted-foreground"><span className="truncate">{label}</span></span>
 
 /** One place of the page as its settings leave it now. */
-export function PlacePreview({ place }: { place: PlaceName }) {
+export function PlacePreview({ place, lit = '' }: { place: PlaceName; /** The part pointed at in the list. */ lit?: string }) {
+  const LIT = 'rounded-[5px] bg-chosen-soft text-foreground'
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
@@ -104,14 +106,14 @@ export function PlacePreview({ place }: { place: PlaceName }) {
   if (place === 'stations') {
     const here = ids.filter((id) => (id !== 'merge' || canMerge) && (id !== 'audio' || hasSounds) && (id !== 'mesh' || hasShapes)) as StationId[]
     return (
-      <div className="flex w-[84px] flex-col items-center gap-1 rounded-lg border bg-rail py-2">
+      <div className="flex min-h-[620px] w-[84px] flex-col items-center gap-1 rounded-lg border bg-rail py-2">
         {(['path', 'beside', 'side'] as const).map((group, index) => (
-          <div key={group} className="flex flex-col items-center gap-1">
-            {index > 0 && <span className="my-1 h-px w-8 bg-divider" />}
+          <div key={group} className={cn('flex flex-col items-center gap-1', group === 'side' && 'mt-auto')}>
+            {index > 0 && group !== 'side' && <span className="my-1 h-px w-8 bg-divider" />}
             {here.filter((id) => STATION_GROUP[id] === group).map((id) => {
               const { icon: Icon } = STATIONS[id]
               return (
-                <span key={id} data-preview={id} className="flex w-[78px] flex-col items-center gap-0.5 text-center text-2xs text-muted-foreground">
+                <span key={id} data-preview={id} className={cn('flex w-[78px] flex-col items-center gap-0.5 text-center text-2xs text-muted-foreground', lit === id && LIT)}>
                   <Icon className="size-4" aria-hidden />
                   {label(id)}
                 </span>
@@ -119,13 +121,19 @@ export function PlacePreview({ place }: { place: PlaceName }) {
             })}
           </div>
         ))}
+        <span className="my-1 h-px w-8 bg-divider" />
+        {[{ icon: LayoutDashboard, label: t('Layout') }, STATIONS.settings].map(({ icon: Icon, label: said }) => (
+          <span key={said} className="flex w-[78px] flex-col items-center gap-0.5 text-center text-2xs text-muted-foreground">
+            <Icon className="size-4" aria-hidden />
+            {said}
+          </span>
+        ))}
       </div>
     )
   }
   if (place === 'fixTools')
     return (
-      <div className="flex h-fit w-full overflow-hidden rounded-lg border">
-        <div className="flex w-[148px] shrink-0 flex-col gap-2 border-r bg-card p-2">
+      <div className="flex h-fit w-[180px] flex-col gap-2 rounded-lg border bg-card p-2">
           {TOOL_GROUPS.map(([group, caption]) => {
             const tools = ids.filter((id) => TOOL_GROUP[id as ToolId] === group) as ToolId[]
             return tools.length === 0 ? null : (
@@ -134,7 +142,7 @@ export function PlacePreview({ place }: { place: PlaceName }) {
                 {tools.map((id) => {
                   const { icon: Icon } = FIX_TOOLS[id]
                   return (
-                    <span key={id} data-preview={id} className="flex h-6 items-center gap-2 text-xs text-muted-foreground">
+                    <span key={id} data-preview={id} className={cn('flex h-6 items-center gap-2 px-1 text-xs text-muted-foreground', lit === id && LIT)}>
                       <Icon className="size-3.5" aria-hidden />
                       <span className="truncate">{label(id)}</span>
                     </span>
@@ -143,10 +151,6 @@ export function PlacePreview({ place }: { place: PlaceName }) {
               </div>
             )
           })}
-        </div>
-        <span className="flex flex-1 items-center justify-center bg-canvas">
-          <Picture className="size-8 text-faint" strokeWidth={1.25} aria-hidden />
-        </span>
       </div>
     )
   if (place === 'request') {
@@ -158,7 +162,7 @@ export function PlacePreview({ place }: { place: PlaceName }) {
           return fields.length === 0 ? null : (
             <div key={group} className={cn('grid gap-1.5', two && 'grid-cols-2')}>
               {fields.map((id) => (
-                <span key={id} data-preview={id} className={cn(two && !REQUEST_HALF.includes(id) && 'col-span-2')}>
+                <span key={id} data-preview={id} className={cn(two && !REQUEST_HALF.includes(id) && 'col-span-2', lit === id && LIT)}>
                   <Row label={label(id)} />
                 </span>
               ))}
@@ -171,7 +175,7 @@ export function PlacePreview({ place }: { place: PlaceName }) {
   return (
     <div className={cn(BOX, 'flex flex-col gap-1.5')}>
       {ids.map((id) => (
-        <span key={id} data-preview={id}>
+        <span key={id} data-preview={id} className={cn(lit === id && LIT)}>
           <Row label={label(id)} />
         </span>
       ))}
