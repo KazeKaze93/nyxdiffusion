@@ -169,11 +169,12 @@ class InstructRouteTest(unittest.TestCase):
     def test_the_person_in_the_clothes_of_one_picture_and_the_pose_of_another(self):
         # [CHANGE-003] A pass for each, the pose first; the picture of the pose itself is never shown to the model.
         host = Asked(relights=["iclight_sd15_fc.safetensors"])
-        host.poses = [{"people": [{"pose_keypoints_2d": [value for number in range(18) for value in (100.0 + 5 * number, 60.0 + 9 * number, 1.0)]}],
+        host.poses = [{"people": [{"pose_keypoints_2d": [value for number in range(18) for value in
+                                                     (0.3 + 0.02 * number, 0.12 if number in (0, 14, 15, 16, 17) else 0.2 + 0.03 * number, 1.0)]}],
                        "canvas_width": 256, "canvas_height": 320}]
         works, picture = self.works(host)
         record = works.library.get(picture["id"])
-        coat = works.library.add(Image.new("RGB", (100, 100), (10, 10, 200)), {"prompt": "a coat"}, record["sheet"], "")["id"]
+        coat = works.library.add(Image.new("RGB", (256, 320), (10, 10, 200)), {"prompt": "a coat"}, record["sheet"], "")["id"]
         runner = works.library.add(Image.new("RGB", (300, 200), (10, 200, 10)), {"prompt": "a runner"}, record["sheet"], "")["id"]
         shown = []
         edit = host.edit
@@ -191,7 +192,8 @@ class InstructRouteTest(unittest.TestCase):
         size, colours, corner = shown[0][1][0]
         self.assertEqual((size, corner), ((256, 320), (0, 0, 0)))
         self.assertGreater(colours, 10)
-        self.assertEqual(shown[1][1], [((100, 100), 1, (10, 10, 200))])
+        # The clothes from the chin of their wearer down, not with the head: the hair and the face came along with it.
+        self.assertEqual([(size[0], size[1], corner) for size, _, corner in shown[1][1]], [(256, 264, (10, 10, 200))])
         self.assertEqual(works.library.get(job["pictures"][0])["params"]["instruct"]["outfit"], {"clothes": coat, "pose": runner})
         # A ready pose, with no words; the pose alone is one pass.
         del shown[:]

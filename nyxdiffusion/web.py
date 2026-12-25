@@ -4431,6 +4431,18 @@ class Works(object):
             raise RuntimeError("No person was found in the picture the pose is taken from. Take another picture, or a ready pose.")
         return pose_edit.draw([figure], width, height)
 
+    def _without_head(self, image):
+        """A picture of clothes from the chin of its wearer down (outfit.below_the_head); as it is
+        where nobody wears them or this host reads no pose."""
+        width, height = image.size
+        resolution = pose_regions.resolution_of(width, height)
+        try:
+            figure = outfit.largest(pose_edit.read(self.host.pose_points(image, resolution), width, height, resolution))
+        except RuntimeError:
+            return image
+        top = outfit.below_the_head(figure) if figure is not None else 0.0
+        return image.crop((0, int(round(top * height)), width, height)) if top else image
+
     def _run_instruct(self, job):
         # type: (Job) -> None
         request = job.request
@@ -4467,6 +4479,7 @@ class Works(object):
             shown["clothes"] = self.library.open(dressed["clothes"])
             if shown["clothes"] is None:
                 raise RuntimeError("One of the other pictures is gone from the library.")
+            shown["clothes"] = self._without_head(shown["clothes"].convert("RGB"))
         for index in range(job.total):
             if job.stop:
                 return

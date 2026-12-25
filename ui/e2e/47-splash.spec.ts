@@ -12,7 +12,7 @@ const SPLASH = new URL('../../app/splash/index.html', import.meta.url).href
 const styleOf = (locator: import('@playwright/test').Locator, name: string) =>
   locator.evaluate((element, name) => (globalThis as unknown as { getComputedStyle: (of: unknown) => Record<string, string> }).getComputedStyle(element)[name], name)
 
-type Fake = { look?: string[]; failed?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown> }
+type Fake = { look?: string[]; failed?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown>; words?: Record<string, string> }
 
 async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
@@ -29,7 +29,7 @@ async function withShell(page: Page, fake: Fake) {
             if (!fake.look) throw new Error('an older shell')
             return fake.look
           }
-          if (command === 'words') return { code: 'en', strings: {} }
+          if (command === 'words') return { code: fake.words ? 'ru' : 'en', strings: fake.words ?? {} }
           if (command === 'engine_lines') return lines
           if (command === 'engine_status') return fake.failed ? { phase: 'failed', message: fake.failed, lines } : { phase: 'starting', message: '', lines }
           if (command === 'setup_info') {
@@ -62,6 +62,14 @@ test('the start page takes the look of the engine page: light, and still with le
   expect(await styleOf(page.locator('#figure'), 'animationName')).toBe('none')
   expect(await styleOf(page.locator('#figure .spark-figure'), 'animationName')).toBe('none')
   expect(await styleOf(page.locator('#stages li.now .sign'), 'animationName')).toBe('none')
+})
+
+test('[SPLASH-001] an error of the engine is shown as it is, not translated by a piece of it', async ({ page }) => {
+  const words = { '{0} of {1}': '{0} из {1}', 'The engine did not start: {0}': 'Движок не запустился: {0}' }
+  await withShell(page, { failed: 'RuntimeError: CUDA out of memory.', configured: true, words })
+  await page.goto(SPLASH + '#failed')
+  await expect(page.locator('#failed')).toContainText('RuntimeError: CUDA out of memory.')
+  await expect(page.locator('#failed')).not.toContainText('из')
 })
 
 // Lines as the engine and uv write them (app/splash/splash.js reads its steps from them).

@@ -13,6 +13,10 @@ CLOTHES = ("Change only the clothes of the person in image 1: dress them in the 
            "hair colour, the pose and the background of image 1 stay exactly as they are.")
 
 
+# Places among the points of a body (pose_edit): the nose, eyes and ears; the neck; the hips.
+HEAD, NECK, HIPS = (0, 14, 15, 16, 17), 1, (8, 11)
+
+
 def passes(outfit, more):
     # type: (Dict[str, Any], str) -> List[Dict[str, str]]
     """What is asked of the model, in order: {"by": "pose" or "clothes", "words"}; the user's own
@@ -25,6 +29,21 @@ def passes(outfit, more):
     if made and more.strip():
         made[-1]["words"] += " " + more.strip()
     return made
+
+
+def below_the_head(figure):
+    # type: (Dict[str, Any]) -> float
+    """From where down a picture of clothes is shown to the model, in shares of its height: the edit
+    models take the hair and the face of whoever wears the clothes along with them. 0.0, all of it,
+    where the head is not seen to be above the shoulders, or little would be left."""
+    body = figure["body"]
+    head = [body[number][1] for number in HEAD if body[number] is not None]
+    neck, hips = body[NECK], [body[number][1] for number in HIPS if body[number] is not None]
+    if not head or neck is None or max(head) >= neck[1] or (hips and min(hips) <= neck[1]):
+        return 0.0
+    # The chin is about half way from the nose to the neck.
+    chin = (max(head) + neck[1]) / 2.0
+    return chin if 0.02 < chin < 0.6 else 0.0
 
 
 def largest(figures):
