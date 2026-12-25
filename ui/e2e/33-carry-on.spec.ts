@@ -31,10 +31,10 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
 
   // A film that carries nothing on has nothing to join with.
   await tile.click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('button', { name: 'Join with preceding videos' })).toHaveCount(0)
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
-  await expect(player).toHaveCount(0)
+  await expect(player).toBeVisible() // the panel stays
   // It starts on the film's end in place of a picture; that can be undone and done again.
   const carries = page.getByRole('group', { name: 'Continues a video' })
   await expect(carries).toBeVisible()
@@ -92,13 +92,12 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await page.locator(`[data-film="${carried.id}"]`).click()
   await expect(player.getByRole('button', { name: 'Carry on from its end' })).toBeVisible()
   release()
-  await expect(player.getByRole('button', { name: 'Full steps', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await player.getByRole('button', { name: 'Close' }).click()
+  await expect(player.getByRole('radio', { name: 'Full steps', exact: true })).toBeChecked()
   const { sheets: later } = await (await request.get('/nyxdiffusion/videos')).json()
   const finished = later.find((one: { id: string }) => one.id === second).pictures[0].finished
   expect(finished).toBeTruthy()
   await page.locator(`[data-film="${carried.id}"]`).click()
-  await expect(player.getByRole('button', { name: 'Full steps', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(player.getByRole('radio', { name: 'Full steps', exact: true })).toBeChecked()
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await putFrame(page, 'Last frame', ids[0])
   const third = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video') && reply.request().method() === 'POST')

@@ -77,7 +77,7 @@ test('a sound is put on a film', async ({ page, request }) => {
   await form.getByRole('button', { name: /^Generate \d+ videos?$/ }).click()
   await settled(request)
   await page.locator('[data-film]').first().click()
-  const player = page.getByRole('dialog')
+  const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('combobox', { name: 'Video sound' })).toBeVisible()
   const was = await player.locator('video').getAttribute('src')
   await player.getByRole('button', { name: 'Use this sound' }).click()

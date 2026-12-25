@@ -149,44 +149,38 @@ export function Stage({ shape, mode, line, words, slots, between, onAdd, onSwap 
   onAdd?: () => void
   onSwap?: () => void
 }) {
+  const QUIET = 'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&>svg]:size-3.5'
   return (
-    <section aria-label={t('The video to make')} className="flex flex-col items-center gap-2.5 border-b px-4 pb-3 pt-4">
+    <section aria-label={t('The video to make')} className="flex flex-col gap-2 border-b px-4 pb-4 pt-2">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-2">
+        <p role="note" aria-label={t('What will be made')} className="mr-auto text-xs tabular-nums text-muted-foreground">
+          <span className="text-sm font-semibold text-foreground">{mode}</span> · {line}
+        </p>
+        {!words && onSwap && !between.length && (
+          <button type="button" onClick={onSwap} aria-label={t('Swap the first and the last frame')} title={t('Swap the first and the last frame')} className={QUIET}>
+            <ArrowLeftRight aria-hidden />{t('Swap')}
+          </button>
+        )}
+        {!words && onAdd && (
+          <button type="button" onClick={onAdd} aria-label={t('Add a keyframe')} title={t('A picture the video passes through on its way from the first frame to the last')} className={cn(QUIET, 'text-chosen-text')}>
+            <Plus aria-hidden />{t('Add a keyframe')}
+          </button>
+        )}
+      </div>
       {words ? (
-        <div className="flex min-w-[96px] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-input bg-card p-3 text-center text-muted-foreground"
+        <div className="flex min-w-[96px] flex-col items-center justify-center gap-1 self-start rounded-lg border border-dashed border-input bg-card p-3 text-center text-muted-foreground"
           style={{ aspectRatio: `${shape.width} / ${shape.height}`, height: shape.tall }}>
           <Film className="size-5" aria-hidden />
           <p className="text-xs">{t('This model makes a video from words alone.')}</p>
         </div>
       ) : (
-        <div className="flex w-full items-center justify-center gap-2">
+        <div className="flex w-full items-center gap-2">
           {slots[0]}
           {between.map((slot, index) => [<ArrowRight key={`arrow-${index}`} className="size-4 shrink-0 text-muted-foreground" aria-hidden />, slot])}
-          {slots[1] && (
-            <>
-              <div className="flex shrink-0 flex-col items-center gap-1.5">
-                {onSwap && !between.length ? (
-                  <button type="button" onClick={onSwap} aria-label={t('Swap the first and the last frame')} title={t('Swap the first and the last frame')}
-                    className="rounded-md border border-input p-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-                    <ArrowLeftRight className="size-4" aria-hidden />
-                  </button>
-                ) : (
-                  <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
-                )}
-                {onAdd && (
-                  <button type="button" onClick={onAdd} aria-label={t('Add a keyframe')} title={t('A picture the video passes through on its way from the first frame to the last')}
-                    className="rounded-md border border-input p-1.5 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-                    <Plus className="size-4" aria-hidden />
-                  </button>
-                )}
-              </div>
-              {slots[1]}
-            </>
-          )}
+          {slots[1] && <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+          {slots[1]}
         </div>
       )}
-      <p role="note" aria-label={t('What will be made')} className="text-center text-xs tabular-nums text-muted-foreground">
-        <span className="font-medium text-foreground">{mode}</span> · {line}
-      </p>
     </section>
   )
 }

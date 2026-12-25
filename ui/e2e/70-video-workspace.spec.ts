@@ -178,3 +178,30 @@ test('the tray offers what the station can do first, the rest behind More', asyn
   await expect(tray.getByRole('button', { name: 'Animate', exact: true })).toBeVisible()
   await expect(tray.getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
 })
+
+test('[VIDEO-001] the newest video waits in the panel, a click plays another, the fold of a small window gives it room', async ({ page }) => {
+  await station(page)
+  const chosen = page.getByRole('complementary', { name: 'Chosen video' })
+  const tiles = page.locator('[data-film]')
+  expect(await tiles.count()).toBeGreaterThan(1)
+  // The newest one is there and does not play by itself.
+  await expect(tiles.first()).toHaveAttribute('aria-pressed', 'true')
+  expect(await chosen.locator('video').evaluate((one: HTMLVideoElement) => one.autoplay)).toBe(false)
+  await tiles.last().click()
+  await expect(tiles.last()).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles.first()).toHaveAttribute('aria-pressed', 'false')
+  const id = await tiles.last().getAttribute('data-film')
+  await expect(chosen.locator('video')).toHaveAttribute('src', new RegExp(`/library/${id}/video$`))
+  expect(await chosen.locator('video').evaluate((one: HTMLVideoElement) => one.autoplay)).toBe(true)
+  // Large, and back to the same place.
+  await tiles.last().dblclick()
+  await expect(page.getByRole('dialog').locator('video')).toHaveAttribute('src', new RegExp(`/library/${id}/video$`))
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(tiles.last()).toHaveAttribute('aria-pressed', 'true')
+  // In a small window the panel lies over the videos while one is chosen, and is put away.
+  await page.setViewportSize({ width: 1000, height: 700 })
+  await expect(chosen).toBeVisible()
+  await chosen.getByRole('button', { name: 'Close' }).click()
+  await expect(chosen).toBeHidden()
+})
