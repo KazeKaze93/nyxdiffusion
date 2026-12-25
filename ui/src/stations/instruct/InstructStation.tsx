@@ -209,7 +209,7 @@ export function InstructStation() {
                   type="button"
                   title={line}
                   onClick={() => insert(line)}
-                  className="rounded-full border border-input px-2 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="rounded-full border border-input px-2 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                   {name}</button>
               ))}
@@ -254,7 +254,7 @@ export function InstructStation() {
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
-                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 {t('Cancel')}</button>
             </div>

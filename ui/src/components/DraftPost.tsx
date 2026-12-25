@@ -17,7 +17,7 @@ import { t } from '@/lib/i18n'
 
 const MOST = 20
 const QUIET =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60'
+  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const KEY_PROBLEM = /api key|key/i
 
 type Step = 'write' | 'look' | 'sending' | 'sent'
@@ -151,7 +151,7 @@ export function DraftPost() {
                         disabled={full}
                         onClick={() => setIds(ticked ? ids.filter((one) => one !== picture.id) : [...ids, picture.id])}
                         className={cn(
-                          'relative h-[132px] w-[104px] overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40',
+                          'relative h-[132px] w-[104px] overflow-hidden rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:opacity-40',
                           ticked && 'ring-[3px] ring-chosen',
                         )}
                       >
@@ -173,7 +173,7 @@ export function DraftPost() {
                     value={title}
                     maxLength={200}
                     onChange={(event) => setTitle(event.target.value)}
-                    className="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                    className="h-8 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs">
@@ -183,7 +183,7 @@ export function DraftPost() {
                     value={detail}
                     maxLength={5000}
                     onChange={(event) => setDetail(event.target.value)}
-                    className="scroll-thin resize-y rounded-md border border-input bg-transparent px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                    className="scroll-thin resize-y rounded-md border border-input bg-transparent px-2 py-1.5 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                   />
                 </label>
                 <div className="flex flex-col gap-1 text-xs">
@@ -192,7 +192,7 @@ export function DraftPost() {
                     {tags.map((tag) => (
                       <span key={tag} className="flex h-6 items-center gap-1 rounded bg-secondary pl-2 pr-1">
                         {tag}
-                        <button type="button" aria-label={t('Remove {0}', tag)} onClick={() => setTags(tags.filter((one) => one !== tag))} className="rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                        <button type="button" aria-label={t('Remove {0}', tag)} onClick={() => setTags(tags.filter((one) => one !== tag))} className="rounded outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                           <X className="size-3" aria-hidden />
                         </button>
                       </span>

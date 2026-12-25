@@ -18,7 +18,7 @@ import { t } from '@/lib/i18n'
  * order of the panels; Letter's layouts for that many; a preview; then Letter opens on the page. */
 
 const QUIET =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60'
+  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const PREVIEW_HEIGHT = 324
 
 /** The version of a picture that goes on a page: its newest one with no lettering. */
@@ -121,7 +121,7 @@ export function ComicPage() {
                       aria-label={t('Seed {0}{1}', String(picture.params.seed ?? ''), place >= 0 ? `, panel ${place + 1}` : '')}
                       onClick={() => tick(picture.id)}
                       className={cn(
-                        'relative h-[132px] w-[104px] overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                        'relative h-[132px] w-[104px] overflow-hidden rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                         place >= 0 && 'ring-[3px] ring-chosen',
                       )}
                     >
@@ -155,7 +155,7 @@ export function ComicPage() {
                         title={template.name}
                         onClick={() => setLayoutId(template.id)}
                         className={cn(
-                          'flex items-center justify-center rounded-md border border-input p-1 text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+                          'flex items-center justify-center rounded-md border border-input p-1 text-muted-foreground outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                           template.id === layout.id && 'text-foreground ring-[3px] ring-chosen',
                         )}
                       >

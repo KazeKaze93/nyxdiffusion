@@ -15,8 +15,8 @@ import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWit
 import { t } from '@/lib/i18n'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
-const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const ITEM =
   'flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
 const LONG_RUN = 200
@@ -286,7 +286,7 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
                   aria-selected={chosen === picture.id}
                   onClick={() => setChosen(picture.id)}
                   onDoubleClick={() => card && void chooseCardPicture(card, picture.id, card.title).then(onClose)}
-                  className="flex min-w-0 flex-col gap-1 rounded-[6px] p-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="flex min-w-0 flex-col gap-1 rounded-[6px] p-1 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                   <img
                     src={api.imageUrl(picture.id, 'thumb')}
@@ -379,7 +379,7 @@ const requestModel = (): CardPictureModel => {
 }
 
 const NUMBER =
-  'h-8 w-[64px] rounded-md border border-input bg-background px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+  'h-8 w-[64px] rounded-md border border-input bg-background px-2 text-sm tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** `Make previews for <category | pack | your favourites | “words”>`: which cards, the base
  * words, the model kept for card pictures, the cost, then the run. */
@@ -538,7 +538,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                     type="number"
                     aria-label={t('Seed')}
                     min={0}
-                    className="inline-block h-5 w-[92px] rounded border border-input bg-background px-1 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+                    className="inline-block h-5 w-[92px] rounded border border-input bg-background px-1 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
                     value={seed}
                     onChange={(event) => setSeed(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
                   />
@@ -584,7 +584,7 @@ export function MakeChip({ without, making, onClick, label }: { without: number;
       type="button"
       disabled={making}
       onClick={onClick}
-      className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-xs tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
+      className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-xs tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground"
     >
       <ImagePlus className="size-3.5" aria-hidden />
       {making ? t('Making…') : label ?? (without > 0 ? t('Make the missing previews ({0})', counted(without)) : t('Make previews…'))}

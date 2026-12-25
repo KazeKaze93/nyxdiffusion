@@ -22,7 +22,7 @@ import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -179,7 +179,7 @@ export function RedrawStation() {
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-2xs text-muted-foreground">
                 <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own prompt.')}</span>
                 {prompt !== own && (
-                  <button type="button" onClick={() => setPrompt(own)} className="underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60">
+                  <button type="button" onClick={() => setPrompt(own)} className="underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     {t('Back to its own prompt')}</button>
                 )}
               </p>
@@ -202,7 +202,7 @@ export function RedrawStation() {
           <div role="group" aria-label={t('Strength presets')} className="grid grid-cols-4 gap-1">
             {PRESETS.map((value) => (
               <button key={value} type="button" aria-pressed={strength === value} onClick={() => setStrength(value)}
-                className={cn('h-7 rounded-md border border-input text-xs tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60', strength === value && 'border-primary bg-accent')}>
+                className={cn('h-7 rounded-md border border-input text-xs tabular-nums outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', strength === value && 'border-chosen bg-accent')}>
                 {value.toFixed(2)}
               </button>
             ))}
@@ -216,7 +216,7 @@ export function RedrawStation() {
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
-                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 {t('Cancel')}</button>
             </div>

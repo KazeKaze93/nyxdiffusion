@@ -116,7 +116,7 @@ function newPart(kind: MaskKind, parts: Part[]): Part {
 }
 
 const ICON_BUTTON =
-  'grid size-6 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+  'grid size-6 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
   const Icon = KIND_ICONS[part.mask.kind]
@@ -150,7 +150,7 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
         }
       }}
       className={cn(
-        'flex h-[34px] cursor-pointer items-center gap-2 rounded-[7px] border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        'flex h-[34px] cursor-pointer items-center gap-2 rounded-[7px] border px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         chosen ? 'border-foreground/70 bg-secondary' : 'border-border bg-background hover:bg-accent',
         !part.on && 'text-muted-foreground',
       )}
@@ -298,7 +298,7 @@ function Rename({ part, onDone }: { part: Part; onDone: () => void }) {
         if (event.key === 'Enter') done(true)
         else if (event.key === 'Escape') done(false)
       }}
-      className="h-6 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="h-6 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     />
   )
 }
@@ -410,7 +410,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
           type="button"
           aria-expanded={open}
           onClick={() => useAdjust.getState().toggleSection('parts')}
-          className={cn('flex items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60', allOff && 'text-muted-foreground')}
+          className={cn('flex items-center gap-1.5 rounded outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', allOff && 'text-muted-foreground')}
         >
           <Chevron className="size-3.5" aria-hidden />
           {t('Parts')}</button>
@@ -462,7 +462,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   disabled={full}
                   title={full ? t('Up to 8 parts') : words[kind]?.summary}
                   onClick={() => add(kind)}
-                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
                 >
                   <Icon className="size-3.5" aria-hidden />
                   {kind === 'brush' ? t('Brush') : kind === 'gradient' ? t('Gradient') : kind === 'luminance' ? t('By brightness') : t('By depth')}
@@ -477,7 +477,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   disabled={full || finding || !size}
                   title={full ? t('Up to 8 parts') : t('A part on the {0}, found by {1}; paint on it to change it like a brush part', what, cutout)}
                   onClick={() => void addFound(what)}
-                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
+                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
                 >
                   <Brush className="size-3.5" aria-hidden />
                   {what === 'figure' ? t('Figure') : t('Background')}
@@ -505,7 +505,7 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
       title={label}
       aria-label={label}
       onClick={() => state().setTool(which)}
-      className={cn('grid size-7 place-items-center rounded-md border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/60', tool === which && 'border-foreground/60 bg-secondary')}
+      className={cn('grid size-7 place-items-center rounded-md border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', tool === which && 'border-foreground/60 bg-secondary')}
     >
       <Icon className="size-3.5" aria-hidden />
     </button>

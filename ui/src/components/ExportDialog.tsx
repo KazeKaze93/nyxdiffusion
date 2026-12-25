@@ -117,8 +117,8 @@ const VARIABLES: [string, string][] = [
 ]
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const ARROW = 'flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
-const PRESET = 'flex h-7 items-center rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+const ARROW = 'flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+const PRESET = 'flex h-7 items-center rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const QUIET = 'text-2xs text-muted-foreground underline-offset-2 hover:underline'
 
 /** `ids`: the pictures, or how to ask for them when they are more than the page holds. */
@@ -308,7 +308,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
         >
           <div className="flex items-center gap-2">
             <Dialog.Title className="flex-1 text-md font-bold">{many ? t('Export {0} pictures', ids.length) : t('Export the picture')}</Dialog.Title>
-            <Dialog.Close disabled={running} aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Dialog.Close disabled={running} aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>
@@ -408,10 +408,10 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       role="radio"
                       aria-checked={choices.words === keep}
                       onClick={() => change({ words: keep })}
-                      className="flex h-7 items-center gap-2 rounded text-left text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                      className="flex h-7 items-center gap-2 rounded text-left text-sm outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                     >
-                      <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border', choices.words === keep ? 'border-primary' : choices.words === null ? 'border-warning' : 'border-foreground/50')}>
-                        {choices.words === keep && <span className="size-2 rounded-full bg-primary" />}
+                      <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border', choices.words === keep ? 'border-chosen' : choices.words === null ? 'border-warning' : 'border-foreground/50')}>
+                        {choices.words === keep && <span className="size-2 rounded-full bg-chosen" />}
                       </span>
                       {keep ? t('Keep the prompt and settings') : t('Remove them')}</button>
                   ))}
@@ -472,7 +472,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                           aria-label={PLACE_NAMES[place]}
                           title={PLACE_NAMES[place]}
                           onClick={() => changeMark({ place })}
-                          className={cn('size-[28px] rounded-[4px] border outline-none focus-visible:ring-2 focus-visible:ring-ring/60', mark.place === place ? 'border-primary bg-primary' : 'border-input hover:bg-accent')}
+                          className={cn('size-[28px] rounded-[4px] border outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', mark.place === place ? 'border-chosen bg-chosen' : 'border-input hover:bg-accent')}
                         />
                       ))}
                     </div>
@@ -488,7 +488,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 </Field>
                 <div role="group" aria-label={t('Variables')} className="flex flex-wrap gap-1">
                   {VARIABLES.map(([variable, what]) => (
-                    <button key={variable} type="button" title={what} onClick={() => change({ names: `${choices.names}${choices.names && !/[_\-. ]$/.test(choices.names) ? '_' : ''}${variable}`.slice(0, 120) })} className="rounded border border-input px-1.5 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                    <button key={variable} type="button" title={what} onClick={() => change({ names: `${choices.names}${choices.names && !/[_\-. ]$/.test(choices.names) ? '_' : ''}${variable}`.slice(0, 120) })} className="rounded border border-input px-1.5 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                       {variable}</button>
                   ))}
                 </div>

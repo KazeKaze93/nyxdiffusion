@@ -73,8 +73,8 @@ export function CatalogStation() {
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             className={cn(
-              '-mb-px flex h-9 items-center gap-1.5 border-b-2 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-              tab === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
+              '-mb-px flex h-9 items-center gap-1.5 border-b-2 px-3 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+              tab === id ? 'border-chosen font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
             {label}

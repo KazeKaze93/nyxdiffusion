@@ -51,7 +51,7 @@ const COMIC_PAGE = t('A comic page is coloured panel by panel: change its pictur
 export const LIKE_WORDS =
   'Color image 1 with the colors of image 2. Same hair color, eye color, skin tone and clothes colors as the character in image 2. Keep all lines and the composition of image 1.'
 const PALETTE = ['#f6cdb4', '#c98d6b', '#e2574c', '#f29f3d', '#f7d154', '#69b45e', '#4aa7c9', '#4263c4', '#8c5bc0', '#e889b0', '#6b4a35', '#3a3d47', '#a9afba', '#ffffff']
-const SWATCH = 'size-7 rounded-full border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const SWATCH = 'size-7 rounded-full border border-input outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** A file's name as the list shows it: without its ending. */
 const named = (file: string) => file.replace(/\.(pth|pt|safetensors)$/i, '')
@@ -228,7 +228,7 @@ function Colouring({ picture }: { picture: Picture }) {
                   <button key={one} type="button" aria-label={one} title={one} aria-pressed={!erase && colour === one} onClick={() => { setColour(one); setErase(false) }}
                     className={cn(SWATCH, !erase && colour === one && 'ring-2 ring-foreground')} style={{ background: one }} />
                 ))}
-                <label title={t('Another colour')} className={cn('relative cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-ring/60', SWATCH, !erase && own && 'ring-2 ring-foreground')}
+                <label title={t('Another colour')} className={cn('relative cursor-pointer overflow-hidden focus-within:border-ring focus-within:ring-1 focus-within:ring-ring', SWATCH, !erase && own && 'ring-2 ring-foreground')}
                   style={{ background: own ? colour : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)' }}>
                   <input type="color" aria-label={t('Another colour')} value={colour ?? '#808080'} onChange={(event) => { setColour(event.target.value); setErase(false) }} className="absolute inset-0 size-full cursor-pointer opacity-0" />
                 </label>

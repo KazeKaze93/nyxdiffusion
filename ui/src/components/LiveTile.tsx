@@ -70,7 +70,7 @@ function Skip({ work, place, className }: { work: LiveWork; place: number; class
       title={t('Skip this picture. The rest of the batch goes on.')}
       onClick={() => void skip()}
       className={cn(
-        'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:opacity-60',
+        'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60',
         className,
       )}
     >

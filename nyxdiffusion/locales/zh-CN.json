@@ -5364,6 +5364,12 @@
   "Whose prompt is shown": "显示哪个提示词",
   "Works out what is near (white) and what is far (black).": "判断近处（白）与远处（黑）。",
   "Works out which way each surface faces.": "判断每个表面的朝向。",
-  "Favourites only": "仅收藏"
+  "Favourites only": "仅收藏",
+  "{0}: less": "{0}：减小",
+  "{0}: more": "{0}：增大",
+  "Random": "随机",
+  "Seed of the last picture": "上一张图片的种子",
+  "No picture made yet": "还没有图片",
+  "Seed of the last picture: {0}": "上一张图片的种子：{0}"
  }
 }

@@ -116,7 +116,7 @@ function useOwnModel(station: string): { name: string; hint: string } | null {
 }
 
 const ICON =
-  'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
+  'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 /** The bar above the work area: the station's name and what it does, and at the right its own
  * controls. In a tool: the picture's line, undo and redo, Keep, and Close last; elsewhere the
  * model loaded. The stations themselves are in the rail (Rail.tsx). */
@@ -253,7 +253,7 @@ export function Message() {
         <button
           type="button"
           onClick={undo.run}
-          className="-my-0.5 h-6 shrink-0 rounded border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="-my-0.5 h-6 shrink-0 rounded border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           {undo.label ?? t('Undo')}
         </button>
@@ -262,7 +262,7 @@ export function Message() {
         type="button"
         aria-label={t('Close the message')}
         onClick={close}
-        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
         <X className="size-3.5" aria-hidden />
       </button>
@@ -270,7 +270,7 @@ export function Message() {
   )
 }
 
-const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The size a picture is enlarged to: as the hosts work it out, to whole eights. */
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
@@ -367,7 +367,7 @@ function Finishing({ waiting }: { waiting: number }) {
         title={`${sentence}\n${t('Hires fix of the picked pictures: upscaler, denoising strength and detailers. Press to change it.')}`}
         onClick={() => setOpen(!open)}
         className={cn(
-          'flex h-[38px] min-w-0 items-center gap-2 rounded-md border border-input px-2.5 text-left text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+          'flex h-[38px] min-w-0 items-center gap-2 rounded-md border border-input px-2.5 text-left text-xs tabular-nums text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
           open && 'bg-accent text-foreground',
         )}
       >
@@ -379,7 +379,7 @@ function Finishing({ waiting }: { waiting: number }) {
       </button>
       <Button
         variant="outline"
-        className="shrink-0 border-primary text-foreground hover:bg-primary/15 disabled:border-input"
+        className="shrink-0"
         disabled={!waiting}
         onClick={() => void finishPicked()}
         title={t('Enlarge the picked pictures and go over them with the model')}
@@ -590,7 +590,7 @@ function FolderFinish() {
         <Popover.Trigger asChild>
           <button
             type="button"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <Folder className="size-3" aria-hidden />
             {t('Hires fix for a folder…')}</button>
@@ -836,7 +836,7 @@ function WithThese() {
         setOpen(false)
         run()
       }}
-      className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
+      className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground"
     >
       {icon}
       {label}
@@ -850,7 +850,7 @@ function WithThese() {
           type="button"
           aria-haspopup="menu"
           className={cn(
-            'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input bg-raised px-2.5 text-xs shadow-elevation-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input bg-raised px-2.5 text-xs shadow-elevation-1 outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
             open && 'bg-accent',
           )}
         >
@@ -879,7 +879,7 @@ function WithThese() {
 }
 
 const PANEL_BUTTON =
-  'h-7 shrink-0 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+  'h-7 shrink-0 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The pictures taken into work: always in view, whatever the station. With nothing in work
  * it is one line. They stand in groups by how far along the path they have come, in its

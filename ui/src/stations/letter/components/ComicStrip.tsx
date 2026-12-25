@@ -17,7 +17,7 @@ import { SlicesDialog } from './SlicesDialog'
 /** What a page dragged along the strip carries: its number. */
 const PAGE_DRAG = 'application/x-nyxdiffusion-comic-page'
 const MENU = 'z-50 flex min-w-44 flex-col rounded-panel border bg-popover p-1 text-foreground shadow-elevation-3 outline-none'
-const TILE = 'h-[72px] shrink-0 overflow-hidden rounded border outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const TILE = 'h-[72px] shrink-0 overflow-hidden rounded border outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 export function MenuItem({ icon, children, onClick, disabled, danger, title }: { icon?: ReactNode; children: ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean; title?: string }) {
   return (
@@ -27,7 +27,7 @@ export function MenuItem({ icon, children, onClick, disabled, danger, title }: {
       disabled={disabled}
       title={title}
       onClick={onClick}
-      className={`flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground ${danger ? 'text-cl-danger' : ''}`}
+      className={`flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground ${danger ? 'text-cl-danger' : ''}`}
     >
       {icon}
       {children}
@@ -101,7 +101,7 @@ function PageTile({ entry, index, count, open, changed }: { entry: ComicPageEntr
             type="button"
             aria-label={t('What to do with page {0}', index + 1)}
             aria-haspopup="menu"
-            className={`absolute right-0.5 top-0.5 flex size-5 items-center justify-center rounded bg-cl-bg/85 text-cl-text outline-none hover:bg-cl-bg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100 ${menu ? '' : 'opacity-0'}`}
+            className={`absolute right-0.5 top-0.5 flex size-5 items-center justify-center rounded bg-cl-bg/85 text-cl-text outline-none hover:bg-cl-bg focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100 ${menu ? '' : 'opacity-0'}`}
           >
             <MoreHorizontal className="size-3.5" aria-hidden />
           </button>
@@ -143,7 +143,7 @@ function ComicName() {
           aria-haspopup="menu"
           aria-label={t('Comic: {0}', project)}
           title={t('Open another comic, or start a new one')}
-          className="flex h-7 w-full items-center gap-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text outline-none hover:border-cl-muted focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="flex h-7 w-full items-center gap-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text outline-none hover:border-cl-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <span className="min-w-0 flex-1 truncate text-left">{project}</span>
           <ChevronDown className="size-3.5 shrink-0 text-cl-muted" aria-hidden />
@@ -308,7 +308,7 @@ export function ExportMenu() {
           type="button"
           aria-haspopup="menu"
           disabled={!built || busy}
-          className="flex h-7 shrink-0 items-center gap-1 rounded border border-cl-border bg-cl-raised px-2 text-xs outline-none hover:border-cl-muted focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground"
+          className="flex h-7 shrink-0 items-center gap-1 rounded border border-cl-border bg-cl-raised px-2 text-xs outline-none hover:border-cl-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground"
         >
           {t('Export')}
           <ChevronDown className="size-3.5 text-cl-muted" aria-hidden />

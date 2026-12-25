@@ -143,7 +143,7 @@ export function PanoramaView({ url, onClose }: { url: string; onClose: () => voi
         <button
           type="button"
           onClick={onClose}
-          className="rounded border border-input px-2 py-0.5 text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="rounded border border-input px-2 py-0.5 text-foreground outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           {t('Close')}</button>
       </div>

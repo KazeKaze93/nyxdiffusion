@@ -32,7 +32,7 @@ import { headingOf, plotName } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 
 export const FIELD =
-  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 /** A field with its name above it. In a panel with a hint strip, `describe` (or else `hint`) is
  * what the strip says of it; elsewhere `hint` is the name's `title`. */
 /** Whether sheets are shown at half of their steps: only where the host can, and said so for a sampler it cannot do it with. */
@@ -277,7 +277,7 @@ export function ClearButton() {
       title={t('Clears the prompt, styles, LoRAs, reference images, ControlNet and Regional Prompter. The negative prompt and the settings stay.')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
-      className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
+      className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground"
     >
       <Eraser className="size-3.5" aria-hidden />
       {t('Clear')}</button>
@@ -586,7 +586,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
             aria-label={t('Close the settings')}
             title={t('Back to the prompt (Esc)')}
             onClick={onClose}
-            className="ml-auto flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="ml-auto flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -602,7 +602,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
                   type="button"
                   aria-expanded={!shut(group)}
                   onClick={() => fold(group)}
-                  className="flex h-7 w-full items-center gap-2 rounded-md text-left text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="flex h-7 w-full items-center gap-2 rounded-md text-left text-sm font-semibold outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                   {GROUP_NAMES[group]}
                   {shut(group) && changedOf(ids, request, options.defaults) > 0 && (
@@ -662,7 +662,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
 })
 
 const SMALL_BUTTON =
-  'flex h-7 shrink-0 items-center justify-center rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex h-7 shrink-0 items-center justify-center rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The request in one line above the sheets: its words (a button that opens the whole form),
  * its settings as a sentence, the size of the tiles, and the button that asks for a sheet.
@@ -686,7 +686,7 @@ function BatchHistory() {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         className={cn(
-          'h-7 min-w-0 truncate max-xl:shrink-0 rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+          'h-7 min-w-0 truncate max-xl:shrink-0 rounded-md px-2 text-xs tabular-nums outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
           going ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
           open && 'bg-accent',
         )}
@@ -708,7 +708,7 @@ function BatchHistory() {
                 setOpen(false)
                 useStore.getState().showCleared()
               }}
-              className="mt-2 block rounded text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="mt-2 block rounded text-foreground underline underline-offset-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               {t('Show the {0} cleared {0|batch|batches} again', cleared)}
             </button>
@@ -791,7 +791,7 @@ export function HiddenInUse({ onOpen }: { onOpen: () => void }) {
         useStore.getState().setFormAll(true)
         onOpen()
       }}
-      className="h-6 shrink-0 self-start rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="h-6 shrink-0 self-start rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
       {t('{0} hidden {0|setting|settings} in use', ids.length)}
     </button>
@@ -799,11 +799,11 @@ export function HiddenInUse({ onOpen }: { onOpen: () => void }) {
 }
 
 const CORNER =
-  'flex size-[26px] items-center justify-center rounded-md bg-overlay/70 text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex size-[26px] items-center justify-center rounded-md bg-overlay/70 text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** A quick action over a picture: glass, readable whatever the picture. */
 const GLASS =
-  'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
  * more like it, for the tile under the mouse or else the one with the focus; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
@@ -889,7 +889,7 @@ export function Tile({ picture, sheet, large, onApply }: { picture: Picture; she
           {t('Half-way')}</span>
       )}
       {picture.picked && (
-        <span className="pointer-events-none absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-chosen text-background shadow-elevation-1">
+        <span className="pointer-events-none absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-chosen text-chosen-foreground shadow-elevation-1">
           <Check className="size-3" strokeWidth={3} aria-hidden />
         </span>
       )}
@@ -972,7 +972,7 @@ function Making({ job }: { job: Job }) {
     <>
       <span className="text-foreground">{said.filter(Boolean).join(' · ')}</span>
       <span role="progressbar" aria-label={t('Generating')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className="h-1 w-full max-w-60 overflow-hidden rounded-full bg-input">
-        <span className="nx-fill block h-full bg-primary" style={{ transform: `scaleX(${share / 100})` }} />
+        <span className="nx-fill block h-full bg-progress" style={{ transform: `scaleX(${share / 100})` }} />
       </span>
     </>
   )
@@ -1368,7 +1368,7 @@ export function Sheets() {
         <button
           type="button"
           onClick={toNewest}
-          className="absolute left-1/2 top-2 z-10 h-7 -translate-x-1/2 rounded-md border border-input bg-card px-3 text-xs text-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="absolute left-1/2 top-2 z-10 h-7 -translate-x-1/2 rounded-md border border-input bg-card px-3 text-xs text-foreground shadow-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           {above.length === 1 ? t('New pictures above ↑') : t('{0} new {0|batch|batches} above ↑', above.length)}
         </button>

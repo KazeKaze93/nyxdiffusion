@@ -10,7 +10,7 @@ import type { SamplingOption, SamplingSetting } from '@/types'
 import { t } from '@/lib/i18n'
 
 const SMALL_FIELD =
-  'h-[26px] w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+  'h-[26px] w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** A number setting: typed freely, held to its limits when left. */
 function NumberSetting({ setting, value, onChange }: { setting: SamplingSetting; value: number; onChange: (value: number) => void }) {
@@ -159,7 +159,7 @@ export function SamplingOptions() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex h-8 min-w-0 shrink-0 items-center gap-1 rounded-md border border-input px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="flex h-8 min-w-0 shrink-0 items-center gap-1 rounded-md border border-input px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
         <span className="shrink-0 font-medium">{t('Sampling options')}</span>
         {labels && <span className="min-w-0 truncate text-muted-foreground">· {labels}</span>}

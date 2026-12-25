@@ -35,7 +35,7 @@ const FIND_HINTS: Record<Finds, string> = {
 }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/60'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -90,7 +90,7 @@ async function colourAt(url: string, x: number, y: number): Promise<string | nul
 }
 
 const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** A stroke as it is drawn: a line round at its ends, or a dot. */
 const Line = ({ stroke, paint }: { stroke: Stroke; paint: string }) =>
@@ -528,7 +528,7 @@ export function RepaintStation() {
                   aria-pressed={donor === card.id}
                   onClick={() => setDonor(card.id)}
                   className={cn(
-                    'aspect-square overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                    'aspect-square overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                     donor === card.id && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
                   )}
                 >
@@ -634,7 +634,7 @@ export function RepaintStation() {
                   title={entry}
                   onClick={() => choose(entry)}
                   className={cn(
-                    'size-[26px] shrink-0 rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                    'size-[26px] shrink-0 rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                     hand === 'colour' && entry === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
                   )}
                   style={{ background: entry }}
@@ -771,7 +771,7 @@ export function RepaintStation() {
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
-                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
               >
                 {t('Cancel')}</button>
             </div>

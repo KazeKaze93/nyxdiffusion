@@ -1,13 +1,16 @@
 import * as React from 'react'
 import {
+  Checkbox as CheckboxPrimitive,
   Select as SelectPrimitive,
+  Tabs as TabsPrimitive,
   Slider as SliderPrimitive,
   Switch as SwitchPrimitive,
   ToggleGroup as ToggleGroupPrimitive,
   Tooltip as TooltipPrimitive,
 } from 'radix-ui'
-import { Check, ChevronDown, ChevronRight } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 
+import { FOCUS, FOCUS_OUT } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -34,9 +37,9 @@ export function Slider({
     >
       <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-input/40">
         {both ? (
-          <span className={cn('absolute h-full', props.disabled ? 'bg-disabled-foreground' : 'bg-primary')} style={{ left: `${Math.min(both.from, both.at)}%`, width: `${Math.abs(both.at - both.from)}%` }} />
+          <span className={cn('absolute h-full', props.disabled ? 'bg-disabled-foreground' : 'bg-chosen')} style={{ left: `${Math.min(both.from, both.at)}%`, width: `${Math.abs(both.at - both.from)}%` }} />
         ) : (
-          <SliderPrimitive.Range className="absolute h-full bg-primary data-[disabled]:bg-disabled-foreground" />
+          <SliderPrimitive.Range className="absolute h-full bg-chosen data-[disabled]:bg-disabled-foreground" />
         )}
       </SliderPrimitive.Track>
       {both && <span aria-hidden data-slider-zero className="pointer-events-none absolute h-2.5 w-px bg-muted-foreground/60" style={{ left: `${both.from}%` }} />}
@@ -44,7 +47,7 @@ export function Slider({
         id={id}
         aria-label={label}
         aria-describedby={describedBy}
-        className="block size-3.5 rounded-full border border-input bg-raised shadow-elevation-1 outline-none transition-[width,height] duration-instant hover:size-4 focus-visible:ring-2 focus-visible:ring-ring/60 data-[disabled]:bg-disabled data-[disabled]:shadow-none"
+        className={cn('block size-3.5 rounded-full border border-input bg-raised shadow-elevation-1 transition-[width,height] duration-instant hover:size-4 active:bg-selected data-[disabled]:bg-disabled data-[disabled]:shadow-none', FOCUS_OUT)}
       />
     </SliderPrimitive.Root>
   )
@@ -54,7 +57,8 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   return (
     <SwitchPrimitive.Root
       className={cn(
-        'inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full border border-transparent outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
+        'inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors hover:brightness-110 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-50 disabled:brightness-100 data-[state=checked]:bg-chosen data-[state=unchecked]:bg-input',
+        FOCUS_OUT,
         className,
       )}
       {...props}
@@ -64,11 +68,53 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   )
 }
 
+/** A tick for one of several things in a list; a setting that is on or off is a Switch. */
+export function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
+  return (
+    <CheckboxPrimitive.Root
+      className={cn(
+        'flex size-4 shrink-0 items-center justify-center rounded-sm border border-input bg-sunken transition-colors hover:border-foreground/40 hover:bg-accent active:bg-selected disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-chosen data-[state=checked]:bg-chosen data-[state=checked]:text-chosen-foreground',
+        FOCUS_OUT,
+        className,
+      )}
+      {...props}
+    >
+      <CheckboxPrimitive.Indicator>
+        <Check className="size-3" strokeWidth={3} />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  )
+}
+
+/** The pages of one station side by side (Catalog, Merge): underlined in blue. */
+export function PageTabs<T extends string>({ value, onValueChange, items, label }: { value: T; onValueChange: (value: T) => void; items: { value: T; label: React.ReactNode; disabled?: boolean }[]; label: string }) {
+  return (
+    <TabsPrimitive.Root value={value} onValueChange={(next) => onValueChange(next as T)} activationMode="manual">
+      <TabsPrimitive.List aria-label={label} className="flex min-w-0 border-b border-divider">
+        {items.map((item) => (
+          <TabsPrimitive.Trigger
+            key={item.value}
+            value={item.value}
+            disabled={item.disabled}
+            className={cn(
+              '-mb-px flex h-9 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 border-transparent px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground data-[state=active]:border-chosen data-[state=active]:text-foreground data-[state=active]:disabled:border-disabled-foreground data-[state=active]:disabled:text-disabled-foreground',
+              FOCUS,
+              'focus-visible:z-10 focus-visible:-outline-offset-2',
+            )}
+          >
+            {item.label}
+          </TabsPrimitive.Trigger>
+        ))}
+      </TabsPrimitive.List>
+    </TabsPrimitive.Root>
+  )
+}
+
 export function Input({ className, ...props }: React.ComponentProps<'input'>) {
   return (
     <input
       className={cn(
-        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
+        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
         className,
       )}
       {...props}
@@ -78,17 +124,20 @@ export function Input({ className, ...props }: React.ComponentProps<'input'>) {
 
 /** The look of a many-line field, for a field that is not a Textarea (WordsField). */
 export const TEXTAREA =
-  'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 export function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
+  return <textarea className={cn(TEXTAREA, className)} {...props} />
+}
+
+/** A field whose answer is on its way (a search, a name being checked): a small ring at its end;
+ * the field itself goes on taking what is typed. */
+export function BusyField({ busy, className, children }: { busy: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <textarea
-      className={cn(
-        'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
-        className,
-      )}
-      {...props}
-    />
+    <span aria-busy={busy || undefined} className={cn('relative flex w-full min-w-0', busy && '[&>input]:pr-8', className)}>
+      {children}
+      {busy && <Loader2 aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -mt-2 size-4 animate-spin text-muted-foreground" />}
+    </span>
   )
 }
 
@@ -150,6 +199,7 @@ export function Select({
   label,
   title,
   small,
+  busy,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -165,25 +215,28 @@ export function Select({
   label?: string
   title?: string
   small?: boolean
+  /** Its options are still being read: a ring in place of the arrow, nothing to open yet. */
+  busy?: boolean
 }) {
   const options = items ? items.map((item) => item.value) : (given ?? [])
   const renderOption = items ? (option: string) => items.find((item) => item.value === option)?.label ?? option : wording
   const off = (option: string) => !!items?.find((item) => item.value === option)?.disabled
   return (
-    <SelectPrimitive.Root value={inner(value)} onValueChange={(next) => onValueChange(outer(next))} disabled={disabled}>
+    <SelectPrimitive.Root value={busy && !options.includes(value) ? '' : inner(value)} onValueChange={(next) => onValueChange(outer(next))} disabled={disabled || busy}>
       <SelectPrimitive.Trigger
         id={id}
         aria-label={label}
         title={title}
+        aria-busy={busy || undefined}
         className={cn(
-          'flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-sunken text-left hover:border-foreground/40 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground [&>span]:truncate',
+          'flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-sunken text-left transition-colors outline-none hover:border-foreground/40 active:bg-accent focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&>span]:truncate',
           small ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-sm',
           className,
         )}
       >
         <SelectPrimitive.Value placeholder={placeholder} />
         <SelectPrimitive.Icon asChild>
-          <ChevronDown className="size-4 shrink-0 opacity-60" />
+          {busy ? <Loader2 className="size-4 shrink-0 animate-spin" /> : <ChevronDown className="size-4 shrink-0 opacity-60" />}
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
@@ -240,14 +293,17 @@ export function ToggleGroup<T extends string>({
   items,
   label,
   columns,
+  small,
   className,
 }: {
   value: T
   onValueChange: (value: T) => void
-  items: { value: T; label: React.ReactNode; hint?: string }[]
+  items: { value: T; label: React.ReactNode; hint?: string; disabled?: boolean }[]
   label?: string
   /** So many equal columns over the whole width: rows of their own for more choices than fit in one. */
   columns?: 2 | 3 | 4
+  /** For a bar of tools: 28 px in all instead of 32. */
+  small?: boolean
   className?: string
 }) {
   return (
@@ -263,8 +319,12 @@ export function ToggleGroup<T extends string>({
           key={item.value}
           value={item.value}
           title={item.hint}
+          disabled={item.disabled}
           className={cn(
-            'inline-flex min-h-7 items-center gap-1.5 rounded-[5px] text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-raised data-[state=on]:text-foreground data-[state=on]:shadow-elevation-1 [&_svg]:size-3.5',
+            'inline-flex items-center gap-1.5 rounded-[5px] text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground data-[state=on]:bg-selected data-[state=on]:text-selected-foreground data-[state=on]:disabled:bg-disabled data-[state=on]:disabled:text-disabled-foreground [&_svg]:size-3.5',
+            FOCUS,
+            'focus-visible:z-10 focus-visible:-outline-offset-2',
+            small ? 'min-h-6' : 'min-h-7',
             columns ? 'min-w-0 justify-center px-1 text-center leading-tight' : 'px-2.5',
           )}
         >
@@ -296,7 +356,7 @@ export function Choices<T extends string>({
           value={item.value}
           title={item.hint}
           aria-label={item.label}
-          className="flex w-full flex-col gap-1.5 rounded-md border border-input px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 data-[state=on]:border-primary data-[state=on]:bg-accent"
+          className="flex w-full flex-col gap-1.5 rounded-md border border-input px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring data-[state=on]:border-chosen data-[state=on]:bg-accent"
         >
           <span className="flex w-full items-baseline justify-between gap-2">
             <span className="font-medium">{item.label}</span>
@@ -333,7 +393,7 @@ export function Steps<T extends string>({
         hint: item.hint,
         label: (
           <>
-            <span aria-hidden data-step-done={item.done || undefined} className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border text-2xs tabular-nums', item.done ? 'border-primary bg-primary text-primary-foreground' : 'border-input')}>
+            <span aria-hidden data-step-done={item.done || undefined} className={cn('flex size-4 shrink-0 items-center justify-center rounded-full border text-2xs tabular-nums', item.done ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-input')}>
               {item.done ? <Check className="!size-2.5" /> : index + 1}
             </span>
             {item.label}
@@ -372,7 +432,7 @@ export function NumberField({
     if (next !== value) onChange(next)
   }
   return (
-    <label title={hint} className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs focus-within:ring-2 focus-within:ring-ring/60">
+    <label title={hint} className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
       <span className="shrink-0 text-muted-foreground">{label}</span>
       <input
         type="number"
@@ -417,7 +477,7 @@ export function SectionHead({
         aria-expanded={open}
         aria-controls={controls}
         onClick={onToggle}
-        className={cn('flex min-w-0 items-center gap-1.5 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60', muted && 'text-muted-foreground')}
+        className={cn('flex min-w-0 items-center gap-1.5 rounded text-left outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', muted && 'text-muted-foreground')}
       >
         <Chevron className="size-3.5 shrink-0" aria-hidden />
         {title}
@@ -535,7 +595,7 @@ export function SliderField({
         </span>
         {typing === null ? (
           <button type="button" tabIndex={-1} disabled={disabled} title={t('Type a value')} onClick={() => setTyping(String(Number(value.toFixed(decimals))))}
-            className="cursor-text whitespace-nowrap rounded-sm tabular-nums text-foreground/80 outline-none hover:text-foreground hover:underline hover:underline-offset-2 disabled:pointer-events-none">
+            className="-my-1 h-6 min-w-6 cursor-text whitespace-nowrap rounded-sm text-right tabular-nums text-foreground/80 outline-none hover:text-foreground hover:underline hover:underline-offset-2 disabled:pointer-events-none">
             {format ? format(value) : value}
           </button>
         ) : (
@@ -545,7 +605,7 @@ export function SliderField({
               if (event.key === 'Enter') typed()
               else if (event.key === 'Escape') setTyping(null)
             }}
-            className="-my-0.5 h-5 w-16 rounded border border-input bg-background px-1 text-right tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60" />
+            className="-my-0.5 h-5 w-16 rounded border border-input bg-background px-1 text-right tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" />
         )}
       </div>
       <Slider
@@ -618,7 +678,7 @@ export function TileSizes<Size extends string>({
             title={title(size)}
             onClick={() => onChange(size)}
             className={cn(
-              'flex h-6 min-w-6 items-center justify-center rounded-[5px] px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              'flex h-6 min-w-6 items-center justify-center rounded-[5px] px-1.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
               value === size ? 'bg-raised font-semibold text-foreground shadow-elevation-1' : 'text-muted-foreground hover:text-foreground',
             )}
           >

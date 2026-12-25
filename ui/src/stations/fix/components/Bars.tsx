@@ -52,7 +52,7 @@ export function ToolRail() {
                 aria-pressed={tool === item.id}
                 onClick={() => setTool(item.id)}
                 className={cn(
-                  'flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 [&_svg]:size-[18px]',
+                  'flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&_svg]:size-[18px]',
                   tool === item.id && 'bg-selected text-selected-foreground shadow-elevation-1',
                 )}
               >
@@ -112,7 +112,7 @@ export function VariantStrip() {
             onClick={() => showVariant(variant.seed)}
             className={cn(
               'relative h-full shrink-0 overflow-hidden rounded-md border-2 border-transparent',
-              seed === variant.seed && 'border-primary',
+              seed === variant.seed && 'border-chosen',
             )}
           >
             <img
@@ -126,7 +126,7 @@ export function VariantStrip() {
               <span
                 className={cn(
                   'absolute bottom-1 left-1 rounded px-1.5 text-2xs font-medium tabular-nums',
-                  variant.asymmetry === bestShape ? 'bg-chosen text-black' : 'bg-background/85',
+                  variant.asymmetry === bestShape ? 'bg-chosen text-chosen-foreground' : 'bg-background/85',
                 )}
                 title={t('How unlike the two eyes, or a copy and its fragment, are (0: alike). A hint, not a judge.')}
               >

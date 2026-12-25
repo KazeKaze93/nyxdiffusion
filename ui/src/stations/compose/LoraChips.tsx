@@ -18,7 +18,7 @@ import { AddButton, BlockHead } from './PanelBlock'
 export const NO_CHIPS: LoraChip[] = []
 
 const FIELD =
-  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** One trigger word that can be ticked: it then goes into the words with its LoRA. */
 export function CheckChip({ word, on, onChange }: { word: string; on: boolean; onChange: (on: boolean) => void }) {
@@ -29,7 +29,7 @@ export function CheckChip({ word, on, onChange }: { word: string; on: boolean; o
       aria-checked={on}
       onClick={() => onChange(!on)}
       className={cn(
-        'flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        'flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         on ? 'bg-foreground text-background' : 'bg-secondary text-muted-foreground hover:text-foreground',
       )}
     >
@@ -49,7 +49,7 @@ export function TriggerChips({ words, ticked, onChange, all }: { words: string[]
         <button
           type="button"
           onClick={() => onChange(every ? [] : words)}
-          className="w-full rounded text-left text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="w-full rounded text-left text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           {every ? t('Select none') : t('Select all')}
         </button>
@@ -219,7 +219,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
           aria-label={t('{0} {1}: its weight and trigger words', chip.name, shown)}
           title={problem || undefined}
           onClick={() => setOpen(!open)}
-          className="flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <span className="truncate font-semibold">{chip.name}</span>
           <span className="shrink-0 tabular-nums text-muted-foreground">{shown}</span>
@@ -229,7 +229,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
           type="button"
           aria-label={t('Remove {0}', chip.name)}
           onClick={() => useStore.getState().removeChip(index)}
-          className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
           <X className="size-3" aria-hidden />
         </button>
