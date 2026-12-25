@@ -85,6 +85,13 @@ class BuiltInTest(unittest.TestCase):
             for english, text in read["strings"].items():
                 self.assertEqual(sorted(re.findall(r"\{\d+\}", english)), sorted(re.findall(r"\{\d+\}", text)), (name, english, text))
 
+    def test_the_engine_is_not_called_a_server(self):
+        """[I18N-002] What the page calls the engine, a translation calls the engine too."""
+        for name, word in (("ru.json", "сервер"), ("zh-CN.json", "后端")):
+            strings = locales._read(os.path.join(locales.BUILT_IN, name))["strings"]
+            wrong = [english for english, text in strings.items() if word in text.lower() and "engine" in english.lower() and "server" not in english.lower() and "backend" not in english.lower()]
+            self.assertEqual(wrong, [], name)
+
 
 if __name__ == "__main__":
     unittest.main()

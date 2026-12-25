@@ -7,6 +7,7 @@ import photoPicture from '@/assets/starters/photo.webp'
 import { KitInstall } from '@/components/KitInstall'
 import { t } from '@/lib/i18n'
 import { STARTERS, type StarterId } from '@/lib/kits'
+import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 
@@ -36,14 +37,15 @@ export function useStarting(): boolean {
   return models.every((name) => parts.includes(baseName(name)))
 }
 
-/** The models to start with, each with a picture made by it and its installer. */
-export function StarterCards() {
+/** The models to start with, each with a picture made by it and its installer. `tall`: all four in
+ * a row where the window has the width, their pictures as high as it allows. */
+export function StarterCards({ tall }: { tall?: boolean }) {
   return (
-    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+    <div className={tall ? 'grid grid-cols-2 gap-4 xl:grid-cols-4' : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]'}>
       {STARTERS.map((id) => (
         <article key={id} data-starter={id} className="flex flex-col overflow-hidden rounded-lg border bg-card">
-          <img src={PICTURES[id]} alt="" className="aspect-[2/1] w-full object-cover object-[50%_20%]" />
-          <KitInstall id={id} starter className="flex-1 p-3.5" />
+          <img src={PICTURES[id]} alt="" className={cn('aspect-[2/1] w-full object-cover object-[50%_20%]', tall && 'xl:aspect-[9/10] xl:max-h-[46vh] xl:object-center')} />
+          <KitInstall id={id} starter className="flex-1 p-4" />
         </article>
       ))}
     </div>

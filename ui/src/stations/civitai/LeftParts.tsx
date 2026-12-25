@@ -382,7 +382,7 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
       <Popover.Portal>
         <Popover.Content
           data-keeps-panels
-          side="top"
+          side="bottom"
           align="start"
           sideOffset={8}
           className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none"

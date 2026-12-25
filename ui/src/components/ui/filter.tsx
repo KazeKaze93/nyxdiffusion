@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
@@ -105,6 +105,30 @@ export function FilterChip({
         </Popover.Portal>
       </Popover.Root>
       {on && <ClearFilter name={name} onClear={() => onChange('')} />}
+    </div>
+  )
+}
+
+/** A filter that takes several values at once: the button says them, `children` choose them. */
+export function FilterMenu({ name, said, onClear, children, className }: { name: string; said: string; onClear: () => void; children: ReactNode; className?: string }) {
+  const on = !!said
+  return (
+    <div className={cn('flex min-w-0', className)}>
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button type="button" aria-label={t('{0}: {1}', name, said || t('Any'))} title={said || undefined} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
+            <span className="shrink-0">{name}</span>
+            {on && <span className="min-w-0 truncate font-semibold text-foreground">{said}</span>}
+            <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content data-keeps-panels align="start" sideOffset={4} aria-label={name} className={cn(POPOVER, 'w-[280px] p-3')}>
+            {children}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {on && <ClearFilter name={name} onClear={onClear} />}
     </div>
   )
 }

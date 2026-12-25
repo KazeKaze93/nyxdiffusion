@@ -264,38 +264,37 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   if (row) {
     const handName = now.state === 'ready' ? t('Files and folder') : t('Install by hand')
     return (
-      <section aria-label={words.title} data-kit={id} className={cn('flex flex-col gap-3', className)}>
-        <div className="flex items-center gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-x-4 gap-y-0.5 text-xs leading-snug text-muted-foreground min-[1180px]:flex-row min-[1180px]:items-center">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <h4 className="text-sm font-medium text-foreground">{words.title}</h4>
-              <p>{words.about}</p>
-              {needs}
-            </div>
-            {/* The progress takes the place of this line, so that the list does not move;
-                the buttons' column is of one width for the same reason. */}
-            {busy ? (
-              <div className="flex items-center gap-3 tabular-nums min-[1180px]:w-72 min-[1180px]:shrink-0">{bar}<span className="shrink-0">{come}</span></div>
-            ) : (
-              <p className="tabular-nums min-[1180px]:w-72 min-[1180px]:shrink-0">{kit.name} · {kitSizes(kit)} · {licence}</p>
-            )}
-          </div>
-          <div className="flex w-48 shrink-0 items-center justify-end gap-1">
-              {now.state === 'ready' ? (
-                <span className="flex items-center gap-1.5 pr-1 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</span>
-              ) : busy ? (
-                <Button variant="outline" size="sm" onClick={() => void stop()}>{t('Cancel')}</Button>
-              ) : (
-                <Button variant="outline" size="sm" busy={asking} onClick={() => void install()}>
-                  <Download aria-hidden /> {wrong ? t('Try again') : t('Download · {0}', kitMissing(kit))}
-                </Button>
-              )}
-              <Button variant="ghost" size="icon-sm" aria-expanded={byHand} aria-label={handName} title={handName} onClick={() => setByHand(!byHand)}>
-                <ChevronRight className={cn('transition-transform duration-instant', byHand && 'rotate-90')} aria-hidden />
-              </Button>
+      <section aria-label={words.title} data-kit={id} className={cn('flex flex-col gap-2 text-xs leading-snug text-muted-foreground', className)}>
+        <h4 className="text-sm font-medium text-foreground">{words.title}</h4>
+        <p>{words.about}</p>
+        {needs}
+        <span className="flex-1" aria-hidden />
+        <div className="flex flex-col gap-0.5">
+          <p className="tabular-nums text-foreground">{kit.name} · {kitSizes(kit)}</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <span>{licence}</span>
+            <button type="button" aria-expanded={byHand} onClick={() => setByHand(!byHand)} className={cn('-mr-1 flex min-h-6 items-center gap-1 rounded px-1 hover:text-foreground', FOCUS)}>
+              <ChevronRight className={cn('size-3.5 transition-transform duration-instant', byHand && 'rotate-90')} aria-hidden />
+              {handName}
+            </button>
           </div>
         </div>
-        {wrong && !busy && <p role="alert" className="text-xs text-destructive">{wrong}</p>}
+        {/* The progress takes the place of the button, so that nothing moves when a download starts. */}
+        <div className="flex h-8 shrink-0 items-center gap-3">
+          {now.state === 'ready' ? (
+            <span className="flex items-center gap-1.5 font-medium text-foreground"><Check className="size-3.5 text-chosen" aria-hidden /> {t('Installed')}</span>
+          ) : busy ? (
+            <>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 tabular-nums"><div className="flex">{bar}</div><span className="truncate">{come}</span></div>
+              <Button variant="ghost" size="sm" onClick={() => void stop()}>{t('Cancel')}</Button>
+            </>
+          ) : (
+            <Button variant="outline" size="sm" busy={asking} onClick={() => void install()}>
+              <Download aria-hidden /> {wrong ? t('Try again') : t('Download · {0}', kitMissing(kit))}
+            </Button>
+          )}
+        </div>
+        {wrong && !busy && <p role="alert" className="text-destructive">{wrong}</p>}
         {byHand && (
           <KitFiles kit={kit}>
             <Button variant="outline" size="sm" onClick={openFolder}><FolderOpen aria-hidden /> {t('Open folder')}</Button>
@@ -319,6 +318,8 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
       </p>
       {needs && <div className="text-xs text-muted-foreground">{needs}</div>}
+      {/* Of cards in a row the buttons stand on one line. */}
+      {starter && <span className="flex-1" aria-hidden />}
       {now.state === 'ready' ? (
         <p className="flex items-center gap-1.5 text-xs font-medium"><Check className="size-3.5" aria-hidden /> {t('Installed')}</p>
       ) : busy ? (

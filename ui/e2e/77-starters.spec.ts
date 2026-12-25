@@ -189,7 +189,7 @@ for (const [name, part, purpose, folder] of [
     const search = page.waitForRequest((asked) => asked.url().includes('/hf/search?') && !asked.url().includes('purpose=&'))
     await page.getByRole('button', { name: 'Find it in Catalog' }).click()
     await search
-    await expect(page.getByRole('group', { name: 'Purpose' }).getByRole('button', { name: purpose, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: `Purpose: ${purpose}`, exact: true })).toBeVisible()
     await goTo(page, name)
     here = true
     await page.getByRole('button', { name: 'Check again' }).click()

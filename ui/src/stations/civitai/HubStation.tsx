@@ -3,14 +3,15 @@ import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowUp, KeyRound, Lock, Search } from 'lucide-react'
 
 import { api } from '@/api'
-import { Select, SwitchField } from '@/components/ui/controls'
+import { Input, Select, SwitchField } from '@/components/ui/controls'
+import { FilterChip } from '@/components/ui/filter'
 import { shortCount, shortSize } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiKey, HubFile, HubItem, HubKind, HubModel } from '@/types'
 
-import { BORDERED, CHIP, ClosePage, QUIET_LINK, chipLook } from './CivitaiStation'
+import { BORDERED, ClosePage, QUIET_LINK } from './CivitaiStation'
 
 /* The Hugging Face tab of the Catalog: only what
  * runs here unless all of the Hub is asked for, as a table; a repository's model files and where
@@ -37,14 +38,12 @@ const PURPOSES: Record<string, string> = {
   'image-to-3d': '3D',
 }
 const TYPES = [
-  { value: '', label: t('Any') },
   { value: 'lora', label: 'LoRA' },
   { value: 'controlnet', label: 'ControlNet' },
   { value: 'vae', label: 'VAE' },
   { value: 'textual_inversion', label: t('Embedding') },
 ]
 const FORMATS = [
-  { value: '', label: t('Any') },
   { value: 'safetensors', label: 'safetensors' },
   { value: 'gguf', label: 'GGUF' },
 ]
@@ -143,62 +142,36 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
 
   const rows = byName ? [...items].sort((a, b) => a[byName].localeCompare(b[byName]) || a.id.localeCompare(b.id)) : items
   const order = byName || COLUMNS.find((one) => HUB_SORT[one.id] === sort)?.id
-  const select = 'h-[30px] text-xs'
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      <aside aria-label={t('Search Hugging Face')} className="scroll-thin flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3">
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <input
-            type="search"
-            aria-label={t('Search Hugging Face')}
-            placeholder={t('Words, or owner/name')}
-            value={words}
-            onChange={(event) => setWords(event.target.value)}
-            className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          />
-        </label>
-        <div role="group" aria-label={t('Purpose')} className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{t('Purpose')}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {[['', t('Any')], ...Object.entries(PURPOSES)].map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={purpose === value} onClick={() => setPurpose(value)} className={cn(CHIP, chipLook(purpose === value))}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{t('Type')}</span>
-            <Select label={t('Type')} className={select} value={type || 'any'} onValueChange={(value) => setType(value === 'any' ? '' : value)} options={TYPES.map((one) => one.value || 'any')} renderOption={(value) => TYPES.find((one) => (one.value || 'any') === value)?.label} />
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div role="search" aria-label={t('Search Hugging Face')} className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative block w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
+            <Input type="search" aria-label={t('Search Hugging Face')} placeholder={t('Words, or owner/name')} value={words} onChange={(event) => setWords(event.target.value)} className="pl-8 pr-1" />
           </label>
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{t('Format')}</span>
-            <Select label={t('Format')} className={select} value={format || 'any'} onValueChange={(value) => setFormat(value === 'any' ? '' : value)} options={FORMATS.map((one) => one.value || 'any')} renderOption={(value) => FORMATS.find((one) => (one.value || 'any') === value)?.label} />
-          </label>
-        </div>
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-xs text-muted-foreground">{t('Sort')}</span>
+          <FilterChip name={t('Purpose')} value={purpose} onChange={setPurpose} options={Object.entries(PURPOSES).map(([value, label]) => ({ value, label }))} />
+          <FilterChip name={t('Type')} value={type} onChange={setType} options={TYPES} />
+          <FilterChip name={t('Format')} value={format} onChange={setFormat} options={FORMATS} />
           <Select
             label={t('Sort')}
-            className={select}
+            className="w-auto"
             value={sort}
             onValueChange={(value) => {
               setByName('')
               setSort(value)
             }}
-            options={SORTS.map((one) => one.value)}
-            renderOption={(value) => SORTS.find((one) => one.value === value)?.label}
+            items={SORTS}
           />
-        </label>
-        <SwitchField label={t('Everything on Hugging Face')} hint={t('Also models NyxDiffusion does not run: language models, translation, speech recognition')} checked={all} onChange={setAll} />
-        <div className="mt-auto flex flex-col gap-3 pt-1">
-          <div className={LINE} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <SwitchField label={t('Everything on Hugging Face')} hint={t('Also models NyxDiffusion does not run: language models, translation, speech recognition')} checked={all} onChange={setAll} />
+          <span className="flex-1" />
           <TokenRow trigger={tokenRow} />
         </div>
-      </aside>
+      </div>
 
+      <div className="flex min-h-0 flex-1">
       <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 pb-3">
         {problem ? (
           <div className="flex flex-col items-start gap-1.5 pt-3 text-xs">
@@ -281,6 +254,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
           <HubPage key={selected} id={selected} askToken={() => tokenRow.current?.click()} />
         </aside>
       )}
+      </div>
     </div>
   )
 }
@@ -416,7 +390,7 @@ function TokenRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> })
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content data-keeps-panels side="top" align="start" sideOffset={8} className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none">
+        <Popover.Content data-keeps-panels side="bottom" align="start" sideOffset={8} className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none">
           {from === 'environment' ? (
             <p className="leading-snug text-muted-foreground">{t('The token ends in {0}.', key?.end)}{' '}{t('HF_TOKEN is set in the engine\'s environment and overrides a saved token. Change it there.')}</p>
           ) : (

@@ -217,3 +217,18 @@ test('fonts: the same words in each one’s letters, the words of one’s own, f
   await expect(item('Roboto Slab')).toContainText('Installed')
   expect(asked[asked.length - 1].get('fetched')).toBe('1')
 })
+
+test('[LOOK-001] Appearance: what a setting does stands under its name, its choice at the right edge of its card', async ({ page }) => {
+  await open(page)
+  await section(page, 'Appearance')
+  const right = async (setting: string, role: 'switch' | 'radiogroup') => {
+    const card = (await page.locator(`[data-setting="${setting}"]`).boundingBox())!
+    const choice = (await page.locator(`[data-setting="${setting}"]`).getByRole(role).first().boundingBox())!
+    return Math.round(card.x + card.width - choice.x - choice.width)
+  }
+  expect(await right('language', 'radiogroup')).toBe(await right('session', 'switch'))
+  expect(await right('motion', 'radiogroup')).toBe(await right('live', 'switch'))
+  await expect(page.locator('[data-setting="session"]').getByText(/open as you left them/)).toBeVisible()
+  await page.setViewportSize({ width: 1000, height: 700 })
+  expect(await page.locator('main').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+})
