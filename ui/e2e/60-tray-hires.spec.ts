@@ -36,7 +36,7 @@ test('the button says how large the picked pictures come out, not the next reque
   await button(page).click()
   await expect(panel(page)).toContainText('Changes are saved automatically')
   await expect(panel(page)).toContainText(`512 × 768 →${side(512)} × ${side(768)}`)
-  await panel(page).getByLabel('Upscale by').fill('3')
+  await panel(page).getByRole('spinbutton', { name: 'Upscale by' }).fill('3')
   await expect(button(page)).toContainText('×3 · 1536 × 2304')
 
   // Pictures of two sizes have no one size: only by how much.

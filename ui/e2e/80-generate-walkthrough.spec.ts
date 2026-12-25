@@ -198,9 +198,9 @@ test('one panel of settings at a time', async ({ page, request }) => {
   const hires = page.getByRole('button', { name: /^Hires fix: / })
   await hires.click()
   await expect(settings).toHaveCount(0)
-  await expect(page.getByLabel('Upscale by')).toBeVisible()
+  await expect(page.getByRole('spinbutton', { name: 'Upscale by' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByLabel('Upscale by')).toHaveCount(0)
+  await expect(page.getByRole('spinbutton', { name: 'Upscale by' })).toHaveCount(0)
   await expect(settings).toHaveCount(0)
 })
 
