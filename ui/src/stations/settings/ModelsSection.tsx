@@ -19,6 +19,8 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Animation'), ids: ['face'] },
   { title: t('Generation'), ids: ['control', 'transparent'] },
 ]
+/** How many of the three columns a group takes, so that two small ones stand side by side. */
+const WIDTH: Record<number, [string, string]> = { 1: ['xl:col-span-1', 'xl:grid-cols-1'], 2: ['xl:col-span-2', 'xl:grid-cols-2'], 3: ['xl:col-span-3', 'xl:grid-cols-3'] }
 type Which = 'all' | 'installed' | 'available' | 'coming'
 
 /** Those to make pictures with stand in the Catalog, Where to start, not among the tools' own. */
@@ -79,15 +81,15 @@ export function ModelsSection() {
       </p>
       {!kits && failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
       {kits && !groups.length && <p role="status" className="text-sm text-muted-foreground">{t('Nothing matches.')}</p>}
-      <div className="flex flex-col gap-6">
+      <div className="grid gap-x-2.5 gap-y-5 xl:grid-cols-3">
         {groups.map((group) => (
-          <section key={group.title} aria-label={group.title}>
+          <section key={group.title} aria-label={group.title} className={cn('min-w-0', WIDTH[Math.min(3, group.kits.length)][0])}>
             <div className="flex flex-wrap items-baseline gap-x-3 pb-1.5">
               <h3 className="text-base font-semibold">{group.title}</h3>
               {group.note && (group.kits.length > 1 || group.ids.length < 2) && <p className="text-xs text-muted-foreground">{group.note}</p>}
             </div>
-            <div className="divide-y rounded-[6px] border bg-card">
-              {group.kits.map((kit) => <KitInstall key={kit.id} id={kit.id} row className="px-3 py-2.5" />)}
+            <div className={cn('grid grid-cols-2 gap-2.5 has-[[aria-expanded=true]]:items-start', WIDTH[Math.min(3, group.kits.length)][1])}>
+              {group.kits.map((kit) => <KitInstall key={kit.id} id={kit.id} row className="min-w-0 rounded-lg border bg-card p-3.5" />)}
             </div>
           </section>
         ))}

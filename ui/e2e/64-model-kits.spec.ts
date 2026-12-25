@@ -277,12 +277,12 @@ test('[UI-008] a set that is partly here says all three sizes: the whole, what i
   await goTo(page, 'Settings')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
   const row = (id: string) => page.locator(`main [data-kit="${id}"]`)
-  await expect(row('face')).toContainText('LivePortrait · 100 MB, 60 MB already here, 40 MB to download · licence')
+  await expect(row('face')).toContainText('LivePortrait · 100 MB, 60 MB already here, 40 MB to download')
   await expect(row('face').getByRole('button', { name: 'Download · 40 MB' })).toBeVisible()
-  await expect(row('colour')).toContainText('DDColor · 100 MB · licence')
+  await expect(row('colour')).toContainText(/DDColor · 100 MB\s*licence/)
 })
 
-test('[UI-009] the list of sets is one of short rows: none has the main button, and nothing moves when one is fetched', async ({ page }) => {
+test('[UI-009] the sets are cards in columns: none has the main button, and nothing moves when one is fetched', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 700 })
   const kits = new Kits()
   kits.arrive('masks')
@@ -294,7 +294,10 @@ test('[UI-009] the list of sets is one of short rows: none has the main button, 
   await expect(rows).toHaveCount(4)
   const heights = () => rows.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().height)))
   const before = await heights()
-  expect(Math.max(...before)).toBeLessThan(120)
+  // Two beside each other in the smallest window, and low enough to see several rows.
+  const places = await rows.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().left)))
+  expect(new Set(places).size).toBe(2)
+  expect(Math.max(...before)).toBeLessThan(230)
   expect(await rows.locator('.bg-primary').count()).toBe(0)
 
   const colour = page.locator('main [data-kit="colour"]')
