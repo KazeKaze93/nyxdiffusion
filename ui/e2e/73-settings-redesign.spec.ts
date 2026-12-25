@@ -83,7 +83,7 @@ test('the layouts of the app, from Settings and from the logo; the one before ca
   await open(page)
   await section(page, 'Layouts')
   const built = page.getByRole('list', { name: 'Layouts of the app' })
-  await expect(built.getByRole('button')).toHaveCount(6)
+  await expect(built.getByRole('button')).toHaveCount(5)
   await expect(built.getByRole('button', { name: /^Standard/ })).toHaveAttribute('aria-pressed', 'true')
   await built.getByRole('button', { name: /^Comics/ }).click()
   await expect(rail(page).locator('[data-group="beside"] button')).toHaveText(['Letter'])

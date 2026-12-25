@@ -6,7 +6,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 export const station = (page: Page, name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: name === 'Catalog' ? /^Catalog( downloading)?$/ : name, exact: true }).first()
 
 /** The station the page is on, by its label (how far its work is stands beside it). */
-export const current = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).locator('[aria-current] > span').first()
+export const current = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).locator('[aria-current] > span').filter({ hasText: /\S/ }).first()
 
 /** One of the two tabs over the middle of Generate: Styles or Results. */
 export const tab = (page: Page, name: 'Styles' | 'Results') => page.getByLabel('What the middle shows').getByRole('radio', { name: new RegExp(`^${name}`) })

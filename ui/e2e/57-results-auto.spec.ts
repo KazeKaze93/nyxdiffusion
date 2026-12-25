@@ -94,9 +94,10 @@ test('remark 18k: the tile being made says the picture, the step and the share; 
   await expect(main).toHaveText('Add to the queue')
   counted = false
   await expect(list(page).getByText('2 of 2 · 76%')).toBeVisible()
-  // With the styles on show there is no tile to say it: the line is back.
+  // With the styles on show there is no tile to say it: the station's sign does.
   await page.getByLabel('What the middle shows').getByRole('radio', { name: /^Styles/ }).click()
-  await expect(page.getByRole('progressbar').first()).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Generate', exact: true })).toHaveAttribute('title', /76% done/)
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
   held = false
   await settled(request)
   await expect(main).toHaveText('Generate')
