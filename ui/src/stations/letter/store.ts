@@ -68,7 +68,7 @@ interface State {
   panel: string | null
   /** The newest images of the host's outputs folder, once asked for. */
   /** Where the pictures for the panels are taken from. */
-  picturesFrom: 'tray' | 'library' | 'files'
+  picturesFrom: 'tray' | 'recent' | 'library' | 'files'
   /** Every saved page, by comic and number; null until it is read. */
   comics: ComicPageEntry[] | null
   /** A page was deleted from this comic a moment ago and can be brought back. */

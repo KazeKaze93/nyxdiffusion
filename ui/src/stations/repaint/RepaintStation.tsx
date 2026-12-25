@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Pipette } from 'lucide-react'
 
 import { ToolPanel } from '@/components/ToolPanel'
+import { PicturePicker } from '@/components/PicturePicker'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { KitOffer } from '@/components/KitInstall'
@@ -128,7 +129,6 @@ export function RepaintStation() {
   const [faceStrength, setFaceStrength] = useState(faceLimits?.strength ?? 0.8)
   const [cards, setCards] = useState<ReferenceCard[]>([])
   const [donor, setDonor] = useState<string | null>(null)
-  const upload = useRef<HTMLInputElement>(null)
   const takeLimits = limits?.take
   const [takeStrength, setTakeStrength] = useState(takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
@@ -231,14 +231,9 @@ export function RepaintStation() {
       })
       .catch(() => setCards([]))
   }, [faceMode])
-  const addDonor = async (file: File) => {
-    try {
-      const made = await api.addReference(file, file.name.replace(/\.[^.]+$/, ''))
-      setCards(made.cards)
-      setDonor(made.card.id)
-    } catch (error) {
-      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
-    }
+  const addDonor = (id: string) => {
+    setCards(useStore.getState().refCards)
+    setDonor(id)
   }
 
   /** The mask asked for anew: from these points, or from what a detector finds. */
@@ -533,22 +528,11 @@ export function RepaintStation() {
                   <img src={api.referenceUrl(card.id, 'thumb')} alt="" className="size-full object-cover" />
                 </button>
               ))}
-              <button type="button" onClick={() => upload.current?.click()} className={cn(SMALL_OUTLINE, 'aspect-square px-1 text-2xs')}>
-                {t('Add…')}</button>
+              <PicturePicker label={t('The face of')} takes="card" references={false} onPick={addDonor}>
+                <button type="button" className={cn(SMALL_OUTLINE, 'aspect-square px-1 text-2xs')}>
+                  {t('Add…')}</button>
+              </PicturePicker>
             </div>
-            <input
-              ref={upload}
-              type="file"
-              accept="image/*"
-              tabIndex={-1}
-              aria-hidden
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.target.value = ''
-                if (file) void addDonor(file)
-              }}
-            />
             <p className="text-xs leading-snug text-muted-foreground">
               {t('Reference images: choose “Use as a reference” on a library picture. The face detector finds the face.')}</p>
           </div>

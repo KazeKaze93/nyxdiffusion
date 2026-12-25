@@ -278,9 +278,9 @@ export function Collage() {
                     <button type="button" className={QUIET_LINK} onClick={() => change(piece.key, { flip: !piece.flip })}>
                       {t('Mirror')}</button>
                     <button type="button" className={QUIET_LINK} onClick={() => restack(piece.key, 1)}>
-                      {t('Forward')}</button>
+                      {t('Bring forward')}</button>
                     <button type="button" className={QUIET_LINK} onClick={() => restack(piece.key, -1)}>
-                      {t('Back')}</button>
+                      {t('Send backward')}</button>
                     <button
                       type="button"
                       className={QUIET_LINK}

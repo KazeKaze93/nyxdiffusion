@@ -31,7 +31,7 @@ import { FinalPrompt } from './FinalPrompt'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { BlockHead, Fold } from './PanelBlock'
 import { LorasBlock } from './LoraChips'
-import { ChosenReferences, ReferenceGrid } from './References'
+import { ChosenReferences, PickForGuide, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
@@ -1158,11 +1158,9 @@ export function ComposeStation() {
             setShelfSelect('')
             setMiddle('styles')
             gridTop.current = 0
-            // A kind of model chosen: the shelf takes the middle column.
-            if (shelfKind(nextSource)) {
-              setRegionsOpen(false)
-              setGuideView({ mode: 'none' })
-            }
+            // What was chosen takes the middle: an editor left over it would hide it.
+            setRegionsOpen(false)
+            setGuideView({ mode: 'none' })
           }}
         />
       )}
@@ -1221,16 +1219,15 @@ export function ComposeStation() {
             onPick={(what) => setGuideView({ mode: 'pick', what, index: guideView.index })}
           />
         ) : guideView.mode === 'pick' ? (
-          <ReferenceGrid
-            picking={{
-              about:
-                guideView.what === 'mask'
-                  ? t('ControlNet acts only where this picture is white.')
-                  : t('The new picture repeats the pose, lines or depth of this one. Add a file or click a picture below: it is connected at once.'),
-              title: guideView.what === 'mask' ? t('Pick a mask for ControlNet {0}', guideView.index + 1) : t('Pick the picture for ControlNet {0}', guideView.index + 1),
-              onPick: picked,
-              onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
-            }}
+          <PickForGuide
+            title={guideView.what === 'mask' ? t('Pick a mask for ControlNet {0}', guideView.index + 1) : t('Pick the picture for ControlNet {0}', guideView.index + 1)}
+            about={
+              guideView.what === 'mask'
+                ? t('ControlNet acts only where this picture is white.')
+                : t('The new picture repeats the pose, lines or depth of this one. Add a file or click a picture below: it is connected at once.')
+            }
+            onPick={picked}
+            onBack={() => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index })}
           />
         ) : middle === 'results' ? (
           <Sheets />
