@@ -142,6 +142,9 @@ class Host(object):
     def defaults(self):
         return dict(self.spec["defaults"])
 
+    def card_memory(self):
+        return 0
+
     def batches(self):
         return self.spec["batches"]
 
