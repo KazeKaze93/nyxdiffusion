@@ -1,6 +1,8 @@
 import * as React from 'react'
 import {
+  Checkbox as CheckboxPrimitive,
   Select as SelectPrimitive,
+  Tabs as TabsPrimitive,
   Slider as SliderPrimitive,
   Switch as SwitchPrimitive,
   ToggleGroup as ToggleGroupPrimitive,
@@ -8,6 +10,7 @@ import {
 } from 'radix-ui'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 
+import { FOCUS } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -44,7 +47,7 @@ export function Slider({
         id={id}
         aria-label={label}
         aria-describedby={describedBy}
-        className="block size-3.5 rounded-full border border-input bg-raised shadow-elevation-1 outline-none transition-[width,height] duration-instant hover:size-4 focus-visible:ring-2 focus-visible:ring-ring/60 data-[disabled]:bg-disabled data-[disabled]:shadow-none"
+        className="block size-3.5 rounded-full border border-input bg-raised shadow-elevation-1 outline-none transition-[width,height] duration-instant hover:size-4 active:bg-selected focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card data-[disabled]:bg-disabled data-[disabled]:shadow-none"
       />
     </SliderPrimitive.Root>
   )
@@ -54,7 +57,8 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   return (
     <SwitchPrimitive.Root
       className={cn(
-        'inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full border border-transparent outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
+        'inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors hover:brightness-110 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-50 disabled:brightness-100 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
+        FOCUS,
         className,
       )}
       {...props}
@@ -64,11 +68,53 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   )
 }
 
+/** A tick for one of several things in a list; a setting that is on or off is a Switch. */
+export function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
+  return (
+    <CheckboxPrimitive.Root
+      className={cn(
+        'flex size-4 shrink-0 items-center justify-center rounded-sm border border-input bg-sunken transition-colors hover:border-foreground/40 hover:bg-accent active:bg-selected disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-chosen data-[state=checked]:bg-chosen data-[state=checked]:text-chosen-foreground',
+        FOCUS,
+        className,
+      )}
+      {...props}
+    >
+      <CheckboxPrimitive.Indicator>
+        <Check className="size-3" strokeWidth={3} />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  )
+}
+
+/** The pages of one station side by side (Catalog, Merge): underlined, in the colour of the text. */
+export function PageTabs<T extends string>({ value, onValueChange, items, label }: { value: T; onValueChange: (value: T) => void; items: { value: T; label: React.ReactNode; disabled?: boolean }[]; label: string }) {
+  return (
+    <TabsPrimitive.Root value={value} onValueChange={(next) => onValueChange(next as T)} activationMode="manual">
+      <TabsPrimitive.List aria-label={label} className="flex min-w-0 border-b border-divider">
+        {items.map((item) => (
+          <TabsPrimitive.Trigger
+            key={item.value}
+            value={item.value}
+            disabled={item.disabled}
+            className={cn(
+              '-mb-px flex h-9 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 border-transparent px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground data-[state=active]:border-foreground data-[state=active]:text-foreground data-[state=active]:disabled:border-disabled-foreground data-[state=active]:disabled:text-disabled-foreground',
+              FOCUS,
+              'focus-visible:z-10 focus-visible:ring-offset-0',
+            )}
+          >
+            {item.label}
+          </TabsPrimitive.Trigger>
+        ))}
+      </TabsPrimitive.List>
+    </TabsPrimitive.Root>
+  )
+}
+
 export function Input({ className, ...props }: React.ComponentProps<'input'>) {
   return (
     <input
       className={cn(
-        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
+        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
         className,
       )}
       {...props}
@@ -78,18 +124,10 @@ export function Input({ className, ...props }: React.ComponentProps<'input'>) {
 
 /** The look of a many-line field, for a field that is not a Textarea (WordsField). */
 export const TEXTAREA =
-  'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 export function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
-  return (
-    <textarea
-      className={cn(
-        'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
-        className,
-      )}
-      {...props}
-    />
-  )
+  return <textarea className={cn(TEXTAREA, className)} {...props} />
 }
 
 export const TooltipProvider = TooltipPrimitive.Provider
@@ -176,7 +214,7 @@ export function Select({
         aria-label={label}
         title={title}
         className={cn(
-          'flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-sunken text-left hover:border-foreground/40 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground [&>span]:truncate',
+          'flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-sunken text-left transition-colors outline-none hover:border-foreground/40 active:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&>span]:truncate',
           small ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-sm',
           className,
         )}
@@ -240,14 +278,17 @@ export function ToggleGroup<T extends string>({
   items,
   label,
   columns,
+  small,
   className,
 }: {
   value: T
   onValueChange: (value: T) => void
-  items: { value: T; label: React.ReactNode; hint?: string }[]
+  items: { value: T; label: React.ReactNode; hint?: string; disabled?: boolean }[]
   label?: string
   /** So many equal columns over the whole width: rows of their own for more choices than fit in one. */
   columns?: 2 | 3 | 4
+  /** For a bar of tools: 28 px in all instead of 32. */
+  small?: boolean
   className?: string
 }) {
   return (
@@ -263,8 +304,12 @@ export function ToggleGroup<T extends string>({
           key={item.value}
           value={item.value}
           title={item.hint}
+          disabled={item.disabled}
           className={cn(
-            'inline-flex min-h-7 items-center gap-1.5 rounded-[5px] text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-raised data-[state=on]:text-foreground data-[state=on]:shadow-elevation-1 [&_svg]:size-3.5',
+            'inline-flex items-center gap-1.5 rounded-[5px] text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground data-[state=on]:bg-selected data-[state=on]:text-selected-foreground data-[state=on]:disabled:bg-disabled data-[state=on]:disabled:text-disabled-foreground [&_svg]:size-3.5',
+            FOCUS,
+            'focus-visible:z-10 focus-visible:ring-offset-0',
+            small ? 'min-h-6' : 'min-h-7',
             columns ? 'min-w-0 justify-center px-1 text-center leading-tight' : 'px-2.5',
           )}
         >
@@ -535,7 +580,7 @@ export function SliderField({
         </span>
         {typing === null ? (
           <button type="button" tabIndex={-1} disabled={disabled} title={t('Type a value')} onClick={() => setTyping(String(Number(value.toFixed(decimals))))}
-            className="cursor-text whitespace-nowrap rounded-sm tabular-nums text-foreground/80 outline-none hover:text-foreground hover:underline hover:underline-offset-2 disabled:pointer-events-none">
+            className="-my-1 h-6 min-w-6 cursor-text whitespace-nowrap rounded-sm text-right tabular-nums text-foreground/80 outline-none hover:text-foreground hover:underline hover:underline-offset-2 disabled:pointer-events-none">
             {format ? format(value) : value}
           </button>
         ) : (

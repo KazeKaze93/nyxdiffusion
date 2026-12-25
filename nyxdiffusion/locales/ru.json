@@ -5364,6 +5364,12 @@
   "Whose prompt is shown": "Чей промпт показан",
   "Works out what is near (white) and what is far (black).": "Определяет, что близко (белое), а что далеко (чёрное).",
   "Works out which way each surface faces.": "Определяет, куда повёрнута каждая поверхность.",
-  "Favourites only": "Только избранные"
+  "Favourites only": "Только избранные",
+  "{0}: less": "{0}: меньше",
+  "{0}: more": "{0}: больше",
+  "Random": "Случайный",
+  "Seed of the last picture": "Сид последней картинки",
+  "No picture made yet": "Картинок ещё нет",
+  "Seed of the last picture: {0}": "Сид последней картинки: {0}"
  }
 }
