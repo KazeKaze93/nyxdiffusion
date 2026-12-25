@@ -1683,6 +1683,7 @@
   "Place automatically": "自动放置",
   "Place bones, eyes or a mouth for an outline.": "放置骨骼、眼睛或嘴来生成轮廓。",
   "Place every bubble, voice box and card marked auto on the whole page. What you moved by hand stays.": "在整页上放置所有标为自动的气泡、画外音框和卡片。手动移动过的保持不动。",
+  "Place in the sound": "声音位置",
   "Place this panel's bubbles, voice boxes and cards marked auto again. What you moved by hand stays, and the rest keeps off it.": "重新放置此分格中标为自动的气泡、画外音框和卡片。手动移动过的保持不动，其余的会避开它们。",
   "Placed {0} {0|text|texts} automatically{1}": "已自动摆放 {0} 段文字{1}",
   "placed by hand ·": "手动放置 ·",
