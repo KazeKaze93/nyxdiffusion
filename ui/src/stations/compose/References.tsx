@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ImagePlus, QrCode, Search } from 'lucide-react'
+import { ArrowLeft, ImagePlus, Images, QrCode, Search } from 'lucide-react'
 
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { Select, Slider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
+import { PicturePicker, PictureSources, useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
 
@@ -25,10 +26,81 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
   },
 }
 
-/** The reference cards as tiles: click puts one into the request, or takes it out. With
- * `picking`, a click instead chooses the card for a guide (its card or its mask) and the
- * request's references are left alone. */
-export function ReferenceGrid({ picking }: { picking?: { title: string; about: string; onPick: (id: string) => void; onBack: () => void } }) {
+/** A QR code made into a reference card: the text it says is asked for. */
+function QrForm({ onMade, onClose }: { onMade: (id: string) => void; onClose: () => void }) {
+  const [text, setText] = useState('')
+  const make = async () => {
+    if (!text.trim()) return
+    try {
+      const { card, cards } = await api.referenceQr(text)
+      useStore.setState({ refCards: cards, error: '' })
+      onMade(card.id)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return (
+    <form
+      className="flex max-w-md shrink-0 flex-col gap-2 rounded-md border border-input p-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void make()
+      }}
+    >
+      <label className="text-xs text-muted-foreground" htmlFor="qr-text">{t('What the code says: a link or a few words')}</label>
+      <textarea
+        id="qr-text"
+        autoFocus
+        rows={3}
+        value={text}
+        maxLength={1000}
+        onChange={(event) => setText(event.target.value)}
+        className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      />
+      <div className="flex gap-1.5">
+        <button type="submit" disabled={!text.trim()} className={cn(SMALL_OUTLINE, 'flex-1')}>
+          {t('Make the QR code')}</button>
+        <button type="button" onClick={onClose} className={SMALL_OUTLINE}>
+          {t('Cancel')}</button>
+      </div>
+    </form>
+  )
+}
+
+function QrButton({ open, onClick, className }: { open: boolean; onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onClick}
+      title={t('A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned')}
+      className={cn(SMALL_OUTLINE, 'h-8', className)}
+    >
+      <QrCode className="size-3.5" aria-hidden />
+      {t('A QR code')}</button>
+  )
+}
+
+/** The picture of a ControlNet, or its mask, chosen over the middle of Generate. */
+export function PickForGuide({ title, about, onPick, onBack }: { title: string; about: string; onPick: (id: string) => void; onBack: () => void }) {
+  const [qr, setQr] = useState(false)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      <div className="flex shrink-0 items-center gap-3">
+        <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
+          <ArrowLeft className="size-3.5" aria-hidden />
+          {t('Back')}</button>
+        <h2 className="min-w-0 text-sm font-bold">{title}</h2>
+      </div>
+      <p className="shrink-0 text-xs leading-snug text-muted-foreground">{about}</p>
+      {qr && <QrForm onMade={onPick} onClose={() => setQr(false)} />}
+      <PictureSources wide takes="card" onPick={onPick} beside={<QrButton open={qr} onClick={() => setQr(!qr)} />} />
+    </div>
+  )
+}
+
+/** The reference cards as tiles: click puts one into the request, or takes it out. */
+export function ReferenceGrid() {
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
   const chosen = useStore((state) => state.request?.refs) ?? []
@@ -36,75 +108,28 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
   const regions = useStore((state) => !!state.request?.regions)
   // None while the pass goes on with a second model.
   const goingOn = useStore((state) => !!state.request?.switch)
-  const { addReference, toggleRef, deleteReference } = useStore.getState()
+  const { toggleRef, deleteReference } = useStore.getState()
   const file = useRef<HTMLInputElement>(null)
   const [sure, setSure] = useState<string | null>(null)
   const [finding, setFinding] = useState(false)
-  // A QR code made into a card: the text it says, while the tile asks for it.
-  const [qr, setQr] = useState<string | null>(null)
-  const makeQr = async () => {
-    if (qr === null || !qr.trim()) return
-    try {
-      const { card, cards } = await api.referenceQr(qr)
-      useStore.setState({ refCards: cards, error: '' })
-      setQr(null)
-      picking?.onPick(card.id)
-    } catch (error) {
-      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-  // A picture held over the page: the zone says it takes it, rather than have its settings read.
-  const [over, setOver] = useState(false)
-  // A file brought to a picker is the picture asked for: it is picked at once, the first one of several.
-  const takeFiles = async (files: File[]) => {
-    const added = await Promise.all(files.map((file) => addReference(file)))
-    const first = added.find(Boolean)
-    if (picking && first) picking.onPick(first)
-  }
+  const [qr, setQr] = useState(false)
+  // What is brought here is kept as a card; it goes into the request by a click, as any other.
+  const { takeFiles, takePicture } = usePictureIntake('card', () => undefined)
+  usePastedPictures((files) => void takeFiles(files))
+  const [over, drop] = useDroppedPictures({ onFiles: (files) => void takeFiles(files), onPicture: takePicture })
   const full = chosen.length >= 3
   const noWay = goingOn || (regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0)
   return (
     <div
       className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
-      onDragOver={(event) => {
-        // A picture is this page's to take, anything else (a recipe) is left to the whole page.
-        if (!Array.from(event.dataTransfer.items).some((item) => item.kind === 'file' && item.type.startsWith('image/'))) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (useStore.getState().dragging) useStore.setState({ dragging: false })
-        setOver(true)
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
-      }}
-      onDrop={(event) => {
-        setOver(false)
-        const pictures = Array.from(event.dataTransfer.files).filter((entry) => entry.type.startsWith('image/'))
-        if (!pictures.length) return
-        event.preventDefault()
-        event.stopPropagation()
-        void takeFiles(pictures)
-      }}
+      {...drop}
     >
-      {picking && (
-        <div className="mb-3 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={picking.onBack}
-            className={SMALL_OUTLINE}
-          >
-            <ArrowLeft className="size-3.5" aria-hidden />
-            {t('Back')}</button>
-          <h2 className="shrink-0 text-sm font-bold">{picking.title}</h2>
-          <p className="min-w-0 text-xs leading-snug text-muted-foreground">{picking.about}</p>
-        </div>
-      )}
-      {!picking && ways.length === 0 && (
+      {ways.length === 0 && (
         <p className="mb-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
           {t('This engine cannot follow reference images: it has no ControlNet. They can be kept, but not used.')}</p>
       )}
-      {!picking && goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
-      {!picking && !goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">{t('Not with regions: a Pose reference only.')}</p>}
+      {goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
+      {!goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">{t('Not with regions: a Pose reference only.')}</p>}
       <input
         ref={file}
         type="file"
@@ -112,7 +137,8 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
         multiple
         className="hidden"
         onChange={(event) => {
-          void takeFiles(Array.from(event.target.files ?? []))
+          const files = Array.from(event.target.files ?? [])
+          if (files.length) void takeFiles(files)
           event.target.value = ''
         }}
       />
@@ -133,70 +159,32 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
           )}
         >
           <ImagePlus className={cn('shrink-0 text-muted-foreground', cards.length ? 'size-4' : 'size-8')} aria-hidden />
-          {t('Drop a picture here, or choose a file')}</button>
+          {t('Drop a picture here, press Ctrl+V or choose a file')}</button>
         <div className="flex flex-wrap items-center gap-2">
-          {!picking && (
-            <button
-              type="button"
-              onClick={() => setFinding(true)}
-              className={cn(SMALL_OUTLINE, 'h-8')}
-            >
-              <Search className="size-3.5" aria-hidden />
-              {t('Find on Openverse')}</button>
-          )}
-          <button
-            type="button"
-            aria-expanded={qr !== null}
-            onClick={() => setQr(qr === null ? '' : null)}
-            title={t('A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned')}
-            className={cn(SMALL_OUTLINE, 'h-8')}
-          >
-            <QrCode className="size-3.5" aria-hidden />
-            {t('A QR code')}</button>
+          <PicturePicker label={t('Add a reference image')} takes="card" references={false} onPick={() => undefined}>
+            <button type="button" className={cn(SMALL_OUTLINE, 'h-8')}>
+              <Images className="size-3.5" aria-hidden />
+              {t('From my pictures')}</button>
+          </PicturePicker>
+          <button type="button" onClick={() => setFinding(true)} className={cn(SMALL_OUTLINE, 'h-8')}>
+            <Search className="size-3.5" aria-hidden />
+            {t('Find on Openverse')}</button>
+          <QrButton open={qr} onClick={() => setQr(!qr)} />
         </div>
       </div>
-      {qr !== null && (
-        <form
-          className="mb-3 flex max-w-md flex-col gap-2 rounded-md border border-input p-3"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void makeQr()
-          }}
-        >
-          <label className="text-xs text-muted-foreground" htmlFor="qr-text">{t('What the code says: a link or a few words')}</label>
-          <textarea
-            id="qr-text"
-            autoFocus
-            rows={3}
-            value={qr}
-            maxLength={1000}
-            onChange={(event) => setQr(event.target.value)}
-            className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          />
-          <div className="flex gap-1.5">
-            <button type="submit" disabled={!qr.trim()} className={cn(SMALL_OUTLINE, 'flex-1')}>
-              {t('Make the QR code')}</button>
-            <button type="button" onClick={() => setQr(null)} className={SMALL_OUTLINE}>
-              {t('Cancel')}</button>
-          </div>
-        </form>
-      )}
+      {qr && <div className="mb-3"><QrForm onMade={() => setQr(false)} onClose={() => setQr(false)} /></div>}
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(180px, 100%), 1fr))' }}>
         {cards.map((card) => {
-          const on = !picking && chosen.some((pick) => pick.id === card.id)
+          const on = chosen.some((pick) => pick.id === card.id)
           return (
             <div key={card.id} className="group relative">
               <button
                 type="button"
-                aria-pressed={picking ? undefined : on}
-                aria-label={
-                  picking
-                    ? t('{0}: press to choose it', card.name || t('Reference picture'))
-                    : `${card.name || t('Reference picture')}: ${on ? t('in use, press to remove') : t('press to use it')}`
-                }
-                disabled={!picking && !on && (full || noWay)}
-                title={!picking && !on && full ? t('Up to three reference images at a time') : card.name}
-                onClick={() => (picking ? picking.onPick(card.id) : toggleRef(card.id))}
+                aria-pressed={on}
+                aria-label={`${card.name || t('Reference picture')}: ${on ? t('in use, press to remove') : t('press to use it')}`}
+                disabled={!on && (full || noWay)}
+                title={!on && full ? t('Up to three reference images at a time') : card.name}
+                onClick={() => toggleRef(card.id)}
                 className={cn(
                   'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:opacity-50',
                   on ? 'border-chosen ring-1 ring-chosen' : 'hover:border-input',
@@ -237,7 +225,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; about: s
         })}
       </div>
       <OpenverseDialog open={finding} onClose={() => setFinding(false)} />
-      <p className={cn('mt-4 max-w-xl text-2xs leading-snug text-muted-foreground', picking && 'hidden')}>
+      <p className="mt-4 max-w-xl text-2xs leading-snug text-muted-foreground">
         {t('A reference image is a picture the model follows: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any result large and press “Use as a reference”. Three at most are used at a time.')}</p>
     </div>
   )
