@@ -35,6 +35,7 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
  * the same one keeps what was written and placed. `ready`: the picture is open and what was
  * kept for it is back on it, so what the editor holds from now on is this picture's. */
 let held: { picture: string; clean: string; ready: boolean } | null = null
+let first = true // the first picture since the program's page was opened
 
 /** What was written and placed for a picture, kept in the browser so that it is there again
  * after the page is loaded anew. The look (fonts, colors) is the editor's own and is kept by it. */
@@ -244,8 +245,10 @@ export function LetterStation() {
     if (!held || held.picture !== fixing) {
       // Another picture: what was written for the last one is not for this one. What was kept
       // for this one earlier comes back. A picture sent from the tray is lettered as itself, not
-      // as a page, unless a page was asked for (below); a page has words of its own.
-      if (editor.source === 'page' && !editor.pending) editor.setSource('own')
+      // as a page, unless a page was asked for (below, or by a press of "Comic page" before the
+      // first picture was there); a page has words of its own.
+      if (editor.source === 'page' && !editor.pending && !first) editor.setSource('own')
+      first = false
       setWords('own', { text: kept?.text ?? '', caption: kept?.caption ?? '', sfx: kept?.sfx ?? '' })
     }
     held = { picture: fixing, clean, ready: false }

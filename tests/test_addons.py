@@ -395,6 +395,22 @@ class SamplingAddonsTest(unittest.TestCase):
         self.assertEqual(self.sampling.apply("m", options, node=None, helpers={"patch_replace": None}, family="anima"),
                          ["m", 3, False, "anima"])
 
+    def test_running_the_code_leaves_nothing_in_the_folder(self):
+        """[ADDON-002] Python's __pycache__ made an add-on with code broken after its first run."""
+        self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
+        sys.dont_write_bytecode = False
+        answer = self.stage(self.addon([CODE], DOUBLE, permissions=["code"]))
+        listed = self.works.answer_addon_confirm({"token": answer["token"], "trust": True})[1]["addons"][0]
+        self.assertEqual((listed["problem"], listed["trusted"]), ("", True))
+        place = os.path.join(self.folder, "addons", "soft-light", "sampling")
+        self.assertEqual([name for name in os.listdir(place) if name == "__pycache__"], [])
+        # One left by an earlier version is no fault of the add-on.
+        os.mkdir(os.path.join(place, "__pycache__"))
+        with open(os.path.join(place, "__pycache__", "double.cpython-313.pyc"), "wb") as handle:
+            handle.write(b"old")
+        listed = self.works.answer_addons()[1]["addons"][0]
+        self.assertEqual((listed["problem"], listed["trusted"], listed["contents"]["sampling"]), ("", True, 1))
+
     def test_changed_code_is_not_loaded_until_trusted_again(self):
         answer = self.stage(self.addon([CODE], DOUBLE, permissions=["code"]))
         self.works.answer_addon_confirm({"token": answer["token"], "trust": True})

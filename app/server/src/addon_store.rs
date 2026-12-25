@@ -189,7 +189,10 @@ fn walk(top: &Path, root: &Path, found: &mut Found, count: &mut usize, size: &mu
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            folders.push(path);
+            // What Python once left beside an add-on's code.
+            if base(&path) != PYCACHE {
+                folders.push(path);
+            }
         } else {
             names.push(path);
         }
@@ -773,6 +776,9 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
 
 /// `unpack`: a .zip unpacked into `into`; the folder of the add-on in it (the zip's top, or the
 /// one folder it has).
+/// Never part of an add-on: not unpacked, not looked into.
+const PYCACHE: &str = "__pycache__";
+
 fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
     const BROKEN: &str = "That .zip could not be unpacked.";
     let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(data)) else { return refused("That file is not a .zip.") };
@@ -805,6 +811,9 @@ fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
         }
         names.push(name);
     }
+    let cached = |name: &String| name.split('/').any(|part| part == PYCACHE);
+    entries.retain(|(_, shown, _)| !cached(shown));
+    names.retain(|name| !cached(name));
     let tops: std::collections::HashSet<&str> = names.iter().map(|name| name.split('/').next().unwrap_or("")).collect();
     let mut prefix = String::new();
     if !names.iter().any(|name| name == MANIFEST) && tops.len() == 1 {

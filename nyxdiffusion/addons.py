@@ -41,11 +41,13 @@ import re
 import shutil
 import stat
 import threading
+import types
 import uuid
 import zipfile
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 MANIFEST = "nyxdiffusion-addon.json"
+PYCACHE = "__pycache__"  # never part of an add-on: not unpacked, not looked into
 API = 1
 KINDS = {
     "cards": (".csv",),
@@ -170,6 +172,8 @@ def files_of(folder):
     found["pages"] = []  # the files of the stations' pages
     count, size = 0, 0
     for root, folders, names in os.walk(folder):
+        # What Python once left beside an add-on's code (load_code leaves nothing now).
+        folders[:] = [name for name in folders if name != PYCACHE]
         for name in folders:
             if _linked(os.path.join(root, name)):
                 raise Refused("It contains a link (%s). Links are not imported." % name)
@@ -484,19 +488,21 @@ def load_code(path, addon_id, wanted="patch"):
     # type: (str, str, str) -> Callable[..., Any]
     """The function `wanted` (patch() of sampling, apply() of Adjust) of an add-on's .py, the
     file run once while it stays the same. The caller has made sure it is trusted. Raises what
-    the code raises, or Refused when there is no such function."""
-    import importlib.util
+    the code raises, or Refused when there is no such function.
 
+    The text read here is what runs: an import would leave a __pycache__ in the add-on's folder,
+    a file it may not have, and would run that instead of the text that was trusted."""
     with open(path, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
+        source = handle.read()
+    digest = hashlib.sha256(source).hexdigest()
     cached = _CODE.get(path)
     if cached is None or cached[0] != digest:
         stem = re.sub(r"[^a-z0-9_]", "_", os.path.splitext(os.path.basename(path))[0].lower())
         kind = os.path.basename(os.path.dirname(path))
         name = "nyxaddon_%s_%s_%s" % (addon_id.replace("-", "_"), kind, stem)
-        spec = importlib.util.spec_from_file_location(name, path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)  # type: ignore[union-attr]
+        module = types.ModuleType(name)
+        module.__file__ = path
+        exec(compile(source, path, "exec"), module.__dict__)
         cached = (digest, module)
         _CODE[path] = cached
     found = getattr(cached[1], wanted, None)
@@ -630,6 +636,8 @@ def unpack(data, into):
             if stat.S_ISLNK(info.external_attr >> 16):
                 raise Refused("It contains a link (%s). Links are not imported." % info.filename)
             names.append(name)
+        kept = [(info, name) for info, name in zip(entries, names) if PYCACHE not in name.split("/")]
+        entries, names = [info for info, _ in kept], [name for _, name in kept]
         tops = set(name.split("/")[0] for name in names)
         prefix = ""
         if MANIFEST not in names and len(tops) == 1 and (next(iter(tops)) + "/" + MANIFEST) in names:

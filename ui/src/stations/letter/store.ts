@@ -833,18 +833,25 @@ export const useStore = create<State>((set, get) => {
     start:async (embedded) => {
       try {
         const options = await api.options()
+        // The comic page was asked for while the options were on their way: it stays, with its words.
+        const onPage = get().source === 'page'
         set({
           options,
           embedded,
-          source: embedded ? 'generation' : 'own',
+          source: onPage ? 'page' : embedded ? 'generation' : 'own',
           settings: options.settings,
           auto: options.auto.enabled,
           // The texts come back only while they are being lettered onto new images:
           // then the fields must show what the host is using.
-          text: options.auto.enabled ? options.auto.text : '',
-          caption: options.auto.enabled ? options.auto.caption : '',
-          sfx: options.auto.enabled ? options.auto.sfx : '',
+          ...(onPage
+            ? {}
+            : {
+                text: options.auto.enabled ? options.auto.text : '',
+                caption: options.auto.enabled ? options.auto.caption : '',
+                sfx: options.auto.enabled ? options.auto.sfx : '',
+              }),
         })
+        if (onPage && get().slots.page) void get().render({ record: false })
       } catch (error) {
         fail(error)
       }
