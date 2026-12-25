@@ -18,7 +18,8 @@ STALE = 15.0     # seconds after which a lock left behind by a program that died
 PATIENCE = 10.0  # seconds to wait for another program before going on regardless
 # On Windows a lock file another program is just taking away cannot be made for that moment
 # (access denied): it is tried again for this long before the folder is taken as one that cannot
-# be written to. Going on without the lock there lost writes (tests/test_looks_rust.py).
+# be written to. Going on without the lock there lost writes (tests/test_looks_rust.py), and
+# so did adding up refusals that came apart from each other during one long wait.
 DENIED = 1.0
 
 
@@ -48,6 +49,7 @@ class Guard(object):
                 os.close(os.open(self._lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
                 return True
             except FileExistsError:
+                denied = None  # it can be made here: the next refusal is counted anew
                 try:
                     if time.time() - os.path.getmtime(self._lock_file) > STALE:
                         os.remove(self._lock_file)
