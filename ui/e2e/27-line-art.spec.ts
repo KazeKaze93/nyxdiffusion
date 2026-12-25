@@ -6,7 +6,7 @@ import { current, open, settled, sheets } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside')
-const SECTIONS = ['Tone', 'Colour', 'Detail', 'Light', 'Texture']
+const SECTIONS = ['Tone', 'Colour', 'Detail', 'Lighting', 'Texture']
 
 /** Only one of Adjust's sections open, so its sliders' names are its own. */
 async function only(page: Page, name: string) {

@@ -23,7 +23,7 @@ test('Depth of field: blurred by depth, focused by a click, by a gradient drawn,
   await open(page)
   await expect(current(page)).toHaveText('Fix')
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Adjust', exact: true }).click()
-  const light = panel(page).getByRole('button', { name: 'Light', exact: true })
+  const light = panel(page).getByRole('button', { name: 'Lighting', exact: true })
   if ((await light.getAttribute('aria-expanded')) !== 'true') await light.click()
 
   // No blur, no mark and no depth asked for.

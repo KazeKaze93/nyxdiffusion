@@ -41,7 +41,7 @@ export const LOOKS: Partial<Record<RegionKind, { value: RegionLook; label: strin
   frame: [
     { value: 'border', label: t('Border') },
     { value: 'double', label: t('Double') },
-    { value: 'dark', label: t('Dark') },
+    { value: 'dark', label: t('Dark frame') },
     { value: 'xray', label: 'X-ray' },
   ],
 }
