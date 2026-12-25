@@ -11,7 +11,8 @@ const STALE: Duration = Duration::from_secs(15);
 const PATIENCE: Duration = Duration::from_secs(10);
 /// On Windows a lock file another program is just taking away cannot be made for that moment
 /// (access denied): it is tried again for this long before the folder is taken as one that
-/// cannot be written to. Going on without the lock there lost writes (tests/test_looks_rust.py).
+/// cannot be written to. Going on without the lock there lost writes (tests/test_looks_rust.py), and
+/// so did adding up refusals that came apart from each other during one long wait.
 const DENIED: Duration = Duration::from_secs(1);
 
 /// A lock held until it is dropped. None: there was nothing to guard with.
@@ -19,12 +20,19 @@ pub struct Held(Option<PathBuf>);
 
 impl Held {
     pub fn take(path: PathBuf) -> Held {
+        let made = path.clone();
+        Held::take_with(path, move || std::fs::OpenOptions::new().write(true).create_new(true).open(&made).map(drop))
+    }
+
+    /// `make` makes the lock file, only if it is not there.
+    fn take_with(path: PathBuf, mut make: impl FnMut() -> std::io::Result<()>) -> Held {
         let end = Instant::now() + PATIENCE;
         let mut denied: Option<Instant> = None;
         loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(_) => return Held(Some(path)),
+            match make() {
+                Ok(()) => return Held(Some(path)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    denied = None; // it can be made here: the next refusal is counted anew
                     let stale = std::fs::metadata(&path)
                         .and_then(|meta| meta.modified())
                         .ok()
@@ -92,6 +100,25 @@ mod tests {
             assert!(other.join().unwrap() >= Duration::from_millis(100));
         }
         assert!(!path.exists(), "let go when done");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// [STORAGE-002] Under load the lock is seen being taken away more than once while it is waited for. Each
+    /// time is counted by itself: together they do not make a folder that cannot be written to.
+    #[test]
+    fn refusals_apart_from_each_other_do_not_add_up() {
+        let folder = crate::tests::scratch("lock-refused-twice");
+        let started = Instant::now();
+        let mut refused = 0;
+        let held = Held::take_with(folder.join("settings.json.lock"), || {
+            if refused == 0 || (refused == 1 && started.elapsed() > DENIED + Duration::from_millis(200)) {
+                refused += 1;
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            if refused == 1 { Err(std::io::ErrorKind::AlreadyExists.into()) } else { Ok(()) }
+        });
+        assert!(held.0.is_some(), "waited for, not gone round");
+        assert_eq!(refused, 2);
         let _ = std::fs::remove_dir_all(folder);
     }
 
