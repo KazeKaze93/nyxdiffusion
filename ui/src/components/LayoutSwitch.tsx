@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, LayoutDashboard } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
-import { Mark } from '@/components/Mark'
 import { t } from '@/lib/i18n'
 import { LAYOUTS, layoutOf, type LayoutName } from '@/lib/layout'
 import { LAYOUT_WORDS, takeLayout } from '@/lib/takeLayout'
@@ -11,8 +10,8 @@ import { useStore } from '@/store'
 
 const ROW = 'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
-/** The logo at the head of the rail: pressed, the layouts of the page to change to at once. */
-export function LayoutSwitch() {
+/** `Layout` at the foot of the rail, above Settings: the layouts of the page to change to at once. */
+export function LayoutSwitch({ className }: { className: string }) {
   const [open, setOpen] = useState(false)
   const setup = useStore((state) => state.options?.setup)
   const saved = useStore((state) => state.savedSetups)
@@ -45,10 +44,11 @@ export function LayoutSwitch() {
         <button
           type="button"
           aria-label={t('Layouts')}
-          title={t('Change the layout')}
-          className="mb-2 flex size-9 shrink-0 items-center justify-center rounded-lg outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          title={t('Which stations and fields are shown: ready-made layouts and your own')}
+          className={cn(className, open && 'bg-accent text-foreground')}
         >
-          <Mark className="size-8" />
+          <LayoutDashboard className="size-[18px] shrink-0" aria-hidden />
+          <span className="w-full leading-[14px]">{t('Layout')}</span>
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -56,7 +56,7 @@ export function LayoutSwitch() {
           role="menu"
           aria-label={t('Layouts')}
           side="right"
-          align="start"
+          align="end"
           sideOffset={8}
           collisionPadding={8}
           className="scroll-thin z-50 max-h-[calc(var(--radix-popover-content-available-height)-8px)] w-72 overflow-y-auto rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"

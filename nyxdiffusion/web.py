@@ -1404,7 +1404,7 @@ class Works(object):
         early = []  # type: List[str]
 
         def on_image(image, params, infotext):
-            state, place = params.get("_early"), params.get("_place", 0)
+            state = params.get("_early")
             # What starts with _ was for the host only (the reference pictures themselves).
             params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
             params.pop("early", None)
@@ -1416,7 +1416,6 @@ class Works(object):
             if state is not None:
                 self.library.keep_early(record["id"], state)
                 early.append(record["id"])
-            self._keep_path(record["id"], place)
             job.pictures.append(record["id"])
             job.done += 1
 
@@ -1428,19 +1427,6 @@ class Works(object):
             self._go_on_later(early)
             self._prepare_later([picture_id for picture_id in job.pictures if picture_id not in early])
             self._turbo_later(request)
-
-    def _keep_path(self, picture_id, place):
-        # type: (str, int) -> None
-        """The steps of a picture just made, to the app's server, which keeps them until the app
-        closes. The engine on its own has nowhere to put them; the picture never waits on it."""
-        if not isinstance(self.queue, ServerQueue):
-            return
-        try:
-            strip, count = self.live.path(place)
-            if count:
-                self.queue.hand("/worker/live/%s?count=%d" % (picture_id, count), strip, timeout=10.0)
-        except Exception:  # noqa: BLE001 - only the way there is lost
-            traceback.print_exc()
 
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None

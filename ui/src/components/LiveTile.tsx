@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { SkipForward } from 'lucide-react'
 
 import { api } from '@/api'
 import { t } from '@/lib/i18n'
-import { frameAt, wanted, type LiveWork } from '@/lib/liveFrames'
-import { pathOf, storedLive, storedPath, useLive } from '@/lib/livePicture'
+import { wanted, type LiveWork } from '@/lib/liveFrames'
+import { storedLive, useLive } from '@/lib/livePicture'
 import { detailerName } from '@/lib/loras'
 import { duration } from '@/lib/motion'
 import { cn } from '@/lib/utils'
@@ -143,53 +143,4 @@ export function LiveFinish({ id }: { id: string }) {
       {many && <Skip work={work} place={0} className="absolute right-1.5 top-1.5" />}
     </>
   )
-}
-
-/** How long the pointer rests on a tile before it runs its steps: passing over does nothing. */
-const REST_MS = 250
-
-/** The steps a picture went through, run by the pointer: from the first at the left edge of the
- * tile to the picture itself at the right. Gives what to put over the picture and the handlers. */
-export function useRewind(id: string, off: boolean) {
-  const [path, setPath] = useState<{ count: number; strip: string } | null>(null)
-  const [frame, setFrame] = useState<number | null>(null)
-  const since = useRef(0)
-  const over = useRef(false)
-  const leave = () => {
-    since.current = 0
-    over.current = false
-    setFrame(null)
-  }
-  const move = (event: PointerEvent<HTMLElement>) => {
-    if (off || event.pointerType !== 'mouse') return
-    // On its buttons the picture is itself.
-    if ((event.target as HTMLElement).closest('[data-acts]')) return setFrame(null)
-    over.current = true
-    if (!since.current) {
-      if (!storedPath()) return
-      since.current = performance.now()
-      if (!path)
-        void pathOf(id).then(
-          (found) => over.current && setPath(found),
-          () => undefined,
-        )
-    }
-    if (!path?.count || performance.now() - since.current < REST_MS) return
-    const box = event.currentTarget.getBoundingClientRect()
-    setFrame(frameAt((event.clientX - box.left) / box.width, path.count))
-  }
-  const shown =
-    frame !== null && path && !off ? (
-      <span
-        data-rewind={frame + 1}
-        aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-panel"
-        style={{ backgroundImage: `url("${path.strip}")`, backgroundSize: `${path.count * 100}% 100%`, backgroundPosition: `${path.count > 1 ? (frame / (path.count - 1)) * 100 : 0}% 0` }}
-      >
-        <span className="absolute right-2 top-2 rounded-full bg-overlay/70 px-1.5 py-1 text-2xs font-medium leading-none tabular-nums text-on-overlay">
-          {frame + 1} / {path.count}
-        </span>
-      </span>
-    ) : null
-  return { shown, move, leave }
 }

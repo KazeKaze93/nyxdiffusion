@@ -4578,7 +4578,6 @@ class ComfyHost(Host):
             for number, (params, picture) in enumerate(zip(batch, made[0])):
                 if number in left_out:
                     continue
-                params["_place"] = number  # which of the pass it is, for its frames
                 params["model"] = made[1]
                 params.pop("early", None)
                 if len(batch) > 1:

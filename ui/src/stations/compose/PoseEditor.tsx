@@ -4,9 +4,10 @@ import { FlipHorizontal2, Plus, Trash2, Undo2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { PoseFigure, PosePoint } from '@/types'
+import type { PoseFigure, PosePoint, ReferenceCard } from '@/types'
 import { t } from '@/lib/i18n'
 
 /** OpenPose's body (COCO order) as controlnet_aux draws it (nyxdiffusion/pose_edit.py): its bones by
@@ -84,7 +85,18 @@ type Drag = { figure: number; joint: number | null; from: [number, number]; star
 /** The pose of a Pose reference set by hand, over its picture: joints moved, a figure mirrored,
  * hidden joints, a second figure. Kept as a reference card of its own, which takes the old one's
  * place in the request; the old card stays as it was. */
-export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: string; onClose: () => void }) {
+export function PoseEditor({
+  cardId,
+  name,
+  onClose,
+  onSaved = (id, cards) => useStore.getState().replaceRef(cardId, id, cards),
+}: {
+  cardId: string
+  name: string
+  onClose: () => void
+  /** The pose kept as a picture of its own: in place of the reference, unless said otherwise. */
+  onSaved?: (id: string, cards: ReferenceCard[]) => void
+}) {
   const width = useStore((state) => state.request?.width ?? 512)
   const height = useStore((state) => state.request?.height ?? 512)
   const [figures, setFigures] = useState<PoseFigure[] | null>(null)
@@ -123,7 +135,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
   }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      if ((event.ctrlKey || event.metaKey) && keyOf(event) === 'z') {
         event.preventDefault()
         undo()
       }
@@ -199,7 +211,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
     setError('')
     try {
       const answer = await api.poseSave(figures, width, height, t('{0}, set by hand', name || 'Pose'))
-      useStore.getState().replaceRef(cardId, answer.card.id, answer.cards)
+      onSaved(answer.card.id, answer.cards)
       onClose()
     } catch (failed) {
       setError(failed instanceof Error ? failed.message : String(failed))

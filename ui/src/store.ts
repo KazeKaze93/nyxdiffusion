@@ -57,6 +57,7 @@ import type {
   AddonStation,
   Addon,
 } from './types'
+import { cardsOf, keepSession, readSession, restored, storedRestore } from '@/lib/session'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt } from '@/lib/axes'
 import { play } from '@/lib/sounds'
@@ -148,7 +149,8 @@ interface State {
   refCards: ReferenceCard[]
   refWays: RefWay[]
   loadReferences: () => Promise<void>
-  addReference: (file: File) => Promise<void>
+  /** A file kept as a reference picture; its id, or '' when it could not be. */
+  addReference: (file: File) => Promise<string>
   /** Keep a picture of the library as a reference card. */
   referenceFrom: (id: string) => Promise<void>
   deleteReference: (id: string) => Promise<void>
@@ -299,6 +301,27 @@ name`. */
   showResults: () => void
   /** The sheet asked for here a moment ago: the results go to it once (remark 15). */
   toSheet: string
+  /** The picture whose menu is open (the right button), and where. */
+  pictureMenu: { id: string; x: number; y: number } | null
+  /** The picture of the results last clicked or reached with the keyboard: its prompt is the one shown. */
+  pointedPicture: string
+  /** Take a picture into work, unless it is, and open it at a station. */
+  sendTo: (id: string, where: 'fix' | 'letter' | 'video' | 'mesh') => Promise<void>
+  /** Which of the panels that cover the request is open: one at a time. */
+  openPanel: '' | 'form' | 'finish'
+  /** Open a panel, or close it if it is the open one. */
+  setOpenPanel: (panel: 'form' | 'finish', open: boolean) => void
+  /** Batches taken off the results by hand; their pictures are kept as any others. */
+  clearedSheets: string[]
+  /** Take every batch that is made off the results, with Undo; show them again. */
+  clearResults: () => void
+  /** One batch taken off the results, the files kept. */
+  hideSheet: (id: string) => void
+  /** A batch's prompt, styles and settings put into the form. */
+  takeSheet: (id: string) => Promise<void>
+  /** The same batch again on new seeds; the form stays as it is. */
+  repeatSheet: (id: string) => Promise<void>
+  showCleared: () => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   toggleCard: (card: CardRef) => void
   start: () => Promise<void>
@@ -479,6 +502,22 @@ let finishSaving: number | undefined
 const STATION_KEY = 'nyxdiffusion.station'
 const STATIONS: State['station'][] = ['compose', 'fix', 'letter', 'compare', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge', 'settings']
 /** What the middle of Compose shows, kept across reloads. */
+const CLEARED_KEY = 'nyxdiffusion.clearedResults'
+const storedCleared = (): string[] => {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(CLEARED_KEY) ?? '[]')
+    return Array.isArray(kept) ? kept.filter((one): one is string => typeof one === 'string') : []
+  } catch {
+    return []
+  }
+}
+const keepCleared = (ids: string[]) => {
+  try {
+    window.localStorage.setItem(CLEARED_KEY, JSON.stringify(ids))
+  } catch {
+    // Without storage they come back when the page is loaded anew.
+  }
+}
 const MIDDLE_KEY = 'nyxdiffusion.middle'
 const keepMiddle = (middle: State['middle']) => {
   try {
@@ -566,6 +605,24 @@ export const sendable = (state: Pick<State, 'request' | 'options'>, request: She
   if (family && sent.controls?.length) sent = { ...sent, controls: [] }
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
+}
+
+/** How soon a change of the form is kept. */
+const KEEP_MS = 300
+
+/** The form of the last session over a fresh one, without what is no longer on the disk. */
+async function putBack(kept: Record<string, unknown>, fresh: SheetRequest, options: Options) {
+  const named = cardsOf(kept)
+  // What cannot be asked for now is not called missing: the style or the picture stays in the form.
+  const [found, pictures] = await Promise.all([
+    named.length ? api.compose('', '', named).catch(() => null) : null,
+    api.references(typeof kept.model === 'string' && options.models.includes(kept.model) ? kept.model : '').catch(() => null),
+  ])
+  return restored(kept, fresh, {
+    options,
+    references: pictures ? new Set(pictures.cards.map((card) => card.id)) : { has: () => true } as unknown as Set<string>,
+    hasCard: (card) => !found || found.used.some((one) => one.source === card.source && one.name === card.name),
+  })
 }
 
 /** Whether the request has anything that `Clear` empties. */
@@ -698,10 +755,11 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
-  const loadLibrary = async () => {
+  const readLibrary = async () => {
     const { sheets, tray, keep } = await api.library()
-    set(keep ? { sheets, tray, keep } : { sheets, tray })
+    return keep ? { sheets, tray, keep } : { sheets, tray }
   }
+  const loadLibrary = async () => set(await readLibrary())
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
   const showNewest = (newest: string) => {
@@ -771,8 +829,22 @@ export const useStore = create<State>((set, get) => {
         // A run of card pictures that made one more: every mark of its cards reads its picture again.
         const moved = jobs.some((job) => job.kind === 'card_pictures' && job.done !== (before.find((was) => was.id === job.id)?.done ?? 0))
         const stamp = moved ? { cardPictureStamp: get().cardPictureStamp + 1 } : {}
-        set(options && typeof model === 'string' && model !== options.model ? { jobs, options: { ...options, model }, ...stamp } : { jobs, ...stamp })
-        if (made(jobs) !== made(before) || busy(jobs) !== busy(before)) await loadLibrary()
+        // The library is read before the jobs are told, and both are put on the page at once: a batch
+        // of one picture, over but not read yet, would be gone from Results for a moment.
+        let library: Awaited<ReturnType<typeof readLibrary>> | null = null
+        let unread: unknown = null
+        if (made(jobs) !== made(before) || busy(jobs) !== busy(before)) {
+          try {
+            library = await readLibrary()
+          } catch (error) {
+            unread = error
+          }
+          // A job asked for meanwhile is on the page already and not in this answer.
+          const known = new Set([...before, ...jobs].map((job) => job.id))
+          jobs.push(...get().jobs.filter((job) => !known.has(job.id)))
+        }
+        set({ jobs, ...stamp, ...library, ...(options && typeof model === 'string' && model !== options.model ? { options: { ...(get().options ?? options), model } } : {}) })
+        if (unread) throw unread
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
           const was = before.find((entry) => entry.id === job.id)
@@ -842,6 +914,20 @@ export const useStore = create<State>((set, get) => {
     set({ error: '', jobs: [...get().jobs.filter((entry) => entry.id !== job.id), job] })
     watch()
   }
+  /** The form a batch was made with, as its first picture tells it: the words as written, before
+   * the styles were put in. */
+  const formOf = async (id: string) => {
+    const { options, request, sheets } = get()
+    const sheet = sheets.find((one) => one.id === id)
+    const first = sheet?.pictures[0]
+    if (!options || !request || !sheet || !first) return null
+    const { own, ...params } = first.params
+    const words = own ?? { prompt: params.prompt, negative: params.negative }
+    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined }
+    const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
+    return putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
+  }
+
   /** A sheet asked for on this page: the results go to it, and are shown at once unless the
    * person works in another station (a picture asked for from the large view over it). */
   const startedHere = (job: Job, show = true) => {
@@ -1189,6 +1275,75 @@ ${one.name}`, one])) } }))
     },
     kept: 0,
 
+    pictureMenu: null,
+    pointedPicture: '',
+    sendTo: async (id, where) => {
+      const picture = get().tray.find((entry) => entry.id === id) ?? get().find(id)
+      // Fix and Letter work on what is in the tray.
+      if (picture && !picture.picked) await get().mark(id, { picked: true })
+      // Deleted a moment ago: mark has said so.
+      if (picture && !get().tray.some((entry) => entry.id === id)) return
+      const shown = picture?.final || id
+      if (where === 'fix') get().openFix(id)
+      else if (where === 'letter') get().openLetter(id)
+      else if (where === 'video') get().openVideo(shown)
+      else get().openMesh(shown)
+    },
+    openPanel: '',
+    setOpenPanel: (panel, open) => {
+      if (open) set({ openPanel: panel })
+      else if (get().openPanel === panel) set({ openPanel: '' })
+    },
+    clearedSheets: storedCleared(),
+    clearResults: () => {
+      const { sheets, jobs, clearedSheets: before } = get()
+      const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
+      const gone = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id))
+      // Those of batches deleted since are let go.
+      keepCleared(gone)
+      const notice = t('Results cleared. The files are kept, and picked pictures stay in the tray.')
+      const run = () => {
+        keepCleared(before)
+        set({ clearedSheets: before, notice: '', noticeUndo: null })
+      }
+      set({ clearedSheets: gone, error: '', notice, noticeUndo: { notice, run } })
+    },
+    hideSheet: (id) => {
+      const before = get().clearedSheets
+      const gone = [...before.filter((one) => one !== id), id]
+      keepCleared(gone)
+      const notice = t('The batch is off this screen. Its files are kept.')
+      const run = () => {
+        const now = get().clearedSheets.filter((one) => one !== id)
+        keepCleared(now)
+        set({ clearedSheets: now, notice: '', noticeUndo: null })
+      }
+      set({ clearedSheets: gone, error: '', notice, noticeUndo: { notice, run } })
+    },
+    takeSheet: async (id) => {
+      const was = get().request
+      const made = await formOf(id)
+      if (!made || !was) return
+      const { request, missing } = made
+      const notice = missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.')
+      set({ request, station: 'compose', error: '', notice, noticeUndo: { notice, run: () => set({ request: was, notice: '', noticeUndo: null }) } })
+      get().takeTags()
+    },
+    repeatSheet: async (id) => {
+      const made = await formOf(id)
+      if (!made) return
+      // Without a part of it, it would be another picture under the same name: said, not made.
+      if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
+      try {
+        startedHere((await api.sheet(sendable(get(), { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+    showCleared: () => {
+      keepCleared([])
+      set({ clearedSheets: [] })
+    },
     openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons), viewing: null, error: '', notice: '' }),
 
     openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
@@ -1309,9 +1464,12 @@ ${one.name}`, one])) } }))
 
     addReference: async (file) => {
       try {
-        set({ refCards: (await api.addReference(file, file.name)).cards, error: '' })
+        const { card, cards } = await api.addReference(file, file.name)
+        set({ refCards: cards, error: '' })
+        return card.id
       } catch (error) {
         fail(error)
+        return ''
       }
     },
 
@@ -1692,7 +1850,11 @@ ${one.name}`, one])) } }))
         if (keep) set({ keep })
         // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
-        const request = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
+        // With a session kept, what stood in the panel then is put back over it.
+        const kept = readSession()
+        const fresh = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
+        const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
+        if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         if (starting) set({ error: '' })
         starting = 0
@@ -2210,6 +2372,22 @@ ${one.name}`, one])) } }))
     },
   }
 })
+
+// The form is kept each time it changes, a moment after the last change of a slider or a word; at
+// once when the page is left.
+let keeping: number | undefined
+const keepNow = () => {
+  if (keeping === undefined) return
+  window.clearTimeout(keeping)
+  keeping = undefined
+  const { request } = useStore.getState()
+  if (request && storedRestore()) keepSession(request)
+}
+useStore.subscribe((state, before) => {
+  if (!before.request || state.request === before.request) return
+  if (keeping === undefined) keeping = window.setTimeout(keepNow, KEEP_MS)
+})
+window.addEventListener('pagehide', keepNow)
 
 // The station is kept from the moment the page has opened on one, each time it changes.
 useStore.subscribe((state, before) => {

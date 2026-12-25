@@ -107,6 +107,7 @@ test('criterion 5: regions win; an option turned off with Undo, Perp-Neg greyed 
   await settingsButton(page).click()
 
   // Keep the parts apart above 0: SAG goes off, with Undo.
+  await page.getByRole('main').getByRole('button', { name: /^Advanced/ }).click()
   const apart = page.getByText('Region isolation', { exact: true }).locator('xpath=ancestor::*[.//*[@role="slider"]][1]').getByRole('slider')
   await apart.focus()
   await page.keyboard.press('ArrowRight')
@@ -146,11 +147,11 @@ test('criterion 7: a second model going on turns the section off, and an option 
   await allOff(page)
 })
 
-test('criterion 9: the hint strip tells of the field under the pointer; nothing moves; no title tooltips', async ({ page }) => {
+test('criterion 9: the note tells of the field pointed at; nothing moves; no title tooltips', async ({ page }) => {
   await compose(page)
   await settingsButton(page).click()
-  const strip = form(page).getByRole('note', { name: 'What the setting does' })
-  await expect(strip).toHaveText('Point at a setting to see what it does.')
+  const strip = page.getByRole('note', { name: 'What the setting does' })
+  await expect(strip).toHaveCount(0)
   const label = form(page).getByText('Schedule', { exact: true })
   const schedule = form(page).getByRole('combobox', { name: 'Schedule' })
   // In view first: the form scrolls inside itself, and the pointer must not be what moves it.

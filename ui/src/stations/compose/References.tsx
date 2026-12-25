@@ -27,7 +27,7 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
 /** The reference cards as tiles: click puts one into the request, or takes it out. With
  * `picking`, a click instead chooses the card for a guide (its card or its mask) and the
  * request's references are left alone. */
-export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: (id: string) => void; onBack: () => void } }) {
+export function ReferenceGrid({ picking }: { picking?: { title: string; about: string; onPick: (id: string) => void; onBack: () => void } }) {
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
   const chosen = useStore((state) => state.request?.refs) ?? []
@@ -44,17 +44,21 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
   const makeQr = async () => {
     if (qr === null || !qr.trim()) return
     try {
-      const { cards } = await api.referenceQr(qr)
+      const { card, cards } = await api.referenceQr(qr)
       useStore.setState({ refCards: cards, error: '' })
       setQr(null)
+      picking?.onPick(card.id)
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     }
   }
   // A picture held over the page: the zone says it takes it, rather than have its settings read.
   const [over, setOver] = useState(false)
-  const takeFiles = (files: File[]) => {
-    for (const picked of files) void addReference(picked)
+  // A file brought to a picker is the picture asked for: it is picked at once, the first one of several.
+  const takeFiles = async (files: File[]) => {
+    const added = await Promise.all(files.map((file) => addReference(file)))
+    const first = added.find(Boolean)
+    if (picking && first) picking.onPick(first)
   }
   const full = chosen.length >= 3
   const noWay = goingOn || (regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0)
@@ -78,7 +82,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
         if (!pictures.length) return
         event.preventDefault()
         event.stopPropagation()
-        takeFiles(pictures)
+        void takeFiles(pictures)
       }}
     >
       {picking && (
@@ -90,7 +94,8 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
           >
             <ArrowLeft className="size-3.5" aria-hidden />
             {t('Back')}</button>
-          <h2 className="text-sm font-bold">{picking.title}</h2>
+          <h2 className="shrink-0 text-sm font-bold">{picking.title}</h2>
+          <p className="min-w-0 text-xs leading-snug text-muted-foreground">{picking.about}</p>
         </div>
       )}
       {!picking && ways.length === 0 && (
@@ -106,7 +111,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
         multiple
         className="hidden"
         onChange={(event) => {
-          takeFiles(Array.from(event.target.files ?? []))
+          void takeFiles(Array.from(event.target.files ?? []))
           event.target.value = ''
         }}
       />

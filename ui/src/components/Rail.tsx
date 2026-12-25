@@ -6,6 +6,8 @@ import { Popover } from 'radix-ui'
 
 import { AddonFolder, StationSign } from '@/components/AddonFolder'
 import { LayoutSwitch } from '@/components/LayoutSwitch'
+import { Mark } from '@/components/Mark'
+import { shareAt } from '@/lib/jobPlace'
 import { folderRows, type StationRow } from '@/lib/addonStations'
 import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -65,6 +67,7 @@ export function Rail() {
   const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
   const allStations = useStore((state) => state.allStations)
+  const jobs = useStore((state) => state.jobs)
   const pins = setup?.addonPins
   const { goTo, showResults } = useStore.getState()
   const low = useLow(FOLD_HEIGHT)
@@ -81,6 +84,7 @@ export function Rail() {
     // Fix and Letter work on a picked picture: with none picked there is nothing to open.
     const open = (id !== 'fix' && id !== 'letter') || picked > 0
     const here = id === station
+    const share = shareAt(id, jobs)
     const side = id === 'settings' || STATION_GROUP[id] === 'side'
     return (
       <button
@@ -88,7 +92,7 @@ export function Rail() {
         type="button"
         disabled={!open}
         aria-current={here ? 'page' : undefined}
-        title={open ? hint : t('{0}. Pick a picture first.', hint)}
+        title={!open ? t('{0}. Pick a picture first.', hint) : share !== null ? `${hint} · ${t('{0}% done', share)}` : hint}
         // A place of what is kept, pressed again, leads back to the results.
         onClick={() => (here && side ? showResults() : goTo(id))}
         className={cn(ITEM, here ? HERE : AWAY, !open && 'cursor-not-allowed opacity-45 hover:bg-transparent')}
@@ -96,6 +100,12 @@ export function Rail() {
         <Icon className="size-[18px] shrink-0" aria-hidden />
         <span className="w-full leading-[14px]">{label}</span>
         {id === 'civitai' && downloading && dot}
+        {/* Not in the button's name: a name that changes with each step is read out anew. */}
+        {share !== null && (
+          <span aria-hidden className="absolute right-1 top-0.5 rounded-full bg-primary px-1 text-2xs font-semibold leading-[14px] tabular-nums text-primary-foreground">
+            {share}%
+          </span>
+        )}
       </button>
     )
   }
@@ -208,7 +218,7 @@ export function Rail() {
   const line = <span aria-hidden className="my-1.5 h-px w-8 shrink-0 bg-divider" />
   return (
     <nav ref={nav} aria-label={t('Stations')} className="scroll-thin flex w-[var(--rail-width)] shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden border-r bg-rail px-0.5 py-2">
-      <LayoutSwitch />
+      <Mark className="mb-2 size-8 shrink-0" />
       <div data-group="path" className="flex flex-col items-center gap-0.5">{group('path').map(item)}</div>
       {group('beside').length > 0 && line}
       <div data-group="beside" className="flex flex-col items-center gap-0.5">{group('beside').map(item)}</div>
@@ -222,6 +232,7 @@ export function Rail() {
       <span aria-hidden className="min-h-2 flex-1" />
       {places.length > 0 && (low ? folded : <div data-group="side" className="flex flex-col items-center gap-0.5">{places.map(item)}</div>)}
       {line}
+      <LayoutSwitch className={cn(ITEM, AWAY)} />
       {item('settings')}
     </nav>
   )
