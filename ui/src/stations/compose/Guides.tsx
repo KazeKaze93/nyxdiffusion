@@ -7,6 +7,7 @@ import { api } from '@/api'
 import { Select, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
 import { NumberStepper } from '@/components/ui/number'
 import { cn } from '@/lib/utils'
+import { useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
 import { t } from '@/lib/i18n'
@@ -276,12 +277,15 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   const controls = useStore((state) => state.options?.controls)
   const cards = useStore((state) => state.refCards)
   const steps = useStore((state) => state.request?.steps ?? 1)
-  const { setGuide, addReference } = useStore.getState()
+  const { setGuide } = useStore.getState()
   const guide = guides[index]
   // The map drawn over the picture, to see whether they agree; the pose set by hand.
   const [laid, setLaid] = useState(false)
   const [posing, setPosing] = useState(false)
-  const [over, setOver] = useState(false)
+  // Another picture dropped or pasted takes the place of this one; the unit stays.
+  const { takeFiles, takePicture } = usePictureIntake('card', (ref) => setGuide(index, { ref }))
+  usePastedPictures((files) => void takeFiles(files))
+  const [over, drop] = useDroppedPictures({ onFiles: (files) => void takeFiles(files), onPicture: takePicture })
   const [preview, ask] = usePreview(index)
   const [area, box] = useBox<HTMLDivElement>()
   const keyTimer = useRef<number | null>(null)
@@ -368,30 +372,13 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           <div
             ref={area}
             className={cn('flex min-h-0 flex-1 items-start gap-4 rounded-md', over && 'ring-2 ring-chosen')}
-            onDragOver={(event) => {
-              if (!Array.from(event.dataTransfer.items).some((item) => item.kind === 'file' && item.type.startsWith('image/'))) return
-              event.preventDefault()
-              event.stopPropagation()
-              if (useStore.getState().dragging) useStore.setState({ dragging: false })
-              setOver(true)
-            }}
-            onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
-            }}
-            onDrop={(event) => {
-              setOver(false)
-              const file = Array.from(event.dataTransfer.files).find((entry) => entry.type.startsWith('image/'))
-              if (!file) return
-              event.preventDefault()
-              event.stopPropagation()
-              void addReference(file).then((id) => id && setGuide(index, { ref: id }))
-            }}
+            {...drop}
           >
             {picture(t('The picture'), api.referenceUrl(guide.ref, 'full'), false)}
             {seen}
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('card')} title={t('Or drop a file on the picture')}>
+            <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('card')} title={t('Or drop a picture on it, or press Ctrl+V')}>
               <ImagePlus className="size-3.5" aria-hidden />
               {t('Replace the picture')}</button>
             {guide.type === 'pose' && (

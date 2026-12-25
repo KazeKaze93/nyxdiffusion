@@ -29,6 +29,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   // Add a guide: the reference cards open under a heading; a click makes the guide, not a reference.
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
   await expect(page.getByRole('heading', { name: 'Pick the picture for ControlNet 1' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Reference images' }).click()
   await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
   await expect(page.getByText(/^ControlNet 1 · /)).toBeVisible()
   await expect(panel(page)).toContainText('ControlNet1/4')
@@ -74,6 +75,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   // A mask card.
   await page.getByRole('button', { name: 'Choose a mask' }).click()
   await expect(page.getByRole('heading', { name: 'Pick a mask for ControlNet 1' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Reference images' }).click()
   await page.getByRole('button', { name: 'mask card: press to choose it' }).click()
   await expect(panel(page)).toContainText('· mask')
   await page.getByRole('button', { name: 'Remove the mask' }).click()
@@ -99,6 +101,7 @@ test('Clear takes the guides out and Undo brings them back; four is the most', a
   await goTo(page, 'Generate')
   for (let made = 0; made < 4; made++) {
     await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
+    await page.getByRole('radio', { name: 'Reference images' }).click()
     await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
     await page.getByRole('button', { name: 'Back to the styles' }).click()
   }
