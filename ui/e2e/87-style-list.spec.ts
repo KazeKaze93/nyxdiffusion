@@ -117,17 +117,22 @@ test('[STYLE-006] a random style is drawn from the pack looked at, and says so',
 
 test('[STYLE-011] the star of a style of several packs goes on and off as one, with Undo', async ({ page }) => {
   await glow(page)
+  // Other files of the run may have left stars of their own.
+  const stars = packs(page).getByRole('button', { name: /^Favourites \d+$/ })
+  await expect(stars).toBeVisible()
+  const before = Number((await stars.innerText()).match(/\d+/)![0])
   await only(page, /^Glow two/)
   await tile(page, 'Lantern').hover()
   await tile(page, 'Lantern').getByRole('button', { name: 'Mark as favourite' }).click()
-  await packs(page).getByRole('button', { name: /^Favourites 1$/ }).click()
-  await expect(tiles(page)).toHaveCount(1)
+  await expect(stars).toContainText(String(before + 1))
+  await stars.click()
+  await expect(tiles(page)).toHaveCount(before + 1)
   await tile(page, 'Lantern').getByRole('button', { name: 'Remove from favourites' }).click()
-  await expect(tiles(page)).toHaveCount(0)
+  await expect(tiles(page)).toHaveCount(before)
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(tiles(page)).toHaveCount(1)
+  await expect(tiles(page)).toHaveCount(before + 1)
   await tile(page, 'Lantern').getByRole('button', { name: 'Remove from favourites' }).click()
-  await expect(packs(page).getByRole('button', { name: /^Favourites 0$/ })).toBeVisible()
+  await expect(stars).toContainText(String(before))
 })
 
 test('[STYLE-012] while other styles are read those shown stay, dimmed; a late answer is thrown away', async ({ page }) => {
