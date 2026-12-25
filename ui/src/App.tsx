@@ -11,6 +11,7 @@ import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
 import { FileReading } from './components/FileReading'
 import { Tips } from './components/Tips'
+import { QuickFind } from './components/QuickFind'
 import { Viewer } from './components/Viewer'
 import { CatalogStation } from './stations/civitai/CatalogStation'
 import { CompareStation } from './stations/compare/CompareStation'
@@ -174,6 +175,7 @@ export default function App() {
       {!TRAYLESS.includes(station) && <Tray />}
       </div>
       <Viewer />
+      {ready && <QuickFind />}
       <Tips />
       {ready && <DraftPost />}
       {ready && <FileReading />}

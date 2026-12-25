@@ -188,9 +188,13 @@ interface State {
   /** What the library is to show when it opens next, asked for from another page. */
   libraryAsk: LibraryQuery | null
   showInLibrary: (query: LibraryQuery) => void
+  /** Whether the window of quick find is open. */
+  finding: boolean
   /** The section Settings opens on next. */
   settingsAsk: string
-  showSettings: (section: string) => void
+  /** The setting of that section to bring into sight, as a selector; '' for its top. */
+  settingsAt: string
+  showSettings: (section: string, at?: string) => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
@@ -1651,8 +1655,10 @@ ${one.name}`, one])) } }))
 
     libraryAsk: null,
     showInLibrary: (query) => set({ libraryAsk: query, station: 'library', error: '', notice: '' }),
+    finding: false,
     settingsAsk: '',
-    showSettings: (section) => set({ settingsAsk: section, station: 'settings', error: '', notice: '' }),
+    settingsAt: '',
+    showSettings: (section, at = '') => set({ settingsAsk: section, settingsAt: at, station: 'settings', error: '', notice: '' }),
     recipes: [],
 
     loadRecipes: async () => {
