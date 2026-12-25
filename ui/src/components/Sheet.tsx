@@ -538,7 +538,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     shift: <ShiftField />,
     prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
-    scheduler: <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />,
+    scheduler: <ListField name="scheduler" label={t('Schedule type')} choices={options.schedulers} />,
     seed: <SeedOf />,
     clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
     count: <NumberField name="count" label={t('Pictures')} field="count" />,
