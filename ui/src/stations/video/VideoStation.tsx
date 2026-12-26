@@ -11,6 +11,7 @@ import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, 
 import { useVariants, VariantsField } from '@/components/Variants'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
+import { useStationChoice } from '@/components/ModelPart'
 import { t } from '@/lib/i18n'
 import { jobLine, roughly } from '@/components/Shell'
 import { useStore } from '@/store'
@@ -705,6 +706,7 @@ export function VideoStation() {
   useEffect(() => {
     if (modelName) setStationModel('video', modelName)
   }, [modelName, setStationModel])
+  useStationChoice('video', (video?.models ?? []).map((one) => one.name), (name) => setForm({ model: name }))
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
   const enlarge = async (id: string, scale: number) => {

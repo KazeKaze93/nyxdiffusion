@@ -233,6 +233,7 @@ SEARCHES = [
     {"words": "nothing-like-this"}, {"words": "   "}, {"words": u"\U0001F30A"}, {"words": "sheet 1,"},
     {"card": {"source": "pack.csv", "name": "STYLE_Ink_Wash"}}, {"card": {"source": "gone.csv", "name": "mood-calm-sea"}}, {"card": {"name": ""}},
     {"model": "model1.SAFETENSORS"}, {"model": "other\\Model2.safetensors [ffff]"}, {"lora": "detail one"}, {"lora": "nope"},
+    {"models": ["model1.SAFETENSORS", "sd\\Model2.safetensors [ffff]"]}, {"models": []}, {"models": ["gone"]}, {"models": ["model1.safetensors"], "model": "model2.safetensors"},
     {"since": "1"}, {"until": 1}, {"since": "x"}, {"mark": "picked"}, {"mark": "rejected"}, {"mark": "unmarked"}, {"mark": "bogus"},
     {"offset": 3, "limit": 2}, {"offset": "5"}, {"offset": 10 ** 6}, {"limit": 0}, {"limit": -4}, {"limit": "many"}, {"limit": 10 ** 6},
     {"words": "sheet", "mark": "picked", "model": "model0.safetensors", "offset": 0, "limit": 1},
@@ -330,6 +331,10 @@ class SameAnswersTest(Both):
         parts = [self.ask_for("/stats?model=%s" % urllib.request.quote(name)) for name in models]
         self.assertEqual([part["pictures"] for part in parts], [one["count"] for one in whole["all"]["models"]])
         self.assertTrue(all([row["value"] for row in part["settings"]["model"]] == [name] for part, name in zip(parts, models)))
+        # A family is asked for by its checkpoints, a name a line; none of them here is an empty answer.
+        two = self.ask_for("/stats?models=%s" % urllib.request.quote("\n".join(models[:2])))
+        self.assertEqual(two["pictures"], sum(one["count"] for one in whole["all"]["models"][:2]))
+        self.assertEqual(self.ask_for("/stats?models=gone")["pictures"], 0)
         self.assertEqual(sum(self.ask_for("/stats?source=%s" % source)["pictures"] for source in whole["all"]["sources"]), whole["pictures"])
         future = self.ask_for("/stats?since=99999999999")
         self.assertEqual((future["pictures"], future["cards"], future["all"]["pictures"]), (0, [], whole["pictures"]))

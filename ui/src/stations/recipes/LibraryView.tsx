@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useFamilies } from '@/lib/families'
+import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
 import { Check, ChevronDown, Layers, Library, Search, SlidersHorizontal, X } from 'lucide-react'
 
@@ -69,6 +71,9 @@ export const dayOf = (day: string, next = false) => {
 }
 
 interface Filters {
+  base: string
+  /** The checkpoints of that family, as the pictures name them. */
+  models: string[]
   model: string
   lora: string
   card: string
@@ -77,7 +82,7 @@ interface Filters {
   mark: Mark | 'all'
   more: Partial<Record<MoreKey, string>>
 }
-const NONE: Filters = { model: '', lora: '', card: '', from: '', to: '', mark: 'all', more: {} }
+const NONE: Filters = { base: '', models: [], model: '', lora: '', card: '', from: '', to: '', mark: 'all', more: {} }
 
 /** What another page asked the library to show (a row of Statistics), as the filters say it. */
 function filtersOf(ask: LibraryQuery | null): Filters {
@@ -87,6 +92,8 @@ function filtersOf(ask: LibraryQuery | null): Filters {
   const day = (seconds?: number | null, before = 0) => (seconds ? dayKey(new Date((seconds - before) * 1000)) : '')
   return {
     ...NONE,
+    base: ask.base ?? '',
+    models: ask.models ?? [],
     model: ask.model ?? '',
     lora: ask.lora ?? '',
     card: ask.card ? `${ask.card.source}\n${ask.card.name}` : '',
@@ -150,6 +157,7 @@ export function LibraryView() {
       ...filters.more,
       words: asked,
       model: filters.model,
+      ...(filters.base ? { models: filters.models } : {}),
       lora: filters.lora,
       card: !filters.card ? null : { source, name },
       since: dayOf(filters.from),
@@ -183,8 +191,9 @@ export function LibraryView() {
   }
 
   const choices = found?.choices
+  const families = useFamilies(choices?.models)
   const inUse = MORE.filter(({ key }) => filters.more[key])
-  const filtered = !!asked || !!filters.model || !!filters.lora || !!filters.card || !!filters.from || !!filters.to || filters.mark !== 'all' || inUse.length > 0
+  const filtered = !!asked || !!filters.base || !!filters.model || !!filters.lora || !!filters.card || !!filters.from || !!filters.to || filters.mark !== 'all' || inUse.length > 0
   const nothing = !!found && found.total === 0 && !filtered && !found.gone
   const styles = (choices?.cards ?? []).map((one) => ({ value: `${one.source}\n${one.name}`, label: one.title, count: one.count }))
   const said = (from: string, to: string) => (from && to && from !== to ? `${from} – ${to}` : from || to)
@@ -192,6 +201,7 @@ export function LibraryView() {
   const used = [
     { name: t('Prompt'), said: asked, off: () => (setWords(''), setAsked('')) },
     { name: t('Marked as'), said: filters.mark === 'all' ? '' : MARKS.find((one) => one.value === filters.mark)!.label, off: () => change({ mark: 'all' }) },
+    { name: t('Model family'), said: families.options.find((one) => one.value === filters.base)?.label ?? (filters.base === NO_BASE ? t('not stated') : filters.base), off: () => change({ base: '', models: [] }) },
     { name: t('Checkpoint'), said: filters.model, off: () => change({ model: '' }) },
     { name: 'LoRA', said: filters.lora, off: () => change({ lora: '' }) },
     { name: t('Styles'), said: styles.find((one) => one.value === filters.card)?.label ?? filters.card.split('\n').pop()!, off: () => change({ card: '' }) },
@@ -319,9 +329,16 @@ export function LibraryView() {
               <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('Prompt or negative prompt')} aria-label={t('Prompt')} className="pl-8" />
             </div>
             <ToggleGroup value={filters.mark} onValueChange={(mark) => change({ mark })} items={MARKS} columns={2} />
+            {(families.options.length > 1 || !!filters.base) && (
+              <Field label={t('Model family')}>
+                <FilterChip field name={t('Model family')} value={filters.base} options={families.options}
+                  // A checkpoint of another family would leave nothing.
+                  onChange={(base) => change({ base, models: families.names(base), ...(base && !families.names(base).includes(filters.model) ? { model: '' } : {}) })} />
+              </Field>
+            )}
             <Field label={t('Checkpoint')}>
               <FilterChip field name={t('Checkpoint')} value={filters.model} onChange={(model) => change({ model })}
-                options={(choices?.models ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))} />
+                options={(choices?.models ?? []).filter((one) => !filters.base || filters.models.includes(one.name)).map((one) => ({ value: one.name, label: one.name, count: one.count }))} />
             </Field>
             <Field label="LoRA">
               <FilterChip field name="LoRA" value={filters.lora} onChange={(lora) => change({ lora })}

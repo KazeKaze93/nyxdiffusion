@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useFamilies } from '@/lib/families'
 import { ChartNoAxesColumn } from 'lucide-react'
 
 import { api } from '@/api'
@@ -115,10 +116,11 @@ export function StatsView() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [model, setModel] = useState('')
+  const [family, setFamily] = useState<{ base: string; models: string[] } | null>(null)
   const [source, setSource] = useState('')
   const [rate, setRate] = useState<Rate>('all')
   const asking = useRef(0)
-  const filters = { since: dayOf(from), until: dayOf(to, true), model, source }
+  const filters = { since: dayOf(from), until: dayOf(to, true), model, source, ...(family ?? {}) }
 
   useEffect(() => {
     const number = ++asking.current
@@ -128,7 +130,8 @@ export function StatsView() {
       .then((answer) => number === asking.current && setStats(answer))
       .catch((error: Error) => number === asking.current && setFailed(error.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, model, source])
+  }, [from, to, model, source, family])
+  const families = useFamilies(stats?.all?.models)
   // The cards' pictures: a name with one is underlined with dots and shows it on resting.
   const markOf = useCardMarks(stats?.cards ?? [])
 
@@ -195,7 +198,14 @@ export function StatsView() {
             setTo(end)
           }}
         />
-        <FilterChip name={t('Checkpoint')} value={model} onChange={setModel} options={(stats.all?.models ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))} />
+        {(families.options.length > 1 || family) && (
+          <FilterChip name={t('Model family')} value={family?.base ?? ''} options={families.options}
+            onChange={(base) => {
+              setFamily(base ? { base, models: families.names(base) } : null)
+              if (base && !families.names(base).includes(model)) setModel('')
+            }} />
+        )}
+        <FilterChip name={t('Checkpoint')} value={model} onChange={setModel} options={(stats.all?.models ?? []).filter((one) => !family || family.models.includes(one.name)).map((one) => ({ value: one.name, label: one.name, count: one.count }))} />
         <FilterChip name={t('Made with')} value={source} onChange={setSource} options={(stats.all?.sources ?? []).map((name) => ({ value: name, label: SOURCE_WORDS[name] ?? name }))} />
         <ToggleGroup
           className="ml-auto"

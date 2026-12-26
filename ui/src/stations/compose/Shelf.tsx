@@ -3,9 +3,10 @@ import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star
 
 import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
+import { FilterMany } from '@/components/ui/filter'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
-import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
+import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { FIT_WORDS, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
@@ -32,13 +33,28 @@ export const KIND_NAMES: Record<ModelKind, { many: string }> = {
 
 const SORTS: { value: string; label: string; use?: boolean }[] = [
   { value: '', label: t('By folder') },
+  { value: 'base', label: t('By model family') },
   { value: 'used', label: t('Most used'), use: true },
   { value: 'picked', label: t('Most picked'), use: true },
   { value: 'last', label: t('Last used'), use: true },
   { value: 'recent', label: t('Newest files') },
 ]
 
-const FIELD = 'h-[30px] rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+/** A model that names no family, among the values of a filter. */
+const UNKNOWN = '\u0000unknown'
+const baseOf = (entry: ModelEntry) => entry.base || UNKNOWN
+const lineOf = (entry: ModelEntry) => entry.line || UNKNOWN
+
+/** The values of a filter, by how many models have each, the unnamed ones last. */
+function counted(entries: ModelEntry[], of: (entry: ModelEntry) => string, chosen: string[]) {
+  const counts = new Map<string, number>(chosen.map((value) => [value, 0]))
+  for (const entry of entries) counts.set(of(entry), (counts.get(of(entry)) ?? 0) + 1)
+  return [...counts]
+    .sort(([a, one], [b, two]) => Number(a === UNKNOWN) - Number(b === UNKNOWN) || two - one || a.localeCompare(b))
+    .map(([value, count]) => ({ value, label: value === UNKNOWN ? t('not stated') : value, count }))
+}
+
+const FIELD = 'h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const megabytes = (size: number) => (size >= 1024 ** 3 ? `${(size / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(size / (1024 * 1024)))} MB`)
 
@@ -209,11 +225,14 @@ const Tile = memo(function Tile({
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="line-clamp-2 text-sm font-semibold leading-snug [overflow-wrap:anywhere]" title={entry.name}>
-          {modelTitle(entry.name)}
+        {/* In a row the tag stands by the star and takes its room from the name alone: what is under it never moves. */}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={cn('min-w-0 flex-1 text-sm font-semibold leading-snug [overflow-wrap:anywhere]', compact ? 'truncate' : 'line-clamp-2')} title={entry.name}>
+            {modelTitle(entry.name)}
+          </span>
+          {compact && sign && <span data-in-use className="-my-0.5 flex shrink-0">{sign}</span>}
         </span>
         <span className="flex min-w-0 items-center gap-1.5">
-          {compact && sign && <span className="flex shrink-0">{sign}</span>}
           <span className={cn('text-xs', compact ? 'leading-snug' : 'truncate', other ? 'text-foreground/80' : 'text-muted-foreground')} title={line}>
             {line}
           </span>
@@ -440,6 +459,7 @@ function Detail({
         <>
           <p className="text-xs leading-snug text-muted-foreground">{ownLine ? t('Its own settings: {0}.', ownLine) : t('No settings of its own.')}</p>
           {hasFamily(entry.base) && (
+            <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="shrink-0">{t('Family')}</span>
               <FamilyChoice
@@ -458,6 +478,8 @@ function Detail({
                     )
                 }}
               />
+            </div>
+            <FamilyWhy set={!!(own?.line || entry.line)} />
             </div>
           )}
         </>
@@ -502,6 +524,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const [query, setQuery] = useState('')
   const [favourites, setFavourites] = useState(false)
   const [sort, setSort] = useState('')
+  const [bases, setBases] = useState<string[]>([])
+  const [lines, setLines] = useState<string[]>([])
   const [found, setFound] = useState<ModelEntry[] | null>(null)
   const [selected, setSelected] = useState(select ?? '')
   const [othersOpen, setOthersOpen] = useState<string[]>([])
@@ -528,10 +552,11 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   // The models shown follow the kind, the search, the favourites and the order, a moment after the last key.
   useEffect(() => {
     const mine = ++asked.current
-    const plainList = !query && !favourites && !sort
+    const order = sort === 'base' ? '' : sort // grouped here, in the order of the folders
+    const plainList = !query && !favourites && !order
     const timer = window.setTimeout(
       () => {
-        const asking = plainList ? readModels(kind, true) : api.models(kind, { q: query, favourites, sort }).then((answer) => answer.models)
+        const asking = plainList ? readModels(kind, true) : api.models(kind, { q: query, favourites, sort: order }).then((answer) => answer.models)
         asking
           .then((models) => {
             if (mine === asked.current) setFound(models.filter(makesPictures))
@@ -553,19 +578,30 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     setQuery('')
     setFavourites(false)
     setSort('')
+    setBases([])
+    setLines([])
   }, [kind])
 
   const against = useMemo(() => madeFor(options, model, checkpoints ?? []), [options, model, checkpoints])
   if (!options) return null
   const names = KIND_NAMES[kind]
-  const entries = found ?? []
+  const all = found ?? []
+  // Two filters over what was found: the family, and of SDXL alone the line. Each counts what the other leaves.
+  const inBases = (entry: ModelEntry) => !bases.length || bases.includes(baseOf(entry))
+  const inLines = (entry: ModelEntry) => !lines.length || (entry.base === 'SDXL' && lines.includes(lineOf(entry)))
+  const entries = all.filter((entry) => inBases(entry) && inLines(entry))
+  const filtering = bases.length > 0 || lines.length > 0
+  const baseOptions = counted(all.filter(inLines), baseOf, bases)
+  const lineOptions = counted(all.filter((entry) => entry.base === 'SDXL' && inBases(entry)), lineOf, lines)
   // A checkpoint is not for another one: every one of them is in the list, whatever its family.
   const otherOf = (entry: ModelEntry) => (kind === 'checkpoints' ? '' : otherBase(entry, against))
-  const shown = entries.filter((entry) => !otherOf(entry))
+  // Asked for by its family, a model is shown where it is, not folded away as one for another checkpoint.
+  const whole = filtering || sort === 'base'
+  const shown = whole ? entries : entries.filter((entry) => !otherOf(entry))
   // Of another family it may still work; of another architecture it cannot.
   const others = (['architecture', 'no'] as const)
     .map((fit) => ({ fit, entries: entries.filter((entry) => otherOf(entry) && (fitOf(entry, against) === 'no') === (fit === 'no')) }))
-    .filter((group) => group.entries.length > 0)
+    .filter((group) => !whole && group.entries.length > 0)
   const chosen = entries.find((entry) => entry.file === selected)
   const sorts = SORTS.filter((entry) => kind !== 'embeddings' || !entry.use)
   const loaded = shortName(model)
@@ -634,21 +670,22 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     star: (entry: ModelEntry) => now.current.star(entry),
   }))
 
-  /** The tiles of some models, by folder when the order is by folder. */
-  const tiles = (list: ModelEntry[], grouped: boolean) => {
+  /** The tiles of some models, by folder or by family when that is the order. */
+  const tiles = (list: ModelEntry[], by: '' | 'folder' | 'base') => {
     const groups: { folder: string; entries: ModelEntry[] }[] = []
     for (const entry of list) {
-      const folder = grouped ? entry.folder : ''
+      const folder = by === 'folder' ? entry.folder : by === 'base' ? baseOf(entry) : ''
       // One name of a folder is one group, though the models may lie in two places on the disk.
       const same = groups.find((group) => group.folder === folder)
       if (same) same.entries.push(entry)
       else groups.push({ folder, entries: [entry] })
     }
+    if (by === 'base') groups.sort((a, b) => Number(a.folder === UNKNOWN) - Number(b.folder === UNKNOWN) || a.folder.localeCompare(b.folder))
     return groups.map((group) => ({ ...group, rows: compact(group.entries) })).map((group, index) => (
       <section key={`${group.folder}:${index}`} className="flex flex-col gap-2">
-        {grouped && (
+        {by && (
           <h3 className={cn('flex items-baseline gap-2', index > 0 && 'mt-3')}>
-            <span className="text-base font-semibold text-foreground">{group.folder || t('In the folder itself')}</span>
+            <span className="text-base font-semibold text-foreground">{group.folder === UNKNOWN ? t('Family not stated') : group.folder || t('In the folder itself')}</span>
             <span className="text-sm tabular-nums text-muted-foreground">{group.entries.length}</span>
           </h3>
         )}
@@ -672,7 +709,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1 [container-type:inline-size]">
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Where the middle column is narrow (1280 px), the count goes under the rest and the search gives way first. */}
         <div className="mt-[10px] flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-4">
@@ -694,16 +731,18 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               aria-pressed={favourites}
               onClick={() => setFavourites(!favourites)}
               className={cn(
-                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                'flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 favourites ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
               )}
             >
               <Star className={cn('size-3.5', favourites && 'fill-foreground')} aria-hidden />
               {t('Favourites only')}</button>
-            <Select small label={t('Sort')} className="w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
+            {(baseOptions.length > 1 || bases.length > 0) && <FilterMany name={t('Model family')} value={bases} options={baseOptions} onChange={setBases} className="max-w-72" />}
+            {(lineOptions.length > 1 || lines.length > 0) && <FilterMany name={t('SDXL family')} value={lines} options={lineOptions} onChange={setLines} className="max-w-72" />}
+            <Select small label={t('Sort')} className="h-8 w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
           </div>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-            {found ? howMany(kind, entries.length) : names.many}
+            {found ? (filtering ? t('{0} of {1}', entries.length, all.length) : howMany(kind, entries.length)) : names.many}
             {kind !== 'checkpoints' && ' · '}
             {kind === 'checkpoints' ? '' : against.base ? t('made for {0}', [against.base, against.line].filter(Boolean).join(' · ')) : t('base unknown')}
             {kind !== 'checkpoints' && ` (${loaded || t('none')})`}
@@ -726,6 +765,12 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         <div ref={list} className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
           {found === null ? (
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
+          ) : entries.length === 0 && filtering && all.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {t('No {0} match the filter {1}.', names.many, [...bases, ...lines].map((one) => (one === UNKNOWN ? t('not stated') : one)).join(', '))}{' '}
+              <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => (setBases([]), setLines([]))}>
+                {t('Clear the filters')}</button>
+            </p>
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {query ? t('Nothing matches “{0}”.', query) : favourites ? t('No {0} are starred.', names.many) : t('No {0} in the engine\'s folders.', names.many)}
@@ -735,7 +780,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {shown.length === 0 && (
                 <p className="text-sm text-muted-foreground">{query ? t('Nothing matches “{0}” for this model.', query) : t('None for this model.')}</p>
               )}
-              {tiles(shown, !sort)}
+              {tiles(shown, sort === '' ? 'folder' : sort === 'base' ? 'base' : '')}
               {others.map(({ fit, entries: list }) => {
                 const open = othersOpen.includes(fit)
                 return (
@@ -750,7 +795,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                       <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
                       {fit === 'no' ? t('Do not fit this checkpoint ({0})', list.length) : t('Of another family, the result is not guaranteed ({0})', list.length)}
                     </button>
-                    {open && tiles(list, false)}
+                    {open && tiles(list, '')}
                   </section>
                 )
               })}
@@ -759,7 +804,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         </div>
       </div>
       {chosen && (
-        <aside aria-label={t('The chosen model')} className="flex w-[300px] shrink-0 flex-col overflow-hidden border-l">
+        <aside aria-label={t('The chosen model')} className="flex w-[300px] shrink-0 flex-col overflow-hidden border-l bg-background [@container(max-width:600px)]:absolute [@container(max-width:600px)]:inset-0 [@container(max-width:600px)]:z-20 [@container(max-width:600px)]:w-full [@container(max-width:600px)]:border-l-0">
           <Detail key={chosen.file} entry={chosen} tag={inRequest(chosen)} onMain={() => main(chosen)} onStar={() => star(chosen)} onChange={change} onClose={() => setSelected('')} />
         </aside>
       )}

@@ -11,7 +11,7 @@ for (const [processor, shown] of [[true, 1], [false, 0], [undefined, 0]] as cons
       await route.fulfill({ json: { ...options, processor } })
     })
     await page.goto('/nyxdiffusion/ui')
-    const chip = page.locator('header').getByTitle('The checkpoint loaded on the engine')
+    const chip = page.locator('header').getByRole('combobox', { name: 'Model' })
     await expect(chip).toBeVisible()
     await expect(chip.getByTitle('Everything is made on the processor, without a graphics card. A picture takes minutes.')).toHaveCount(shown)
     if (shown) await expect(chip).toContainText('CPU')

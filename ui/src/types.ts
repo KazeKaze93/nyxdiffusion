@@ -806,6 +806,9 @@ export interface LibraryQuery {
   words?: string
   card?: { source: string; name: string } | null
   model?: string
+  /** A family of checkpoints, and the names of its files here: any of them. */
+  base?: string
+  models?: string[]
   lora?: string
   /** Seconds since 1970: made at or after `since`, before `until`. */
   since?: number | null

@@ -916,6 +916,8 @@ struct Query {
     words: String,
     card: Option<(String, String)>,
     model: String,
+    /// Any of these, by the file's name in lower case: a family is asked for by its checkpoints.
+    models: Option<HashSet<String>>,
     lora: String,
     since: Option<f64>,
     until: Option<f64>,
@@ -970,6 +972,12 @@ fn clean(query: &Map<String, Value>) -> Query {
         words: text_or_empty(query.get("words")).trim().chars().take(500).collect(),
         card: card.map(|card| (text_or_empty(card.get("source")), text_or_empty(card.get("name")))),
         model: if truthy(query.get("model")) { model_file(&py_str(&query["model"])) } else { String::new() },
+        models: match query.get("models") {
+            Some(Value::Array(names)) => Some(names.iter().map(|name| model_file(&py_str(name)).to_lowercase()).collect()),
+            // In an address: one name a line.
+            Some(Value::String(names)) if !names.is_empty() => Some(names.lines().map(|name| model_file(name).to_lowercase()).collect()),
+            _ => None,
+        },
         lora: text_or_empty(query.get("lora")).trim().to_string(),
         since: number_of(query.get("since")),
         until: number_of(query.get("until")),
@@ -1059,6 +1067,12 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str,
     if !query.model.is_empty() {
         let own = rec.model.as_ref().filter(|model| truthy(Some(model))).map(py_str).unwrap_or_default();
         if model_file(&own).to_lowercase() != query.model.to_lowercase() {
+            return false;
+        }
+    }
+    if let Some(models) = &query.models {
+        let own = rec.model.as_ref().filter(|model| truthy(Some(model))).map(py_str).unwrap_or_default();
+        if own.is_empty() || !models.contains(&model_file(&own).to_lowercase()) {
             return false;
         }
     }

@@ -10,6 +10,7 @@ import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import { Field, Select, SliderField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
+import { useStationChoice } from '@/components/ModelPart'
 import { t } from '@/lib/i18n'
 import { SPEECH_KITS } from '@/lib/kits'
 import { cn } from '@/lib/utils'
@@ -143,6 +144,7 @@ export function AudioStation() {
       localStorage.setItem(FORM_KEY, JSON.stringify(next))
       return next
     })
+  useStationChoice('audio', sound && form ? modelsOf(sound, form.mode).map((one) => one.name) : [], (name) => setForm(form?.mode === 'speech' ? { speaker: name } : { model: name }))
   const load = useCallback(() => {
     api.sounds().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])

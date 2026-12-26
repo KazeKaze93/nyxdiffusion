@@ -10,6 +10,7 @@ import { lastSeedOf } from '@/lib/numbers'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { FrameSlot } from '@/stations/video/Stage'
 import { Field, Select, SwitchField } from '@/components/ui/controls'
+import { useStationChoice } from '@/components/ModelPart'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -105,6 +106,7 @@ export function MeshStation() {
       localStorage.setItem(FORM_KEY, JSON.stringify(next))
       return next
     })
+  useStationChoice('mesh', (shapes?.models ?? []).map((one) => one.name), (name) => setForm({ model: name }))
   const load = useCallback(() => {
     api.meshes().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])

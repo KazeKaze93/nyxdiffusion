@@ -201,6 +201,8 @@ export function Select({
   title,
   small,
   busy,
+  before,
+  after,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -218,6 +220,9 @@ export function Select({
   small?: boolean
   /** Its options are still being read: a ring in place of the arrow, nothing to open yet. */
   busy?: boolean
+  /** What stands in the closed field at the left and at the right of the name. */
+  before?: React.ReactNode
+  after?: React.ReactNode
 }) {
   const options = items ? items.map((item) => item.value) : (given ?? [])
   const renderOption = items ? (option: string) => items.find((item) => item.value === option)?.label ?? option : wording
@@ -235,7 +240,9 @@ export function Select({
           className,
         )}
       >
+        {before}
         <SelectPrimitive.Value placeholder={placeholder} />
+        {after}
         <SelectPrimitive.Icon asChild>
           {busy ? <Loader2 className="size-4 shrink-0 animate-spin" /> : <ChevronDown className="size-4 shrink-0 opacity-60" />}
         </SelectPrimitive.Icon>

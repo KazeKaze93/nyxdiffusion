@@ -67,6 +67,8 @@ def clean(query):
     return {"words": str(query.get("words") or "").strip()[:500],
             "card": {"source": str(card.get("source") or ""), "name": str(card.get("name") or "")} if card.get("name") else None,
             "model": model_file(query["model"]) if query.get("model") else "",
+            # Any of these: a family is asked for by its checkpoints.
+            "models": [model_file(name).lower() for name in query["models"]] if isinstance(query.get("models"), list) else None,
             "lora": str(query.get("lora") or "").strip(),
             "since": number("since"), "until": number("until"), "mark": mark, "offset": offset, "limit": limit}
 
@@ -79,6 +81,8 @@ def _matches(record, query):
         if not all(word in text for word in query["words"].lower().split()):
             return False
     if query["card"] and (query["card"]["source"], query["card"]["name"]) not in _cards_of(params):
+        return False
+    if query["models"] is not None and (not params.get("model") or model_file(params["model"]).lower() not in query["models"]):
         return False
     if query["model"] and model_file(params.get("model") or "").lower() != query["model"].lower():
         return False
