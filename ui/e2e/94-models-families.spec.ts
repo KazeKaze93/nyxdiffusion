@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { goTo, makeSheet, open } from './helpers'
 
 // The user's words of 26.12: filters by family, the tag that pushed the text of a card, the
 // model chosen from the top bar, and what the family of a checkpoint is for.
@@ -153,4 +153,67 @@ test('[MODEL-014] the family of an SDXL checkpoint says what it is for, and that
   await expect(page.locator('[data-family-why]')).toHaveText('Not set: LoRAs of every family are offered. Only SDXL models have one.')
   await page.locator('[data-model-file="an_anima.safetensors"]').click()
   await expect(page.locator('[data-family-why]')).toHaveCount(0)
+})
+
+test('[MODEL-015] Library and Statistics are filtered by the family of the checkpoint', async ({ page, request }) => {
+  await makeSheet(request, 'a kettle of one family', 2)
+  await page.route('**/nyxdiffusion/models?kind=checkpoints*', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { models: Entry[] }
+    // The checkpoint the picture was made with is of one family, another one has a picture too.
+    body.models = body.models.map((one) => ({ ...one, base: /fake-a/.test(one.file) ? 'Anima' : 'SDXL' }))
+    await route.fulfill({ response: answer, json: body })
+  })
+  const add = async (at: string, change: (body: Record<string, never>) => void) =>
+    page.route(at, async (route) => {
+      const answer = await route.fetch()
+      const body = await answer.json()
+      change(body)
+      await route.fulfill({ response: answer, json: body })
+    })
+  const other = { name: 'gone_from_disk.safetensors', count: 3 }
+  await add('**/nyxdiffusion/library/search', (body: any) => body.choices?.models.push(other))
+  await add('**/nyxdiffusion/stats*', (body: any) => body.all.models.push(other))
+  await open(page)
+  await goTo(page, 'Library')
+  const field = page.getByRole('search', { name: 'Search the library' })
+  const asked = page.waitForRequest((one) => one.url().endsWith('/library/search') && !!one.postDataJSON().models)
+  await field.getByRole('button', { name: 'Model family: Any' }).click()
+  await page.getByRole('option', { name: /^Anima/ }).click()
+  expect((await asked).postDataJSON().models.every((name: string) => /fake-a/.test(name))).toBe(true)
+  await expect(page.locator('[data-found]').first()).toBeVisible()
+  // The checkpoints offered are those of the family.
+  await field.getByRole('button', { name: 'Checkpoint: Any' }).click()
+  await expect(page.getByRole('option', { name: /gone_from_disk/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Clear the filter Model family' }).first().click()
+  // A checkpoint that is gone from the disk tells no family.
+  await field.getByRole('button', { name: 'Model family: Any' }).click()
+  await page.getByRole('option', { name: /^not stated/ }).click()
+  await expect(page.locator('[data-found]')).toHaveCount(0)
+
+  await goTo(page, 'Statistics')
+  const counted = page.waitForRequest((one) => /\/stats\?.*models=/.test(one.url()))
+  await page.getByRole('group', { name: 'What is counted' }).getByRole('button', { name: /^Model family/ }).click()
+  await page.getByRole('option', { name: /^Anima/ }).click()
+  expect(new URL((await counted).url()).searchParams.get('models')).toMatch(/fake-a/)
+})
+
+test('[MODEL-016] in the smallest window the chosen model lies over the list whole, and its × gives the list back', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 600 })
+  await open(page)
+  await packs(page).getByRole('button', { name: /^Checkpoints/ }).click()
+  await card(page).last().click()
+  const chosen = page.getByRole('complementary', { name: 'The chosen model' })
+  // Nothing of the list shows through or beside it.
+  const over = await chosen.evaluate((one) => {
+    const [box, whole] = [one.getBoundingClientRect(), one.parentElement!.getBoundingClientRect()]
+    const at = document.elementFromPoint(whole.left + 20, whole.top + 150)
+    return { all: Math.abs(box.width - whole.width) < 1, inside: one.contains(at), solid: getComputedStyle(one).backgroundColor }
+  })
+  expect(over).toMatchObject({ all: true, inside: true })
+  expect(over.solid).not.toMatch(/, 0\)$/)
+  await chosen.getByRole('button', { name: /^Close/ }).click()
+  await expect(chosen).toHaveCount(0)
+  await card(page).last().click({ trial: true })
 })

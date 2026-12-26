@@ -709,7 +709,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1 [container-type:inline-size]">
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Where the middle column is narrow (1280 px), the count goes under the rest and the search gives way first. */}
         <div className="mt-[10px] flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-4">
@@ -804,7 +804,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         </div>
       </div>
       {chosen && (
-        <aside aria-label={t('The chosen model')} className="flex w-[300px] shrink-0 flex-col overflow-hidden border-l">
+        <aside aria-label={t('The chosen model')} className="flex w-[300px] shrink-0 flex-col overflow-hidden border-l bg-background [@container(max-width:600px)]:absolute [@container(max-width:600px)]:inset-0 [@container(max-width:600px)]:z-20 [@container(max-width:600px)]:w-full [@container(max-width:600px)]:border-l-0">
           <Detail key={chosen.file} entry={chosen} tag={inRequest(chosen)} onMain={() => main(chosen)} onStar={() => star(chosen)} onChange={change} onClose={() => setSelected('')} />
         </aside>
       )}
