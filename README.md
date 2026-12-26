@@ -126,7 +126,7 @@ The middle shows the `Styles` to choose from or the `Results`; the prompt and se
 
 - A style is one row of a styles CSV of the A1111 family. **Style pack** at the left chooses one pack or `All packs`; the choice is remembered, the categories under it and the search work inside it. Drag the edge of the list to make it wider.
 - A click adds a style, one more removes it. The number on a chosen tile is its place in the prompt. The star makes it a favourite.
-- `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported.
+- `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported, and those it has deleted are found in its backups.
 - A preview is one you chose, one made for the style, or the thumbnail Style Grid already has. `Make previews…` on a pack, a category, the favourites or a search makes the missing ones in the background; a generation asked for meanwhile goes first.
 - A style is known by its pack and its name together: the same name in two packs is two styles.
 - A style writes its tags into the prompt and the negative prompt as plain text, after what is there; a style with `{prompt}` stands around it. A tag that is there already is not written twice. What you change or add by hand is yours: a style taken off takes back only what it wrote and you left as it was.
@@ -149,7 +149,7 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 
 The line above the button opens them: the prompt's side turns into a panel with `Model`, `Image`, `Sampling`, `Advanced` and `Performance`.
 
-- **Batch**: `Pictures` beside the button says how many pictures one press makes. `Batch size` makes several in one pass of the model, each the picture its seed gives alone; a pass that runs out of memory is made again with half as many.
+- **Batch**: `Batch count` and `Batch size` stand over the button, as in A1111: count passes of size pictures each, every one the picture its seed gives alone; a pass that runs out of memory is made again with half as many.
 - **A second model**: mixed into the first, or taking over the last steps as a refiner.
 - **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.2 klein); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
 - Clip skip, a VAE of your choice, Shift for Anima and Z-Image, v-pred for a checkpoint whose file does not say it.
@@ -171,7 +171,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 `Checkpoints`, `LoRAs` and `Embeddings` at the top of the list on `Generate` open the models of your folder as tiles.
 
-- Search over names, trigger words and tags; sort by folder, date or use. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
+- Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
 - A LoRA made for another base than the checkpoint goes under `For other bases (`…`)`. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
 - A checkpoint can keep settings of its own, used whenever it is chosen.
 - `<lora:name:0@0,1@0.5>` changes a LoRA's weight over the steps. `Where it works` puts it on some blocks only, on SD 1.5 and SDXL: its style without its content or the other way round. The tag is that of sd-webui-lora-block-weight, `<lora:name:1:lbw=STYLE>`.
@@ -535,7 +535,8 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Your notes on models | `model-notes.json` of the data folder |
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
 | The Hugging Face token, when pasted on the page | `hf-token.json` of the data folder |
-| Pictures exported into a folder, and watermark pictures | `exports/<date>` and `marks/` of the data folder |
+| What you save and export | `Downloads`, or the folders chosen in Settings, `Storage`, for each kind of file (`save-folders.json` of the data folder) |
+| Watermark pictures | `marks/` of the data folder |
 | Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
 
 Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is.

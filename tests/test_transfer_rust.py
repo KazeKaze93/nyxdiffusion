@@ -128,6 +128,25 @@ class TransferTest(CivitaiRig):
         self.assertEqual(self.ask("GET", "/transfer")[1]["connected"], [self.webui])
         self.assertEqual(tree(self.webui), before)
 
+    def test_presets_only_the_backups_hold_are_offered_apart(self):
+        """[MOVE-002] Style Grid deletes a preset at one click; its copies still hold it."""
+        data = os.path.join(self.ext, "data")
+        one = lambda *styles: {"styles": [{"name": style, "source_file": "webui/styles_a.csv"} for style in styles]}
+        put(os.path.join(data, "presets.json.bak"), json.dumps({"mine ": one("BASE_One"), "Newer": one("BASE_Two")}))
+        put(os.path.join(data, "presets.json.bak.2"), "{broken")
+        put(os.path.join(data, "backups", "20260101_1", "presets.json"), json.dumps({"Older": one("BASE_One")}))
+        put(os.path.join(data, "backups", "20260301_1", "presets.json"), json.dumps({"Older": one("BASE_One", "BASE_Two"), "Newer": one("BASE_One"), "no preset": 1}))
+        before = tree(self.webui)
+        seen = self.look()
+        self.assertEqual(seen["presets"], {"all": 2, "new": 2})
+        self.assertEqual((seen["oldPresets"]["all"], seen["oldPresets"]["new"], sorted(seen["oldPresets"]["names"])), (2, 2, ["Newer", "Older"]))
+        self.assertEqual(self.take("packs", "presets")[1]["presets"], 1)
+        self.assertEqual(self.take("oldPresets"), (200, {"oldPresets": 2, "leftOut": 0}))
+        kept = dict((preset["name"], [card["name"] for card in preset["cards"]]) for preset in self.ask("GET", "/cards/presets")[1]["presets"])
+        self.assertEqual(kept, {"Mine": ["BASE_One", "BASE_Two"], "Newer": ["BASE_Two"], "Older": ["BASE_One", "BASE_Two"]}, "of two copies the newest")
+        self.assertEqual(self.look()["oldPresets"]["new"], 0)
+        self.assertEqual(tree(self.webui), before)
+
     def test_a_second_time_brings_only_what_is_new(self):
         self.take("packs", "presets", "favourites")
         self.assertEqual(self.take("packs", "presets", "favourites"), (200, {"packs": 0, "presets": 0, "favourites": 0, "leftOut": 2}))

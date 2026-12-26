@@ -48,7 +48,7 @@ test('More like this from far below goes to the new sheet at once', async ({ pag
   for (const words of ['one harbour', 'two harbours', 'three harbours']) await makeSheet(request, words, 6)
   await open(page)
   await results(page)
-  await page.locator('aside [role=spinbutton]').last().fill('4')
+  await page.locator('aside [aria-label="Batch count"]').fill('4')
   await list(page).evaluate((element) => (element.scrollTop = element.scrollHeight))
   const tile = page.locator('.tile-box').last()
   await tile.hover()

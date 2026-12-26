@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy, FolderOpen } from 'lucide-react'
+import { Dialog } from 'radix-ui'
+import { Copy, FolderOpen, Trash2 } from 'lucide-react'
 
 import { Button, ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { Choices } from '@/components/ui/controls'
@@ -9,6 +10,8 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { fail, useStore } from '@/store'
 import type { Disk, StoragePart, StorageState } from '@/types'
+import { active } from '@/components/Shell'
+import { SaveFolders } from './SaveFolders'
 
 const PART_WORDS: Record<StoragePart['id'], string> = {
   pictures: t('Pictures and drafts'),
@@ -27,8 +30,77 @@ const PART_WORDS: Record<StoragePart['id'], string> = {
 }
 const MODELS: StoragePart['id'][] = ['checkpoints', 'loras', 'embeddings', 'tools']
 
-/** What takes the room, each kind with its size and its folder. */
-function Parts({ title, parts, onClear }: { title: string; parts: StoragePart[]; onClear?: () => void }) {
+/** What goes with each kind when it is deleted, beyond its files. */
+const LOSES: Partial<Record<StoragePart['id'], string>> = {
+  pictures: t('Every picture in Results and in the library goes: drafts, those you picked and those you finished. The statistics keep counting them.'),
+  films: t('Every video in the library goes. The statistics keep counting them.'),
+  sounds: t('Every sound in the library goes. The statistics keep counting them.'),
+  meshes: t('Every 3D model in the library goes. The statistics keep counting them.'),
+  references: t('Every reference image goes, with the poses set on them.'),
+  previews: t('The styles stay and show no picture until a new one is made.'),
+  fonts: t('Comics and watermarks that use these fonts will show another one.'),
+  backups: t('Without them an earlier state of the library cannot be brought back.'),
+  cache: t('Samples of fonts; they are fetched again when they are wanted'),
+  checkpoints: t('Without a checkpoint no picture can be generated.'),
+  tools: t('The tools that need these models stop working until they are downloaded again.'),
+}
+
+/** The question before a part of the storage is deleted: what, where, how much, and whether it can
+ * be had back. Enter and Escape both keep everything. */
+function DeletePart({ part, bin, onClose, onDeleted }: { part: StoragePart; bin: boolean; onClose: () => void; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const keep = useRef<HTMLButtonElement>(null)
+  const recycled = bin && part.id !== 'cache'
+  const go = async () => {
+    setBusy(true)
+    try {
+      const { freed, left, first } = await api.deleteStorage(part.id, part.files)
+      useStore.setState(
+        left
+          ? { notice: '', error: t('{0} {0|file|files} could not be deleted: another program is using them or they are read-only. For example, {1}', left, first ?? '') }
+          : { error: '', notice: recycled ? t('{0} moved to the Recycle Bin.', fileSize(freed)) : t('Freed {0}.', fileSize(freed)), noticeUndo: null },
+      )
+    } catch (error) {
+      fail(error)
+    }
+    onClose()
+    onDeleted()
+  }
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && !busy && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
+        <Dialog.Content
+          role="alertdialog"
+          data-keeps-panels
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            keep.current?.focus()
+          }}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[480px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-4 text-sm shadow-lg outline-none"
+        >
+          <Dialog.Title className="text-md font-bold">{t('Delete everything in “{0}”?', PART_WORDS[part.id])}</Dialog.Title>
+          <p className="tabular-nums">{t('{0} {0|file|files}', part.files)} · {fileSize(part.bytes)}</p>
+          <ul className="flex flex-col gap-1 rounded-md bg-secondary px-2 py-1.5 text-xs">
+            {(part.folders.length ? part.folders : [part.folder]).map((folder) => <li key={folder} className="[overflow-wrap:anywhere]">{folder}</li>)}
+          </ul>
+          {LOSES[part.id] && <p>{LOSES[part.id]}</p>}
+          {part.shared && <p className="text-warning">{t('Some of it lies outside the folder of NyxDiffusion: other programs may be using the same files and will lose them too.')}</p>}
+          <p>{recycled ? t('The files go to the Recycle Bin. What does not fit there is deleted for good.') : t('The files are deleted for good.')}</p>
+          <div className="flex justify-end gap-2">
+            <Button ref={keep} variant="outline" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+            <Button variant="destructive" busy={busy} onClick={() => void go()}>{t('Delete')}</Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+/** What takes the room, each kind with its size, its folder and its bin. */
+function Parts({ title, parts, onDelete }: { title: string; parts: StoragePart[]; onDelete: (part: StoragePart) => void }) {
+  const working = useStore((state) => active(state.jobs).length > 0)
   const whole = parts.reduce((sum, part) => sum + part.bytes, 0)
   const open = (id: StoragePart['id']) => void api.openStorage(id).catch(() => useStore.setState({ notice: '', error: t('The folder could not be opened.') }))
   return (
@@ -41,14 +113,20 @@ function Parts({ title, parts, onClear }: { title: string; parts: StoragePart[];
         {parts.map((part) => (
           <li key={part.id} data-storage={part.id} className="flex min-h-10 items-center gap-3 px-3 py-1 text-sm">
             <span className="min-w-0 flex-1">{PART_WORDS[part.id]}</span>
-            {part.id === 'cache' && onClear && part.bytes > 0 && (
-              <button type="button" className={SMALL_OUTLINE} title={t('Samples of fonts; they are fetched again when they are wanted')} onClick={onClear}>
-                {t('Clear')}</button>
-            )}
             <span className="w-28 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{t('{0} {0|file|files}', part.files)}</span>
             <span className="w-20 shrink-0 text-right tabular-nums">{fileSize(part.bytes)}</span>
             <button type="button" className={ICON_GHOST} disabled={!part.folder} aria-label={t('Open the folder: {0}', PART_WORDS[part.id])} title={part.folder} onClick={() => open(part.id)}>
               <FolderOpen aria-hidden />
+            </button>
+            <button
+              type="button"
+              className={cn(ICON_GHOST, 'enabled:hover:text-destructive')}
+              disabled={!part.bytes || working}
+              aria-label={t('Delete: {0}', PART_WORDS[part.id])}
+              title={!part.bytes ? t('There is nothing to delete.') : working ? t('Wait until the work in progress ends.') : t('Delete…')}
+              onClick={() => onDelete(part)}
+            >
+              <Trash2 aria-hidden />
             </button>
           </li>
         ))}
@@ -109,6 +187,7 @@ export function StorageSection() {
   const [disk, setDisk] = useState<Disk | null>(null)
   const [state, setState] = useState<StorageState | null>(null)
   const [failed, setFailed] = useState('')
+  const [asked, setAsked] = useState<StoragePart | null>(null)
   const path = useRef<HTMLSpanElement>(null)
   const read = () => {
     api.storage().then(setState, (error: Error) => setFailed(error.message))
@@ -137,12 +216,16 @@ export function StorageSection() {
   const open = () => {
     api.openFolder().catch(() => useStore.setState({ notice: '', error: t('The folder could not be opened.') }))
   }
-  const clear = () =>
-    void api.clearCache().then(({ freed }) => {
-      const kept = useStore.getState()
-      if (!kept.error) useStore.setState({ notice: t('Freed {0}.', fileSize(freed)) })
-      read()
-    }, fail)
+  /** The rest of the page lets go of what is no longer there. */
+  const deleted = (id: StoragePart['id']) => {
+    read()
+    const now = useStore.getState()
+    if (MODELS.includes(id)) {
+      void now.reloadOptions()
+      if (id !== 'tools') void now.readModels(id as 'checkpoints' | 'loras' | 'embeddings', true).catch(() => undefined)
+    } else if (id === 'references') void now.loadReferences()
+    else if (id === 'pictures' || id === 'films' || id === 'sounds' || id === 'meshes') void now.loadLibraryAgain()
+  }
   return (
     <section className="flex flex-col gap-6">
       <h2 className="sr-only">{t('Storage')}</h2>
@@ -177,13 +260,15 @@ export function StorageSection() {
           </>
         )}
       </dl>
+      <SaveFolders />
       <Keeping state={state} onKept={read} />
-      <Parts title={t('In the folder of the program')} parts={state.parts.filter((part) => !MODELS.includes(part.id))} onClear={clear} />
+      <Parts title={t('In the folder of the program')} parts={state.parts.filter((part) => !MODELS.includes(part.id))} onDelete={setAsked} />
       {state.models ? (
-        <Parts title={t('Models')} parts={state.parts.filter((part) => MODELS.includes(part.id))} />
+        <Parts title={t('Models')} parts={state.parts.filter((part) => MODELS.includes(part.id))} onDelete={setAsked} />
       ) : (
         <p className="text-xs text-muted-foreground">{t('The models are counted once the engine is running.')}</p>
       )}
+      {asked && <DeletePart part={asked} bin={state.bin} onClose={() => setAsked(null)} onDeleted={() => deleted(asked.id)} />}
     </section>
   )
 }

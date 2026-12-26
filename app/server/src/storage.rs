@@ -1,6 +1,6 @@
 //! What the data folder and the models take on the disk, and how many batches keep their drafts
-//! (Settings, Storage): GET /storage, POST /storage/keep {"batches"}, POST /storage/clear and
-//! POST /storage/open {"id"}.
+//! (Settings, Storage): GET /storage, POST /storage/keep {"batches"}, POST /storage/delete
+//! {"id", "files"} and POST /storage/open {"id"}.
 //!
 //! The rule stands in storage.json of the data folder, read by the engine too (library.kept_sheets):
 //! {"batches": 12}; 0 keeps every draft. No file: the usual number. One that cannot be read keeps
@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::library::{Library, Trouble, KEEP_SHEETS};
-use crate::{kits, models, py};
+use crate::{kits, models, py, recycle, references};
 
 pub const FILE: &str = "storage.json";
 /// The numbers the page offers; 0 is all.
 pub const CHOICES: [usize; 4] = [KEEP_SHEETS, 50, 200, 0];
 const MOST: usize = 100_000;
-/// What stands in cache/ and is fetched or made again when it is wanted.
-const CACHES: [&str; 1] = ["font-samples"];
+/// The parts that lie in images/, each with the medium its records have in the library.
+const MADE: [(&str, &str); 4] = [("pictures", "picture"), ("films", "film"), ("sounds", "sound"), ("meshes", "mesh")];
 
 /// How many of the newest batches keep all their drafts; None: every one.
 pub fn kept_sheets(data: &Path) -> Option<usize> {
@@ -52,67 +52,103 @@ pub fn answer_keep(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     }
 }
 
-/// The files and bytes under a folder, links not followed.
-fn weigh(folder: &Path) -> (u64, u64) {
-    let (mut files, mut bytes) = (0, 0);
+/// The files under a folder, links not followed; of the references and the previews only the
+/// pictures, not the list beside them that says what each is.
+fn files_in(folder: &Path, pictures: bool) -> Vec<PathBuf> {
+    let mut found = Vec::new();
     let mut left = vec![folder.to_path_buf()];
     while let Some(here) = left.pop() {
         for entry in std::fs::read_dir(&here).into_iter().flatten().flatten() {
             let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
             if kind.is_dir() {
-                left.push(entry.path());
-            } else if kind.is_file() {
-                files += 1;
-                bytes += entry.metadata().map(|about| about.len()).unwrap_or(0);
+                left.push(path);
+            } else if kind.is_file() && !(pictures && path.extension().is_some_and(|ending| ending == "json" || ending == "lock")) {
+                found.push(path);
             }
         }
     }
-    (files, bytes)
+    found
 }
 
-/// What the library's own folder holds: pictures with their thumbnails, films, sounds, models.
-/// A file beside a picture (a film's .mp4) is counted as what it is, its cover as a picture.
-fn made(data: &Path) -> [(&'static str, u64, u64); 4] {
-    let mut all = [("pictures", 0, 0), ("films", 0, 0), ("sounds", 0, 0), ("meshes", 0, 0)];
-    for entry in std::fs::read_dir(data.join("images")).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        let at = match name.rsplit('.').next().unwrap_or("") {
-            "mp4" | "webm" | "gif" => 1,
-            "flac" | "wav" | "mp3" => 2,
-            "glb" => 3,
-            _ => 0,
-        };
-        let Ok(about) = entry.metadata() else { continue };
-        all[at].2 += about.len();
-        // A thumbnail is no picture of its own.
-        if at > 0 || name.ends_with(".png") {
-            all[at].1 += 1;
+/// What the library's own folder holds, in the order of MADE. All the files of one picture go
+/// together: the cover of a video is the video's, its thumbnail too.
+fn made(data: &Path) -> [Vec<PathBuf>; 4] {
+    let files: Vec<(String, PathBuf)> = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path())).collect();
+    let id_of = |name: &str| name.split(['.', '-']).next().unwrap_or_default().to_string();
+    let kind_of = |name: &str| match name.rsplit('.').next().unwrap_or("") {
+        "mp4" | "webm" | "gif" => 1,
+        "flac" | "wav" | "mp3" => 2,
+        "glb" => 3,
+        _ => 0,
+    };
+    let mut others: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (name, _) in &files {
+        if kind_of(name) > 0 {
+            others.insert(id_of(name), kind_of(name));
         }
+    }
+    let mut all: [Vec<PathBuf>; 4] = Default::default();
+    for (name, path) in files {
+        all[others.get(&id_of(&name)).copied().unwrap_or(0)].push(path);
     }
     all
 }
 
-fn model_kinds(facts: &Value) -> Vec<Value> {
+/// How many things a part of images/ has: a picture with its thumbnail is one.
+fn things(at: usize, files: &[PathBuf]) -> usize {
+    files.iter().filter(|path| {
+        let ending = path.extension().map(|ending| ending.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if at == 0 { ending == "png" } else { !["png", "jpg", "early"].contains(&ending.as_str()) }
+    }).count()
+}
+
+/// The files of each kind of model, each file once, with the folders they are looked for in.
+fn model_files(facts: &Value) -> Vec<(String, Vec<PathBuf>, Vec<String>)> {
     let mut seen: HashSet<PathBuf> = HashSet::new();
-    let mut counted = |id: &str, paths: Vec<PathBuf>, folder: String| {
-        let (mut files, mut bytes) = (0u64, 0u64);
-        for path in paths {
-            let Ok(about) = std::fs::metadata(&path) else { continue };
-            if seen.insert(models::realpath(&path).unwrap_or(path)) {
-                files += 1;
-                bytes += about.len();
-            }
-        }
-        json!({"id": id, "files": files, "bytes": bytes, "folder": folder})
+    let mut once = |paths: Vec<PathBuf>| -> Vec<PathBuf> {
+        paths.into_iter().filter(|path| path.is_file() && seen.insert(models::realpath(path).unwrap_or(path.clone()))).collect()
     };
     let mut found = Vec::new();
     for kind in models::KINDS {
         let folders = models::folders_of(facts, kind);
-        found.push(counted(kind, models::files_under(&folders), folders.first().cloned().unwrap_or_default()));
+        found.push((kind.to_string(), once(models::files_under(&folders)), folders));
     }
     let (paths, folder) = kits::installed(facts);
-    found.push(counted("tools", paths, folder));
+    found.push(("tools".to_string(), once(paths), vec![folder]));
     found
+}
+
+/// A part of the storage: its files, how many things they are, and the folders they lie in.
+struct Part {
+    id: String,
+    files: Vec<PathBuf>,
+    count: usize,
+    folders: Vec<String>,
+}
+
+fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let mut found: Vec<Part> = made(data).into_iter().enumerate()
+        .map(|(at, files)| Part { id: MADE[at].0.into(), count: things(at, &files), files, folders: vec![text(data.join("images"))] }).collect();
+    for (id, name) in [("references", "references"), ("previews", "card_pictures"), ("fonts", "fonts"), ("backups", "backups"), ("cache", "cache")] {
+        let files = files_in(&data.join(name), id == "references" || id == "previews");
+        // A reference is one picture, whatever stands beside it.
+        let count = if id == "references" { files.iter().filter(|path| path.extension().is_some_and(|ending| ending == "png")).count() } else { files.len() };
+        found.push(Part { id: id.into(), count, files, folders: vec![text(data.join(name))] });
+    }
+    for (id, files, folders) in facts.map(model_files).unwrap_or_default() {
+        found.push(Part { id, count: files.len(), files, folders });
+    }
+    found
+}
+
+/// Whether a part has files outside the program's own folder, where others may read them too.
+fn shared(data: &Path, part: &Part) -> bool {
+    let own = data.parent().and_then(models::realpath);
+    part.files.iter().any(|path| own.as_ref().is_none_or(|own| !models::realpath(path).unwrap_or(path.clone()).starts_with(own)))
 }
 
 /// How much room the disk of a path has left; None where that cannot be told.
@@ -143,36 +179,49 @@ pub fn free_space(path: &Path) -> Option<u64> {
 /// GET /storage. `facts`: what the engine said of its folders, None while it is away: then the
 /// models are not counted, and "models" says so.
 pub fn answer(library: &Library, data: &Path, facts: Option<&Value>) -> Result<Value, Trouble> {
-    let of_folder = |id: &str, name: &str| {
-        let (files, bytes) = weigh(&data.join(name));
-        json!({"id": id, "files": files, "bytes": bytes, "folder": data.join(name).to_string_lossy()})
-    };
-    let mut parts: Vec<Value> = made(data).iter()
-        .map(|(id, files, bytes)| json!({"id": id, "files": files, "bytes": bytes, "folder": data.join("images").to_string_lossy()}))
+    let weight = |files: &[PathBuf]| files.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
+    let parts: Vec<Value> = parts(data, facts).iter()
+        .map(|part| json!({"id": part.id, "files": part.count, "bytes": weight(&part.files), "folder": part.folders.first().cloned().unwrap_or_default(),
+                           "folders": folders_with(part), "shared": facts.is_some() && !part.files.is_empty() && shared(data, part)}))
         .collect();
-    parts.push(of_folder("references", "references"));
-    parts.push(of_folder("previews", "card_pictures"));
-    parts.push(of_folder("fonts", "fonts"));
-    parts.push(of_folder("backups", "backups"));
-    parts.push(of_folder("cache", "cache"));
-    if let Some(facts) = facts {
-        parts.extend(model_kinds(facts));
-    }
     // What each choice would take now: the drafts that are older and that nobody picked.
     let choices = library.outside(&CHOICES)?.into_iter().zip(CHOICES)
         .map(|((drafts, bytes), batches)| json!({"batches": batches, "drafts": drafts, "bytes": bytes}))
         .collect::<Vec<_>>();
-    Ok(json!({"parts": parts, "models": facts.is_some(), "free": free_space(data), "keep": kept_number(data), "choices": choices}))
+    Ok(json!({"parts": parts, "models": facts.is_some(), "bin": recycle::there(), "free": free_space(data), "keep": kept_number(data), "choices": choices}))
 }
 
-/// POST /storage/clear: what is fetched or made again by itself; nothing the user made or keeps.
-pub fn answer_clear(data: &Path) -> (u16, Value) {
-    let before = weigh(&data.join("cache")).1;
-    for name in CACHES {
-        let _ = std::fs::remove_dir_all(data.join("cache").join(name));
+/// The folders of a part that hold some of its files: what is shown before they are deleted.
+fn folders_with(part: &Part) -> Vec<&String> {
+    part.folders.iter().filter(|folder| part.files.iter().any(|path| path.starts_with(folder))).collect()
+}
+
+/// POST /storage/delete {"id", "files"}: everything of one part, once the user has said so.
+/// "files" is the number that was shown; another number now is not what was agreed to. What was
+/// made keeps its records for the statistics, marked gone, as drafts deleted by themselves are.
+pub fn answer_delete(library: &Library, data: &Path, facts: Option<&Value>, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
+    let id = body.get("id").and_then(Value::as_str).unwrap_or_default();
+    let Some(part) = parts(data, facts).into_iter().find(|part| part.id == id) else {
+        return Ok((404, json!({"error": "No such part of the storage."})));
+    };
+    if body.get("files").and_then(Value::as_u64) != Some(part.count as u64) {
+        return Ok((409, json!({"error": "The files have changed since they were shown. Look at the list again."})));
     }
-    let left = weigh(&data.join("cache")).1;
-    (200, json!({"freed": before.saturating_sub(left)}))
+    let size = |paths: &[PathBuf]| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
+    let before = size(&part.files);
+    if let Some((_, medium)) = MADE.iter().find(|(name, _)| *name == id) {
+        library.forget(medium)?;
+    }
+    if id == "references" {
+        references::forget_all(data);
+    }
+    // The cache is fetched again by itself: nothing of it is worth the room in the bin.
+    let left = recycle::delete(&part.files, id != "cache" && recycle::there());
+    let gone = part.files.len() - left.len();
+    if gone == 0 && !left.is_empty() {
+        return Ok((409, json!({"error": "Nothing could be deleted: another program is using the files, or the folder is read-only."})));
+    }
+    Ok((200, json!({"freed": before.saturating_sub(size(&left)), "left": left.len(), "first": left.first().map(|path| path.to_string_lossy())})))
 }
 
 /// The folder of a part, for POST /storage/open {"id"}: one of those listed, never a path given.
@@ -228,20 +277,52 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
     }
 
-    #[test]
-    fn clearing_takes_the_cache_and_nothing_else() {
-        let data = folder("clear");
-        for name in ["cache/font-samples/a.woff2", "cache/other/b.bin", "images/c.png", "card_pictures/d.jpg", "fonts/e.ttf"] {
+    fn put(data: &Path, names: &[&str]) {
+        for name in names {
             std::fs::create_dir_all(data.join(name).parent().unwrap()).unwrap();
             std::fs::write(data.join(name), b"12345").unwrap();
         }
-        assert_eq!(answer_clear(&data), (200, json!({"freed": 5})));
-        assert!(!data.join("cache/font-samples").exists());
-        for name in ["cache/other/b.bin", "images/c.png", "card_pictures/d.jpg", "fonts/e.ttf"] {
-            assert!(data.join(name).is_file(), "{name}");
-        }
-        assert_eq!(answer_clear(&data).1, json!({"freed": 0}));
+    }
+
+    #[test]
+    fn the_files_of_one_thing_are_counted_together() {
+        let data = folder("parts");
+        put(&data, &["images/a.png", "images/a-thumb.jpg", "images/a.depth.png", "images/b.png", "images/b-thumb.jpg", "images/b.mp4", "images/c.flac", "images/c.png",
+                     "references/d.png", "references/d-thumb.jpg", "references/index.json", "card_pictures/e.made.webp", "card_pictures/card_pictures.json"]);
+        let found = parts(&data, None);
+        let of = |id: &str| found.iter().find(|part| part.id == id).map(|part| (part.count, part.files.len())).unwrap();
+        assert_eq!(of("pictures"), (2, 3));
+        assert_eq!(of("films"), (1, 3), "with its cover");
+        assert_eq!(of("sounds"), (1, 2));
+        assert_eq!(of("meshes"), (0, 0));
+        assert_eq!(of("references"), (1, 2), "not their list");
+        assert_eq!(of("previews"), (1, 1));
         std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn one_part_is_deleted_and_nothing_else() {
+        std::env::set_var("NYXD_NO_BIN", "1");
+        let data = folder("delete");
+        let library = Library::new(data.clone());
+        let there = ["cache/font-samples/a.woff2", "cache/b.bin", "card_pictures/d.jpg", "card_pictures/card_pictures.json", "fonts/e.ttf", "models/loras/f.safetensors", "models/loras/f.txt"];
+        put(&data, &there);
+        let facts = json!({"modelFolders": {"loras": [data.join("models").join("loras").to_string_lossy()]}});
+        let ask = |id: &str, files: u64| answer_delete(&library, &data, Some(&facts), json!({"id": id, "files": files}).as_object().unwrap()).ok().unwrap();
+        assert_eq!(ask("cache", 7).0, 409, "another number than was shown");
+        assert_eq!(ask("../fonts", 1).0, 404);
+        assert!(there.iter().all(|name| data.join(name).is_file()));
+        let mut left: Vec<&str> = there.to_vec();
+        for (id, files, gone) in [("cache", 2, vec!["cache/font-samples/a.woff2", "cache/b.bin"]), ("previews", 1, vec!["card_pictures/d.jpg"]),
+                                  ("loras", 1, vec!["models/loras/f.safetensors"])] {
+            let (status, said) = ask(id, files);
+            assert_eq!((status, said["left"].as_u64(), said["freed"].as_u64()), (200, Some(0), Some(5 * gone.len() as u64)), "{id}");
+            left.retain(|name| !gone.contains(name));
+            for name in there {
+                assert_eq!(data.join(name).is_file(), left.contains(&name), "{id}: {name}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

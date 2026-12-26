@@ -173,9 +173,12 @@ export function familiesOf(models: { name: string; count: number }[], baseOf: (n
   return { options, names: (base: string) => found.get(base)?.names ?? [] }
 }
 
-/** Checkpoints of these make sounds, models or videos in stations of their own, not pictures. */
-const NOT_PICTURES = ['Audio', '3D', 'Video']
-export const makesPictures = (entry: ModelEntry) => entry.kind !== 'checkpoints' || !NOT_PICTURES.includes(entry.base)
+/** What a model makes, by its base; '' when its file does not say. */
+export type Makes = 'pictures' | 'video' | 'audio' | 'mesh'
+export const MAKES: Makes[] = ['pictures', 'video', 'audio', 'mesh']
+export const makesOf = (entry: Pick<ModelEntry, 'base'>): Makes | '' => (!entry.base ? '' : entry.base === 'Video' ? 'video' : entry.base === 'Audio' ? 'audio' : entry.base === '3D' ? 'mesh' : 'pictures')
+/** Checkpoints of the others work in stations of their own. */
+export const makesPictures = (entry: ModelEntry) => ['', 'pictures'].includes(makesOf(entry))
 
 /** Why a model is for another base than the model of the next sheet, as its line on a tile
  * ('made for Pony'); '' when it is not, or when that cannot be told. A model whose base is not

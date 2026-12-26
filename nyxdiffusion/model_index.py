@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 4   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told
+CACHE_VERSION = 5   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told
 
 
 def read_safetensors_shapes(path):
@@ -96,7 +96,11 @@ BY_TENSORS = [
     # Not models of pictures, though some of them lie among the checkpoints (audio, mesh, video).
     (r"hk_music_token_pair_proj|(^|\.)to_global_embed\.0\.weight$", "Audio"),
     (r"^model\.blocks\.0\.attn1\.k_norm\.weight$", "3D"),
-    (r"(^|\.)patchify_proj\.weight$", "Video"),
+    (r"(^|\.)patchify_proj\.weight$|individual_token_refiner|(^|\.)adaln_t_table$|(^|\.)audio_patch_proj\.", "Video"),
+    (r"(^|\.)img2shape\.", "3D"),
+    (r"^decoder\.condition_embedder\.", "Audio"),
+    # Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
+    (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
     (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
     (r"double_stream_modulation_img", "FLUX.2"),
     (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
@@ -131,8 +135,12 @@ def control_base(path):
     return ""
 
 
+# The names of video models, in lower case, as headers and Civitai write them.
+VIDEO = r"(^|[^a-z])(wan.?(video|2)|hunyuan.?video|ltx|mochi|cogvideo)"
+
 # What a header's architecture or base version says, to a short name: (pattern, name).
 BASES = [
+    (VIDEO, "Video"),
     (r"flux.?2", "FLUX.2"),
     (r"flux", "FLUX.1"),
     (r"z.?image", "Z-Image"),
@@ -253,7 +261,7 @@ def describe_file(kind, root, path):
         "sha256": str(side.get("sha256") or "").lower(),
         "civitai": {"model": side.get("modelId"), "version": version}
         if isinstance(version, int) or str(version or "").isdigit() else None,
-        "base": base_of(meta) or base_by_tensors(tensors),
+        "base": base_of(meta) or base_by_tensors(tensors) or ("Video" if re.search(VIDEO, str(side.get("baseModel") or "").lower()) else ""),
         "line": line_of(meta, os.path.basename(stem), str(side.get("baseModel") or "")) if kind != "embeddings" else "",
         "tags": tags_of(meta) if kind == "loras" else [],
         "title": str(meta.get("modelspec.title") or meta.get("ss_output_name") or "").strip(),

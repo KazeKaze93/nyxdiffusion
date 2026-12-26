@@ -36,7 +36,7 @@ async function openSounds(page: Page) {
 async function makeOne(page: Page, prompt: string) {
   await page.getByRole('button', { name: 'Generate', exact: true }).click()
   await page.locator('aside').getByLabel('Prompt', { exact: true }).fill(prompt)
-  await page.locator('aside [role=spinbutton]').fill('1')
+  await page.locator('aside [aria-label="Batch count"]').fill('1')
   await page.getByRole('button', { name: /^Generate 1$/ }).click()
   await onResults(page)
 }

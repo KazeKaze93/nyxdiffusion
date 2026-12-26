@@ -1,8 +1,12 @@
 //! What the page saves (a picture, a video, subtitles, a recipe): where it went is told to the
 //! page, with the file's own place in the file manager one press away. The page never names a
 //! path here: it shows a file by the number it was told.
+//!
+//! Where each kind of file goes is chosen in Settings, Storage, and kept in `save-folders.json`
+//! of the library: {kind: folder}. A kind without one goes to the system's own folder of
+//! downloads, and so does a file whose folder is gone or cannot be written: it is never lost.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -10,12 +14,81 @@ use serde_json::json;
 use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, Webview};
 
+const FILE: &str = "save-folders.json";
+/// The kinds of files a folder is chosen for.
+pub const KINDS: [&str; 7] = ["pictures", "films", "sounds", "meshes", "recipes", "exports", "other"];
+
+/// What kind a file is: by where it comes from, else by its ending.
+fn kind_of(url: &str, name: &Path) -> &'static str {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    if path.contains("/nyxdiffusion/export/run/") {
+        return "exports";
+    }
+    if path.contains("/nyxdiffusion/recipes/") {
+        return "recipes";
+    }
+    match name.extension().map(|ending| ending.to_string_lossy().to_lowercase()).unwrap_or_default().as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "avif" => "pictures",
+        "mp4" | "webm" | "gif" | "srt" => "films",
+        "flac" | "wav" | "mp3" | "ogg" => "sounds",
+        "glb" | "gltf" | "obj" => "meshes",
+        _ => "other",
+    }
+}
+
+/// The folders chosen; a file that cannot be read has none.
+pub fn chosen(library: &Path) -> BTreeMap<String, String> {
+    let kept: BTreeMap<String, String> = std::fs::read(library.join(FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+    kept.into_iter().filter(|(kind, folder)| KINDS.contains(&kind.as_str()) && Path::new(folder).is_absolute()).collect()
+}
+
+/// Keep the folder of some kinds; an empty one goes back to the usual folder.
+pub fn choose(library: &Path, folders: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+    let mut kept = chosen(library);
+    for (kind, folder) in folders {
+        if !KINDS.contains(&kind.as_str()) || !(folder.is_empty() || Path::new(&folder).is_absolute()) {
+            return Err("no such kind or folder".into());
+        }
+        if folder.is_empty() {
+            kept.remove(&kind);
+        } else {
+            kept.insert(kind, folder);
+        }
+    }
+    let text = serde_json::to_vec_pretty(&kept).map_err(|error| error.to_string())?;
+    // Whole or not at all: a file half written would send everything to the downloads.
+    let part = library.join(format!("{FILE}.part"));
+    std::fs::create_dir_all(library).and_then(|()| std::fs::write(&part, text)).and_then(|()| std::fs::rename(&part, library.join(FILE))).map_err(|error| error.to_string())?;
+    Ok(kept)
+}
+
+/// Whether a file can be written into a folder; it is made when it is only missing.
+fn takes_files(folder: &Path) -> bool {
+    if std::fs::create_dir_all(folder).is_err() {
+        return false;
+    }
+    let probe = folder.join(format!(".nyx-{}.tmp", std::process::id()));
+    let good = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(probe);
+    good
+}
+
+/// Where a kind goes now, and the folder chosen for it when that one cannot be used.
+pub fn place(library: &Path, kind: &str, usual: &Path) -> (PathBuf, Option<String>) {
+    match chosen(library).remove(kind) {
+        Some(folder) if takes_files(Path::new(&folder)) => (PathBuf::from(folder), None),
+        lost => (usual.to_path_buf(), lost),
+    }
+}
+
 #[derive(Default)]
 pub struct Downloads {
     /// Those written, by their number.
     written: Mutex<Vec<PathBuf>>,
     /// Those on their way, by the address they come from.
     going: Mutex<HashMap<String, Vec<PathBuf>>>,
+    /// The folders that could not be used, by the file that went to the usual one instead.
+    lost: Mutex<HashMap<PathBuf, String>>,
 }
 
 impl Downloads {
@@ -66,7 +139,14 @@ pub fn hook(webview: Webview, event: DownloadEvent<'_>) -> bool {
     let downloads = webview.state::<Downloads>();
     match event {
         DownloadEvent::Requested { url, destination } => {
-            *destination = downloads.begin(url.as_str(), destination);
+            let kind = kind_of(url.as_str(), destination);
+            let usual = destination.parent().map(Path::to_path_buf).unwrap_or_default();
+            let (folder, lost) = place(&webview.state::<crate::AppState>().places.library, kind, &usual);
+            let wanted = folder.join(destination.file_name().unwrap_or_default());
+            *destination = downloads.begin(url.as_str(), &wanted);
+            if let Some(lost) = lost {
+                downloads.lost.lock().unwrap().insert(destination.clone(), lost);
+            }
         }
         DownloadEvent::Finished { url, path, success } => {
             let detail = match downloads.end(url.as_str(), path, success) {
@@ -75,6 +155,8 @@ pub fn hook(webview: Webview, event: DownloadEvent<'_>) -> bool {
                     "name": path.file_name().map(|name| name.to_string_lossy()),
                     "folder": path.parent().map(|folder| folder.to_string_lossy()),
                     // The usual folder: the page calls it as the user's system does.
+                    // The folder chosen for it, when that one could not be used.
+                    "lost": downloads.lost.lock().unwrap().remove(&path),
                     "usual": path.parent().map(Path::to_path_buf) == webview.path().download_dir().ok(),
                 }),
                 None => json!({ "failed": true }),
@@ -103,6 +185,44 @@ pub fn ask_folder(app: &AppHandle, start: Option<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_kind_of_file_is_told() {
+        for (url, name, kind) in [
+            ("http://127.0.0.1:1/nyxdiffusion/image/a/full", "1.png", "pictures"), ("blob:http://127.0.0.1:1/x", "xyz.PNG", "pictures"),
+            ("http://127.0.0.1:1/nyxdiffusion/export/run/a/file", "1.png", "exports"), ("http://127.0.0.1:1/nyxdiffusion/export/run/a/file", "all.zip", "exports"),
+            ("http://127.0.0.1:1/nyxdiffusion/recipes/a/file?x=1", "a.json", "recipes"), ("http://127.0.0.1:1/nyxdiffusion/setups/a/file", "a.json", "other"),
+            ("http://127.0.0.1:1/f", "film.webm", "films"), ("blob:x", "subtitles.srt", "films"), ("http://a", "s.flac", "sounds"), ("http://a", "m.glb", "meshes"),
+            ("blob:x", "comic.pdf", "other"), ("http://a", "none", "other"),
+        ] {
+            assert_eq!(kind_of(url, Path::new(name)), kind, "{url} {name}");
+        }
+    }
+
+    #[test]
+    fn a_folder_is_kept_for_its_kind_and_one_that_is_gone_gives_way_to_the_usual() {
+        let library = std::env::temp_dir().join(format!("nyx-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&library);
+        let (mine, usual) = (library.join("мои картинки"), library.join("usual"));
+        let of = |kind: &str, folder: &Path| BTreeMap::from([(kind.to_string(), folder.to_string_lossy().into_owned())]);
+        assert_eq!(place(&library, "pictures", &usual), (usual.clone(), None), "none chosen");
+        choose(&library, of("pictures", &mine)).unwrap();
+        assert_eq!(place(&library, "pictures", &usual), (mine.clone(), None), "made when missing");
+        assert!(mine.is_dir() && std::fs::read_dir(&mine).unwrap().next().is_none(), "nothing left of the trial");
+        assert_eq!(place(&library, "films", &usual), (usual.clone(), None));
+        // Where a folder should be stands a file: it cannot be used.
+        let file = library.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        choose(&library, of("films", &file)).unwrap();
+        assert_eq!(place(&library, "films", &usual), (usual.clone(), Some(file.to_string_lossy().into_owned())));
+        assert!(choose(&library, of("secrets", &mine)).is_err());
+        assert!(choose(&library, of("films", Path::new("relative"))).is_err());
+        choose(&library, of("films", Path::new(""))).unwrap();
+        assert_eq!(chosen(&library).keys().collect::<Vec<_>>(), ["pictures"]);
+        std::fs::write(library.join(FILE), b"{broken").unwrap();
+        assert!(chosen(&library).is_empty());
+        std::fs::remove_dir_all(library).unwrap();
+    }
 
     #[test]
     fn a_file_never_goes_over_another() {

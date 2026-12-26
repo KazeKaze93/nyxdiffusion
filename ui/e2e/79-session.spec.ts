@@ -20,13 +20,13 @@ test('the prompt, styles and settings come back after a reload', async ({ page }
   await goTo(page, 'Generate')
   await prompt(page).fill('an old pier')
   await page.locator('main').getByRole('button', { name: 'Griffin', exact: true }).click()
-  await page.locator('aside [role=spinbutton]').last().fill('3')
+  await page.locator('aside [aria-label="Batch count"]').fill('3')
   // Written a moment after the last change, and at once as the page goes away.
   await page.reload()
   await goTo(page, 'Generate')
   await expect(prompt(page)).toHaveValue('an old pier, griffin, feathers')
   await expect(panel(page)).toContainText('Styles and LoRAs1')
-  await expect(page.locator('aside [role=spinbutton]').last()).toHaveValue('3')
+  await expect(page.locator('aside [aria-label="Batch count"]')).toHaveValue('3')
   await expect(notice(page)).toHaveCount(0)
 })
 

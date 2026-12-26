@@ -1141,9 +1141,15 @@ export interface StoragePart {
   files: number
   bytes: number
   folder: string
+  /** The folders that hold files of it. */
+  folders: string[]
+  /** Some lie outside the program's own folder. */
+  shared: boolean
 }
 
 export interface StorageState {
+  /** Whether deleted files go to the Recycle Bin. */
+  bin: boolean
   parts: StoragePart[]
   /** Whether the models are among the parts: not while the engine is away. */
   models: boolean
@@ -1339,7 +1345,7 @@ export interface Outfit {
 export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
-export type TransferPart = 'packs' | 'previews' | 'presets' | 'favourites' | 'models'
+export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
 
 /** What a WebUI has and how much of it is not here yet (POST /transfer/look). */
 export interface TransferLook {
@@ -1348,6 +1354,8 @@ export interface TransferLook {
   packs: { all: number; new: number; other: string[] }
   previews: { all: number; new: number }
   presets: { all: number; new: number }
+  /** Those only the backups of Style Grid still hold. */
+  oldPresets: { all: number; new: number; names: string[] }
   favourites: { all: number; new: number }
   models: { all: number; new: number; folders: string[] }
   settings: Partial<Pick<SheetRequest, 'sampler' | 'scheduler' | 'steps' | 'cfg' | 'width' | 'height' | 'clipSkip'>>

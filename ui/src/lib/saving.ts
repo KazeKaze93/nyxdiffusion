@@ -14,14 +14,21 @@ export interface SavedFile {
   folder: string
   /** In the system's own folder of downloads. */
   usual: boolean
+  /** The folder chosen for it, when that one could not be used. */
+  lost?: string | null
 }
 const SAVED = 'nyx-saved'
 /** How long several files of one press are waited for, to be told in one message. */
 const TOGETHER_MS = 500
 
 const folderWords = (file: SavedFile) => (file.usual ? t('Downloads folder') : file.folder)
-/** Where the files went, in one sentence. */
-export const savedWords = (files: SavedFile[]) =>
+export const lostWords = (folder: string) => t('The folder {0} cannot be used now.', folder)
+/** Where the files went, in one sentence, and which chosen folder did not take them. */
+export const savedWords = (files: SavedFile[]) => {
+  const lost = files.find((file) => file.lost)?.lost
+  return lost ? `${goneTo(files).replace(/[.。]?$/, '.')} ${lostWords(lost)}` : goneTo(files)
+}
+const goneTo = (files: SavedFile[]) =>
   files.length === 1 ? t('{0} saved in {1}.', files[0].name, folderWords(files[0])) : t('{0} {0|file|files} saved in {1}.', files.length, folderWords(files[files.length - 1]))
 export const showSaved = (file: SavedFile) =>
   void shell()?.('show_saved', { number: file.number }).catch(() => useStore.setState({ error: t('The file is not there any more: it was moved or deleted.'), notice: '' }))
@@ -91,3 +98,12 @@ export const noFolders = () => (shell() ? '' : t('A folder is chosen in the NyxD
 export const openFolder = (path: string) => void shell()?.('open_folder', { path }).catch(() => useStore.setState({ error: t('That folder is not there any more.'), notice: '' }))
 /** The system's own window for choosing a folder. Null: closed without one. */
 export const askFolder = async (start: string) => ((await shell()?.('pick_folder', { start: start || null })) as string | null | undefined) ?? null
+
+/** The kinds of files a folder is chosen for (app/src-tauri, downloads.rs). */
+export type SaveKind = 'pictures' | 'films' | 'sounds' | 'meshes' | 'recipes' | 'exports' | 'other'
+/** The folders chosen, and the usual one for the rest; `change` keeps some first ('' goes back to
+ * the usual). Null in a browser. */
+export const saveFolders = async (change?: Partial<Record<SaveKind, string>>) =>
+  ((await shell()?.('save_folders', { folders: change ?? null })) as { folders: Partial<Record<SaveKind, string>>; usual: string } | undefined) ?? null
+/** Where files of a kind go now, tried by the app's window; `lost` a chosen folder that cannot be used. */
+export const savePlace = async (kind: SaveKind) => ((await shell()?.('save_place', { kind })) as { folder: string; lost: string | null } | undefined) ?? null

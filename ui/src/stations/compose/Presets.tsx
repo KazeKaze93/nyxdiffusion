@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { CardRef } from '@/types'
+import type { CardRef, TransferLook } from '@/types'
 
 /* Presets of cards, as in Style Grid: a named set of chosen cards, put into the
  * request in one click; no model or settings (that is a recipe). Kept by the server
@@ -107,7 +107,10 @@ export function PresetList() {
       </div>
       {saving && <SaveForm cards={chosen} taken={(presets ?? []).map((one) => one.name)} onDone={() => setSaving(false)} />}
       {presets !== null && presets.length === 0 && !saving && (
+        <>
         <p className="text-sm text-muted-foreground">{t('No presets yet. Choose styles, then save them here as a preset to put them all in again with one click.')}</p>
+        <FromWebui />
+        </>
       )}
       <ul className="flex flex-col gap-2" aria-label={t('Presets')}>
         {(presets ?? []).map((preset) => (
@@ -115,6 +118,61 @@ export function PresetList() {
         ))}
       </ul>
     </div>
+  )
+}
+
+/** While there are no presets: those of the WebUIs found on this computer, brought over by one button. */
+function FromWebui() {
+  const [looks, setLooks] = useState<TransferLook[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let live = true
+    void api
+      .transfer()
+      .then(({ found }) => Promise.all(found.map((folder) => api.transferLook(folder).catch(() => null))))
+      .then((all) => live && setLooks(all.filter((one) => one !== null)), () => live && setLooks([]))
+    return () => {
+      live = false
+    }
+  }, [])
+  if (!looks) return null
+  const having = looks.filter((look) => look.presets.new + look.oldPresets.new > 0)
+  const take = async () => {
+    setBusy(true)
+    try {
+      let [added, leftOut] = [0, 0]
+      for (const look of having) {
+        const done = await api.transferTake(look.folder, ['presets', 'oldPresets'])
+        added += (done.presets ?? 0) + (done.oldPresets ?? 0)
+        leftOut += done.leftOut
+      }
+      changed()
+      const left = leftOut ? ` ${t('Left out: {0} {0|style|styles} that no pack here holds.', leftOut)}` : ''
+      useStore.setState({ notice: t('Read in {0} {0|preset|presets}.', added) + left, noticeUndo: null })
+    } catch (error) {
+      useStore.setState({ error: (error as Error).message })
+    }
+    setBusy(false)
+  }
+  if (!having.length)
+    return (
+      <Button variant="outline" className="h-8 self-start" onClick={() => useStore.getState().showSettings('transfer')}>
+        {t('Bring them over from a WebUI…')}
+      </Button>
+    )
+  return (
+    <section aria-label={t('Presets in the WebUI')} className="flex max-w-xl flex-col items-start gap-3 rounded-lg border bg-card p-3 text-sm">
+      {having.map((look) => (
+        <div key={look.folder} className="flex w-full flex-col gap-0.5">
+          <span className="[overflow-wrap:anywhere]">{look.folder}</span>
+          {look.presets.new > 0 && <span className="text-xs text-muted-foreground">{t('{0} {0|preset|presets} in Style Grid', look.presets.new)}</span>}
+          {look.oldPresets.new > 0 && <span className="text-xs text-muted-foreground">{t('In its backups only: {0}', look.oldPresets.names.join(', '))}</span>}
+        </div>
+      ))}
+      <Button className="h-8" busy={busy} onClick={() => void take()}>
+        {t('Bring over')}
+      </Button>
+    </section>
   )
 }
 

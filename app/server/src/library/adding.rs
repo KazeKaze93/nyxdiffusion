@@ -581,6 +581,26 @@ impl Library {
         })
     }
 
+    /// Everything of a medium marked gone and off the tray, as the drafts deleted by themselves are:
+    /// the statistics keep counting them. The files are deleted by who asks (storage.rs).
+    pub fn forget(&self, medium: &str) -> Result<(), Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let rows: Vec<(String, i64, Map<String, Value>)> = state
+                .in_order()
+                .filter(|(_, rec)| rec.medium == medium && !rec.gone)
+                .map(|(id, rec)| {
+                    let mut record = whole(rec);
+                    record.shift_remove("early");
+                    record.insert("picked".into(), Value::Bool(false));
+                    record.insert("gone".into(), Value::Bool(true));
+                    (id.clone(), rec.seq, record)
+                })
+                .collect();
+            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
+        })
+    }
+
     /// The pictures kept from a page of a comic (params["page"]).
     pub fn of_page(&self, comic: &str, number: i64) -> Result<Vec<String>, Trouble> {
         self.with(|state| Ok(state.in_order().filter(|(_, rec)| page_of(rec) == Some((comic, number))).map(|(id, _)| id.clone()).collect()))

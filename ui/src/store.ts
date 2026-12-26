@@ -506,7 +506,6 @@ export const hiddenInUse = (state: State): string => {
     prediction: !!request.prediction,
     clipSkip: !!request.clipSkip,
     sampling: Object.keys(request.sampling ?? {}).length > 0,
-    batch: !!options.batch?.can && (request.batch ?? 1) > 1,
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
     seamless: !!request.seamless,
@@ -525,7 +524,7 @@ export const resetHidden = () => {
   const { request, options, early, turbo, likeness } = state
   if (!ids.length || !request || !options) return
   const usual: Partial<SheetRequest> = {
-    vae: '', transparent: false, seamless: false, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, prediction: undefined, clipSkip: 0, sampling: undefined, batch: 1,
+    vae: '', transparent: false, seamless: false, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, prediction: undefined, clipSkip: 0, sampling: undefined,
   }
   const mine = Object.keys(usual).filter((id) => ids.includes(id)) as (keyof SheetRequest)[]
   const pick = (from: Partial<SheetRequest>) => Object.fromEntries(mine.map((id) => [id, from[id]])) as Partial<SheetRequest>

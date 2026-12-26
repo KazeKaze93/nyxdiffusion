@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Dices, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ChevronDown, ChevronUp, Dices, RotateCcw } from 'lucide-react'
 
 import { t } from '@/lib/i18n'
 import { keepIn, readNumber, showNumber, stepFrom } from '@/lib/numbers'
@@ -10,6 +10,9 @@ const BOX =
 const BOX_OFF = 'border-input/50 bg-disabled text-disabled-foreground hover:border-input/50'
 const SIDE =
   'flex w-7 shrink-0 items-center justify-center text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground active:bg-selected focus-visible:bg-accent focus-visible:text-foreground disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground [&_svg]:size-3.5'
+/** One of the two arrows at the end of a field, one over the other. */
+const ARROW =
+  'flex min-h-0 w-6 flex-1 items-center justify-center text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground active:bg-selected disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground [&_svg]:size-3'
 const TEXT = 'min-w-0 flex-1 bg-transparent px-1 text-center tabular-nums outline-none disabled:cursor-not-allowed'
 
 /** Pressed once: one step; held: steps on, faster than one can click, until let go. */
@@ -38,7 +41,7 @@ function useHold(act: () => void) {
   return { onPointerDown: start, onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop }
 }
 
-/** The one field for a number: − and + at its sides, typing in the middle. A number within its
+/** The one field for a number: typing, and at its end the arrows up and down. A number within its
  * ends counts as it is typed; Enter or leaving the field brings any other to the nearest end, Esc
  * gives the old value back; ↑ and ↓ step, with Shift by ten. The wheel does nothing, so that
  * scrolling a panel never changes a setting. */
@@ -78,7 +81,7 @@ export function NumberStepper({
   id?: string
   /** No fractions: what is typed is rounded. */
   whole?: boolean
-  /** Its name stands in the field, in place of − and +: where four of them share a line. */
+  /** Its name stands in the field, without the arrows: where four of them share a line. */
   inside?: boolean
   placeholder?: string
   /** With nothing set, the first step goes from here. */
@@ -131,13 +134,7 @@ export function NumberStepper({
   const more = useHold(() => go(1))
   return (
     <span data-slot="number" title={title} className={cn(BOX, small ? 'h-7 text-xs' : 'h-8 text-sm', disabled && BOX_OFF, className)}>
-      {inside ? (
-        <span aria-hidden className={cn('flex shrink-0 items-center pl-2 text-xs', !disabled && 'text-muted-foreground')}>{label}</span>
-      ) : (
-        <button type="button" tabIndex={-1} aria-label={t('{0}: less', label)} disabled={disabled || (value !== undefined && value <= min)} className={SIDE} {...less}>
-          <Minus aria-hidden />
-        </button>
-      )}
+      {inside && <span aria-hidden className={cn('flex shrink-0 items-center pl-2 text-xs', !disabled && 'text-muted-foreground')}>{label}</span>}
       <input
         id={id}
         role="spinbutton"
@@ -171,13 +168,18 @@ export function NumberStepper({
             undo()
           }
         }}
-        className={cn(TEXT, 'placeholder:text-faint', inside && 'px-2 text-right')}
+        className={cn(TEXT, 'placeholder:text-faint', inside ? 'px-2 text-right' : 'pl-2.5 pr-1 text-left')}
       />
       {unit && <span aria-hidden className={cn('flex items-center pr-1 text-xs', !disabled && 'text-muted-foreground')}>{unit}</span>}
       {!inside && (
-        <button type="button" tabIndex={-1} aria-label={t('{0}: more', label)} disabled={disabled || (value !== undefined && value >= max)} className={SIDE} {...more}>
-          <Plus aria-hidden />
-        </button>
+        <span className="flex shrink-0 flex-col">
+          <button type="button" tabIndex={-1} aria-label={t('{0}: more', label)} disabled={disabled || (value !== undefined && value >= max)} className={ARROW} {...more}>
+            <ChevronUp aria-hidden />
+          </button>
+          <button type="button" tabIndex={-1} aria-label={t('{0}: less', label)} disabled={disabled || (value !== undefined && value <= min)} className={ARROW} {...less}>
+            <ChevronDown aria-hidden />
+          </button>
+        </span>
       )}
     </span>
   )

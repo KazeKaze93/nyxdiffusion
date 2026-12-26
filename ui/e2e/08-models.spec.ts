@@ -317,7 +317,7 @@ test('the family of a checkpoint: known ones, plain SDXL, or a name of one’s o
   await expect(notice(page)).toContainText('fake-b has no family set.')
 })
 
-test('a checkpoint of sounds or 3D is not among those that make pictures', async ({ page }) => {
+test('a checkpoint of sounds or 3D is not among those that make pictures, but folded away under them', async ({ page }) => {
   await page.route('**/nyxdiffusion/models?**', async (route) => {
     const answer = await (await route.fetch()).json()
     const first = answer.models[0]
@@ -326,10 +326,10 @@ test('a checkpoint of sounds or 3D is not among those that make pictures', async
   })
   await compose(page)
   // One of a base not told stays: it may well be one of pictures.
-  await expect(packs(page).getByRole('button', { name: /^Checkpoints/ })).toContainText('3')
+  await expect(packs(page).getByRole('button', { name: /^Checkpoints/ })).toContainText('6')
   await shelfOf(page, 'Checkpoints')
   await expect(tile(page, 'a_mystery')).toBeVisible()
-  // Nor in the folded group of other bases: the shelf counts three in all.
-  await expect(shelf(page)).toContainText(/3 checkpoints/)
+  await expect(shelf(page)).toContainText(/6 checkpoints/)
+  await expect(shelf(page).getByRole('button', { name: 'For video, sound and 3D (3)' })).toHaveAttribute('aria-expanded', 'false')
   for (const name of ['a_song', 'a_mesh', 'a_video']) await expect(tile(page, name)).toHaveCount(0)
 })

@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 4.0;
+const CACHE_VERSION: f64 = 5.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -224,7 +224,11 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             // Not models of pictures, though some of them lie among the checkpoints.
             (r"hk_music_token_pair_proj|(^|\.)to_global_embed\.0\.weight$", "Audio"),
             (r"^model\.blocks\.0\.attn1\.k_norm\.weight$", "3D"),
-            (r"(^|\.)patchify_proj\.weight$", "Video"),
+            (r"(^|\.)patchify_proj\.weight$|individual_token_refiner|(^|\.)adaln_t_table$|(^|\.)audio_patch_proj\.", "Video"),
+            (r"(^|\.)img2shape\.", "3D"),
+            (r"^decoder\.condition_embedder\.", "Audio"),
+            // Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
+            (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
             (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
             (r"double_stream_modulation_img", "FLUX.2"),
             (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
@@ -242,12 +246,16 @@ fn text_of(meta: &Map<String, Value>, key: &str) -> String {
     meta.get(key).map(|value| if truthy(Some(value)) { py::py_str(value) } else { String::new() }).unwrap_or_default()
 }
 
+/// The names of video models, in lower case, as headers and Civitai write them.
+const VIDEO: &str = r"(^|[^a-z])(wan.?(video|2)|hunyuan.?video|ltx|mochi|cogvideo)";
+
 /// What kind of model a file is for, from its header (base_of).
 fn base_of(meta: &Map<String, Value>) -> &'static str {
     static TABLE: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     let table = patterns(
         &TABLE,
         &[
+            (VIDEO, "Video"),
             (r"flux.?2", "FLUX.2"),
             (r"flux", "FLUX.1"),
             (r"z.?image", "Z-Image"),
@@ -382,6 +390,8 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         found => found,
     };
     let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
+    static ON_CIVITAI: OnceLock<Regex> = OnceLock::new();
+    let base = if base.is_empty() && ON_CIVITAI.get_or_init(|| Regex::new(VIDEO).unwrap()).is_match(&civitai_base.to_lowercase()) { "Video" } else { base };
     let title = [text_of(&meta, "modelspec.title"), text_of(&meta, "ss_output_name")].into_iter().find(|text| !text.is_empty()).unwrap_or_default();
     let mut entry = Map::new();
     entry.insert("kind".into(), json!(kind));
@@ -560,7 +570,7 @@ impl ModelIndex {
                 made.push((cached.files[&key].get("entry").cloned().unwrap_or(Value::Null), path.clone()));
             }
             if changed {
-                let text = py::dumps_line(&json!({"version": 4, "files": cached.files}));
+                let text = py::dumps_line(&json!({"version": CACHE_VERSION as u64, "files": cached.files}));
                 if py::write_whole(&self.path, &text).is_ok() {
                     cached.stamp = stamp_of(&self.path);
                 }
@@ -918,11 +928,11 @@ pub fn files_under(folders: &[String]) -> Vec<PathBuf> {
     walked_files(&roots(folders)).0.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Whether the host makes pictures with a file of the diffusion models' folders: it lists the
-/// name. A file of the checkpoints' own folders is always shown, one of a video model or a part
-/// of another tool lying among the diffusion models is not.
-fn offered(facts: &Value, path: &Path, file: &str, parts: &[PathBuf]) -> bool {
-    if !parts.iter().any(|root| path.starts_with(root)) {
+/// Whether a file of the diffusion models' folders is shown: the host makes pictures with it, as
+/// it lists the name, or it is known to make videos, sounds or 3D. A file of the checkpoints' own
+/// folders is always shown, a part of another tool lying among the diffusion models is not.
+fn offered(facts: &Value, path: &Path, file: &str, base: &str, parts: &[PathBuf]) -> bool {
+    if !parts.iter().any(|root| path.starts_with(root)) || ["Video", "Audio", "3D"].contains(&base) {
         return true;
     }
     let plain = |name: &str| name.replace('\\', "/").to_lowercase();
@@ -938,7 +948,10 @@ pub fn shown(index: &ModelIndex, facts: &Value, kind: &str, query: &str) -> Vec<
 pub fn shown_at(index: &ModelIndex, facts: &Value, kind: &str, query: &str) -> Vec<(Value, PathBuf)> {
     let parts = if kind == "checkpoints" { roots(&said(facts, "partFolders", "diffusion_models")) } else { Vec::new() };
     let listed = index.listed(kind, &folders_of(facts, kind), query);
-    listed.into_iter().filter(|(entry, path)| offered(facts, path, &entry.get("file").map(py::py_str).unwrap_or_default(), &parts)).collect()
+    listed.into_iter().filter(|(entry, path)| {
+        let text = |key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
+        offered(facts, path, &text("file"), &text("base"), &parts)
+    }).collect()
 }
 
 /// The folders a downloaded file of a kind may go to: the listed kinds' ("modelFolders"), or the
@@ -1029,6 +1042,21 @@ mod tests {
         assert_eq!(base(&["model.model.to_global_embed.0.weight"]), "Audio");
         assert_eq!(base(&["conditioner.main_image_encoder.model.embeddings.cls_token", "model.blocks.0.attn1.k_norm.weight"]), "3D");
         assert_eq!(base(&["model.diffusion_model.patchify_proj.weight"]), "Video");
+        for video in ["blocks.0.cross_attn.q.weight", "lora_unet_blocks_0_cross_attn_k_img.lora_down.weight", "diffusion_model.blocks.11.self_attn.o.lora_A.weight",
+                      "model.diffusion_model.txt_in.individual_token_refiner.blocks.0.adaLN_modulation.1.weight"] {
+            assert_eq!(base(&[video]), "Video", "{video}");
+        }
+        assert_eq!(base(&["adaln_t_table", "audio_patch_proj.bias"]), "Video", "MiniMax");
+        assert_eq!(base(&["model.img2shape.blocks.0.cross_attn.to_kv.weight"]), "3D", "TRELLIS");
+        assert_eq!(base(&["decoder.condition_embedder.weight"]), "Audio", "ACE-Step 1.5");
+        for anima in ["lora_unet_blocks_0_cross_attn_q_proj.lora_down.weight", "net.blocks.0.cross_attn.k_proj.weight"] {
+            assert_eq!(base(&[anima]), "Anima", "{anima}");
+        }
+        let said = |key: &str, value: &str| super::base_of(json!({key: value}).as_object().unwrap());
+        for video in ["wan2.1", "Wan_2_2_i2v", "hunyuan-video", "ltxv", "musubi/wan21"] {
+            assert_eq!(said("modelspec.architecture", video), "Video", "{video}");
+        }
+        assert_eq!(said("ss_sd_model_name", "swan_2_sdxl.safetensors"), "SDXL", "a word that only ends so");
         assert_eq!(base(&["transformer_blocks.0.img_mlp.gate_up.weight"]), "Qwen-Image 2.1");
         assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");
     }
@@ -1054,7 +1082,7 @@ mod tests {
         std::fs::write(data.join("models-index.json"), "{broken").unwrap();
         names(&index, &loras, "");
         assert_eq!(made(), 2);
-        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with("{\"version\": 4"));
+        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with(&format!("{{\"version\": {CACHE_VERSION}")));
         names(&index, &loras, "");
         assert_eq!(made(), 2);
         // A query picks from the kept list.
