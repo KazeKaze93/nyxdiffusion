@@ -78,10 +78,17 @@ fn steam_places(id: &str) -> &'static [&'static str] {
     }
 }
 
-/// `os.path.normpath` on Windows: one kind of separator, no "." and ".." parts, the drive kept.
+/// `os.path.normpath`: one kind of separator, no "." and ".." parts, on Windows the drive kept.
+/// `std::path::absolute` takes the ".." out on Windows alone, so a check that a path lies in a
+/// folder goes by this one.
 pub fn normpath(path: &str) -> String {
     if !cfg!(windows) {
-        return path.to_string();
+        let kept = without_dots(path, '/');
+        return match (path.starts_with('/'), kept.is_empty()) {
+            (true, _) => format!("/{kept}"),
+            (false, true) => ".".into(),
+            (false, false) => kept,
+        };
     }
     let path = path.replace('/', "\\");
     let (prefix, rest) = if let Some(unc) = path.strip_prefix(r"\\") {
@@ -95,8 +102,16 @@ pub fn normpath(path: &str) -> String {
         (String::new(), path.clone())
     };
     let rooted = rest.starts_with('\\');
+    let body = without_dots(&rest, '\\');
+    let made = format!("{prefix}{}{body}", if rooted { "\\" } else { "" });
+    if made.is_empty() { ".".into() } else { made }
+}
+
+/// The parts of a path joined again without "." and, where there is something before it, "..".
+fn without_dots(path: &str, separator: char) -> String {
+    let rooted = path.starts_with(separator);
     let mut kept: Vec<&str> = Vec::new();
-    for part in rest.split('\\') {
+    for part in path.split(separator) {
         match part {
             "" | "." => {}
             ".." => {
@@ -109,9 +124,7 @@ pub fn normpath(path: &str) -> String {
             part => kept.push(part),
         }
     }
-    let body = kept.join("\\");
-    let made = format!("{prefix}{}{body}", if rooted { "\\" } else { "" });
-    if made.is_empty() { ".".into() } else { made }
+    kept.join(&separator.to_string())
 }
 
 /// `os.path.normcase` on Windows.
@@ -518,6 +531,13 @@ mod tests {
             assert_eq!(normpath(r"C:/a\\b\.\c\..\d"), r"C:\a\b\d");
             assert_eq!(normpath(r"D:\Steam\"), r"D:\Steam");
             assert_eq!(normcase(r"C:/Program Files"), r"c:\program files");
+        } else {
+            // [LINUX-004] A path that goes up is told as where it really leads, or a file outside
+            // the library passes for one inside it.
+            assert_eq!(normpath("/home/a/images/../../b.png"), "/home/b.png");
+            assert_eq!(normpath("/../a//./b/"), "/a/b");
+            assert_eq!(normpath("../a/.."), "..");
+            assert_eq!(normpath("a/.."), ".");
         }
     }
 }

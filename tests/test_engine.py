@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import types
 import unittest
@@ -57,6 +58,17 @@ class EngineTest(unittest.TestCase):
                     sys.modules.pop(name)
                 else:
                     sys.modules[name] = module
+
+    def test_the_detectors_library_does_not_go_online(self):
+        """[PRIVACY-001] Ultralytics sends no statistics and installs nothing by itself."""
+        code = ("import os, sys; sys.path.insert(0, %r); import nyxdiffusion; "
+                "from ultralytics import utils; from ultralytics.utils.events import events; "
+                "print(utils.ONLINE, utils.AUTOINSTALL, events.enabled)" % os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        given = dict((name, value) for name, value in os.environ.items() if not name.startswith("YOLO_"))
+        done = subprocess.run([sys.executable, "-c", code], env=given, capture_output=True, text=True, timeout=300)
+        if "No module named 'ultralytics'" in done.stderr:
+            self.skipTest("no ultralytics in this Python")
+        self.assertEqual(done.stdout.split()[-3:], ["False", "False", "False"], done.stderr[-800:])
 
     def test_search_path(self):
         # The core first, then the repository; the folder of engine.py itself is taken out,

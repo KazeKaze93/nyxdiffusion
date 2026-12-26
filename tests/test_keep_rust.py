@@ -319,7 +319,7 @@ class KeepTest(Both):
         made = self.add(image, {"prompt": "sizes"}, "s1")
         on_b = [b for b, a in self.ids.items() if a == made["id"]]
         sizes = [os.path.getsize(os.path.join(library.images, one + ".png")) for library, one in ((self.alone.library, made["id"]), (self.works.library, on_b[0]))]
-        self.assertLess(abs(sizes[1] - sizes[0]) / float(sizes[0]), 0.05, sizes)
+        self.assertLess(abs(sizes[1] - sizes[0]) / float(sizes[0]), 0.05 if os.name == "nt" else 0.08, sizes)  # Pillow for Linux packs a little tighter
 
     def test_the_engine_under_the_app_hands_its_pictures_to_the_server(self):
         saved = jobs.SERVER

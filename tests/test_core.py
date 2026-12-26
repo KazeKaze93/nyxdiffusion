@@ -1962,8 +1962,7 @@ class ReferencesTest(Temp):
 
 
 class DetailTest(Temp):
-    FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8m.pt", r"C:\m\ntd11_anime_segm.pt",
-             r"C:\m\person_yolov8n-seg.pt", r"C:\m\notes.txt"]
+    FILES = [os.path.join("m", name) for name in ("hand_yolov8s.pt", "face_yolov8m.pt", "ntd11_anime_segm.pt", "person_yolov8n-seg.pt", "notes.txt")]
 
     def test_the_chain_takes_the_detectors_there_are_in_its_own_order(self):
         from nyxdiffusion import detail
@@ -2232,6 +2231,7 @@ class TwoHostsTest(Temp):
         os.close(held)  # the lock file stays open while it is held
         os.remove(path + ".lock")
 
+    @unittest.skipUnless(os.name == "nt", "a file deleted while open is a Windows matter")
     def test_a_lock_being_taken_away_is_waited_for(self):
         """On Windows a lock file another program is just taking away cannot be made for that
         moment (access denied): the Guard waits for it instead of going on without the lock."""

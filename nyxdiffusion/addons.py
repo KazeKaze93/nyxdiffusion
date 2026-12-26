@@ -36,6 +36,7 @@ again.
 import hashlib
 import io
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -267,7 +268,7 @@ def read_option(path, folder):
             raise Refused("%s: \"node\" is a node of ComfyUI's core as module.Class, as nodes_cfg.CFGZeroStar." % where)
         option["node"] = (parts[0], parts[1])
     else:
-        if not isinstance(code, str) or os.path.basename(code) != code or not code.endswith(CODE):
+        if not isinstance(code, str) or ntpath.basename(code) != code or not code.endswith(CODE):
             raise Refused("%s: \"code\" is the name of a .py beside it." % where)
         if not os.path.isfile(os.path.join(folder, "sampling", code)):
             raise Refused("%s: its code %s is not there." % (where, code))
@@ -395,7 +396,7 @@ def _read_code_entry(path, folder, kind):
     if not isinstance(name, str) or not OPTION.match(name):
         raise Refused("%s: its name must be 1 to 40 small Latin letters, digits and dashes." % where)
     code = given.get("code")
-    if not isinstance(code, str) or os.path.basename(code) != code or not code.endswith(CODE):
+    if not isinstance(code, str) or ntpath.basename(code) != code or not code.endswith(CODE):
         raise Refused("%s: \"code\" is the name of a .py beside it." % where)
     if not os.path.isfile(os.path.join(folder, kind, code)):
         raise Refused("%s: its code %s is not there." % (where, code))
@@ -634,7 +635,7 @@ def unpack(data, into):
             name = info.filename.replace("\\", "/")
             parts = name.split("/")
             if name.startswith("/") or ":" in name or any(part in ("", ".", "..") for part in parts):
-                raise Refused("It has a file outside its own folder (%s)." % info.filename)
+                raise Refused("It has a file outside its own folder (%s)." % name)
             if stat.S_ISLNK(info.external_attr >> 16):
                 raise Refused("It contains a link (%s). Links are not imported." % info.filename)
             names.append(name)

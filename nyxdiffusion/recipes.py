@@ -188,7 +188,7 @@ class Recipes(object):
         """Every recipe, newest first, each with its id; those of add-ons after."""
         found = []
         if os.path.isdir(self.folder):
-            for name in os.listdir(self.folder):
+            for name in sorted(os.listdir(self.folder)):
                 path = self._path(name[:-5]) if name.endswith(".json") else None
                 recipe = self._read(path) if path else None
                 if recipe is not None:

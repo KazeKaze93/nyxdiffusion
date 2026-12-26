@@ -17,6 +17,7 @@ tests run against a stand-in server.
 import hashlib
 import http.client
 import json
+import ntpath
 import os
 import re
 import threading
@@ -402,7 +403,7 @@ def settings_of(meta):
 def safe_name(name):
     # type: (str) -> str
     """A file name with nothing that could leave its folder or trouble Windows."""
-    name = os.path.basename(str(name or "").replace("\\", "/"))
+    name = ntpath.basename(str(name or ""))
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
     stem, ending = os.path.splitext(name)
     if stem.upper() in ("CON", "PRN", "AUX", "NUL") or re.match(r"^(COM|LPT)\d$", stem.upper()):

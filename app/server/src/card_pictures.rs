@@ -73,7 +73,7 @@ fn folded(name: &str) -> String {
 /// compare two.
 fn same_spelling(path: &Path) -> String {
     let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let text = whole.to_string_lossy().replace('/', "\\");
+    let text = crate::edits::normpath(&whole.to_string_lossy()).replace('/', "\\");
     let text = if text.len() > 3 { text.trim_end_matches('\\').to_string() } else { text };
     folded(&text)
 }
