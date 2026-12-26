@@ -296,7 +296,7 @@ function SessionChoice() {
       id="session"
       icon={History}
       title={t('Restore the last session')}
-      about={t('The prompt, styles, LoRAs, ControlNet, Regional Prompter, reference images and generation settings open as you left them. Off: each start is empty, and what was kept is deleted.')}
+      about={t('The prompt, styles, LoRAs, ControlNet, Regional Prompter, reference images, generation settings and results open as you left them. Off: each start is empty; the pictures stay in the library.')}
       control={
         <Switch
           aria-label={t('Restore the last session')}

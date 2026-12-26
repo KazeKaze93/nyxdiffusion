@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { goTo, notice, open } from './helpers'
+import { goTo, makeSheet, notice, open, settled } from './helpers'
 
 const panel = (page: Page) => page.locator('aside').last()
 const prompt = (page: Page) => panel(page).getByLabel('Prompt', { exact: true })
@@ -52,6 +52,43 @@ test('[GEN-006] what the last batch had and the form no longer has does not come
   await goTo(page, 'Generate')
   await prompt(page).fill('a lamp')
   await expect(panel(page).getByRole('button', { name: /^Generate \d/ })).not.toHaveAttribute('aria-disabled', 'true')
+})
+
+test('[GEN-012] without the last session a start has no results either; the pictures are kept', async ({ browser, page, request }) => {
+  await makeSheet(request, 'a kite over the sea', 1)
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.locator('[data-middle] [role=radio]').last().click()
+  await expect(main(page).locator('[data-tile]').first()).toBeVisible()
+  const before = await (await request.get('/nyxdiffusion/library')).json()
+
+  // A new window with the switch off, as the program opens: no pictures, no words of the last one.
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [{ origin: new URL(page.url()).origin, localStorage: [{ name: 'nyxdiffusion.restoreSession', value: '0' }, { name: 'nyxdiffusion.middle', value: 'results' }] }] } })
+  const next = await context.newPage()
+  await open(next)
+  await goTo(next, 'Generate')
+  await expect(prompt(next)).toHaveValue('')
+  await expect(main(next).locator('[data-tile]')).toHaveCount(0)
+  await expect(next.locator('[data-middle] [role=radio]').first()).toHaveAttribute('aria-checked', 'true')
+  await expect(panel(next)).not.toContainText('a kite over the sea')
+  await next.locator('[data-middle] [role=radio]').last().click()
+  await expect(main(next).getByText('Results are cleared')).toBeVisible()
+  expect((await (await request.get('/nyxdiffusion/library')).json()).sheets.length).toBe(before.sheets.length)
+
+  // What is made in this window stays when its page is loaded anew (the engine started again).
+  await prompt(next).fill('a lantern')
+  await panel(next).getByRole('button', { name: /^Generate \d/ }).click()
+  await expect(main(next).locator('[data-tile]').first()).toBeVisible({ timeout: 30_000 })
+  await settled(request)
+  const made = await main(next).locator('[data-tile]').count()
+  await next.reload()
+  await expect(main(next).locator('[data-tile]')).toHaveCount(made)
+  // The empty form beside it: whose words the folded line shows is said.
+  await expect(panel(next)).toContainText('Last picture: a lantern')
+  await main(next).getByRole('button', { name: /^Batch history/ }).click()
+  await next.getByRole('button', { name: /^Show the \d+ cleared/ }).click()
+  await expect(main(next).locator('[data-tile]').nth(made)).toBeVisible()
+  await context.close()
 })
 
 test('[CN-007] the picture of a ControlNet deleted and another added: its settings open, not the results', async ({ page, request }) => {
