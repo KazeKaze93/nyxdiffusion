@@ -322,6 +322,11 @@ test('[UI-072] two presses are one QR code, one recipe and one layout', async ({
   await twice(page.getByRole('button', { name: 'Save the layout' }))
   await page.waitForTimeout(1200)
   expect(layouts.count).toBe(1)
+  // Nothing is left behind for the tests of the layouts.
+  await page.unroute('**/nyxdiffusion/setups/save')
+  const { setups } = await (await page.request.get('/nyxdiffusion/setups')).json()
+  for (const one of setups.filter((entry: { name: string }) => entry.name === 'Twice'))
+    expect((await page.request.post('/nyxdiffusion/setups/delete', { data: { id: one.id } })).ok()).toBe(true)
 })
 
 test('[UI-073] the library that did not come into the picker is asked for again', async ({ page, request }) => {
@@ -351,6 +356,29 @@ test('[UI-074] a piece of a collage has the shape of the picture, not of the set
   await page.getByRole('menuitem', { name: 'Make a collage…' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText(/600\s*×\s*300/)
+})
+
+test('[FIX-011] words written in Text while its picture is on its way are not written over by it', async ({ page, request }) => {
+  const [id] = await picked(request)
+  await page.addInitScript(`localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  let come = () => {}
+  const held = new Promise<void>((go) => (come = go))
+  const asked = page.waitForRequest(/\/text\/session\?/)
+  await page.route(/\/text\/session\?/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await open(page)
+  await page.getByRole('button', { name: 'Text', exact: true }).first().click()
+  await asked
+  await page.locator('aside').getByRole('button', { name: 'Model pass' }).click()
+  const words = page.locator('aside textarea[aria-autocomplete="list"]').first()
+  await words.fill('a sign over the door')
+  const came = page.waitForResponse(/\/text\/session\?/)
+  come()
+  await came
+  await expect(page.getByText(/^(No text found by itself|Possible text areas)/).first()).toBeVisible()
+  await expect(words).toHaveValue('a sign over the door')
 })
 
 test('[EDIT-010] a collage whose pieces could not be cut out says so', async ({ page, request }) => {
