@@ -202,7 +202,7 @@ export function FileReading() {
   const reading = useStore((state) => state.reading)
   const request = useStore((state) => state.request)
   const options = useStore((state) => state.options)
-  const { readAt, closeReading, takeRead, addReadToLibrary, addReference, putTags, putDescription } = useStore.getState()
+  const { readAt, closeReading, takeRead, addReadToLibrary, openPictures, addReference, putTags, putDescription } = useStore.getState()
   const file = reading?.files[reading.at]
   const read = reading?.reads[reading.at]
   const url = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file])
@@ -312,6 +312,8 @@ export function FileReading() {
               </>
             )}
             <span className={cn(takes.length === 0 && 'flex-1')} />
+            <Button variant="outline" size="sm" disabled={typeof read === 'string'} title={t('Into the library and the tray: Fix and Letter work on it')} onClick={() => void openPictures([file]).then(closeReading)}>
+              {t('Put it in the tray')}</Button>
             {total > 1 && (
               <Button variant="outline" size="sm" onClick={() => void addReadToLibrary(true)}>
                 {t('Add all')}{' '}{total} {' '}{t('to the library as one batch')}</Button>

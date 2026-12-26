@@ -90,11 +90,17 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
       }
     }
     const tags = matching(await tagList(), piece.typed, asSet)
+    if (ask !== asked.current) return
+    // At once; the styles, which the server looks for, stand under them and change none of their places.
+    const here = [...triggers.slice(0, 3), ...tags]
+    setShown(here)
+    setAt(0)
     let found: Suggestion[] = []
     if (cards && typed.length > asSet.least) {
       try {
-        const made = await api.findCards('', '', piece.typed, 0)
-        // The search also reads descriptions: only cards whose name says what is typed.
+        // By their names alone: among all that speak of it, one named so may be pages away.
+        const made = await api.findCards('', '', piece.typed, 0, false, {}, true)
+        // From the beginning of a word of the name.
         const named = (card: { title: string; name: string }) =>
           ` ${(card.title || card.name).toLowerCase().replace(/[_\s]+/g, ' ')}`.includes(` ${typed.replace(/[_\s]+/g, ' ')}`)
         found = made.cards
@@ -110,9 +116,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
         found = []
       }
     }
-    if (ask !== asked.current) return
-    setShown([...triggers.slice(0, 3), ...tags, ...found].slice(0, asSet.most + CARDS))
-    setAt(0)
+    if (ask === asked.current && found.length) setShown([...here, ...found])
   }
 
   const take = (suggestion: Suggestion) => {
@@ -144,6 +148,12 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
 
   useEffect(() => () => void (asked.current += 1), [])
 
+  // A long list scrolls after the one chosen with the arrows.
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView({ block: 'nearest' })
+  }, [at])
+
   return (
     <div className="relative">
       <textarea
@@ -173,7 +183,9 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
             stepWords(event.code === 'KeyY' || event.shiftKey, side, event.currentTarget)
             return
           }
-          if (shown.length) {
+          // The caret goes elsewhere: what was offered was for the piece it stood in.
+          if (shown.length && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) close()
+          else if (shown.length && !event.nativeEvent.isComposing) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
               const step = event.key === 'ArrowDown' ? 1 : -1
@@ -194,6 +206,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
           }
           onKeyDown?.(event)
         }}
+        onMouseDown={close}
         onBlur={(event) => {
           close()
           onBlur?.(event)
@@ -202,6 +215,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
       {side && <LitWords side={side} area={area} />}
       {shown.length > 0 && (
         <ul
+          ref={list}
           role="listbox"
           aria-label={t('Tags to put in')}
           className="absolute inset-x-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border bg-popover py-1 text-xs text-popover-foreground shadow-lg"

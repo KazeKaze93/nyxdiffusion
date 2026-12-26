@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Popover } from 'radix-ui'
-import { Search, Sun } from 'lucide-react'
+import { Sun } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -104,11 +105,7 @@ export function HdriPicker({ onChoose }: { onChoose: (file: string) => void }) {
           className="z-50 flex max-h-[70vh] w-[560px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none">
           <p className="text-muted-foreground">
             {t('A photo of a whole place, all around, that lights the model as that place would. Free (CC0); 1k is enough for light, 2k shows the place sharper behind the model.')}</p>
-          <label className="relative block">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input type="search" aria-label={t('Search HDRIs')} placeholder={t('Search HDRIs')} value={words} onChange={(event) => setWords(event.target.value)}
-              className="h-[30px] w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" />
-          </label>
+          <SearchField aria-label={t('Search HDRIs')} placeholder={t('Search HDRIs')} value={words} onChange={setWords} />
           <div role="group" aria-label={t('Kind of place')} className="flex flex-wrap gap-1.5">
             {KINDS.map((one) => (
               <button key={one.value} type="button" aria-pressed={kind === one.value} onClick={() => setKind(one.value)} className={cn(CHIP, chipLook(kind === one.value))}>
@@ -118,7 +115,10 @@ export function HdriPicker({ onChoose }: { onChoose: (file: string) => void }) {
           </div>
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
             {problem ? (
-              <p className="text-destructive">{problem}</p>
+              <p role="alert" className="flex items-center gap-2 text-destructive">
+                {problem}
+                <Button size="sm" variant="outline" className="h-6 text-foreground" onClick={() => setNonce(nonce + 1)}>{t('Try again')}</Button>
+              </p>
             ) : items === null ? (
               <p className="text-muted-foreground">{t('Reading the list…')}</p>
             ) : items.length === 0 ? (

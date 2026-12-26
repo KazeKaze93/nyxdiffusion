@@ -106,7 +106,7 @@ class FontsTest(CivitaiRig):
         self.assertEqual(Stand.seen[0][1], "/v1/fonts?type=google")
         self.assertEqual(self.agents, [AGENT])
 
-        cases = [("q=ROBO", ["roboto-slab"]), ("q=%20comic%20", ["comic-neue"]), ("q=nothing", []), ("category=serif", ["roboto-slab"]),
+        cases = [("q=ROBO", ["roboto-slab"]), ("q=%20comic%20", ["comic-neue"]), ("q=nothing", []), ("q=slab%20%20roboto", ["roboto-slab"]), ("q=neue_comic", []), ("q=neue,comic", ["comic-neue"]), ("category=serif", ["roboto-slab"]),
                  ("subset=cyrillic", ["comic-neue", "roboto-slab"]), ("subset=greek&category=serif&q=slab", ["roboto-slab"]),
                  ("subset=cyrillic&category=display", []), ("category=", ["bangers", "comic-neue", "roboto-slab", "gpl-font"])]
         for query, ids in cases:

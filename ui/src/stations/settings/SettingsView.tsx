@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Download, Eye, EyeOff, GripVertical, Lock, RotateCcw, Search } from 'lucide-react'
+import { ChevronDown, ChevronUp, Download, Eye, EyeOff, GripVertical, Lock, RotateCcw } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
@@ -29,6 +29,8 @@ import { TagsSection } from './TagsSection'
 import { TransferSection } from './TransferSection'
 import { UpdatesSection } from './UpdatesSection'
 import { InsertLine, useOrdering } from '@/lib/ordering'
+import { foundOf } from '@/lib/found'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 
 const AREA =
@@ -541,13 +543,10 @@ export function SettingsView() {
   useSayPlace(sections.find(([id]) => id === section)?.[1] ?? '')
 
   // Found by any word of a setting's name or line; a section's name counts.
-  const asked = words.trim().toLowerCase()
+  const asked = words.trim()
   const inside = settingRows(setup)
   const found = asked
-    ? [
-        ...sections.filter(([, label]) => label.toLowerCase().includes(asked)).map(([id, label]): SettingRow => [id, label, '', '']),
-        ...inside.filter(([, label, hint]) => `${label} ${hint}`.toLowerCase().includes(asked)),
-      ]
+    ? foundOf([...sections.map(([id, label]): SettingRow => [id, label, '', '']), ...inside].map((row) => ({ row, label: row[1], note: row[2] })), asked).map(({ row }) => row)
     : []
 
   // What was found is brought into sight and lit for a moment.
@@ -568,10 +567,7 @@ export function SettingsView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <nav aria-label={t('Settings')} className="scroll-thin flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
-        <label className="relative mb-2 block">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <input type="search" aria-label={t('Search settings')} placeholder={t('Search settings')} value={words} onChange={(event) => setWords(event.target.value)} className={cn(FIELD, 'h-8 pl-7')} />
-        </label>
+        <SearchField aria-label={t('Search settings')} placeholder={t('Search settings')} value={words} onChange={setWords} wrapClass="mb-2 shrink-0" />
         {asked ? (
           found.length === 0 ? (
             <p role="status" className="px-2 text-xs text-muted-foreground">{t('Nothing found.')}</p>

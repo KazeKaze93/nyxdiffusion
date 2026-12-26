@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search, Star } from 'lucide-react'
+import { Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, Slider } from '@/components/ui/controls'
 import { counted } from '@/components/Shell'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -254,17 +255,7 @@ export function FontsSection() {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative block w-64">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <input
-            type="search"
-            aria-label={t('Search fonts')}
-            placeholder={t('Search fonts')}
-            value={words}
-            onChange={(event) => setWords(event.target.value)}
-            className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          />
-        </label>
+        <SearchField aria-label={t('Search fonts')} placeholder={t('Search fonts')} value={words} onChange={setWords} wrapClass="w-64" />
         <Select
           label={t('Script')}
           className="h-8 w-48 text-xs"
@@ -302,7 +293,10 @@ export function FontsSection() {
       </div>
       </div>
       {problem ? (
-        <p className="text-xs text-destructive">{problem}</p>
+        <p role="alert" className="flex items-center gap-3 text-xs text-destructive">
+          {problem}
+          <Button variant="outline" size="sm" className="h-7 text-foreground" onClick={() => setNonce(nonce + 1)}>{t('Try again')}</Button>
+        </p>
       ) : fonts === null ? (
         <p className="text-xs text-muted-foreground">{t('Reading the list…')}</p>
       ) : fonts.length === 0 ? (

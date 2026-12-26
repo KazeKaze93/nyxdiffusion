@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Search, Star, X } from 'lucide-react'
+import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Star, X } from 'lucide-react'
 
 import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
@@ -14,6 +14,7 @@ import { modelOf, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
 
 import { NO_CHIPS, TriggerChips } from './LoraChips'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 
 /* The models shelf: a kind of the host's models chosen in the pack
@@ -54,7 +55,6 @@ function counted(entries: ModelEntry[], of: (entry: ModelEntry) => string, chose
     .map(([value, count]) => ({ value, label: value === UNKNOWN ? t('not stated') : value, count }))
 }
 
-const FIELD = 'h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const megabytes = (size: number) => (size >= 1024 ** 3 ? `${(size / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(size / (1024 * 1024)))} MB`)
 
@@ -521,7 +521,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const checkpoints = useStore((state) => state.models.checkpoints)
   const { readModels, noteModel, addChip, removeChip, pickModel, setRequest } = useStore.getState()
   const inRequest = useInRequest()
-  const [query, setQuery] = useState('')
+  const [typed, setQuery] = useState('')
+  const query = typed.trim()
   const [favourites, setFavourites] = useState(false)
   const [sort, setSort] = useState('')
   const [bases, setBases] = useState<string[]>([])
@@ -714,18 +715,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         {/* Where the middle column is narrow (1280 px), the count goes under the rest and the search gives way first. */}
         <div className="mt-[10px] flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-4">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            <label className="relative flex w-[320px] min-w-[120px] max-w-full shrink items-center">
-              <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden />
-              <input
-                type="search"
-                aria-label={t('Find {0}', names.many)}
-                className={cn(FIELD, 'w-full pl-7')}
-                value={query}
-                placeholder={t('Search models and tags')}
-                spellCheck={false}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
+            <SearchField aria-label={t('Find {0}', names.many)} placeholder={t('Search models and tags')} value={typed} onChange={setQuery} wrapClass="w-[320px] min-w-[120px] max-w-full shrink" />
             <button
               type="button"
               aria-pressed={favourites}

@@ -5,6 +5,7 @@
  * (`addonPins`, nyxdiffusion/setups.py), kept by the add-on's id and the station's name, with
  * the words it had, so that a pin whose add-on is off, waits for trust or is not installed here
  * still shows, as unavailable, and comes back when its station does. */
+import { holding } from '@/lib/found'
 import type { Addon, AddonPin, AddonStation, Setup } from '@/types'
 import { SETUP_MARK, SETUP_VERSION } from '@/lib/layout'
 
@@ -91,11 +92,8 @@ export function folderRows(
   return { pinned, other, unavailable }
 }
 
-/** Whether a row is one of those asked for: its name, what it does or its add-on's name holds the words. */
-export const matches = (row: StationRow, query: string) => {
-  const words = query.trim().toLocaleLowerCase()
-  return !words || [row.label, row.description, row.addonName].some((text) => text.toLocaleLowerCase().includes(words))
-}
+/** The rows asked for: their name, what they do or their add-on's name hold the words. */
+export const asked = (rows: StationRow[], query: string) => new Set(holding(rows, query, (row) => `${row.label} ${row.description} ${row.addonName}`))
 
 const base = (setup: Setup | null | undefined): Setup => setup ?? { kind: SETUP_MARK, version: SETUP_VERSION, name: '', note: '', known: [], places: {} }
 

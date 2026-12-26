@@ -10,6 +10,7 @@ import { useOwnThemeAtStart } from './stations/settings/LookSection'
 import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
 import { FileReading } from './components/FileReading'
+import { pastedElsewhere } from './components/PicturePicker'
 import { Tips } from './components/Tips'
 import { QuickFind } from './components/QuickFind'
 import { Viewer } from './components/Viewer'
@@ -46,6 +47,7 @@ import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
 import { stationArrives } from './lib/motion'
 import { followSounds } from './lib/soundEvents'
+import { choosePictures, windowOpen } from './lib/openPictures'
 import { followSaves } from './lib/saving'
 import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
@@ -80,6 +82,21 @@ export default function App() {
     return followSaves()
   }, [])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])
+
+  // A picture from the disk: Ctrl+O chooses it, Ctrl+V takes the one copied.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyO' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      event.preventDefault()
+      if (!event.repeat && !windowOpen()) choosePictures()
+    }
+    window.addEventListener('keydown', onKey)
+    const over = pastedElsewhere((files) => void useStore.getState().openPictures(files))
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      over()
+    }
+  }, [])
 
   // A file dropped anywhere on the page: a recipe, or pictures to read.
   useEffect(() => {

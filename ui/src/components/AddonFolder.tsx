@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Folder, Pin, Puzzle, Search, X } from 'lucide-react'
+import { Folder, Pin, Puzzle } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { ADDON_ICONS } from '@/components/FixPalette'
-import { FIND_FROM, matches, type StationRow, type Unavailable } from '@/lib/addonStations'
+import { asked, FIND_FROM, type StationRow, type Unavailable } from '@/lib/addonStations'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -66,11 +67,14 @@ export function AddonFolder({ rows, fit, here, className, hereClass, awayClass }
   const all = available + rows.unavailable.length
   const finding = all >= FIND_FROM
   const shown = useMemo(
-    () => ({
-      pinned: rows.pinned.filter((row) => matches(row, query)),
-      other: rows.other.filter((row) => matches(row, query)),
-      unavailable: rows.unavailable.filter((row) => matches(row, query)),
-    }),
+    () => {
+      const found = asked([...rows.pinned, ...rows.other, ...rows.unavailable], query)
+      return {
+        pinned: rows.pinned.filter((row) => found.has(row)),
+        other: rows.other.filter((row) => found.has(row)),
+        unavailable: rows.unavailable.filter((row) => found.has(row)),
+      }
+    },
     [rows, query],
   )
   const hereLabel = [...rows.pinned, ...rows.other, ...rows.unavailable].find((row) => row.key === station)?.label
@@ -166,29 +170,7 @@ export function AddonFolder({ rows, fit, here, className, hereClass, awayClass }
             <span className="text-xs text-muted-foreground">{t('{0} available', available)}</span>
           </div>
           {finding && (
-            <div className="relative mx-2 mb-1 shrink-0">
-              <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <input
-                autoFocus
-                type="search"
-                value={query}
-                aria-label={t('Find a station')}
-                placeholder={t('Find a station')}
-                onChange={(event) => setQuery(event.target.value)}
-                className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring [&::-webkit-search-cancel-button]:hidden"
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label={t('Clear search')}
-                  title={t('Clear search')}
-                  onClick={() => setQuery('')}
-                  className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <X className="size-3.5" aria-hidden />
-                </button>
-              )}
-            </div>
+            <SearchField aria-label={t('Find a station')} placeholder={t('Find a station')} value={query} onChange={setQuery} wrapClass="mx-2 mb-1 shrink-0" autoFocus />
           )}
           <div ref={list} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-1 pb-1">
             {available === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">{t('No add-on stations are available.')}</p>}

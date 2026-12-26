@@ -808,7 +808,7 @@ fn settings_of(meta: &Value) -> Value {
 fn link_of(text: &str) -> Option<(String, Option<String>)> {
     static LINKS: OnceLock<[Regex; 2]> = OnceLock::new();
     let [model, version] = LINKS.get_or_init(|| {
-        [Regex::new(r"civitai\.(?:com|green)/models/(\d+)").expect("a valid pattern"), Regex::new(r"modelVersionId=(\d+)").expect("a valid pattern")]
+        [Regex::new(r"civitai\.(?:com|green|red)/models/(\d+)").expect("a valid pattern"), Regex::new(r"modelVersionId=(\d+)").expect("a valid pattern")]
     });
     let found = decimal(&model.captures(text)?[1])?;
     Some((found, version.captures(text).and_then(|one| decimal(&one[1]))))

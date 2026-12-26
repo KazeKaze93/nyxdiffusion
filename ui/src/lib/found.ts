@@ -1,16 +1,35 @@
 /** What a key of the Russian layout types in the Latin one, and the other way round: words begun in
  * the wrong layout are found all the same. */
-const LATIN = "qwertyuiop[]asdfghjkl;'zxcvbnm,."
-const RUSSIAN = 'йцукенгшщзхъфывапролджэячсмитьбю'
+const LATIN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.~{}:\"<>"
+const RUSSIAN = 'ёйцукенгшщзхъфывапролджэячсмитьбюёхъжэбю'
 const swapped = (words: string) =>
-  [...words].map((letter) => {
+  [...words.toLowerCase()].map((letter) => {
     const latin = LATIN.indexOf(letter)
     if (latin >= 0) return RUSSIAN[latin]
     const russian = RUSSIAN.indexOf(letter)
     return russian >= 0 ? LATIN[russian] : letter
   }).join('')
 
-const plain = (text: string) => text.toLowerCase().replace(/ё/g, 'е')
+/** As the server reads the words of a search (words.rs): no difference between large and small letters,
+ * ё and е, _ and a space; a comma parts the words. */
+const plain = (text: string) => text.toLowerCase().replace(/ё/g, 'е').replace(/_/g, ' ')
+const parts = (text: string) => text.split(/[\s,]+/).map((word) => plain(word).trim()).filter(Boolean)
+
+/** Those of the items whose text holds every word asked for, in any order, as they stand; typed in the
+ * wrong keyboard layout, when nothing has them otherwise. Without words, all of them. */
+export function holding<T>(items: T[], words: string, text: (item: T) => string): T[] {
+  const look = (asked: string[]) => {
+    if (!asked.length) return []
+    return items.filter((item) => {
+      const inside = plain(text(item))
+      return asked.every((word) => inside.includes(word))
+    })
+  }
+  const asked = parts(words)
+  if (!asked.length) return items
+  const found = look(asked)
+  return found.length ? found : look(parts(swapped(words)))
+}
 
 /** How well a name and its line answer to the words asked: lower is better, null when a word is in neither. */
 function worth(label: string, note: string, asked: string[]): number | null {
@@ -32,14 +51,14 @@ function worth(label: string, note: string, asked: string[]): number | null {
 /** Those of the entries that hold every word asked for, the best first; equally good ones keep their order. */
 export function foundOf<T extends { label: string; note: string }>(entries: T[], words: string): T[] {
   const look = (text: string) => {
-    const asked = text.split(/\s+/).filter(Boolean)
+    const asked = parts(text)
+    if (!asked.length) return []
     return entries
       .map((entry) => ({ entry, sum: worth(entry.label, entry.note, asked) }))
       .filter((one): one is { entry: T; sum: number } => one.sum !== null)
       .sort((a, b) => a.sum - b.sum)
       .map(({ entry }) => entry)
   }
-  const asked = plain(words.trim())
-  const found = look(asked)
-  return found.length ? found : look(plain(swapped(asked)))
+  const found = look(words)
+  return found.length ? found : look(swapped(words))
 }

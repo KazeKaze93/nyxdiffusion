@@ -5,6 +5,8 @@ import { Dialog, DropdownMenu } from 'radix-ui'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup } from '@/components/ui/controls'
 import { categoryName } from '@/lib/category'
+import { holding } from '@/lib/found'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { packName } from '@/lib/packName'
 import { cardTitle, drawFrom, packWord } from '@/lib/tokens'
@@ -125,8 +127,7 @@ export function PickStyles({ ask, read, onClose, onToken }: { ask: CategoryAsk |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask])
   const shown = useMemo(() => {
-    const wanted = query.trim().toLowerCase()
-    return (names ?? []).filter((name) => !wanted || cardTitle(name).toLowerCase().includes(wanted) || name.toLowerCase().includes(wanted))
+    return holding(names ?? [], query, (name) => `${cardTitle(name)} ${name}`)
   }, [names, query])
   return (
     <Dialog.Root open={!!ask} onOpenChange={(open) => !open && onClose()}>
@@ -148,14 +149,7 @@ export function PickStyles({ ask, read, onClose, onToken }: { ask: CategoryAsk |
             ]}
           />
           <p className="text-sm text-muted-foreground">{kind === 'sg' ? t('Each picture draws one of the styles marked here.') : t('Every style is used once before any comes again')}</p>
-          <input
-            type="search"
-            aria-label={t('Find a style')}
-            placeholder={t('Find a style')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          />
+          <SearchField aria-label={t('Find a style')} placeholder={t('Find a style')} value={query} onChange={setQuery} wrapClass="shrink-0" />
           <div className="scroll-thin grid min-h-[120px] flex-1 grid-cols-2 content-start gap-x-3 overflow-y-auto">
             {failed && <p className="col-span-2 text-sm text-destructive">{failed}</p>}
             {names && !shown.length && <p className="col-span-2 py-4 text-center text-sm text-muted-foreground">{t('No style matches.')}</p>}

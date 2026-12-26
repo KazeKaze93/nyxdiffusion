@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFamilies } from '@/lib/families'
 import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Layers, Library, Search, SlidersHorizontal, X } from 'lucide-react'
+import { Check, ChevronDown, Layers, Library, SlidersHorizontal, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
@@ -12,7 +12,9 @@ import { Field, Input, Select, TileSizes, ToggleGroup } from '@/components/ui/co
 import { ClearFilter, DateRangeChip, dayKey, FilterChip } from '@/components/ui/filter'
 import { CAPTION_FIELDS, captionOf, seedOf, type CaptionField } from '@/lib/captions'
 import { cn } from '@/lib/utils'
+import { SearchField } from '@/components/ui/search'
 import { storedLanguage, t } from '@/lib/i18n'
+import { withMore } from '@/components/PicturePicker'
 import { arrive } from '@/lib/motion'
 import { useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
@@ -136,6 +138,7 @@ export function LibraryView() {
   const [narrow, setNarrow] = useState(false)
   const open = wide ? look.filters : narrow
   const [failed, setFailed] = useState('')
+  const [again, setAgain] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const last = useRef('') // the tile a Shift+click counts from
   const asking = useRef(0)
@@ -177,7 +180,7 @@ export function LibraryView() {
       .then((answer) => number === asking.current && setFound(answer))
       .catch((error: Error) => number === asking.current && setFailed(error.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked, filters, look.sort])
+  }, [asked, filters, look.sort, again])
 
   const showMore = () => {
     if (!found) return
@@ -185,8 +188,9 @@ export function LibraryView() {
     setMore(true)
     api
       .searchLibrary(query(found.pictures.length))
-      .then((answer) => number === asking.current && setFound({ ...answer, pictures: [...found.pictures, ...answer.pictures] }))
-      .catch((error: Error) => setFailed(error.message))
+      .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(now?.pictures ?? [], answer.pictures) })))
+      // Those shown stay, and the button asks again.
+      .catch((error: Error) => number === asking.current && useStore.setState({ error: error.message }))
       .finally(() => setMore(false))
   }
 
@@ -324,10 +328,7 @@ export function LibraryView() {
       {open && (
         <aside id="library-filters" role="search" aria-label={t('Search the library')} className="flex w-72 shrink-0 flex-col border-r border-divider">
           <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-              <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('Prompt or negative prompt')} aria-label={t('Prompt')} className="pl-8" />
-            </div>
+            <SearchField aria-label={t('Prompt')} placeholder={t('Prompt or negative prompt')} value={words} onChange={setWords} type="text" wrapClass="shrink-0" />
             <ToggleGroup value={filters.mark} onValueChange={(mark) => change({ mark })} items={MARKS} columns={2} />
             {(families.options.length > 1 || !!filters.base) && (
               <Field label={t('Model family')}>
@@ -362,7 +363,10 @@ export function LibraryView() {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={scroll} className={cn('scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pt-4', selected.size > 0 ? 'pb-20' : 'pb-6')}>
         {failed ? (
-          <p className="text-sm text-destructive">{failed}</p>
+          <p role="alert" className="flex items-center gap-3 text-sm text-destructive">
+            {failed}
+            <Button variant="outline" size="sm" className="text-foreground" onClick={() => setAgain(again + 1)}>{t('Try again')}</Button>
+          </p>
         ) : !found ? (
           <p className="text-sm text-muted-foreground">{t('Looking…')}</p>
         ) : nothing ? (

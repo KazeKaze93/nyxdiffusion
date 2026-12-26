@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 
 use crate::addons::Addons;
 use crate::py;
+use crate::words::{plain, Words};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
@@ -67,14 +68,20 @@ pub struct Row {
     pub known: Arc<Known>,
     /// The place in `Read::same` of the cards equal to it in everything a pack says of them.
     pub same: usize,
-    /// What a search looks in, in lower case: its names, what it is and its prompt, without the
-    /// names of other styles its description lists.
+    /// What a search looks in, made plain (words.rs): its names, what it is and its prompt, without
+    /// the names of other styles its description lists.
     words: String,
+    /// Its names alone.
+    named: String,
 }
 
 impl Row {
-    pub fn says(&self, words: &[&str]) -> bool {
-        words.iter().all(|word| self.words.contains(word))
+    pub fn says(&self, words: &Words) -> bool {
+        words.all_in(&self.words)
+    }
+
+    pub fn named(&self, words: &Words) -> bool {
+        words.all_in(&self.named)
     }
 }
 
@@ -283,8 +290,9 @@ fn rows_of(packs: &[Pack], titles: &Titles) -> (Vec<Row>, Vec<usize>, Vec<Vec<us
                 same.len() - 1
             });
             same[group].push(rows.len());
-            let words = [known.title.as_str(), name, &without_references(&known.description), &known.prompt].join(" ").to_lowercase();
-            rows.push(Row { pack: place, name: name.clone(), known: known.clone(), same: group, words });
+            let words = plain(&[known.title.as_str(), name, &without_references(&known.description), &known.prompt].join(" "));
+            let named = plain(&[known.title.as_str(), name].join(" "));
+            rows.push(Row { pack: place, name: name.clone(), known: known.clone(), same: group, words, named });
         }
     }
     let mut by_category: Vec<usize> = (0..rows.len()).collect();
@@ -348,45 +356,26 @@ impl Cards {
             .collect()
     }
 
-    /// `Cards.find(source, category, query, 0, limit=None)`: the cards of a pack (every pack
-    /// for ""), of a category (every one for ""), with every word of the query in their title,
-    /// name, description or prompt; grouped by pack, and in a pack by category as packs()
-    /// orders them, a card keeping its file's order in its category.
+    /// The cards of a pack (every pack for ""), of a category (every one for ""), that answer to
+    /// the words of a search; grouped by pack, and in a pack by category as packs() orders them, a
+    /// card keeping its file's order in its category.
     pub fn find(&self, places: &Places, source: &str, category: &str, query: &str) -> Found {
         let read = self.load(places);
-        let (packs, titles) = (&read.packs, &read.titles);
-        let lowered = query.to_lowercase();
-        let words: Vec<&str> = lowered.split(py::is_space).filter(|word| !word.is_empty()).collect();
+        let words = Words::met(query, |words| read.rows.iter().any(|row| row.says(words)));
         let mut found = Found { groups: Vec::new(), cards: Vec::new() };
-        for pack in packs {
-            if !source.is_empty() && pack.source != source {
+        for row in &read.rows {
+            let (pack, known) = (&read.packs[row.pack], &row.known);
+            if !source.is_empty() && pack.source != source || !category.is_empty() && known.category != category || !row.says(&words) {
                 continue;
             }
-            let mut mine: Vec<(&String, &Arc<Known>)> = Vec::new();
-            for name in &pack.names {
-                let known = &titles[&(pack.source.clone(), name.clone())];
-                if !category.is_empty() && known.category != category {
-                    continue;
-                }
-                if !words.is_empty() {
-                    let text = [known.title.as_str(), name, &known.description, &known.prompt].join(" ").to_lowercase();
-                    if !words.iter().all(|word| text.contains(word)) {
-                        continue;
-                    }
-                }
-                mine.push((name, known));
+            let same = found.groups.last().is_some_and(|group| group["source"] == json!(pack.source) && group["category"] == json!(known.category));
+            if same {
+                let last = found.groups.last_mut().expect("there is one");
+                last["count"] = json!(last["count"].as_u64().unwrap_or(0) + 1);
+            } else {
+                found.groups.push(json!({"source": pack.source, "category": known.category, "count": 1}));
             }
-            mine.sort_by_cached_key(|(_, known)| (known.category.to_lowercase(), known.category.clone()));
-            for (name, known) in mine {
-                let same = found.groups.last().is_some_and(|group| group["source"] == json!(pack.source) && group["category"] == json!(known.category));
-                if same {
-                    let last = found.groups.last_mut().expect("there is one");
-                    last["count"] = json!(last["count"].as_u64().unwrap_or(0) + 1);
-                } else {
-                    found.groups.push(json!({"source": pack.source, "category": known.category, "count": 1}));
-                }
-                found.cards.push(known.whole(&pack.source, name));
-            }
+            found.cards.push(known.whole(&pack.source, &row.name));
         }
         found
     }

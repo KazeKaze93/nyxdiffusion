@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Popover } from 'radix-ui'
-import { ArrowDown, ArrowUp, KeyRound, Lock, Search } from 'lucide-react'
+import { ArrowDown, ArrowUp, KeyRound, Lock } from 'lucide-react'
 
 import { api } from '@/api'
-import { Input, Select, SwitchField } from '@/components/ui/controls'
+import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterChip } from '@/components/ui/filter'
 import { shortCount, shortSize } from '@/lib/civitai'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -65,6 +66,10 @@ const COLUMNS: { id: Column; label: string; look: string }[] = [
   { id: 'updated', label: t('Updated'), look: 'w-28 text-right' },
 ]
 
+/** A link to a model's repository or to any page or file of it; those of datasets and spaces are not. */
+const LINK = /^(?:https?:\/\/)?(?:www\.)?(?:huggingface\.co|hf\.co)\/(?!(?:datasets|spaces|docs|blog|papers|collections|api)\/)([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95})(?:[/?#].*)?$/
+const NAME = /^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/
+
 /** `asked`: a purpose another station opened it with; `at` tells one time from the next. */
 export function HubStation({ asked: from }: { asked?: { value: string; at: number } }) {
   const [words, setWords] = useState('')
@@ -89,17 +94,19 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   const newest = useRef(0)
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setAsked(words), 400)
+    const timer = window.setTimeout(() => setAsked(words.trim()), 400)
     return () => window.clearTimeout(timer)
   }, [words])
 
+  // A link opens its repository, whatever page of it was copied. A name typed opens it once the Hub has
+  // it, or has nothing else for it: half a name is no repository yet.
+  const linked = asked.match(LINK)?.[1] ?? ''
+  const named = linked || (NAME.test(asked) ? asked : '')
   useEffect(() => {
-    // A pasted link or name of a repository opens it.
-    const named = asked.trim().match(/^(?:https?:\/\/(?:www\.)?huggingface\.co\/)?([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95})\/?(?:[?#].*)?$/)
-    if (named && asked.includes('/')) setSelected(named[1])
-  }, [asked])
+    if (linked) setSelected(linked)
+  }, [linked])
 
-  const query = { q: asked.trim(), purpose, type, format, sort, all: all ? '1' : '' }
+  const query = { q: linked || asked, purpose, type, format, sort, all: all ? '1' : '' }
   const key = JSON.stringify([query, nonce])
   useEffect(() => {
     const control = new AbortController()
@@ -111,6 +118,9 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
       .then((found) => {
         setItems(found.models)
         setNext(found.next)
+        if (!named) return
+        const there = found.models.find((item) => item.id.toLowerCase() === named.toLowerCase())
+        if (there || !found.models.length) setSelected(there?.id ?? named)
       })
       .catch((error: Error) => {
         if (control.signal.aborted) return
@@ -146,10 +156,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="search" aria-label={t('Search Hugging Face')} className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative block w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-            <Input type="search" aria-label={t('Search Hugging Face')} placeholder={t('Words, or owner/name')} value={words} onChange={(event) => setWords(event.target.value)} className="pl-8 pr-1" />
-          </label>
+          <SearchField aria-label={t('Search Hugging Face')} placeholder={t('Words, or owner/name')} value={words} onChange={setWords} wrapClass="w-64" />
           <FilterChip name={t('Purpose')} value={purpose} onChange={setPurpose} options={Object.entries(PURPOSES).map(([value, label]) => ({ value, label }))} />
           <FilterChip name={t('Type')} value={type} onChange={setType} options={TYPES} />
           <FilterChip name={t('Format')} value={format} onChange={setFormat} options={FORMATS} />

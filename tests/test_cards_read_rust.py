@@ -497,6 +497,14 @@ class ViewTest(Folders):
         self.assertEqual([card["name"] for card in self.view(q="boots LEATHER")["cards"]], ["SHOES_Boot"])
         self.assertEqual(self.view(q="nothing at all")["groups"], [])
 
+    def test_the_words_of_a_search_as_people_type_them(self):
+        """[STYLE-024] A comma between the words, or the other keyboard layout, found no style; by the name alone, only the names."""
+        names = lambda **query: sorted({card["name"] for card in self.view(**query)["cards"]})
+        self.assertEqual(names(q="boots, leather,"), ["SHOES_Boot"])
+        self.assertEqual(names(q=u"\u0440\u0444\u0448\u043a \u043a\u0443\u0432"), ["HAIR_Red"])
+        self.assertEqual(names(q="leather", named=1), [])
+        self.assertEqual(names(q="boot", named=1), ["SHOES_Boot"])
+
     def test_a_pack_changed_and_the_edges_of_pages(self):
         self.assertEqual(self.view(offset=9999)["cards"], [])
         self.assertEqual(self.view(offset=-5)["offset"], 0)

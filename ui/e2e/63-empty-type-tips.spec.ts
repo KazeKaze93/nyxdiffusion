@@ -124,7 +124,7 @@ test('tooltips: the page’s own in place of the system’s, with the key apart'
   const off = station(page, 'Fix')
   if (await off.isDisabled()) {
     await off.hover({ force: true })
-    await expect(tip(page)).toContainText('Pick a picture first')
+    await expect(tip(page)).toContainText('Pick a picture first, or open one (Ctrl+O)')
   }
 })
 

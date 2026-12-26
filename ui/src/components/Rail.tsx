@@ -89,7 +89,7 @@ export function Rail() {
         type="button"
         disabled={!open}
         aria-current={here ? 'page' : undefined}
-        title={open ? hint : t('{0}. Pick a picture first.', hint)}
+        title={open ? hint : t('{0}. Pick a picture first, or open one (Ctrl+O).', hint)}
         // A place of what is kept, pressed again, leads back to the results.
         onClick={() => (here && side ? showResults() : goTo(id))}
         className={cn(ITEM, here ? HERE : AWAY, !open && 'cursor-not-allowed opacity-45 hover:bg-transparent')}

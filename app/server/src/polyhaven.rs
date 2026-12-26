@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 
 use crate::civitai::{self, unreachable_at, Done, Site, Trouble};
 use crate::downloads::{Downloads, Source, Wanted};
+use crate::words::{plain, Words};
 
 pub const API: &str = "https://api.polyhaven.com";
 pub const API_ENV: &str = "NYXD_POLYHAVEN";
@@ -130,7 +131,7 @@ pub fn file_of(data: &Path, name: &str) -> Option<PathBuf> {
 /// GET /hdri/catalog?q&category: the HDRIs whose name or tags hold the words, of the category
 /// asked for, MOST at most, each with the sizes fetched.
 pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<String, String>) -> (u16, Value) {
-    let words = query.get("q").map(|q| q.trim().to_lowercase()).unwrap_or_default();
+    let asked = query.get("q").map(String::as_str).unwrap_or_default();
     let category = query.get("category").cloned().unwrap_or_default();
     if !category.is_empty() && !CATEGORIES.contains(&category.as_str()) {
         return (400, json!({"error": "That is not a kind of HDRI the list has."}));
@@ -139,9 +140,17 @@ pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<Strin
         Ok(list) => list,
         Err(trouble) => return trouble.answer(),
     };
-    let held = |one: &Value, key: &str, word: &str| one[key].as_array().is_some_and(|all| all.iter().any(|it| it.as_str().is_some_and(|it| it.to_lowercase().contains(word))));
-    let matching: Vec<&Value> = list.iter()
-        .filter(|one| words.is_empty() || one["name"].as_str().unwrap_or("").to_lowercase().contains(&words) || held(one, "tags", &words))
+    let texts: Vec<String> = list
+        .iter()
+        .map(|one| {
+            let tags = one["tags"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            plain(&std::iter::once(one["name"].as_str().unwrap_or("")).chain(tags).collect::<Vec<_>>().join(" "))
+        })
+        .collect();
+    let words = Words::met(asked, |words| texts.iter().any(|text| words.all_in(text)));
+    let matching: Vec<&Value> = list.iter().zip(&texts)
+        .filter(|(_, text)| words.all_in(text))
+        .map(|(one, _)| one)
         .filter(|one| category.is_empty() || one["categories"].as_array().is_some_and(|all| all.iter().any(|it| it.as_str() == Some(category.as_str()))))
         .collect();
     let have = fetched(data);

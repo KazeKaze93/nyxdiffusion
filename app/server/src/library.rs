@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cards::{self, Cards, Known};
 use crate::lockfile::Held;
+use crate::words::{plain, Words};
 
 mod adding;
 pub use adding::{beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
@@ -1001,25 +1002,22 @@ fn clean(query: &Map<String, Value>) -> Query {
     }
 }
 
-/// The ids whose words hold every word of the query (in any case), by the trigram index for
-/// the words of three letters or more, then checked one by one.
-fn worded(db: &Connection, words: &[String]) -> Result<HashSet<String>, Trouble> {
-    let long: Vec<String> = words.iter().filter(|word| word.chars().count() >= 3).map(|word| format!("\"{}\"", word.replace('"', "\"\""))).collect();
-    let rows: Vec<(String, String)> = if long.is_empty() {
+/// The ids whose words answer to those of the query, by the trigram index for the parts of three
+/// letters or more, then checked one by one.
+fn worded(db: &Connection, words: &Words) -> Result<HashSet<String>, Trouble> {
+    let indexed = words.trigrams();
+    let rows: Vec<(String, String)> = if indexed.is_empty() {
         let mut query = db.prepare("SELECT r.id, t.words FROM records_text t JOIN records r ON r.rowid = t.rowid")?;
         let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect::<Result<_, _>>()?
     } else {
         let mut query = db.prepare("SELECT r.id, t.words FROM records_text t JOIN records r ON r.rowid = t.rowid WHERE records_text MATCH ?1")?;
-        let rows = query.query_map([long.join(" AND ")], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = query.query_map([indexed], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect::<Result<_, _>>()?
     };
     Ok(rows
         .into_iter()
-        .filter(|(_, text)| {
-            let text = text.to_lowercase();
-            words.iter().all(|word| text.contains(word.as_str()))
-        })
+        .filter(|(_, text)| words.all_in(&plain(text)))
         .map(|(id, _)| id)
         .collect())
 }
@@ -1118,8 +1116,19 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
             one.3 |= fixed;
         }
     }
-    let words: Vec<String> = query.words.to_lowercase().split_whitespace().map(str::to_string).collect();
-    let worded = if words.is_empty() { None } else { Some(worded(state.db(), &words)?) };
+    let worded = if Words::of(&query.words).is_empty() {
+        None
+    } else {
+        // In the other keyboard layout, when as they stand no picture has them.
+        let found = std::cell::RefCell::new(Ok(HashSet::new()));
+        Words::met(&query.words, |words| {
+            let now = worded(state.db(), words);
+            let any = !matches!(&now, Ok(ids) if ids.is_empty());
+            *found.borrow_mut() = now;
+            any
+        });
+        Some(found.into_inner()?)
+    };
     let mut found: Vec<(&String, &Rec)> = Vec::new();
     let mut gone = 0;
     for (id, rec) in of_pictures().filter(|(_, rec)| rec.is_draft()) {

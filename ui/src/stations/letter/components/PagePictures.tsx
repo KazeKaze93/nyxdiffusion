@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 
 import { api as works } from '@/api'
 import { latest, useLibrarySearch, usePastedPictures, useRecentPictures } from '@/components/PicturePicker'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { useStore as useWorks } from '@/store'
@@ -87,20 +88,12 @@ function Recent() {
 
 function FromLibrary() {
   const places = usePlaces()
-  const { words, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
+  const { words, typed, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
   return (
     <div className="flex flex-col gap-1.5">
-      <input
-        type="search"
-        value={words}
-        aria-label={t('Search the library')}
-        placeholder={t('Words of the prompt')}
-        spellCheck={false}
-        onChange={(event) => setWords(event.target.value)}
-        className="h-7 w-full rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint"
-      />
+      <SearchField aria-label={t('Search the library')} placeholder={t('Words of the prompt')} value={typed} onChange={setWords} className="h-7 rounded border-cl-border bg-cl-raised text-xs text-cl-text" />
       {failed && <p className="text-2xs text-cl-danger">{failed}</p>}
-      {read && !pictures.length && <p className="text-2xs text-cl-muted">{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</p>}
+      {read && !failed && !pictures.length && <p className="text-2xs text-cl-muted">{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</p>}
       <div className="scroll-thin flex max-h-72 flex-col gap-1.5 overflow-y-auto">
         <div className="grid grid-cols-4 gap-1.5">
           {pictures.map((picture) => (
