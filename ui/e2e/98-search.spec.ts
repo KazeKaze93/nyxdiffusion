@@ -171,6 +171,26 @@ test('[STYLE-025] styles: the next part asked for twice comes once, and a troubl
   await expect(said).toHaveCount(0)
 })
 
+test('[UI-055] a list resting far above its end does not say it is loading', async ({ page }) => {
+  await page.route('**/nyxdiffusion/cards/find?*', async (route) => {
+    const given = new URL(route.request().url()).searchParams
+    if (given.get('favourites')) return route.fallback()
+    const offset = Number(given.get('offset'))
+    if (offset) await new Promise((done) => setTimeout(done, 1500))
+    const cards = Array.from({ length: 200 }, (_, index) => ({ source: 'many.csv', name: `MANY_${offset + index}`, title: `Many ${offset + index}`, category: 'MANY', description: '', prompt: 'x', negative: '', picture: '', favourite: false }))
+    return route.fulfill({ json: { total: 2000, offset, cards, groups: [{ source: '', category: 'MANY', count: 2000, without: 2000, packs: [{ source: 'many.csv', count: 2000 }] }] } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  const end = page.locator('main [data-more]')
+  await expect(end).toHaveCount(1)
+  await expect(end).toHaveText('')
+  await end.scrollIntoViewIfNeeded()
+  await expect(end.getByRole('status')).toHaveText('Loading more…')
+  await expect(page.locator('main [data-cell]')).toHaveCount(400)
+  await expect(end).toHaveText('')
+})
+
 test('[UI-049] tag suggestions: the tag typed whole is first, a long list scrolls, the caret moved away closes it', async ({ page, request }) => {
   await settled(request)
   await list(page, [...Array.from({ length: 24 }, (_, index): [string, number, number, string] => [`hat_${String.fromCharCode(97 + index)}`, 0, 900 - index, '']), ['hat', 0, 5, '']])

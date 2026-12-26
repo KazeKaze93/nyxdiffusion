@@ -63,7 +63,8 @@ export function MoreOnScroll({ onMore, loading, failed, shown, left }: { onMore:
           {failed ? t('Try again') : left === undefined ? t('Show more') : t('Show more ({0} left)', left)}
         </Button>
       ) : (
-        <span role="status">{t('Loading more…')}</span>
+        // Said only while a part is on its way: a list resting far above its end is not loading.
+        loading && <span role="status">{t('Loading more…')}</span>
       )}
     </div>
   )
