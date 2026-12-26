@@ -168,11 +168,24 @@
     })
   }
 
-  function pickInto(select) {
+  // The system's folder dialog, one at a time: on Linux it does not hold the window behind it, and
+  // a second click would open a second one.
+  var asking = false
+  function askFolder() {
+    if (asking) return Promise.resolve(null)
+    asking = true
     var opening = tauri.dialog
       ? tauri.dialog.open({ directory: true })
       : invoke('plugin:dialog|open', { options: { directory: true } })
-    opening.then(function (folder) {
+    var over = function () {
+      asking = false
+    }
+    opening.then(over, over)
+    return opening
+  }
+
+  function pickInto(select) {
+    askFolder().then(function (folder) {
       if (!folder) return
       var values = Array.prototype.map.call(select.options, function (option) {
         return option.value
@@ -220,10 +233,7 @@
 
   function pickSource() {
     var error = $('source-error')
-    var opening = tauri.dialog
-      ? tauri.dialog.open({ directory: true })
-      : invoke('plugin:dialog|open', { options: { directory: true } })
-    opening
+    askFolder()
       .then(function (folder) {
         if (!folder) return
         return invoke('source_kind', { folder: folder }).then(function (kind) {

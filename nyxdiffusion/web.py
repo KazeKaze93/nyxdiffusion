@@ -8,6 +8,7 @@ import binascii
 import hashlib
 import io
 import json
+import ntpath
 import os
 import random
 import re
@@ -2304,7 +2305,7 @@ class Works(object):
             image.load()
         except Exception:
             return 400, {"error": "That file is not a picture."}
-        card = self.references.add(image, os.path.splitext(os.path.basename(str(name or "")))[0])
+        card = self.references.add(image, os.path.splitext(ntpath.basename(str(name or "")))[0])
         return 200, {"card": card, "cards": self.references.list()}
 
     def answer_reference_from(self, body):

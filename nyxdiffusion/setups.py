@@ -198,7 +198,7 @@ class Setups(object):
         """Every saved setup, newest first, each with its id; those of add-ons after."""
         found = []
         if os.path.isdir(self.folder):
-            for name in os.listdir(self.folder):
+            for name in sorted(os.listdir(self.folder)):
                 path = self._path(name[:-5]) if name.endswith(".json") else None
                 setup = read_file(path) if path else None
                 if setup is not None:

@@ -1303,7 +1303,7 @@ impl Filming {
         let t = (i % count) as f32 / count as f32;
         let cycles = (s.seconds as f32 / 2.0).round().max(1.0);
         let phase = (t * cycles).fract();
-        LightAt { wave: tau * cycles * t, slow: tau * (s.seconds as f32 / 6.0).round().max(1.0) * t, sweep: (phase < 0.4).then(|| -0.15 + 1.3 * phase / 0.4) }
+        LightAt { wave: tau * cycles * t, slow: tau * (s.seconds as f32 / 6.0).round().max(1.0) * t, sweep: (phase < 0.4).then_some(-0.15 + 1.3 * phase / 0.4) }
     }
 
     /// What the light does where the picture is read at `q` (film pixels).

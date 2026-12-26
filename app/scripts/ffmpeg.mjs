@@ -1,11 +1,11 @@
 // Puts ffmpeg into app/ffmpeg for the installer: the build app/ffmpeg.json pins for the system
 // this runs on, its checksum checked. Only what ffmpeg needs is kept: bin/ffmpeg(.exe), its
-// shared libraries (beside it on Windows, in lib/ on Linux) and LICENSE.txt; not ffplay,
+// libraries (Windows; the Linux build is one file) and LICENSE.txt; not ffplay,
 // ffprobe, the headers or the docs. Run before every build and every debug window
 // (tauri.conf.json); kept when it is there already at that version.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +26,7 @@ const version = () => {
     return '';
   }
 };
-// The build writes its date after the version: `ffmpeg version n9.1-34-g0cad0744d7-20261213 …`.
+// The build writes its date after the version: `ffmpeg version n9.1-7-gb19b76de55-20261130 …`.
 const pinned = (line) => line.startsWith(`ffmpeg version ${pin.version}-`) || line.startsWith(`ffmpeg version ${pin.version} `);
 if (existsSync(exe) && pinned(version())) {
   console.log(`ffmpeg: ${pin.version} already in ${folder}`);
@@ -60,9 +60,6 @@ mkdirSync(join(folder, 'bin'), { recursive: true });
 for (const name of readdirSync(join(source, 'bin'))) {
   if (name === pin.file.split('/')[1] || name.endsWith('.dll')) renameSync(join(source, 'bin', name), join(folder, 'bin', name));
 }
-const shared = existsSync(join(source, 'lib')) ? readdirSync(join(source, 'lib')).filter((name) => /\.so(\.\d+)*$/.test(name)) : [];
-if (shared.length) mkdirSync(join(folder, 'lib'), { recursive: true });
-for (const name of shared) cpSync(join(source, 'lib', name), join(folder, 'lib', name), { dereference: true });
 renameSync(join(source, 'LICENSE.txt'), join(folder, 'LICENSE.txt'));
 rmSync(unpacked, { recursive: true, force: true });
 if (!pinned(version())) {

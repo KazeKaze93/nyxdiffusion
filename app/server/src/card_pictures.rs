@@ -64,13 +64,18 @@ fn md5_hex(text: &str) -> String {
     Md5::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `os.path.normcase(os.path.normpath(os.path.abspath(path)))` on Windows: one spelling of a
-/// path, to compare two.
+/// The name as it is compared: Windows does not tell `Styles` from `styles`, other systems do.
+fn folded(name: &str) -> String {
+    if cfg!(windows) { name.to_lowercase() } else { name.to_string() }
+}
+
+/// `os.path.normcase(os.path.normpath(os.path.abspath(path)))`: one spelling of a path, to
+/// compare two.
 fn same_spelling(path: &Path) -> String {
     let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let text = whole.to_string_lossy().replace('/', "\\");
+    let text = crate::edits::normpath(&whole.to_string_lossy()).replace('/', "\\");
     let text = if text.len() > 3 { text.trim_end_matches('\\').to_string() } else { text };
-    text.to_lowercase()
+    folded(&text)
 }
 
 /// The drive and the names of an absolute path.
@@ -96,10 +101,10 @@ fn drive_and_names(path: &Path) -> (String, Vec<String>) {
 fn relative(path: &Path, start: &Path) -> Option<String> {
     let (path_drive, path_names) = drive_and_names(path);
     let (start_drive, start_names) = drive_and_names(start);
-    if path_drive.to_lowercase() != start_drive.to_lowercase() {
+    if folded(&path_drive) != folded(&start_drive) {
         return None;
     }
-    let common = start_names.iter().zip(&path_names).take_while(|(one, other)| one.to_lowercase() == other.to_lowercase()).count();
+    let common = start_names.iter().zip(&path_names).take_while(|(one, other)| folded(one) == folded(other)).count();
     let mut made: Vec<String> = vec!["..".to_string(); start_names.len() - common];
     made.extend(path_names[common..].iter().cloned());
     Some(if made.is_empty() { ".".to_string() } else { made.join("/") })
@@ -688,10 +693,16 @@ mod tests {
         assert_eq!(key_of("a.csv", "X"), "fa4c35a71fb674cc285b");
         assert_eq!(md5_hex("X"), "02129bb861061d1a052c592e2dc6b383");
         assert_eq!(stems("X", &[]).len(), 1);
+        // Drives and names without case are of Windows alone.
+        #[cfg(windows)]
         assert_eq!(relative(Path::new("C:/a/b/c.csv"), Path::new("c:/A")), Some("b/c.csv".into()));
         assert_eq!(relative(Path::new("C:/a/c.csv"), Path::new("C:/a/b")), Some("../c.csv".into()));
         assert_eq!(relative(Path::new("C:/a"), Path::new("C:/a")), Some(".".into()));
+        #[cfg(windows)]
         assert_eq!(relative(Path::new("C:/a/c.csv"), Path::new("D:/a")), None);
+        // [LINUX-001] Elsewhere two folders may differ by case alone.
+        #[cfg(not(windows))]
+        assert_eq!(relative(Path::new("/a/Styles/c.csv"), Path::new("/a/styles")), Some("../Styles/c.csv".into()));
     }
 
     #[test]

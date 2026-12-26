@@ -267,6 +267,24 @@ test('[LETTER-002] the comic page pressed while Letter is still starting stays, 
   await expect(filled(page)).toHaveCount(1)
 })
 
+test('[LETTER-009] Save page pressed while the page is being drawn is not lost', async ({ page }) => {
+  await comic(page, 'Quick')
+  await put(page, 0)
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  await expect(save).toBeEnabled()
+  await page.route('**/letter/page/compose', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await route.continue()
+  })
+  const drawing = page.waitForRequest((request) => request.url().endsWith('/letter/page/compose'))
+  await layout(page, 'Two columns').click()
+  await drawing
+  await page.waitForTimeout(200) // the bar has heard of it
+  await save.click({ force: true }) // a person does not wait for the button
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await saved(page, 'Quick')).toEqual([1])
+})
+
 test('comics by name: a page not saved goes into the one chosen, a saved one stays in its own', async ({ page }) => {
   await comic(page, 'First')
   await put(page, 0)

@@ -212,8 +212,9 @@ class Both(unittest.TestCase):
         if engine[0] != 200:
             self.assertEqual(server[1], engine[1], where)
             return None
-        self.close_pixels(self.pixels(STATE["engine"], engine[1]["picture"]), self.pixels(STATE["server"], server[1]["picture"]), where,
-                          most=0 if same_pixels else 2)
+        # Linux's OpenCV and numpy round otherwise than the Windows ones the server was made after.
+        most = (0 if same_pixels else 2) if os.name == "nt" else (1 if same_pixels else 6)
+        self.close_pixels(self.pixels(STATE["engine"], engine[1]["picture"]), self.pixels(STATE["server"], server[1]["picture"]), where, most=most)
         self.same_record(engine[1]["picture"], server[1]["picture"], where)
         self.assertEqual([one["id"] for one in server[1]["tray"]], [one["id"] for one in engine[1]["tray"]], where)
         return engine[1]["picture"], server[1]["picture"]

@@ -229,12 +229,13 @@ class SettingsTest(unittest.TestCase):
         end the file has the last of each. Without the shared lock the engine puts back a way of
         finishing it read before the server's last one."""
         scales = [round(1.0 + n * 0.03, 2) for n in range(40)]
-        # A slow disk: the engine's read of the file takes a while, inside the lock.
+        # A slow engine: between its read of the file and its write a while goes by, inside the lock.
         read_saved = self.works._saved
 
         def slowly():
-            time.sleep(0.005)
-            return read_saved()
+            saved = read_saved()
+            time.sleep(0.02)
+            return saved
         self.works._saved = slowly
         stop, made = threading.Event(), []
 
@@ -242,6 +243,10 @@ class SettingsTest(unittest.TestCase):
             while not stop.is_set():
                 self.works._remember(request={"prompt": "request %d" % len(made), "steps": len(made)})
                 made.append(1)
+                # Both ask for the lock every 10 ms and neither has a place in a queue: writing with no
+                # pause the engine kept the server out for up to 5 s, and on a busy computer for longer
+                # than the 10 s after which it goes on without the lock.
+                time.sleep(0.03)
 
         engine = threading.Thread(target=requests)
         engine.start()

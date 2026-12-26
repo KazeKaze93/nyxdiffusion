@@ -364,14 +364,14 @@ fn save_folders(app: AppHandle, state: tauri::State<AppState>, folders: Option<s
         Some(folders) => downloads::choose(&state.places.library, folders)?,
         None => downloads::chosen(&state.places.library),
     };
-    let usual = app.path().download_dir().map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
+    let usual = downloads::usual(&app).map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(serde_json::json!({ "folders": kept, "usual": usual }))
 }
 
 /// Where the files of a kind go now, tried: the engine writes an export of several files itself.
 #[tauri::command]
 fn save_place(app: AppHandle, state: tauri::State<AppState>, kind: String) -> Result<serde_json::Value, String> {
-    let usual = app.path().download_dir().map_err(|error| error.to_string())?;
+    let usual = downloads::usual(&app).ok_or("the system names no folder for downloads")?;
     let (folder, lost) = downloads::place(&state.places.library, &kind, &usual);
     Ok(serde_json::json!({ "folder": folder.to_string_lossy(), "lost": lost }))
 }

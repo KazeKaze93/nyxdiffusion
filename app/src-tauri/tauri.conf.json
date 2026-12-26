@@ -43,7 +43,7 @@
     "publisher": "KazeKaze93",
     "copyright": "KazeKaze93",
     "license": "AGPL-3.0-only",
-    "shortDescription": "Make a sheet, pick the best, finish only those",
+    "shortDescription": "Make cheap drafts, pick the best, finish only those",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "resources": {
       "../../nyxdiffusion/": "nyxdiffusion/",

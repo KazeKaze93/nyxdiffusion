@@ -31,6 +31,9 @@ fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
+/// Where in the resource folder the code lies. The build puts the resources beside the program it
+/// makes, and without the `.exe` the program `nyxdiffusion` and the package's folder are one name.
+pub const CODE: &str = if cfg!(target_os = "linux") { "code" } else { "" };
 /// The name of the uv the app ships, in uv/.
 pub const UV: &str = if cfg!(windows) { "uv.exe" } else { "uv" };
 /// The lock of the own Python for this system: Windows and Linux each have their own.
@@ -63,7 +66,7 @@ impl Places {
                 .map(Path::to_path_buf)
                 .unwrap_or(manifest)
         } else {
-            resource_dir.map(plain).unwrap_or_else(|| exe_dir.clone())
+            resource_dir.map(|folder| if CODE.is_empty() { plain(folder) } else { plain(folder).join(CODE) }).unwrap_or_else(|| exe_dir.clone())
         };
         let root = match std::env::var_os("NYXDIFFUSION_ROOT") {
             Some(value) if !value.is_empty() => PathBuf::from(value),
@@ -166,6 +169,27 @@ mod tests {
         let texts: Vec<String> = [PYTHON_LOCK, PYTHON_CPU_LOCK].iter().map(|name| std::fs::read_to_string(code.join("app").join("python").join(name)).unwrap()).collect();
         assert!(texts[0].contains("+cu") && !texts[0].contains("+cpu"));
         assert!(texts[1].contains("+cpu") && !texts[1].contains("+cu1"));
+    }
+
+    /// [LINUX-002] The Linux list of what is shipped replaces the Windows one name by name: what is
+    /// added to one must be in the other, and there nothing may lie beside the program itself, whose
+    /// name the package's folder has.
+    #[test]
+    fn linux_ships_what_windows_does_in_a_folder_of_its_own() {
+        let read = |name: &str| -> serde_json::Map<String, serde_json::Value> {
+            let text = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name)).unwrap();
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["bundle"]["resources"].as_object().unwrap().clone()
+        };
+        let (windows, linux) = (read("tauri.conf.json"), read("tauri.linux.conf.json"));
+        for (from, to) in &windows {
+            let there = linux.get(from).unwrap_or_else(|| panic!("{from} is not in the Linux list"));
+            assert!(there.is_null() || there.as_str() == Some(&format!("code/{}", to.as_str().unwrap())), "{from}: {there}");
+        }
+        for (from, to) in linux.iter().filter(|(_, to)| !to.is_null()) {
+            assert!(to.as_str().unwrap().starts_with("code/"), "{from}: {to}");
+        }
+        let shipped = |name: &str| linux.values().any(|to| to.as_str() == Some(&format!("code/{name}")));
+        assert!(shipped("uv/uv") && shipped("python-linux.lock") && shipped("python-cpu-linux.lock"));
     }
 
     #[test]

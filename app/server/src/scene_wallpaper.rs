@@ -463,7 +463,7 @@ mod tests {
         assert_eq!((project["type"].as_str(), project["title"].as_str()), (Some("scene"), Some("Lighthouse")));
         // Every file the scene names is in the folder, and every layer is the scene's size.
         let scene = json_of(&at("scene.json"));
-        assert_eq!(project["file"].as_str().map(&at), Some(at("scene.json")));
+        assert_eq!(project["file"].as_str().map(at), Some(at("scene.json")));
         for object in scene["objects"].as_array().unwrap() {
             let model = json_of(&at(object["image"].as_str().unwrap()));
             let material = json_of(&at(model["material"].as_str().unwrap()));
