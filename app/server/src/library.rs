@@ -547,6 +547,37 @@ impl Library {
         })
     }
 
+    /// The picture that shows best what each set of cards makes: one made with all of them, first
+    /// with no others, then picked, then the newest; None when there is none.
+    pub fn picture_of_sets(&self, sets: &[Vec<(String, String)>]) -> Result<Vec<Option<String>>, Trouble> {
+        let mut by_first: HashMap<&(String, String), Vec<usize>> = HashMap::new();
+        for (at, set) in sets.iter().enumerate() {
+            if let Some(first) = set.first() {
+                by_first.entry(first).or_default().push(at);
+            }
+        }
+        self.with(|state| {
+            let mut best: Vec<Option<(bool, bool, f64, String)>> = vec![None; sets.len()];
+            for (id, rec) in state.in_order() {
+                if rec.gone || rec.rejected || rec.imported || (rec.kind != "draft" && rec.kind != "final") || rec.medium != "picture" {
+                    continue;
+                }
+                for card in &rec.cards {
+                    for &at in by_first.get(card).into_iter().flatten() {
+                        if !sets[at].iter().all(|wanted| rec.cards.contains(wanted)) {
+                            continue;
+                        }
+                        let now = (rec.cards.len() == sets[at].len(), rec.chosen, rec.created, id.to_string());
+                        if best[at].as_ref().is_none_or(|was| (now.0, now.1, now.2) >= (was.0, was.1, was.2)) {
+                            best[at] = Some(now);
+                        }
+                    }
+                }
+            }
+            Ok(best.into_iter().map(|one| one.map(|(_, _, _, id)| id)).collect())
+        })
+    }
+
     /// The newest pictures made from each recipe (a sheet's `params.recipe`): at most four a
     /// recipe, picked first, then the newest; drafts still there and not rejected.
     pub fn recipe_pictures(&self) -> Result<HashMap<String, Vec<String>>, Trouble> {

@@ -211,22 +211,22 @@ class Host(object):
         """The file of a checkpoint the host lists, "" when it is not found."""
         return ""
 
-    def merge_path(self, kind, name, near):
-        # type: (str, str, str) -> str
+    def merge_path(self, kind, name, near, folder="NyxDiffusion"):
+        # type: (str, str, str, str) -> str
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") named so is written:
-        beside the checkpoint `near`, the one it is made from."""
+        in that folder of the models folder the checkpoint `near`, the one it is made from, is in."""
         return ""
 
-    def save_merge(self, recipe, name, stopped):
-        # type: (Dict[str, Any], str, Any) -> str
-        """Put the merge together and write it as NAME.safetensors in the checkpoints folder's
-        NyxDiffusion folder, with its note beside it; the path written."""
+    def save_merge(self, recipe, name, stopped, folder="NyxDiffusion", precision=""):
+        # type: (Dict[str, Any], str, Any, str, str) -> str
+        """Put the merge together and write it as NAME.safetensors in that folder of the
+        checkpoints folder, in that precision ("": as it was put together); the path written."""
         raise RuntimeError("This engine cannot merge checkpoints.")
 
-    def extract_lora(self, tuned, base, rank, name, stopped):
-        # type: (str, str, int, str, Any) -> str
+    def extract_lora(self, tuned, base, rank, name, stopped, folder="NyxDiffusion"):
+        # type: (str, str, int, str, Any, str) -> str
         """Write the difference of two checkpoints as a LoRA of that rank (NAME.safetensors in
-        the loras folder's NyxDiffusion folder); the path written."""
+        that folder of the loras folder); the path written."""
         raise RuntimeError("This engine cannot extract a LoRA from two checkpoints.")
 
     def sample_settings(self):

@@ -160,7 +160,10 @@ class HubTest(CivitaiRig):
                 handle.write(data)
         made = self.ask("GET", "/hf/model?id=maker/look")[1]
         self.assertEqual([bool(file["here"]) for file in made["files"]], [True, False, False], made["files"])
-        self.assertEqual(made["memory"], 0)
+        self.assertEqual((made["memory"], made["picture"]), (0, ""))
+        # A picture among its files, where the page has no example; not a logo, nor one of many megabytes.
+        self.script(listing(siblings=[{"rfilename": name, "size": size} for name, size in (("logo.png", 50000), ("big.png", 9000000), ("a/one two.jpg", 50000), ("x.png", 50000))]))
+        self.assertEqual(self.ask("GET", "/hf/model?id=maker/look")[1]["picture"], "https://huggingface.co/maker/look/resolve/main/a/one%20two.jpg")
 
     # ------------------------------------------------------------ search
 

@@ -3,10 +3,10 @@ import { ChevronRight, Download, ExternalLink } from 'lucide-react'
 
 import { api } from '@/api'
 import { Select } from '@/components/ui/controls'
-import { EXAMPLE_WIDTH, KIND_OF, settingsRows, sized, shortCount, shortSize } from '@/lib/civitai'
+import { EXAMPLE_WIDTH, FOLDER_WORDS, settingsRows, sized, shortCount, shortSize, typeWord } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { CivitaiFile, CivitaiModel, CivitaiVersion, ModelEntry, ModelKind } from '@/types'
+import type { CivitaiFile, CivitaiModel, CivitaiVersion, FileKind, ModelEntry } from '@/types'
 
 import { BORDERED, QUIET_LINK } from './CivitaiStation'
 import { useHoverClip } from './HoverClip'
@@ -60,7 +60,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
   const shown = pictures[Math.min(example, pictures.length - 1)]
   const rows = shown ? settingsRows(shown.settings) : []
   const stats = [
-    model.type,
+    typeWord(model.type),
     model.creator && t('by {0}', model.creator),
     model.stats.downloadCount !== undefined && `↓ ${shortCount(model.stats.downloadCount)}`,
     model.stats.thumbsUpCount !== undefined && t('liked {0}', shortCount(model.stats.thumbsUpCount)),
@@ -216,14 +216,14 @@ function Files({ version, files, index }: { version: CivitaiVersion; files: Civi
 }
 
 const FOLDERS_KEY = 'nyxdiffusion.civitai.folders'
-const storedFolder = (kind: ModelKind | null) => {
+const storedFolder = (kind: FileKind | null) => {
   try {
     return kind ? String((JSON.parse(window.localStorage.getItem(FOLDERS_KEY) ?? '{}') as Record<string, string>)[kind] ?? '') : ''
   } catch {
     return ''
   }
 }
-const keepFolder = (kind: ModelKind, folder: string) => {
+const keepFolder = (kind: FileKind, folder: string) => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(FOLDERS_KEY) ?? '{}') as Record<string, string>
     window.localStorage.setItem(FOLDERS_KEY, JSON.stringify({ ...kept, [kind]: folder }))
@@ -304,11 +304,11 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
       </div>
       {!version.kind ? (
-        <span className="text-2xs text-muted-foreground">{t('NyxDiffusion downloads checkpoints, LoRAs and embeddings only.')}</span>
+        <span className="text-2xs text-muted-foreground">{t('Civitai does not say what kind of model this is, so where it goes is not known.')}</span>
       ) : there ? (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-            {t('already in')}{' '}{KIND_OF[there.kind]}/{there.folder ? `${there.folder}/` : ''}
+            {t('already in')}{' '}{FOLDER_WORDS[there.kind]}/{there.folder ? `${there.folder}/` : ''}
           </span>
           <button type="button" disabled className={cn(BORDERED, 'h-[26px] w-auto')}>
             {t('In your folders')}</button>
@@ -322,7 +322,9 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       ) : (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{[file.format, scan].filter(Boolean).join(' · ')}</span>
-          <Subfolder value={folder} onChange={setFolder} folders={index.filter((entry) => entry.kind === version.kind).map((entry) => entry.folder)} />
+          {version.kind === 'other' ? (
+            <span className="shrink-0 text-2xs text-muted-foreground">{t('to your Downloads folder')}</span>
+          ) : <Subfolder value={folder} onChange={setFolder} folders={index.filter((entry) => entry.kind === version.kind).map((entry) => entry.folder)} />}
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (
               t('In the downloads')

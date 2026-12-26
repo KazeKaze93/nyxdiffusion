@@ -4,11 +4,11 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { StarterCards } from '@/stations/compose/Starters'
 import { useStore } from '@/store'
-import type { CivitaiInstalled } from '@/types'
 
 import { CivitaiSearch, useIndex } from './CivitaiStation'
 import { HubStation } from './HubStation'
-import { DownloadsPart, UpdatesView } from './LeftParts'
+import { DownloadsPart } from './LeftParts'
+import { UpdatesView, updateOf, useUpdates } from './Updates'
 
 /* The Catalog: models from Civitai and Hugging Face, what is being downloaded, and newer versions
  * of what is here. The two searches stay as they were left
@@ -38,7 +38,7 @@ export function CatalogStation() {
   // A search is made on the first look at its tab, not before.
   const [seen, setSeen] = useState<Tab[]>([tab])
   const [pick, setPick] = useState<Pick | null>(null)
-  const [updates, setUpdates] = useState<CivitaiInstalled[] | null>(null)
+  const updates = useUpdates((state) => state.rows)
   const index = useIndex()
   const running = useStore((state) => state.downloads.filter((job) => job.state === 'waiting' || job.state === 'running').length)
   const keyAsked = useStore((state) => state.keyAsked)
@@ -69,7 +69,7 @@ export function CatalogStation() {
     if (catalogAsked.purpose) setPurpose((was) => ({ value: catalogAsked.purpose, at: was.at + 1 }))
     useStore.setState({ catalogAsked: null })
   }, [catalogAsked])
-  const newer = updates?.filter((one) => one.update).length ?? 0
+  const newer = updates?.filter((one) => updateOf(one)).length ?? 0
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'start', label: t('Where to start') },
     { id: 'civitai', label: 'Civitai' },
@@ -125,8 +125,6 @@ export function CatalogStation() {
       {tab === 'updates' && (
         <UpdatesView
           index={index}
-          updates={updates}
-          onAnswer={setUpdates}
           open={(id, version) => {
             setPick({ id, version })
             setTab('civitai')

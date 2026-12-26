@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 
 import { api as works } from '@/api'
 import { latest, useLibrarySearch, usePastedPictures, useRecentPictures } from '@/components/PicturePicker'
+import { MoreOnScroll } from '@/components/ui/more'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
@@ -101,10 +102,7 @@ function FromLibrary() {
           ))}
         </div>
         {more && (
-          <div>
-            <Button disabled={loading} onClick={more}>
-              {t('Show more')}</Button>
-          </div>
+          <MoreOnScroll onMore={more} loading={loading} failed={!!failed} shown={pictures.length} />
         )}
       </div>
     </div>

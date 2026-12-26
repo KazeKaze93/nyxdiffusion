@@ -4,6 +4,7 @@ import { ImagePlus } from 'lucide-react'
 
 import { DeleteReference } from '@/components/DeleteReference'
 import { api } from '@/api'
+import { MoreOnScroll } from '@/components/ui/more'
 import { Button, FOCUS } from '@/components/ui/button'
 import { ToggleGroup } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/search'
@@ -214,7 +215,7 @@ function Tiles({ wide, children }: { wide?: boolean; children: ReactNode }) {
   )
 }
 
-function PictureTiles({ pictures, wide, disabled, onPick, more, loading }: { pictures: Picture[]; wide?: boolean; disabled: boolean; onPick: (id: string) => void; more?: (() => void) | null; loading?: boolean }) {
+function PictureTiles({ pictures, wide, disabled, onPick, more, loading, failed }: { pictures: Picture[]; wide?: boolean; disabled: boolean; onPick: (id: string) => void; more?: (() => void) | null; loading?: boolean; failed?: boolean }) {
   return (
     <Tiles wide={wide}>
       {pictures.map((picture) => (
@@ -222,7 +223,7 @@ function PictureTiles({ pictures, wide, disabled, onPick, more, loading }: { pic
           <img src={api.imageUrl(latest(picture), 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-cover" />
         </button>
       ))}
-      {more && <Button variant="outline" size="sm" className="col-span-full justify-self-start" disabled={loading} onClick={more}>{t('Show more')}</Button>}
+      {more && <MoreOnScroll onMore={more} loading={!!loading} failed={failed} shown={pictures.length} />}
     </Tiles>
   )
 }
@@ -238,7 +239,7 @@ function FromLibrary({ wide, disabled, onPick }: { wide?: boolean; disabled: boo
       {failed && <p role="alert" className="text-xs text-destructive">{failed}</p>}
       {failed && !pictures.length ? null
         : read && !pictures.length ? <Nothing>{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</Nothing>
-        : <PictureTiles pictures={pictures} wide={wide} disabled={disabled} onPick={onPick} more={more} loading={loading} />}
+        : <PictureTiles pictures={pictures} wide={wide} disabled={disabled} onPick={onPick} more={more} loading={loading} failed={!!failed} />}
     </>
   )
 }

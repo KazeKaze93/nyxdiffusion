@@ -273,6 +273,22 @@ fn picture_of(item: &Value) -> String {
     examples.chain(item.pointer("/cardData/thumbnail").and_then(Value::as_str)).map(whole).find(|url| shown(url)).unwrap_or_default()
 }
 
+/// A picture among a repository's files that is likely an example and not a drawing about the
+/// model; "" when there is none.
+fn picture_in(info: &Value, id: &str) -> String {
+    let about = ["logo", "icon", "badge", "arch", "chart", "bench", "diagram", "graph", "table", "qr", "wechat", "banner", "score", "arena", "overview", "pipeline", "compar", "result", "eval", "spectro", "wave"];
+    info.get("siblings").and_then(Value::as_array).into_iter().flatten()
+        .filter(|one| one.get("size").and_then(Value::as_u64).is_some_and(|size| (10_000..4_000_000).contains(&size)))
+        .filter_map(|one| one.get("rfilename").and_then(Value::as_str))
+        .filter(|path| path_ok(path))
+        .find(|path| {
+            let lower = path.to_lowercase();
+            [".png", ".jpg", ".jpeg", ".webp"].iter().any(|ending| lower.ends_with(ending)) && !about.iter().any(|word| lower.contains(word))
+        })
+        .map(|path| format!("{API}/{id}/resolve/main/{}", path.split('/').map(quote).collect::<Vec<_>>().join("/")))
+        .unwrap_or_default()
+}
+
 /// Whether a repository says it is not for everyone.
 fn adult(item: &Value) -> bool {
     strings(item.get("tags"), 500).iter().any(|tag| tag == "not-for-all-audiences")
@@ -341,9 +357,13 @@ pub fn kind_for(path: &str, tags: &[String], pipeline: &str) -> &'static str {
     if writes_text(pipeline) && !lower.contains("text_encoder") {
         // A GGUF of a chat model is no diffusion model: the user is asked, nothing is guessed.
         ""
+    } else if lower.starts_with("unet/") || lower.starts_with("transformer/") || lower.contains("diffusion_models/") {
+        // The folder says it before the name: `diffusion_models/qwen_image.safetensors` is no text encoder.
+        "diffusion_models"
     } else if has(&["vae", "ae"]) {
         "vae"
-    } else if lower.contains("text_encoder") || has(&["clip", "t5", "t5xxl", "umt5", "qwen", "gemma", "llava", "llm", "te"]) {
+    } else if lower.contains("text_encoder") || has(&["clip", "t5", "t5xxl", "umt5", "gemma", "llava", "llm", "te"])
+        || (has(&["qwen"]) && !has(&["image", "edit", "lora", "loras"])) {
         "text_encoders"
     } else if lower.contains("controlnet") || tagged("controlnet") {
         "controlnet"
@@ -351,7 +371,7 @@ pub fn kind_for(path: &str, tags: &[String], pipeline: &str) -> &'static str {
         "loras"
     } else if has(&["embedding", "embeddings", "textual", "inversion"]) || tagged("textual_inversion") {
         "embeddings"
-    } else if lower.starts_with("unet/") || lower.starts_with("transformer/") || lower.contains("diffusion_models") || lower.ends_with(".gguf") {
+    } else if lower.contains("diffusion_models") || lower.ends_with(".gguf") {
         "diffusion_models"
     } else if pipeline == "text-to-image" || pipeline == "image-to-image" {
         "checkpoints"
@@ -411,7 +431,7 @@ pub async fn answer_model(data: &Path, facts: Option<&Value>, query: &HashMap<St
             } else {
                 license
             };
-            (200, json!({"id": id, "rev": rev, "memory": memory, "updated": text_or(info.get("lastModified")), "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
+            (200, json!({"id": id, "rev": rev, "memory": memory, "picture": picture_in(&info, &id), "updated": text_or(info.get("lastModified")), "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
                          "language": writes_text(&text_or(info.get("pipeline_tag"))),
                          "tags": shown_tags(info.get("tags")), "license": license, "downloads": count(info.get("downloads")),
                          "likes": count(info.get("likes")), "files": files, "token": !token_of(data).is_empty()}))
@@ -528,6 +548,10 @@ mod tests {
             ("text_encoder_2/model.safetensors", &none, "", "text_encoders"),
             ("split_files/text_encoders/umt5_xxl_fp8.safetensors", &none, "", "text_encoders"),
             ("t5xxl_fp16.safetensors", &none, "", "text_encoders"),
+            ("split_files/diffusion_models/qwen_image_fp8.safetensors", &none, "", "diffusion_models"),
+            ("qwen-image-2.1-Q4_K_M.gguf", &none, "text-to-image", "diffusion_models"),
+            ("split_files/text_encoders/qwen_2.5_vl_7b.safetensors", &none, "", "text_encoders"),
+            ("Qwen-Image-Lightning-4steps.safetensors", &lora, "text-to-image", "loras"),
             ("pytorch_lora_weights.safetensors", &none, "", "loras"),
             ("style.safetensors", &lora, "text-to-image", "loras"),
             ("controlnet-union.safetensors", &none, "text-to-image", "controlnet"),

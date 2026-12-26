@@ -160,6 +160,9 @@ pub struct Wanted {
     pub replaces: Option<Replaces>,
 }
 
+/// What is done with a new file and its sha256 once it took the place of the old one.
+type After = Arc<dyn Fn(&Path, &str) + Send + Sync>;
+
 /// A model here that a newer version takes the place of, once the new file is whole.
 #[derive(Clone)]
 pub struct Replaces {
@@ -167,7 +170,7 @@ pub struct Replaces {
     /// Its kind and file, as the job says them: `Try again` asks the same.
     pub said: Value,
     /// What is done after, with the new file and its sha256: the user's note moves to it.
-    pub after: Arc<dyn Fn(&Path, &str) + Send + Sync>,
+    pub after: After,
 }
 
 struct Job {

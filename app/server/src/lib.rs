@@ -2169,7 +2169,11 @@ async fn cards_favourite(State(shared): State<Shared>, body: axum::body::Bytes) 
 
 /// The presets of cards, each with its cards as the packs know them now.
 async fn cards_presets(State(shared): State<Shared>) -> Response {
-    let answer = on_files(move || card_presets::answer_list(&shared.library.cards, &shared.packs())).await;
+    let answer = on_files(move || {
+        let places = shared.packs();
+        card_presets::with_pictures(card_presets::answer_list(&shared.library.cards, &places), &shared.library, &shared.card_pictures, &places)
+    })
+    .await;
     answered(200, answer)
 }
 

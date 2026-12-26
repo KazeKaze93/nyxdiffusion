@@ -27,7 +27,9 @@ import type {
   CivitaiDownload,
   HubItem,
   HubModel,
+  HubFilter,
   HubKind,
+  SiteAccount,
   CivitaiInstalled,
   CivitaiItem,
   CivitaiKey,
@@ -138,7 +140,9 @@ export type TagRefresh = {
 export type CardPreset = {
   name: string
   note: string
-  cards: (CardRef & { title: string; category: string; missing: boolean })[]
+  cards: (CardRef & { title: string; category: string; missing: boolean; picture?: string; pv?: number })[]
+  /** A picture made with all its styles, '' for none. */
+  picture?: string
   created: string
   used: string
 }
@@ -321,10 +325,10 @@ export const api = {
   /** The Merge station: the blocks of a checkpoint, a merge saved, a LoRA taken out (jobs). */
   mergeBlocks: (model: string) => get<{ blocks: string[] }>(`/merge/blocks?model=${encodeURIComponent(model)}`),
   /** What is known before a merge or an extraction is written: files, room, the name. */
-  mergeAbout: (models: string[], kind: 'checkpoints' | 'loras', name: string) => post<MergeAbout>('/merge/about', { models, kind, name }),
-  mergeSave: (merge: MergeRecipe, name: string) => post<{ job: Job; file: string }>('/merge/save', { merge, name }),
-  mergeExtract: (tuned: string, base: string, rank: number, name: string) =>
-    post<{ job: Job; file: string }>('/merge/extract', { tuned, base, rank, name }),
+  mergeAbout: (models: string[], kind: 'checkpoints' | 'loras', name: string, folder: string) => post<MergeAbout>('/merge/about', { models, kind, name, folder }),
+  mergeSave: (merge: MergeRecipe, name: string, folder: string, precision: string) => post<{ job: Job; file: string }>('/merge/save', { merge, name, folder, precision }),
+  mergeExtract: (tuned: string, base: string, rank: number, name: string, folder: string) =>
+    post<{ job: Job; file: string }>('/merge/extract', { tuned, base, rank, name, folder }),
   mockups: () => get<{ templates: MockupTemplate[] }>('/mockups'),
   mockupThumbUrl: (template: string) => `${BASE}/mockups/thumb?id=${encodeURIComponent(template)}`,
   /** A picture put on a template, as a PNG as large as the template. */
@@ -698,8 +702,14 @@ export const api = {
     ),
   civitaiModel: (id: number, signal?: AbortSignal) =>
     fetch(`${BASE}/civitai/model?id=${id}`, { signal }).then((response) => unwrap<CivitaiModel>(response)),
-  civitaiDownload: (version: number, file: number, folder: string) =>
-    post<CivitaiDownload>('/civitai/download', { version, file, folder }),
+  /** `replace`: the model here whose place it takes; that one goes to the bin once the new one is whole. */
+  civitaiDownload: (version: number, file: number, folder: string, replace?: { kind: ModelKind; file: string }) =>
+    post<CivitaiDownload>('/civitai/download', { version, file, folder, ...(replace && { replace }) }),
+  civitaiEnums: () => get<{ types: string[]; bases: string[] }>('/civitai/enums'),
+  civitaiAccount: () => get<SiteAccount>('/civitai/account'),
+  /** Put what Civitai knows beside up to 20 models, only where it is missing. */
+  civitaiFill: (kind: ModelKind, files: string[]) =>
+    post<{ filled: string[]; failed: { file: string; error: string }[]; unknown: number }>('/civitai/fill', { kind, files }),
   civitaiDownloads: () => get<{ jobs: CivitaiDownload[] }>('/civitai/downloads'),
   civitaiCancel: (id: string) => post<{ cancelled: boolean }>('/civitai/downloads/cancel', { id }),
   civitaiKey: () => get<CivitaiKey>('/civitai/key'),
@@ -729,6 +739,8 @@ export const api = {
   mendKit: (id: KitId) => post<{ deleted: number; bytes: number }>('/kits/mend', { id }),
   removeKit: (id: KitId, paths: string[]) => post<{ deleted: number; bytes: number }>('/kits/remove', { id, paths }),
   openKitFolder: (id: KitId) => post<Record<string, never>>('/kits/folder', { id }),
+  hfFilters: () => get<{ purposes: HubFilter[]; libraries: HubFilter[]; licenses: HubFilter[] }>('/hf/filters'),
+  hfAccount: () => get<SiteAccount>('/hf/account'),
   hfKey: () => get<CivitaiKey>('/hf/key'),
   setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>

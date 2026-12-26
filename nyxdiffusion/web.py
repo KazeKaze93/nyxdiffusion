@@ -1078,25 +1078,27 @@ class Works(object):
             return 404, {"error": "That checkpoint is not here."}
         return 200, {"blocks": self.host.merge_blocks(name) if self.host.merges() else []}
 
-    def _new_file(self, kind, name, near):
-        # type: (str, str, str) -> str
-        """The name, as the host lists it, of a file the Merge station is to write beside the
-        checkpoint `near`; Refused when one of that name is there."""
-        path = self.host.merge_path(kind, name, near)
-        if not path:
+    def _new_file(self, kind, name, near, asked=None):
+        # type: (str, str, str, Any) -> Tuple[str, str]
+        """(the name, as the host lists it, of a file the Merge station is to write in the models
+        folder of the checkpoint `near`; its folder there); Refused when one of that name is there."""
+        root = os.path.dirname(self.host.merge_path(kind, name, near, ""))
+        if not root:
             raise merging.Refused("This engine cannot merge checkpoints: merge them in ComfyUI or the app.")
+        folder = merging.clean_folder(asked, root)
+        path = self.host.merge_path(kind, name, near, folder)
         if os.path.exists(path):
             raise merging.Refused("There is a file named %s.safetensors in that folder already: give another name." % name)
-        return merging.SUBFOLDER + os.sep + name + ".safetensors"
+        return os.sep.join((folder.split("/") if folder else []) + [name + ".safetensors"]), folder
 
     def answer_merge_about(self, body):
         """What is known before a merge or an extraction is written: {"models": [names], "kind":
-        "checkpoints" or "loras", "name"}. Each model's file (its size, its precision and about how
-        large a LoRA out of it would be at each rank), the folder it goes to, the free space there
-        and whether the name is taken."""
+        "checkpoints" or "loras", "name", "folder"}. Each model's file (its size, its precision and
+        about how large a LoRA out of it would be at each rank), the folder it goes to, the folders
+        it could go to, the free space there and whether the name is taken."""
         body = body or {}
         if not self.host.merges():
-            return 200, {"files": {}, "folder": "", "free": None, "taken": False}
+            return 200, {"files": {}, "folder": "", "folders": [], "free": None, "taken": False}
         listed = self.host.models()
         models = [name for name in (body.get("models") if isinstance(body.get("models"), list) else []) if name in listed][:3]
         files = {}
@@ -1109,9 +1111,12 @@ class Works(object):
             name = merging.clean_name(body.get("name"))
         except merging.Refused:
             name = ""
-        folder, free = "", None
+        folder, folders, free = "", [], None
         try:
-            folder = os.path.dirname(self.host.merge_path(kind, name or "x", models[0] if models else ""))
+            root = os.path.dirname(self.host.merge_path(kind, name or "x", models[0] if models else "", ""))
+            folders = merging.folders_in(root)
+            asked = body.get("folder") if body.get("folder") in folders else merging.SUBFOLDER
+            folder = os.path.join(root, *(asked.split("/") if asked else []))
             there = folder
             # The folder is made with the first merge: its disk is that of the one above.
             while there and not os.path.isdir(there) and os.path.dirname(there) != there:
@@ -1119,11 +1124,12 @@ class Works(object):
             free = shutil.disk_usage(there).free if there else None
         except (OSError, RuntimeError):
             pass
-        return 200, {"files": files, "folder": folder, "free": free,
+        return 200, {"files": files, "folder": folder, "folders": folders, "free": free,
                      "taken": bool(name and folder and os.path.exists(os.path.join(folder, name + ".safetensors")))}
 
     def answer_merge_save(self, body):
-        """Save a merge as a checkpoint: {"merge": recipe, "name"}. A job; its note says the file."""
+        """Save a merge as a checkpoint: {"merge": recipe, "name", "folder" (of the models folder;
+        NyxDiffusion when not said), "precision"}. A job; its note says the file."""
         body = body or {}
         why = self.merge_problem(body.get("merge") if body.get("merge") is not None else {})
         if why:
@@ -1131,14 +1137,15 @@ class Works(object):
         try:
             recipe = merging.clean(body["merge"], self.host.models(), self.host.loras())
             name = merging.clean_name(body.get("name"))
-            listed = self._new_file("checkpoints", name, recipe["a"])
+            precision = merging.clean_precision(body.get("precision"))
+            listed, folder = self._new_file("checkpoints", name, recipe["a"], body.get("folder"))
         except merging.Refused as error:
             return 400, {"error": str(error)}
-        job = self.queue.submit("merge_save", {"merge": recipe, "name": name, "label": "Saving %s" % name}, 1)
+        job = self.queue.submit("merge_save", {"merge": recipe, "name": name, "folder": folder, "precision": precision, "file": listed, "label": "Saving %s" % name}, 1)
         return 200, {"job": job, "file": listed}
 
     def answer_merge_extract(self, body):
-        """Take a LoRA out of two checkpoints: {"tuned", "base", "rank", "name"}. A job."""
+        """Take a LoRA out of two checkpoints: {"tuned", "base", "rank", "name", "folder"}. A job."""
         body = body or {}
         if not self.host.merges():
             return 400, {"error": "This engine cannot extract a LoRA: do it in ComfyUI or the app."}
@@ -1154,26 +1161,26 @@ class Works(object):
                 raise merging.Refused("Choose two different checkpoints.")
             rank = merging.clean_rank(body.get("rank"))
             name = merging.clean_name(body.get("name"))
-            listed = self._new_file("loras", name, tuned)
+            listed, folder = self._new_file("loras", name, tuned, body.get("folder"))
         except merging.Refused as error:
             return 400, {"error": str(error)}
-        job = self.queue.submit("lora_extract", {"tuned": tuned, "base": base, "rank": rank, "name": name, "label": "Extracting %s" % name}, 1)
+        job = self.queue.submit("lora_extract", {"tuned": tuned, "base": base, "rank": rank, "name": name, "folder": folder, "file": listed, "label": "Extracting %s" % name}, 1)
         return 200, {"job": job, "file": listed}
 
     def _run_merge(self, job):
         request = job.request
         stopped = lambda: job.stop  # noqa: E731
         if job.kind == "merge_save":
-            path = self.host.save_merge(request["merge"], request["name"], stopped)
+            path = self.host.save_merge(request["merge"], request["name"], stopped, request["folder"], request["precision"])
             note = merging.note(request["merge"], {})
             kind = "checkpoints"
         else:
-            path = self.host.extract_lora(request["tuned"], request["base"], request["rank"], request["name"], stopped)
+            path = self.host.extract_lora(request["tuned"], request["base"], request["rank"], request["name"], stopped, request["folder"])
             note = merging.extracted_note(request["tuned"], request["base"], request["rank"])
             kind = "loras"
         with open(path[:-len(".safetensors")] + ".json", "w", encoding="utf-8") as out:
             json.dump(note, out, indent=2, ensure_ascii=False)
-        job.notes = {"file": merging.SUBFOLDER + os.sep + request["name"] + ".safetensors", "kind": kind}
+        job.notes = {"file": request["file"], "kind": kind}
         job.done = job.total
 
     def answer_mockups(self, query=None):

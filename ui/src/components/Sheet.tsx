@@ -457,17 +457,45 @@ function VaeField() {
   )
 }
 
-/** Type a part of a LoRA's name, pick it, and it goes into the request as a chip. */
-const KEYS: [string, string][] = [
-  [t('Click or Space'), t('picks a picture, or puts it back')],
-  ['X', t('rejects it or undoes the rejection')],
-  [t('V or a double-click'), t('opens it large; V again closes it')],
-  ['F', t('sends it to Fix')],
-  ['M', t('makes more like it')],
-  [t('Right button'), t('everything that can be done with it')],
-  [t('Left and right arrows'), t('go from picture to picture')],
-  [t('Ctrl+Enter in the prompt'), t('generates')],
+/** What each key does: [what, a word before the keys, the keys]. */
+const KEYS: { title: string; rows: [string, string, string[]][] }[] = [
+  {
+    title: t('Picture under the pointer'),
+    rows: [
+      [t('Pick'), t('a click or'), ['Space']],
+      [t('Reject'), '', ['X']],
+      [t('Open large'), '', ['V']],
+      [t('Make more like it'), '', ['M']],
+      [t('Send to Fix'), '', ['F']],
+      [t('Go to the next one'), '', ['←', '→']],
+      [t('All actions'), t('right button'), []],
+    ],
+  },
+  {
+    title: t('In the large view'),
+    rows: [
+      [t('Pick, reject'), '', ['P', 'X']],
+      [t('Go to the next one'), '', ['←', '→']],
+      [t('Fit the window'), '', ['0']],
+      [t('The version before, beside it'), '', ['B']],
+      [t('Pin to compare'), '', ['C']],
+      [t('The picture alone'), '', ['H']],
+      [t('Close'), '', ['Esc']],
+    ],
+  },
 ]
+
+function KeyRow({ does, word, keys }: { does: string; word: string; keys: string[] }) {
+  return (
+    <div className="flex min-h-8 items-center gap-2">
+      <dt className="min-w-0 flex-1">{does}</dt>
+      <dd className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        {word}
+        {keys.map((key) => <Kbd key={key}>{key}</Kbd>)}
+      </dd>
+    </div>
+  )
+}
 
 /** The least width of a tile; Auto's is for the batches it does not show large. */
 const TILE_WIDTH: Record<TileSize, number> = { Auto: 150, S: 150, M: 180, L: 240 }
@@ -839,16 +867,21 @@ export function ResultsBar() {
           ?
         </button>
         {keys && (
-          <dl role="dialog" aria-label={t('Keys')} className="absolute right-0 top-full z-30 mt-1 grid w-[340px] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border bg-card p-3 text-xs shadow-lg">
-            {KEYS.map(([key, does]) => [
-              <dt key={key} className="text-foreground">
-                {key}
-              </dt>,
-              <dd key={`${key}-does`} className="text-muted-foreground">
-                {does}
-              </dd>,
-            ])}
-          </dl>
+          <div role="dialog" aria-label={t('Keys')} className="absolute right-0 top-full z-30 mt-1 w-[600px] max-w-[calc(100vw-120px)] rounded-lg border bg-popover p-4 text-sm text-popover-foreground shadow-elevation-3">
+            <div className="grid grid-cols-2 gap-x-8">
+              {KEYS.map(({ title, rows }) => (
+                <section key={title} aria-label={title}>
+                  <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">{title}</h3>
+                  <dl className="flex flex-col">
+                    {rows.map(([does, word, keys]) => <KeyRow key={does} does={does} word={word} keys={keys} />)}
+                  </dl>
+                </section>
+              ))}
+            </div>
+            <dl className="mt-2.5 border-t pt-2.5">
+              <KeyRow does={t('Generate, from the prompt and its settings')} word="" keys={['Ctrl', 'Enter']} />
+            </dl>
+          </div>
         )}
       </div>
     </>

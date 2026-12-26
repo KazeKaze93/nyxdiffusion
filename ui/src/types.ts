@@ -324,6 +324,8 @@ export interface RefPick {
 export interface MergeAbout {
   files: Record<string, { size: number; precision: string; loraSizes: Record<string, number> }>
   folder: string
+  /** The folders of the models folder it can go to, '' the folder itself. */
+  folders?: string[]
   free: number | null
   taken: boolean
 }
@@ -1253,8 +1255,8 @@ export interface CivitaiItem {
   id: number
   name: string
   type: string
-  /** The host's folder kind it downloads into; null for a kind NyxDiffusion does not download. */
-  kind: ModelKind | null
+  /** The host's folder kind it downloads into; `other` for one nothing here reads: it goes to the user's Downloads. */
+  kind: FileKind | null
   nsfw: boolean
   creator: string
   tags: string[]
@@ -1297,7 +1299,7 @@ export interface CivitaiVersion {
   description: string
   files: CivitaiFile[]
   pictures: CivitaiPicture[]
-  kind: ModelKind | null
+  kind: FileKind | null
   modelName: string
   modelDescription: string
 }
@@ -1319,9 +1321,10 @@ export interface CivitaiDownload {
   model: number | string
   name: string
   file: string
-  /** One of the listed kinds, for Hugging Face also diffusion_models, text_encoders, vae; a
-   * font family's file: fonts. */
-  kind: ModelKind | HubKind | 'fonts' | 'hdris' | 'kit'
+  /** The host's folder kind; a font family's file: fonts. */
+  kind: FileKind | 'fonts' | 'hdris' | 'kit'
+  /** The model here it takes the place of. */
+  replaces?: { kind: ModelKind; file: string }
   /** The set of models this file is fetched for (kind 'kit'). */
   kit?: KitId
   folder: string
@@ -1410,7 +1413,9 @@ export interface CatalogFont {
 }
 
 /** Where a file from Hugging Face can go: the host's folder of each kind. */
-export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'vae'
+export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'vae' | 'controlnet' | 'upscale_models'
+/** Where any downloaded file can go. */
+export type FileKind = HubKind | 'ultralytics_bbox' | 'clip_vision' | 'other'
 
 /** A repository on Hugging Face, as the search lists it. */
 export interface HubItem {
@@ -1421,6 +1426,18 @@ export interface HubItem {
   tags: string[]
   gated: boolean
   updated: string
+  /** The first example of its page, '' when it has none; `adult`: the page is not for everyone. */
+  picture?: string
+  adult?: boolean
+  /** The model it was made from, '' when it does not say. */
+  baseModel?: string
+}
+
+/** One value of a filter of the Hub's own page. */
+export interface HubFilter {
+  id: string
+  label: string
+  group: string
 }
 
 /** A model file of a repository, and where it most likely goes ('' when nothing tells). */
@@ -1431,6 +1448,8 @@ export interface HubFile {
   kind: HubKind | ''
   /** One part of a model split in several: not taken. */
   split: boolean
+  /** Where it is already, '' when it is not here. */
+  here?: string
 }
 
 export interface HubModel {
@@ -1447,6 +1466,17 @@ export interface HubModel {
   files: HubFile[]
   /** Whether a token is kept. */
   token: boolean
+  updated?: string
+  /** A picture among its files, for one whose page shows none. */
+  picture?: string
+  /** Bytes of the video card's memory; 0: not known. */
+  memory?: number
+}
+
+/** Whose the key in use is; `known` false: the site refuses it. */
+export interface SiteAccount {
+  known: boolean
+  name: string
 }
 
 export interface CivitaiKey {
@@ -1464,6 +1494,23 @@ export interface CivitaiInstalled {
   name: string | null
   latest: number | null
   update: boolean
+  /** The base model of the version that is here, as Civitai names it. */
+  baseModel?: string | null
+  about?: { name: string; type: string; versions: CivitaiRelease[] } | null
+}
+
+/** A version of a model in the updates, the newest first. */
+export interface CivitaiRelease {
+  id: number
+  name: string
+  baseModel: string
+  published: string
+  size: number | null
+  file: string
+  picture: string
+  level: number | null
+  /** Not open to everyone yet. */
+  early: boolean
 }
 
 /** What a draft post would be, as the server shows it before sending. */

@@ -3,6 +3,7 @@ import { Popover } from 'radix-ui'
 import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
 
 import { api } from '@/api'
+import { MoreOnScroll } from '@/components/ui/more'
 import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
 import { BatchRow } from '@/components/BatchFields'
 import { FoldAll, FoldButton } from '@/components/ui/fold'
@@ -874,6 +875,10 @@ export function ComposeStation() {
     setRegionsOpen(false)
     setGuideView({ mode: 'none' })
   }
+  const goPresets = () => {
+    goStyles()
+    setSource(PRESETS)
+  }
   /** An editor (ControlNet, its picker, Regional Prompter) lies over the middle. */
   const editing = regionsOpen || guideView.mode !== 'none'
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
@@ -988,8 +993,10 @@ export function ComposeStation() {
   const last = useRef({ query, place })
   const notFound = useRef('')
   const [adding, setAdding] = useState(false)
+  const [stopped, setStopped] = useState(false) // the next part did not come
   useEffect(() => {
     const mine = ++asked.current
+    setStopped(false)
     if (!listed) return
     const typing = query !== last.current.query && !!query.trim()
     const dim = window.setTimeout(() => setWaiting(true), DIM_AFTER + (typing ? TYPING : 0))
@@ -1097,6 +1104,7 @@ export function ComposeStation() {
   const more = () => {
     const mine = asked.current
     setAdding(true)
+    setStopped(false)
     ask(found.cards.length)
       .then((answer) => {
         if (mine !== asked.current) return
@@ -1106,6 +1114,7 @@ export function ComposeStation() {
       .catch((error: Error) => {
         if (mine !== asked.current) return
         notFound.current = error.message
+        setStopped(true)
         setFailed(error.message)
       })
       .finally(() => setAdding(false))
@@ -1598,10 +1607,7 @@ export function ComposeStation() {
                 </div>
               )}
               {left > 0 && (
-                <div className="mt-3 flex justify-center">
-                  <Button variant="outline" size="sm" onClick={more} disabled={adding || [...found.shut].sort().join('\n') !== shutKey}>
-                    {t('Show more ({0} left)', left)}</Button>
-                </div>
+                <MoreOnScroll onMore={more} loading={adding || [...found.shut].sort().join('\n') !== shutKey} failed={stopped} shown={found.cards.length} left={left} />
               )}
             </div>
             <CardMenu
@@ -1643,7 +1649,7 @@ export function ComposeStation() {
             const block: Record<string, ReactNode> = {
               cards: (
                 <>
-                <ChipsBlock titleOf={title} randomOf={randomOf} onStyles={goStyles} onLoras={() => goShelf('loras')}>
+                <ChipsBlock titleOf={title} randomOf={randomOf} onStyles={goStyles} onLoras={() => goShelf('loras')} onPresets={goPresets}>
                   {!!composed?.conflicts?.length && (
                     <ul aria-label={t('Styles that do not go together')} className="flex flex-col gap-0.5 text-xs leading-snug text-warning">
                       {composed.conflicts.slice(0, 3).map(([one, other]) => (

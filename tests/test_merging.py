@@ -128,18 +128,19 @@ class MergingHost(FakeHost):
         path = os.path.join(self.folder, "models", name)
         return path if os.path.isfile(path) else ""
 
-    def merge_path(self, kind, name, near):
-        return os.path.join(self.folder, kind, merging.SUBFOLDER, name + ".safetensors")
+    def merge_path(self, kind, name, near, folder=merging.SUBFOLDER):
+        return os.path.join(self.folder, kind, *(folder.split("/") if folder else []), name + ".safetensors")
 
-    def save_merge(self, recipe, name, stopped):
-        path = self.merge_path("checkpoints", name, recipe["a"])
+    def save_merge(self, recipe, name, stopped, folder=merging.SUBFOLDER, precision=""):
+        path = self.merge_path("checkpoints", name, recipe["a"], folder)
+        self.precision = precision
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "wb").close()
         self.saved.append((recipe, name))
         return path
 
-    def extract_lora(self, tuned, base, rank, name, stopped):
-        path = self.merge_path("loras", name, tuned)
+    def extract_lora(self, tuned, base, rank, name, stopped, folder=merging.SUBFOLDER):
+        path = self.merge_path("loras", name, tuned, folder)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "wb").close()
         return path
@@ -206,7 +207,7 @@ class MergeRoutesTest(unittest.TestCase):
         self.assertTrue(works.answer_merge_about({"models": ["one.safetensors"], "name": "mine"})[1]["taken"])
         self.assertFalse(works.answer_merge_about({"models": ["one.safetensors"], "name": "a/b"})[1]["taken"])
         self.assertIn("loras", works.answer_merge_about({"kind": "loras", "models": "one"})[1]["folder"])
-        self.assertEqual(self.works(FakeHost()).answer_merge_about({})[1], {"files": {}, "folder": "", "free": None, "taken": False})
+        self.assertEqual(self.works(FakeHost()).answer_merge_about({})[1], {"files": {}, "folder": "", "folders": [], "free": None, "taken": False})
 
     def test_a_merge_is_saved_with_its_note_and_never_over_another_file(self):
         host = MergingHost(self.folder)
@@ -223,6 +224,37 @@ class MergeRoutesTest(unittest.TestCase):
         status, said = works.answer_merge_save({"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "mine"})
         self.assertEqual(status, 400)
         self.assertIn("already", said["error"])
+
+    def test_a_merge_goes_to_a_folder_of_the_models_and_in_a_precision(self):
+        host = MergingHost(self.folder)
+        works = self.works(host)
+        os.makedirs(os.path.join(self.folder, "checkpoints", "SDXL", "mine", "deep", "deeper"))
+        os.makedirs(os.path.join(self.folder, "checkpoints", ".cache"))
+        said = works.answer_merge_about({"models": [], "name": "x", "folder": "SDXL/mine"})[1]
+        self.assertEqual(said["folders"], [merging.SUBFOLDER, "", "SDXL", "SDXL/mine", "SDXL/mine/deep"])
+        self.assertEqual(said["folder"], os.path.join(self.folder, "checkpoints", "SDXL", "mine"))
+        recipe = {"a": "one.safetensors", "b": "two.safetensors"}
+        for wrong in ("..", "SDXL/../..", "C:/x", "nowhere", 5):
+            self.assertEqual(works.answer_merge_save({"merge": recipe, "name": "x", "folder": wrong})[0], 400, wrong)
+        self.assertEqual(works.answer_merge_save({"merge": recipe, "name": "x", "precision": "int3"})[0], 400)
+        status, answer = works.answer_merge_save({"merge": recipe, "name": "x", "folder": "SDXL/mine", "precision": "fp16"})
+        self.assertEqual((status, answer["file"]), (200, os.sep.join(["SDXL", "mine", "x.safetensors"])))
+        self.assertEqual(finished(works, answer["job"]["id"]).notes["file"], answer["file"])
+        self.assertEqual(host.precision, "fp16")
+        self.assertTrue(os.path.exists(os.path.join(self.folder, "checkpoints", "SDXL", "mine", "x.json")))
+        status, answer = works.answer_merge_save({"merge": recipe, "name": "y", "folder": ""})
+        self.assertEqual((status, answer["file"]), (200, "y.safetensors"))
+
+    def test_the_numbers_in_a_precision_all_but_the_vae(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch is not here")
+        given = {"model.diffusion_model.a": torch.ones(2, dtype=torch.float32), "first_stage_model.a": torch.ones(2, dtype=torch.float32),
+                 "v_pred": torch.tensor([]), "ids": torch.ones(2, dtype=torch.int64)}
+        made = merging.in_precision(given, "fp16")
+        self.assertEqual([made[key].dtype for key in given], [torch.float16, torch.float32, torch.float32, torch.int64])
+        self.assertIs(merging.in_precision(given, ""), given)
 
     def test_a_lora_is_taken_out_of_two_different_checkpoints(self):
         works = self.works(MergingHost(self.folder))

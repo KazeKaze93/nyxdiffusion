@@ -143,6 +143,36 @@ pub fn answer_list(cards: &Cards, places: &Places) -> Value {
     json!({"presets": presets})
 }
 
+/// The list with what its tiles show: `picture`, the id of a picture made with all the styles of
+/// the preset ("" for none), and for each style whether it has a preview of its own, and its version.
+pub fn with_pictures(mut answer: Value, library: &crate::library::Library, pictures: &crate::card_pictures::CardPictures, places: &Places) -> Value {
+    let Some(presets) = answer.get_mut("presets").and_then(Value::as_array_mut) else { return answer };
+    let sets: Vec<Vec<(String, String)>> = presets
+        .iter()
+        .map(|one| {
+            let cards = one["cards"].as_array().into_iter().flatten();
+            cards.filter(|card| card["missing"] == json!(false)).map(|card| (py_str(&card["source"]), py_str(&card["name"]))).collect()
+        })
+        .collect();
+    let mut every: Vec<(String, String)> = sets.iter().flatten().cloned().collect();
+    every.sort();
+    every.dedup();
+    let about: std::collections::HashMap<(String, String), Map<String, Value>> =
+        every.iter().cloned().zip(pictures.about_all(&every, &mut |source| library.cards.path(places, source))).collect();
+    // A library that cannot be read leaves the presets with the previews of their styles.
+    let made = library.picture_of_sets(&sets).unwrap_or_else(|_| vec![None; sets.len()]);
+    for (one, made) in presets.iter_mut().zip(made) {
+        for card in one["cards"].as_array_mut().into_iter().flatten() {
+            if let Some(shows) = about.get(&(py_str(&card["source"]), py_str(&card["name"]))) {
+                card["picture"] = shows["picture"].clone();
+                card["pv"] = shows["pv"].clone();
+            }
+        }
+        one["picture"] = json!(made.unwrap_or_default());
+    }
+    answer
+}
+
 /// POST /cards/presets/save: {name, note, cards: [{source, name}], replace}. A name taken is
 /// refused (409) unless `replace`; a card no pack holds is refused.
 pub fn answer_save(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>, body: &Map<String, Value>) -> (u16, Value) {

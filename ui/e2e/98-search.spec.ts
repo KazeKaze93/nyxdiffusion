@@ -61,9 +61,10 @@ test('[UI-045] a filter with a search in it: Enter takes the first found, and it
 test('[UI-046] the library: a next part that fails leaves the pictures shown, a search that fails can be asked again', async ({ page, request }) => {
   await makeSheet(request, 'a patient heron', 3)
   let broken = false
+  let away = true // the parts after the first
   await page.route('**/nyxdiffusion/library/search', async (route: Route) => {
-    if (broken) return route.fulfill({ status: 500, json: { error: 'The disk is away.' } })
     const { offset, ...asked } = route.request().postDataJSON()
+    if (broken || (offset && away)) return route.fulfill({ status: 500, json: { error: 'The disk is away.' } })
     const json = await (await request.post('/nyxdiffusion/library/search', { data: asked })).json()
     // A picture made meanwhile moves the parts: the next one begins with the last of this one.
     await route.fulfill({ json: { ...json, total: 3, pictures: offset ? json.pictures.slice(1, 3) : json.pictures.slice(0, 2) } })
@@ -73,51 +74,49 @@ test('[UI-046] the library: a next part that fails leaves the pictures shown, a 
   const field = page.getByRole('search', { name: 'Search the library' }).getByRole('textbox', { name: 'Prompt' })
   const tiles = page.locator('[data-found]')
   await field.fill('patient heron')
-  await expect(tiles).toHaveCount(2)
-  broken = true
-  await page.getByRole('button', { name: /^Show more/ }).click()
+  // The next part is asked for by itself; one that failed waits for a press.
   await expect(page.getByText('The disk is away.')).toBeVisible()
   await expect(tiles).toHaveCount(2)
-  broken = false
-  await page.getByRole('button', { name: /^Show more/ }).click()
+  away = false
+  await page.locator('[data-more]').getByRole('button', { name: 'Try again' }).click()
   await expect(tiles).toHaveCount(3)
   broken = true
   await field.fill('heron')
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   broken = false
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(tiles).toHaveCount(2)
+  await expect(tiles).toHaveCount(3)
 })
 
 test('[UI-047] Hugging Face: any link of a repository opens it; half a typed name opens nothing', async ({ page }) => {
   const asked: string[] = []
-  const opened: string[] = []
   const models = ['maker/look', 'maker/look-two'].map((id) => ({ id, downloads: 1, likes: 1, pipeline: 'text-to-image', tags: [], gated: false, updated: '' }))
   await page.route('**/nyxdiffusion/hf/search?*', (route) => {
     const q = new URL(route.request().url()).searchParams.get('q') ?? ''
     asked.push(q)
     return route.fulfill({ json: { models: models.filter((one) => one.id.includes(q)), next: null } })
   })
-  await page.route('**/nyxdiffusion/hf/model?*', (route) => {
-    opened.push(new URL(route.request().url()).searchParams.get('id') ?? '')
-    return route.fulfill({ status: 404, json: { error: 'No such model.' } })
-  })
+  await page.route('**/nyxdiffusion/hf/model?*', (route) =>
+    route.fulfill({ json: { id: new URL(route.request().url()).searchParams.get('id'), rev: 'a'.repeat(40), gated: false, pipeline: 'text-to-image', tags: [], license: '', downloads: 1, likes: 1, token: false, files: [] } }),
+  )
   await open(page)
   await goTo(page, 'Catalog')
   await page.getByRole('tab', { name: 'Hugging Face' }).click()
   const field = page.getByRole('searchbox', { name: 'Search Hugging Face' })
+  const side = page.getByRole('complementary', { name: 'The model on Hugging Face' })
+  const link = side.getByRole('link', { name: 'On Hugging Face' })
   await field.fill('maker/lo')
   await expect.poll(() => asked[asked.length - 1]).toBe('maker/lo')
   await page.waitForTimeout(300)
-  expect(opened).toEqual([])
+  await expect(side).toHaveCount(0)
   await field.fill('maker/look')
-  await expect.poll(() => opened[0]).toBe('maker/look')
+  await expect(link).toHaveAttribute('href', 'https://huggingface.co/maker/look')
   await field.fill('https://huggingface.co/maker/look-two/blob/main/a.safetensors')
-  await expect.poll(() => opened[opened.length - 1]).toBe('maker/look-two')
+  await expect(link).toHaveAttribute('href', 'https://huggingface.co/maker/look-two')
   expect(asked[asked.length - 1]).toBe('maker/look-two')
   await field.fill('https://huggingface.co/datasets/maker/pictures')
   await expect.poll(() => asked[asked.length - 1]).toContain('datasets')
-  expect(opened[opened.length - 1]).not.toContain('datasets')
+  await expect(link).toHaveAttribute('href', 'https://huggingface.co/maker/look-two')
 })
 
 test('[UI-048] Civitai: a next part that comes late stays out of another search', async ({ page }) => {
@@ -135,7 +134,6 @@ test('[UI-048] Civitai: a next part that comes late stays out of another search'
   await open(page)
   await goTo(page, 'Catalog')
   await page.getByRole('tab', { name: 'Civitai' }).click()
-  await page.getByRole('button', { name: 'Show 20 more' }).click()
   await expect.poll(() => !!late).toBe(true)
   await page.getByRole('searchbox', { name: 'Search Civitai' }).fill('other')
   const tiles = page.locator('[data-item]')
@@ -158,14 +156,11 @@ test('[STYLE-025] styles: the next part asked for twice comes once, and a troubl
   })
   await open(page)
   await goTo(page, 'Generate')
-  const more = page.getByRole('button', { name: 'Show more (5 left)' })
-  await more.evaluate((element) => {
-    const button = element as unknown as { click(): void }
-    button.click()
-    setTimeout(() => button.click(), 50)
-  })
-  await expect(more).toHaveCount(0)
-  await page.waitForTimeout(600)
+  // The end of the list comes in sight, goes and comes back while the next part is on its way.
+  const cells = page.locator('main [data-cell]')
+  await expect.poll(() => cells.count()).toBeGreaterThanOrEqual(200)
+  await page.locator('main [data-more]').scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined)
+  await expect(page.locator('main [data-more]')).toHaveCount(0)
   await expect(page.locator('main [data-cell]')).toHaveCount(205)
   broken = true
   await page.getByLabel('Find a style').fill('some')
