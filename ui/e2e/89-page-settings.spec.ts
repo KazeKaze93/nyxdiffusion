@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser } from '@playwright/test'
 
-import { open } from './helpers'
+import { current, open } from './helpers'
 
 // The app's own window keeps the page's settings beside the library too: a browser base that was
 // lost, or one from an older start, takes them from there.
@@ -68,8 +68,10 @@ test('[STORAGE-005] settings chosen in the app come back when the browser base w
 
 test('[STORAGE-007] sounds switched on in Settings stay on when the page opens anew and when the browser base was lost', async ({ browser, request }) => {
   const sounds = async (page: Awaited<ReturnType<typeof appWindow>>) => {
+    // Pressed when it is open already, Settings leads back to the results.
+    await expect(current(page)).toBeVisible()
+    if ((await current(page).textContent()) !== 'Settings') await page.getByRole('button', { name: 'Settings', exact: true }).click()
     if (!(await page.getByRole('switch', { name: 'Play sounds' }).isVisible())) {
-      if (!(await page.getByRole('button', { name: 'Sounds', exact: true }).isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
       await page.getByRole('button', { name: 'Sounds', exact: true }).click()
     }
   }
