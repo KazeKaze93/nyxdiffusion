@@ -1,17 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Check } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
-import { useClosing } from '@/lib/closing'
 import { FIT_WORDS, firstWeight, fitOf, madeFor, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { GOING_ON, modelOf, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
 import { t } from '@/lib/i18n'
-import { BlockOpen } from './PanelBlock'
 
-/* The LoRAs of the request as chips: the block in the request panel, each
- * chip with its popover, and the trigger words as check chips (used by the shelf's detail
+/* The LoRAs of the request: what the chip of one says (Chips.tsx), what can be changed of it, and the trigger words as check chips (used by the shelf's detail
  * column too). */
 
 /** No chips: one array, so a selector gives the same thing each time. */
@@ -71,6 +68,15 @@ export function TriggerChips({ words, ticked, onChange, all }: { words: string[]
 const useEntry = (name: string) =>
   useStore((state) => state.models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase()))
 
+/** What the chip of a LoRA says after its name, and what is wrong with it. */
+export function useLoraChip(chip: LoraChip): { shown: string; problem: string } {
+  const entry = useEntry(chip.name)
+  const problem = useChipProblem(chip, entry)
+  const presets = useStore((state) => state.options?.loraBlocks?.presets)
+  const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
+  return { shown: (overSteps(chip) ? t('over the steps') : weightText(firstWeight(chip) ?? 1)) + part, problem: problem || scheduleProblem(chip) }
+}
+
 /** Why a chip is shown red: its LoRA is not on the host, or is made for another line. */
 function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   const options = useStore((state) => state.options)
@@ -84,7 +90,8 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   return other && entry ? `${t('It is {0}, not for the checkpoint in use.', other)} ${FIT_WORDS[fitOf(entry, madeFor(options, model, checkpoints ?? [])) || 'no']}` : ''
 }
 
-function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
+/** What can be changed of a LoRA of the request. */
+export function LoraSettings({ chip, index }: { chip: LoraChip; index: number }) {
   const entry = useEntry(chip.name)
   const goingOn = useStore((state) => !!state.request?.switch)
   const { setChip, noteModel } = useStore.getState()
@@ -105,11 +112,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
   const schedule = overSteps(chip)
   const why = scheduleProblem({ ...chip, text })
   return (
-    <div
-      role="dialog"
-      aria-label={t('{0}: its weight and trigger words', chip.name)}
-      className="absolute left-0 top-full z-30 mt-1 flex w-[328px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-lg border bg-card p-3 text-left shadow-lg"
-    >
+    <div className="flex flex-col gap-3">
       {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
       {chip.text ? (
         <div className="flex flex-col gap-1">
@@ -190,89 +193,5 @@ function BlocksField({ chip, index }: { chip: LoraChip; index: number }) {
       <p className="text-xs leading-snug text-muted-foreground">
         {t('Without its style keeps what it draws (a character or object); style only keeps how it draws it.')}</p>
     </div>
-  )
-}
-
-/** A LoRA of the request: its name and weight; a click opens what can be changed of it. */
-function Chip({ chip, index }: { chip: LoraChip; index: number }) {
-  const entry = useEntry(chip.name)
-  const problem = useChipProblem(chip, entry)
-  const [open, setOpen] = useState(false)
-  const inside = useRef<HTMLDivElement>(null)
-  useClosing(open, () => setOpen(false), inside)
-  const presets = useStore((state) => state.options?.loraBlocks?.presets)
-  const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
-  const shown = (overSteps(chip) ? t('over the steps') : weightText(firstWeight(chip) ?? 1)) + part
-  const bad = !!problem || !!scheduleProblem(chip)
-  return (
-    <div ref={inside} className="relative max-w-full">
-      <div
-        className={cn(
-          'flex h-[26px] max-w-full items-center gap-1 rounded-[13px] border pl-[9px] pr-1 text-xs',
-          bad ? 'border-destructive' : 'border-input',
-          open && 'bg-accent',
-        )}
-      >
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={t('{0} {1}: its weight and trigger words', chip.name, shown)}
-          title={problem || undefined}
-          onClick={() => setOpen(!open)}
-          className="flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-        >
-          <span className="truncate font-semibold">{chip.name}</span>
-          <span className="shrink-0 tabular-nums text-muted-foreground">{shown}</span>
-          <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label={t('Remove {0}', chip.name)}
-          onClick={() => useStore.getState().removeChip(index)}
-          className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-        >
-          <X className="size-3" aria-hidden />
-        </button>
-      </div>
-      {open && <ChipPopover chip={chip} index={index} />}
-    </div>
-  )
-}
-
-/** The chips of the request, in their order. */
-export function ChipList() {
-  const chips = useStore((state) => state.request?.loras) ?? NO_CHIPS
-  if (!chips.length) return null
-  return (
-    <ul className="flex flex-wrap gap-1">
-      {chips.map((chip, index) => (
-        <li key={chip.name} className="max-w-full">
-          <Chip chip={chip} index={index} />
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** The block `LoRAs N` of the request panel. LoRAs are picked on their shelf, under LoRAs in the
- *  left list: the line goes there. */
-export function LorasBlock({ onAdd }: { onAdd: () => void }) {
-  const count = useStore((state) => state.request?.loras?.length ?? 0)
-  // The index of the LoRAs is read once: the chips need their trigger words and notes.
-  useEffect(() => {
-    void useStore
-      .getState()
-      .readModels('loras')
-      .catch(() => undefined)
-    void useStore
-      .getState()
-      .readModels('checkpoints')
-      .catch(() => undefined)
-  }, [])
-  return (
-    <section aria-label="LoRAs" className="flex flex-col gap-1.5">
-      <BlockOpen label={t('LoRAs')} count={count} action={t('Choose LoRAs')} onClick={onAdd} />
-      <ChipList />
-    </section>
   )
 }

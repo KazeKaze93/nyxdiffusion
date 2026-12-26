@@ -25,7 +25,7 @@ const MAX_NAME: usize = 80;
 const MAX_NOTE: usize = 600;
 const MAX_TEXT: usize = 20000;
 const MAX_FIELD: usize = 200;
-const MAX_CARDS: usize = 40;
+const MAX_CARDS: usize = 200;
 const NUMBERS: [&str; 7] = ["width", "height", "steps", "cfg", "seed", "count", "shift"];
 const NAMES: [&str; 4] = ["sampler", "scheduler", "model", "prediction"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
@@ -168,10 +168,14 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         for card in given_cards {
             if let Value::Object(card) = card {
                 if matches!(card.get("name"), Some(Value::String(name)) if !name.is_empty()) {
-                    let one: Map<String, Value> = CARD_TEXT
+                    let mut one: Map<String, Value> = CARD_TEXT
                         .iter()
                         .map(|key| (key.to_string(), json!(text(card.get(*key), if *key == "prompt" || *key == "negative" { MAX_TEXT } else { MAX_FIELD }))))
                         .collect();
+                    // Its words are in the prompt already.
+                    if card.get("written") == Some(&Value::Bool(true)) {
+                        one.insert("written".into(), json!(true));
+                    }
                     cards.push(Value::Object(one));
                 }
             }

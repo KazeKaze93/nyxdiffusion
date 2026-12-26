@@ -303,6 +303,7 @@ export function CompareStation() {
                   rows={3}
                   className={AREA}
                   value={request.prompt}
+                  side="prompt"
                   cards
                   spellCheck={false}
                   placeholder={t('Tags or a sentence: who, how many, what is happening')}
@@ -315,7 +316,7 @@ export function CompareStation() {
               <label htmlFor="plot-negative" className="text-sm font-medium">
                 {t('Negative prompt')}
               </label>
-              <WordsField id="plot-negative" rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
+              <WordsField id="plot-negative" rows={2} className={AREA} side="negative" value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
             </div>
             {AXES.map(({ key, label }, index) => (
               <div key={key} className="flex flex-col gap-3">

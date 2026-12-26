@@ -360,6 +360,10 @@
   }
 }
 
+/* A chip on its way along its row (lib/chipDrag.ts). */
+.dragging-chip, .dragging-chip * { cursor: grabbing !important; user-select: none; }
+[data-chip-ghost] { box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); }
+
 /* Settings › Look › Motion, chosen over the system's (decided 2026-12-21). Less: short fades
    only, nothing that loops on its own; none: nothing moves at all. */
 :root[data-motion='less'] {

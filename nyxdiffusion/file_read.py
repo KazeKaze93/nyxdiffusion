@@ -74,6 +74,8 @@ def chunk_of(params, card_of=None):
         if isinstance(found, dict):
             kept.update(title=found.get("title") or kept["name"], prompt=found.get("prompt") or "",
                         negative=found.get("negative") or "")
+        if card.get("written") is True:
+            kept["written"] = True
         return kept
 
     own = params.get("own") if isinstance(params.get("own"), dict) else None

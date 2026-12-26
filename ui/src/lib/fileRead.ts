@@ -1,5 +1,5 @@
 import { shortModel } from '@/components/CardMark'
-import { wordsWithChips } from '@/lib/loras'
+import { unwritten } from '@/lib/pieces'
 import { joinWords } from '@/lib/words'
 import type { FileRead, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
@@ -34,7 +34,7 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
   const line = (key: ReadKey, label: string, said: string, value: string | null, now: string, change: Partial<SheetRequest> | null, differs: boolean) =>
     lines.push({ key, label, said, value, now, differs, take: differs ? change : null })
 
-  const nowWords = wordsWithChips(request.prompt, request.loras)
+  const nowWords = request.prompt
   const words = read.format === 'nyxdiffusion' ? (read.own_words ?? read.words) : read.words
   if (words !== null || read.format === 'comfyui') {
     const taken = take.prompt
@@ -93,21 +93,24 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
  * with all of them, another file's words hold its cards, so the chosen ones are cleared then.
  * The LoRA tags go at the end of the words as they then are. */
 export function takeLines(read: FileRead, request: SheetRequest, lines: ReadLine[], all: boolean): SheetRequest {
-  let next: SheetRequest = { ...request }
+  // Styles taken, or all of it: those of the form go with their words first.
+  const words = lines.some((line) => line.key === 'words' && line.take)
+  const cards = all || lines.some((line) => line.key === 'cards' && line.take)
+  let next: SheetRequest = cards ? { ...unwritten(request), cards: [], pieces: undefined } : { ...request }
   for (const line of lines) {
     if (!line.take || line.key === 'loras') continue
     next = { ...next, ...line.take }
-    // The words taken are the whole words: their LoRA tags become the chips anew.
-    if (line.key === 'words') next.loras = []
   }
   if (all) {
     if (read.format === 'nyxdiffusion') next = { ...next, cards: read.take.cards ?? [], regions: read.take.regions }
     else next = { ...next, cards: [], regions: undefined }
   }
   if (lines.some((line) => line.key === 'loras' && line.take)) {
-    const words = wordsWithChips(next.prompt, next.loras)
-    const tags = loraTags(read).filter((tag) => !words.toLowerCase().includes(tag.toLowerCase()))
-    next = { ...next, prompt: joinWords([words, tags.join(', ')]), loras: [] }
+    const tags = loraTags(read).filter((tag) => !next.prompt.toLowerCase().includes(tag.toLowerCase()))
+    next = { ...next, prompt: joinWords([next.prompt, tags.join(', ')]) }
   }
+  // The file's words have those of its styles in them; without its words the styles write their own.
+  if (cards && !words) next.cards = next.cards.map(({ source, name }) => ({ source, name }))
+  if (cards) next.loras = undefined
   return next
 }

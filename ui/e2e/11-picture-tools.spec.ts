@@ -202,7 +202,7 @@ test('Tokens: Random style per image puts {sg:light} in, the line, Undo, an unkn
   // Only what is not here is said under the prompt; what a wildcard draws is in its chip's tip.
   const lines = page.getByRole('list', { name: 'What the prompt asks for and is not here' })
   await expect(lines).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Remove the random style {sg:light}' })).toHaveAttribute('title', /one of 1 style per picture, drawn anew for each/)
+  await expect(page.getByRole('button', { name: 'random: Light', exact: true })).toHaveAttribute('title', /one of 1 style per picture, drawn anew for each/)
   await expect(chip).toHaveAttribute('aria-pressed', 'true')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(words(page)).toHaveValue('a knight')

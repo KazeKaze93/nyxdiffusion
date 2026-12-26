@@ -36,7 +36,7 @@ test('panel: each block one line while empty, + where something is added', async
   await open(page)
   await goTo(page, 'Generate')
   await expect(panel(page).getByRole('heading', { name: 'Prompt and settings' })).toBeVisible()
-  await expect(panel(page)).toContainText('Styles0')
+  await expect(panel(page)).toContainText('Styles and LoRAs0')
   await expect(panel(page)).toContainText('ControlNet0/4')
   await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
   // What regions are is not explained to someone who does not use them; the place it opens has it.

@@ -79,8 +79,10 @@ export interface SheetRequest {
   controls?: Guide[]
   /** Parts of the frame with words of their own (nyxdiffusion/regions.py `clean()`); none when the frame is one. */
   regions?: Regions
-  /** The LoRA tags of the own words, as chips: the page's own, put back at the end of the words when the request is sent. */
+  /** The LoRA tags of the prompt, as chips: the page's own, read from the prompt and written into it. */
   loras?: LoraChip[]
+  /** Which pieces of the texts the chips wrote: the page's own (lib/pieces.ts). */
+  pieces?: import('@/lib/pieces').Pieces
   /** A second checkpoint the pass goes on with from a share of its steps (0.1 to 0.9). */
   switch?: { model: string; at: number }
   /** A second checkpoint mixed in for this pass only: its share (0.05 to 0.95). */
@@ -412,6 +414,8 @@ export interface RefWay {
 export interface CardRef {
   source: string
   name: string
+  /** Its words stand in the texts already: the page wrote them there (lib/pieces.ts). */
+  written?: boolean
 }
 
 /** One row of a pack of styles. */

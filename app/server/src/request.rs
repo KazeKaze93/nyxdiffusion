@@ -32,7 +32,7 @@ const PREDICTIONS: [&str; 3] = ["eps", "v", "vz"];
 const FINISH_LIMITS: [(&str, f64, f64); 2] = [("scale", 1.0, 4.0), ("denoise", 0.05, 1.0)];
 const FINISH_OWN: [&str; 3] = ["upscaler", "scale", "denoise"];
 
-const MAX_CARDS: usize = 40;
+const MAX_CARDS: usize = 200;
 const MAX_REFS: usize = 3;
 const REF_WEIGHT: (f64, f64) = (0.1, 2.0);
 
@@ -348,7 +348,8 @@ pub fn clean_here(given: &Value, facts: &Value, cards: &crate::cards::Cards, pla
     clean(given, facts, &|source, name| all.contains_key(&(source.to_string(), name.to_string())), &|id| refs.contains(id))
 }
 
-/// `Cards.clean`: the cards of a request that exist, each once, in the order given.
+/// `Cards.clean`: the cards of a request that exist, each once, in the order given. `written`: its
+/// words are in the texts already, the page put them there.
 fn clean_cards(given: Option<&Value>, has_card: &dyn Fn(&str, &str) -> bool) -> Vec<Value> {
     let mut picks = Vec::new();
     let mut seen = HashSet::new();
@@ -358,7 +359,11 @@ fn clean_cards(given: Option<&Value>, has_card: &dyn Fn(&str, &str) -> bool) -> 
         if seen.contains(&key) || !has_card(&key.0, &key.1) {
             continue;
         }
-        picks.push(json!({"source": key.0, "name": key.1}));
+        let mut card = json!({"source": key.0, "name": key.1});
+        if pick.get("written") == Some(&Value::Bool(true)) {
+            card["written"] = json!(true);
+        }
+        picks.push(card);
         seen.insert(key);
         if picks.len() >= MAX_CARDS {
             break;

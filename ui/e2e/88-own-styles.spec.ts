@@ -83,6 +83,8 @@ test('[STYLE-014] a style of my own: from the prompt, like another, changed, del
   await change.getByLabel('Prompt', { exact: true }).fill('a long pier')
   await change.getByRole('button', { name: 'Save' }).click()
   await expect(panel(page).getByRole('button', { name: /^Full prompt/ })).toContainText('a long pier')
+  // [GEN-026] Its words in the prompt are the new ones, in the place of the old.
+  await expect(panel(page).getByLabel('Prompt', { exact: true })).toHaveValue('a long pier')
 
   await menu(page, 'Pier', 'Delete the style')
   await expect(tile(page, 'Pier')).toHaveCount(0)
@@ -191,7 +193,43 @@ test('[GEN-008] the panel begins with the prompt and the negative prompt, the st
   await goTo(page, 'Generate')
   const prompt = (await page.getByLabel('Prompt', { exact: true }).boundingBox())!.y
   const negative = (await page.getByLabel('Negative prompt', { exact: true }).boundingBox())!.y
-  const chosen = (await panel(page).getByText(/^Styles\d+$/).first().boundingBox())!.y
+  const chosen = (await panel(page).getByRole('heading', { name: /^Styles and LoRAs/ }).boundingBox())!.y
   expect(prompt).toBeLessThan(negative)
   expect(negative).toBeLessThan(chosen)
+})
+
+test('[GEN-026] an own style changed while it is chosen: its new words stand in the place of the old, one Undo takes them back', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  await packs(page).getByRole('button', { name: 'New style…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New style' })
+  await dialog.getByLabel('Name', { exact: true }).fill('Jetty')
+  await dialog.getByLabel('Category', { exact: true }).fill('Seaside')
+  await dialog.getByLabel('Prompt', { exact: true }).fill('a wooden jetty, calm sea')
+  await dialog.getByLabel('Negative prompt', { exact: true }).fill('people')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await packs(page).getByRole('combobox', { name: 'Style pack' }).click()
+  await page.getByRole('option', { name: /^All packs/ }).click()
+  await packs(page).getByRole('button', { name: /^All categories \d+$/ }).click()
+  const prompt = panel(page).getByLabel('Prompt', { exact: true })
+  const negative = panel(page).getByLabel('Negative prompt', { exact: true })
+  await negative.fill('blurry')
+  for (const name of ['Jetty', 'Griffin']) await tile(page, name).getByRole('button', { name, exact: true }).click()
+  await expect(prompt).toHaveValue('a wooden jetty, calm sea, griffin, feathers')
+  await menu(page, 'Jetty', 'Change the style…')
+  const change = page.getByRole('dialog', { name: 'Change the style Jetty' })
+  await change.getByLabel('Prompt', { exact: true }).fill('a stone jetty, storm')
+  await change.getByLabel('Negative prompt', { exact: true }).fill('boats')
+  await change.getByRole('button', { name: 'Save' }).click()
+  await expect(prompt).toHaveValue('a stone jetty, storm, griffin, feathers')
+  await expect(negative).toHaveValue('blurry, boats')
+  await expect(panel(page).locator('[data-chip]')).toHaveText([/^Jetty/, /^Griffin/])
+  await prompt.press('Control+z')
+  await expect(prompt).toHaveValue('a wooden jetty, calm sea, griffin, feathers')
+  await expect(negative).toHaveValue('blurry, people')
+  await prompt.press('Control+Shift+z')
+  await expect(prompt).toHaveValue('a stone jetty, storm, griffin, feathers')
+  await menu(page, 'Jetty', 'Delete the style')
+  await expect(tile(page, 'Jetty')).toHaveCount(0)
 })

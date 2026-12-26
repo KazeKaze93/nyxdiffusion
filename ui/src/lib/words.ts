@@ -4,6 +4,8 @@
 const CLAUSE_WORDS = 6
 const SENTENCE_END = /[A-Za-z0-9)\]][.!?]+\s+\S/
 const ENDS_SENTENCE = /[.!?:;…]['")\]]*$/
+/** Whether the words end as a sentence does: what follows them needs no comma. */
+export const endsSentence = (text: string) => ENDS_SENTENCE.test(text)
 const WEIGHTS = /<[^>]*>|\([^()]*:\s*-?[\d.]+\s*\)/g
 
 /** The pieces between commas and lines, LoRA tags and weights left out. */

@@ -39,7 +39,7 @@ const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand', 'move']
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
   fixTools: ['anatomy', 'text', 'repaint', 'retouch', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
-  compose: ['words', 'negative', 'cards', 'loras', 'references', 'guides', 'regions', 'prompt'],
+  compose: ['words', 'negative', 'cards', 'references', 'guides', 'regions', 'prompt'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
   request: ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo'],
 }

@@ -379,6 +379,8 @@ class Maker(object):
             if roll < 0.55:
                 source, name = self.pick(CARD_LIST)
                 made.append({"source": source, "name": name})
+                if self.chance(0.3):
+                    made[-1]["written"] = self.pick([True, True, False, 1, "yes"])
             elif roll < 0.7:
                 made.append({"source": self.pick([5, 1.5, [1], 1e16, {"a": 1}, 0, False, None, ""]),
                              "name": self.pick(["True", True, "x", "y", "z", "w", "Nameless", 0, "", None])})

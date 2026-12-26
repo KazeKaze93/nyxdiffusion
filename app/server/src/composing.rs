@@ -16,7 +16,7 @@ use crate::py;
 /// cards.PLACEHOLDER.
 pub const PLACEHOLDER: &str = "{prompt}";
 /// cards.MAX_CARDS: cards in one request.
-pub const MAX_CARDS: usize = 40;
+pub const MAX_CARDS: usize = 200;
 /// words.CLAUSE_WORDS.
 const CLAUSE_WORDS: usize = 6;
 const BREAK: &str = "BREAK";
@@ -200,6 +200,13 @@ pub fn clean_picks(cards: &Cards, places: &Places, given: Option<&Value>) -> Vec
     picks
 }
 
+/// Those of the picks whose words are in the texts already: the page wrote them there.
+fn written(picks: Option<&Value>) -> std::collections::HashSet<(String, String)> {
+    let there = |pick: &&Value| pick.get("written") == Some(&Value::Bool(true));
+    let name = |pick: &Value| (text_of(pick.get("source")), text_of(pick.get("name")));
+    picks.and_then(Value::as_array).into_iter().flatten().filter(there).map(name).collect()
+}
+
 /// `Cards.compose(text, negative, picks)`.
 pub fn compose(cards: &Cards, places: &Places, text: &str, negative: &str, picks: Option<&Value>) -> Value {
     let used: Vec<(String, String, crate::cards::Known)> = clean_picks(cards, places, picks)
@@ -210,7 +217,11 @@ pub fn compose(cards: &Cards, places: &Places, text: &str, negative: &str, picks
         return json!({"prompt": text, "negative": negative, "dropped": [], "used": []});
     }
     let (mut positive, mut against) = (text.to_string(), negative.to_string());
-    for (_, _, card) in &used {
+    let there = written(picks);
+    for (source, name, card) in &used {
+        if there.contains(&(source.clone(), name.clone())) {
+            continue;
+        }
         for (piece, current) in [(&card.prompt, &mut positive), (&card.negative, &mut against)] {
             *current = if piece.contains(PLACEHOLDER) { piece.replace(PLACEHOLDER, current) } else { join(&[current.as_str(), piece.as_str()]) };
         }
@@ -272,12 +283,21 @@ fn conflicts(cards: &Cards, places: &Places, picks: Option<&Value>) -> Vec<Value
 }
 
 /// POST /cards/compose: body {prompt, negative, cards}; with `conflicts`, also the pairs of
-/// the cards that a pack says do not go together.
+/// the cards that a pack says do not go together; with `words`, the words of each card used, for
+/// the page to write into its fields.
 pub fn answer_compose(cards: &Cards, places: &Places, body: &Map<String, Value>) -> Value {
     let text = |key: &str| py::text(body.get(key), crate::request::MAX_TEXT);
     let mut made = compose(cards, places, &text("prompt"), &text("negative"), body.get("cards"));
     if truthy(body.get("conflicts")) {
         made["conflicts"] = Value::Array(conflicts(cards, places, body.get("cards")));
+    }
+    if truthy(body.get("words")) {
+        for one in made["used"].as_array_mut().into_iter().flatten() {
+            let found = cards.title_of(places, one["source"].as_str().unwrap_or(""), one["name"].as_str().unwrap_or(""));
+            if let Some(card) = found {
+                (one["prompt"], one["negative"]) = (json!(card.prompt), json!(card.negative));
+            }
+        }
     }
     made
 }

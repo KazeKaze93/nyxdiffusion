@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
 
 import { api } from '@/api'
+import { LitWords } from '@/components/LitWords'
 import { triggersOf } from '@/lib/loras'
 import { packName } from '@/lib/packName'
+import type { Side } from '@/lib/pieces'
 import { matching, pieceAt, putIn, spliced, tagSettings, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
 import { cn } from '@/lib/utils'
 import { isSentences } from '@/lib/words'
@@ -34,15 +36,29 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
   onChange: (text: string) => void
   /** Offer cards by their names too, chosen into the request rather than written. */
   cards?: boolean
+  /** Which of the request's texts this is: the words of a chip are marked in it, and Ctrl+Z takes the chips back with the text. */
+  side?: Side
   /** The textarea itself, for a caller that keeps it. */
   areaRef?: (element: HTMLTextAreaElement | null) => void
+}
+
+/** The words and chips taken back a step (or made again), the caret where the text changed. */
+function stepWords(again: boolean, side: Side, box: HTMLTextAreaElement) {
+  const { request, undoWords, redoWords } = useStore.getState()
+  const was = request?.[side] ?? ''
+  if (!(again ? redoWords() : undoWords())) return
+  const now = useStore.getState().request?.[side] ?? ''
+  if (now === was) return
+  let tail = 0
+  while (tail < Math.min(was.length, now.length) && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++
+  requestAnimationFrame(() => box.setSelectionRange(now.length - tail, now.length - tail))
 }
 
 /** A words field that offers booru tags while a tag is typed: the tagger's list and the data
  * folder's lists, the trigger words of the LoRAs chosen, and (with `cards`) card names. Up and
  * Down move, Enter or Tab take one, Escape closes. Words written as sentences are left alone
  * unless Ctrl+Space asks for tags. */
-export function WordsField({ value, onChange, cards = false, areaRef, className, onKeyDown, onBlur, ...rest }: Props) {
+export function WordsField({ value, onChange, cards = false, side, areaRef, className, onKeyDown, onBlur, ...rest }: Props) {
   const area = useRef<HTMLTextAreaElement>(null)
   const [shown, setShown] = useState<Suggestion[]>([])
   const [at, setAt] = useState(0)
@@ -107,14 +123,15 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
     close()
     if (!piece) return
     const made = suggestion.card ? takeOut(value, piece) : wordOnly.current ? spliced(value, piece, suggestion.text) : putIn(value, piece, suggestion.text, asSet.comma)
+    box.focus()
+    put.current = made
+    // The name goes first, then the style writes its own words.
+    onChange(made.text)
     if (suggestion.card)
       useStore.getState().toggleCard({
         source: suggestion.card.source,
         name: suggestion.card.name,
       })
-    box.focus()
-    put.current = made
-    onChange(made.text)
   }
   // The caret goes with the words, before anything more is typed: a frame later it would jump
   // into what was written since.
@@ -149,6 +166,13 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
             void offer(value, event.currentTarget.selectionStart, true)
             return
           }
+          if (side && (event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyZ' || event.code === 'KeyY')) {
+            event.preventDefault()
+            event.stopPropagation()
+            close()
+            stepWords(event.code === 'KeyY' || event.shiftKey, side, event.currentTarget)
+            return
+          }
           if (shown.length) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
@@ -175,6 +199,7 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
           onBlur?.(event)
         }}
       />
+      {side && <LitWords side={side} area={area} />}
       {shown.length > 0 && (
         <ul
           role="listbox"

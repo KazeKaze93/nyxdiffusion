@@ -24,8 +24,8 @@ test('the prompt, styles and settings come back after a reload', async ({ page }
   // Written a moment after the last change, and at once as the page goes away.
   await page.reload()
   await goTo(page, 'Generate')
-  await expect(prompt(page)).toHaveValue('an old pier')
-  await expect(panel(page)).toContainText('Styles1')
+  await expect(prompt(page)).toHaveValue('an old pier, griffin, feathers')
+  await expect(panel(page)).toContainText('Styles and LoRAs1')
   await expect(page.locator('aside [role=spinbutton]').last()).toHaveValue('3')
   await expect(notice(page)).toHaveCount(0)
 })
@@ -72,8 +72,9 @@ test('what is gone from the disk is named once, the rest comes back', async ({ p
   await expect(notice(page)).toContainText('The last session is restored. No longer here:')
   for (const name of ['gone-model.safetensors', 'CREATURE_Gone', 'gone_lora', '1 reference image']) await expect(notice(page)).toContainText(name)
   await goTo(page, 'Generate')
-  await expect(prompt(page)).toHaveValue('a bridge')
-  await expect(panel(page)).toContainText('Styles1')
+  // Its words are written after one's own; the tag of a LoRA that is gone is not.
+  await expect(prompt(page)).toHaveValue('a bridge, dragon, scales, wings')
+  await expect(panel(page)).toContainText('Styles and LoRAs1')
 })
 
 for (const [name, text] of [
@@ -86,7 +87,7 @@ for (const [name, text] of [
     await open(page)
     await goTo(page, 'Generate')
     await expect(prompt(page)).toHaveValue('')
-    await expect(panel(page)).toContainText('Styles0')
+    await expect(panel(page)).toContainText('Styles and LoRAs0')
     await expect(panel(page)).toContainText(/Regional Prompter\s*off/)
   })
 
