@@ -170,7 +170,13 @@ pub fn hook(webview: Webview, event: DownloadEvent<'_>) -> bool {
 
 /// The window's own folder dialog, opened at `start` when that is a folder. None: closed.
 pub fn ask_folder(app: &AppHandle, start: Option<String>) -> Option<String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tauri_plugin_dialog::DialogExt;
+    // One at a time: on Linux the dialog does not hold the window behind it.
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return None;
+    }
     let mut ask = app.dialog().file();
     if let Some(window) = app.get_webview_window("main") {
         ask = ask.set_parent(&window);
@@ -178,7 +184,9 @@ pub fn ask_folder(app: &AppHandle, start: Option<String>) -> Option<String> {
     if let Some(start) = start.map(PathBuf::from).filter(|start| start.is_dir()) {
         ask = ask.set_directory(start);
     }
-    let folder = ask.blocking_pick_folder()?.into_path().ok()?;
+    let folder = ask.blocking_pick_folder();
+    ASKING.store(false, Ordering::SeqCst);
+    let folder = folder?.into_path().ok()?;
     Some(folder.to_string_lossy().into_owned())
 }
 

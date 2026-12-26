@@ -332,6 +332,28 @@ const setUp = async (page: Page) => {
   return ((await calls(page, 'save_setup'))[0][1] as { setup: { processor: boolean; models_root: string } }).setup
 }
 
+test('[LINUX-003] a second press while the folder dialog is open does not open another; closed, it opens again', async ({ page }) => {
+  await withShell(page, { configured: false })
+  // The dialog stays open until it is closed here, as the system's does.
+  await page.addInitScript(() => {
+    const global = globalThis as unknown as { __TAURI__: { core: { invoke: (command: string, args?: unknown) => Promise<unknown> } }; __close: () => void }
+    const before = global.__TAURI__.core.invoke
+    global.__TAURI__.core.invoke = (command, args) => {
+      const answer = before(command, args)
+      return command === 'plugin:dialog|open' ? new Promise((resolve) => (global.__close = () => resolve(null))) : answer
+    }
+  })
+  await page.goto(SPLASH + '#setup')
+  const choose = page.locator('#pick-models')
+  await choose.click()
+  await choose.click()
+  await page.locator('#pick-source').click()
+  expect(await calls(page, 'plugin:dialog|open')).toHaveLength(1)
+  await page.evaluate(() => (globalThis as unknown as { __close: () => void }).__close())
+  await choose.click()
+  expect(await calls(page, 'plugin:dialog|open')).toHaveLength(2)
+})
+
 test('without an NVIDIA card the setup says the processor does the work, and goes on', async ({ page }) => {
   await withShell(page, { look: ['dark', 'system'], setup: { nvidia: false, cards: 'AMD Radeon RX 7800 XT, 16 GB', small: null } })
   await page.goto(SPLASH + '#setup')
