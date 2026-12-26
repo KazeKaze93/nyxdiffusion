@@ -1,10 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "engine-page",
-  "description": "The page the engine serves on this machine: it may only say whether work would be lost, which language, look and size it is in, and look for and install a signed new version of the app, read the report of a problem (no keys, no name of the user) and open the folder of the logs, ask the user for a folder in the system's own window, open a folder in the file manager, show a file it saved in its folder, and keep the folders saved files go to.",
+  "description": "The page the engine serves on this machine: it may only say whether work would be lost, which language, look and size it is in, and look for and install a signed new version of the app, read the report of a problem (no keys, no name of the user) and open the folder of the logs, ask the user for a folder in the system's own window, open a folder in the file manager, show a file it saved in its folder, keep the folders saved files go to, and open a web address in the browser of the system.",
   "windows": ["main"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
   },
-  "permissions": ["allow-page-state", "allow-set-language", "allow-set-look", "allow-set-scale", "allow-update-state", "allow-update-check", "allow-update-install", "allow-update-auto", "allow-problem-report", "allow-open-logs", "allow-pick-folder", "allow-open-folder", "allow-show-saved", "allow-save-folders", "allow-save-place"]
+  "permissions": ["allow-page-state", "allow-set-language", "allow-set-look", "allow-set-scale", "allow-update-state", "allow-update-check", "allow-update-install", "allow-update-auto", "allow-problem-report", "allow-open-logs", "allow-pick-folder", "allow-open-folder", "allow-show-saved", "allow-save-folders", "allow-save-place", { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }, { "url": "http://*" }] }]
 }
