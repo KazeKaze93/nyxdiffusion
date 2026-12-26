@@ -585,9 +585,9 @@ export const api = {
   /** `together`: the different styles of all packs, a style several packs have counted once. */
   cards: () => get<{ packs: Pack[]; total: number; together: { total: number; categories: Pack['categories'] } }>('/cards'),
   /** `within`: among all packs, the pack a category is narrowed to, by its name. */
-  findCards: (source: string, category: string, query: string, offset: number, favourites = false, within: Record<string, string> = {}) =>
+  findCards: (source: string, category: string, query: string, offset: number, favourites = false, within: Record<string, string> = {}, named = false) =>
     get<{ total: number; offset: number; cards: Card[]; groups: CardGroup[] }>(
-      `/cards/find?view=1&source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}${favourites ? '&favourites=1' : ''}${Object.keys(within).length ? `&within=${encodeURIComponent(JSON.stringify(within))}` : ''}`,
+      `/cards/find?view=1&source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}${favourites ? '&favourites=1' : ''}${named ? '&named=1' : ''}${Object.keys(within).length ? `&within=${encodeURIComponent(JSON.stringify(within))}` : ''}`,
     ),
   /** The picture a card's tile shows; `pv` changes the address when the picture changes. */
   cardPictureUrl: (card: CardRef & { pictureFrom?: string }, pv?: number) =>

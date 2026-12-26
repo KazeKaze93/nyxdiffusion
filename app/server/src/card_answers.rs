@@ -12,9 +12,10 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::card_pictures::{CardPictures, Own};
-use crate::cards::{Cards, Places, Read, PAGE};
+use crate::cards::{Cards, Places, Read, Row, PAGE};
 use crate::library::{py_str, truthy};
 use crate::py;
+use crate::words::Words;
 
 /// web.MAX_CARDS_ABOUT: cards asked about at once.
 const MAX_CARDS_ABOUT: usize = 500;
@@ -70,6 +71,8 @@ struct Wanted {
     source: String,
     category: String,
     words: String,
+    /// Only styles whose names answer to the words: what a prompt field offers.
+    named: bool,
     favourites: bool,
     /// In all the packs together, the pack a category is narrowed to: {category: source}.
     within: Map<String, Value>,
@@ -85,7 +88,8 @@ fn answer_view(cards: &Cards, pictures: &CardPictures, places: &Places, query: &
     let wanted = Wanted {
         source: given("source"),
         category: given("category"),
-        words: given("q").chars().take(200).collect::<String>().to_lowercase(),
+        words: given("q").chars().take(200).collect(),
+        named: given("named") == "1",
         favourites: matches!(given("favourites").as_str(), "1" | "true"),
         within: serde_json::from_str(&given("within")).unwrap_or_default(),
     };
@@ -94,7 +98,8 @@ fn answer_view(cards: &Cards, pictures: &CardPictures, places: &Places, query: &
     let own = pictures.own(&read);
     let source_of = |place: usize| read.packs[read.rows[place].pack].source.as_str();
     let is_liked = |place: usize| liked.contains(&(source_of(place).to_string(), read.rows[place].name.clone()));
-    let words: Vec<&str> = wanted.words.split(py::is_space).filter(|word| !word.is_empty()).collect();
+    let answers = |row: &Row, words: &Words| if wanted.named { row.named(words) } else { row.says(words) };
+    let words = Words::met(&wanted.words, |words| read.rows.iter().any(|row| answers(row, words)));
     let together = wanted.source.is_empty();
     let whole: Vec<usize>;
     let order: &[usize] = if together {
@@ -116,7 +121,7 @@ fn answer_view(cards: &Cards, pictures: &CardPictures, places: &Places, query: &
     let mut met: HashSet<usize> = HashSet::new();
     for &place in order {
         let row = &read.rows[place];
-        if !together && source_of(place) != wanted.source || !wanted.category.is_empty() && row.known.category != wanted.category || !row.says(&words) {
+        if !together && source_of(place) != wanted.source || !wanted.category.is_empty() && row.known.category != wanted.category || !answers(row, &words) {
             continue;
         }
         if wanted.favourites && !is_liked(place) {

@@ -1,0 +1,260 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type Page, type Route } from '@playwright/test'
+
+import { goTo, makeSheet, open, settled } from './helpers'
+
+// Every search of the page: words in any order, by the wrong keyboard layout too; a slow or a failed
+// answer never spoils what is shown.
+const prompt = (page: Page) => page.locator('aside').getByLabel('Prompt', { exact: true })
+const offered = (page: Page) => page.getByRole('listbox', { name: 'Tags to put in' }).getByRole('option')
+const list = (page: Page, tags: [string, number, number, string][]) => page.route('**/nyxdiffusion/tags/list', (route) => route.fulfill({ json: { tags, sources: [], folder: '' } }))
+
+test('[UI-044] the lists that are searched on the page: any order, a comma, the other layout', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Settings')
+  const nav = page.getByRole('navigation', { name: 'Settings' })
+  const find = nav.getByRole('searchbox', { name: 'Search settings' })
+  const found = nav.getByRole('list', { name: 'Found settings' }).getByRole('button', { name: /^Start screen/ })
+  for (const words of ['start screen', 'screen  start', 'screen, start', 'ыскуут ыефке']) {
+    await find.fill(words)
+    await expect(found, words).toBeVisible()
+  }
+  await find.fill('models')
+  await nav.getByRole('button', { name: /Optional models/ }).first().click()
+  const models = page.getByRole('main').getByRole('searchbox', { name: 'Find a model or a tool' })
+  const shown = page.getByRole('main').locator('section h3')
+  await expect(shown.first()).toBeVisible()
+  const all = await shown.count()
+  await models.fill('  ')
+  await expect(shown).toHaveCount(all)
+  await models.fill('zzz')
+  await expect(shown).toHaveCount(0)
+})
+
+test('[UI-045] a filter with a search in it: Enter takes the first found, and it opens whole again', async ({ page, request }) => {
+  await makeSheet(request, 'a filtered lamp', 1)
+  await page.route('**/nyxdiffusion/library/search', async (route) => {
+    const answer = await route.fetch()
+    const json = await answer.json()
+    json.choices.models = Array.from({ length: 12 }, (_, index) => ({ ...json.choices.models[0], name: index === 7 ? 'harbour_light XL.safetensors' : `other ${index}.safetensors` }))
+    await route.fulfill({ response: answer, json })
+  })
+  await page.setViewportSize({ width: 1500, height: 900 })
+  await open(page)
+  await goTo(page, 'Library')
+  const button = page.getByRole('search', { name: 'Search the library' }).getByRole('button', { name: /^Checkpoint: / })
+  const options = page.getByRole('listbox', { name: 'Checkpoint' }).getByRole('option')
+  await button.click()
+  await expect(options).toHaveCount(13)
+  await page.getByLabel('Find in Checkpoint').fill('xl light')
+  await expect(options).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await button.click()
+  await expect(options).toHaveCount(13)
+  await page.getByLabel('Find in Checkpoint').fill('xl light')
+  await page.keyboard.press('Enter')
+  await expect(button).toHaveAccessibleName(/harbour_light XL/)
+})
+
+test('[UI-046] the library: a next part that fails leaves the pictures shown, a search that fails can be asked again', async ({ page, request }) => {
+  await makeSheet(request, 'a patient heron', 3)
+  let broken = false
+  await page.route('**/nyxdiffusion/library/search', async (route: Route) => {
+    if (broken) return route.fulfill({ status: 500, json: { error: 'The disk is away.' } })
+    const { offset, ...asked } = route.request().postDataJSON()
+    const json = await (await request.post('/nyxdiffusion/library/search', { data: asked })).json()
+    // A picture made meanwhile moves the parts: the next one begins with the last of this one.
+    await route.fulfill({ json: { ...json, total: 3, pictures: offset ? json.pictures.slice(1, 3) : json.pictures.slice(0, 2) } })
+  })
+  await open(page)
+  await goTo(page, 'Library')
+  const field = page.getByRole('search', { name: 'Search the library' }).getByRole('textbox', { name: 'Prompt' })
+  const tiles = page.locator('[data-found]')
+  await field.fill('patient heron')
+  await expect(tiles).toHaveCount(2)
+  broken = true
+  await page.getByRole('button', { name: /^Show more/ }).click()
+  await expect(page.getByText('The disk is away.')).toBeVisible()
+  await expect(tiles).toHaveCount(2)
+  broken = false
+  await page.getByRole('button', { name: /^Show more/ }).click()
+  await expect(tiles).toHaveCount(3)
+  broken = true
+  await field.fill('heron')
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  broken = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(tiles).toHaveCount(2)
+})
+
+test('[UI-047] Hugging Face: any link of a repository opens it; half a typed name opens nothing', async ({ page }) => {
+  const asked: string[] = []
+  const opened: string[] = []
+  const models = ['maker/look', 'maker/look-two'].map((id) => ({ id, downloads: 1, likes: 1, pipeline: 'text-to-image', tags: [], gated: false, updated: '' }))
+  await page.route('**/nyxdiffusion/hf/search?*', (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q') ?? ''
+    asked.push(q)
+    return route.fulfill({ json: { models: models.filter((one) => one.id.includes(q)), next: null } })
+  })
+  await page.route('**/nyxdiffusion/hf/model?*', (route) => {
+    opened.push(new URL(route.request().url()).searchParams.get('id') ?? '')
+    return route.fulfill({ status: 404, json: { error: 'No such model.' } })
+  })
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  const field = page.getByRole('searchbox', { name: 'Search Hugging Face' })
+  await field.fill('maker/lo')
+  await expect.poll(() => asked[asked.length - 1]).toBe('maker/lo')
+  await page.waitForTimeout(300)
+  expect(opened).toEqual([])
+  await field.fill('maker/look')
+  await expect.poll(() => opened[0]).toBe('maker/look')
+  await field.fill('https://huggingface.co/maker/look-two/blob/main/a.safetensors')
+  await expect.poll(() => opened[opened.length - 1]).toBe('maker/look-two')
+  expect(asked[asked.length - 1]).toBe('maker/look-two')
+  await field.fill('https://huggingface.co/datasets/maker/pictures')
+  await expect.poll(() => asked[asked.length - 1]).toContain('datasets')
+  expect(opened[opened.length - 1]).not.toContain('datasets')
+})
+
+test('[UI-048] Civitai: a next part that comes late stays out of another search', async ({ page }) => {
+  const item = (id: number, name: string) => ({ id, name, type: 'LORA', kind: 'loras', nsfw: false, creator: 'maker', tags: [], baseModel: 'Illustrious', picture: '', stats: {}, latest: id })
+  let late: (() => void) | null = null
+  await page.route('**/nyxdiffusion/civitai/key', (route) => route.fulfill({ json: { set: false, from: '', end: '' } }))
+  await page.route('**/nyxdiffusion/civitai/search?*', async (route) => {
+    const given = new URL(route.request().url()).searchParams
+    if (given.get('cursor')) {
+      await new Promise<void>((done) => (late = done))
+      return route.fulfill({ json: { items: [item(2, 'Late one')], next: null } })
+    }
+    return route.fulfill({ json: given.get('query') ? { items: [item(3, 'Other')], next: null } : { items: [item(1, 'First')], next: 'c1' } })
+  })
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Civitai' }).click()
+  await page.getByRole('button', { name: 'Show 20 more' }).click()
+  await expect.poll(() => !!late).toBe(true)
+  await page.getByRole('searchbox', { name: 'Search Civitai' }).fill('other')
+  const tiles = page.locator('[data-item]')
+  await expect(page.locator('[data-item="3"]')).toBeVisible()
+  late!()
+  await page.waitForTimeout(400)
+  await expect(tiles).toHaveCount(1)
+})
+
+test('[STYLE-025] styles: the next part asked for twice comes once, and a trouble that is over is not said any more', async ({ page }) => {
+  let broken = false
+  await page.route('**/nyxdiffusion/cards/find?*', async (route) => {
+    const given = new URL(route.request().url()).searchParams
+    if (given.get('favourites')) return route.fallback()
+    if (broken) return route.fulfill({ status: 500, json: { error: 'The packs are away.' } })
+    const offset = Number(given.get('offset'))
+    if (offset) await new Promise((done) => setTimeout(done, 400))
+    const cards = Array.from({ length: offset ? 5 : 200 }, (_, index) => ({ source: 'many.csv', name: `MANY_${offset + index}`, title: `Many ${offset + index}`, category: 'MANY', description: '', prompt: 'x', negative: '', picture: '', favourite: false }))
+    return route.fulfill({ json: { total: 205, offset, cards, groups: [{ source: '', category: 'MANY', count: 205, without: 205, packs: [{ source: 'many.csv', count: 205 }] }] } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  const more = page.getByRole('button', { name: 'Show more (5 left)' })
+  await more.evaluate((element) => {
+    const button = element as unknown as { click(): void }
+    button.click()
+    setTimeout(() => button.click(), 50)
+  })
+  await expect(more).toHaveCount(0)
+  await page.waitForTimeout(600)
+  await expect(page.locator('main [data-cell]')).toHaveCount(205)
+  broken = true
+  await page.getByLabel('Find a style').fill('some')
+  const said = page.getByRole('alert').filter({ hasText: 'The packs are away.' })
+  await expect(said).toBeVisible()
+  broken = false
+  await page.getByLabel('Find a style').fill('someone')
+  await expect(said).toHaveCount(0)
+})
+
+test('[UI-049] tag suggestions: the tag typed whole is first, a long list scrolls, the caret moved away closes it', async ({ page, request }) => {
+  await settled(request)
+  await list(page, [...Array.from({ length: 24 }, (_, index): [string, number, number, string] => [`hat_${String.fromCharCode(97 + index)}`, 0, 900 - index, '']), ['hat', 0, 5, '']])
+  await page.addInitScript(() => localStorage.setItem('nyxdiffusion.tags', JSON.stringify({ most: 20 })))
+  await open(page)
+  await goTo(page, 'Generate')
+  await prompt(page).fill('')
+  await prompt(page).pressSequentially('hat')
+  await expect(offered(page).first()).toHaveText(/^hat\d/)
+  await page.keyboard.press('ArrowUp')
+  await expect(offered(page).last()).toHaveAttribute('aria-selected', 'true')
+  await expect(offered(page).last()).toBeInViewport({ ratio: 0.9 })
+  await page.keyboard.press('ArrowLeft')
+  await expect(offered(page)).toHaveCount(0)
+})
+
+test('[UI-050] tag suggestions: tags do not wait for the styles; a style is looked for by its name alone', async ({ page }) => {
+  await list(page, [['coat_hanger', 0, 900, '']])
+  let let_go: (() => void) | null = null
+  const asked: (string | null)[] = []
+  await page.route('**/nyxdiffusion/cards/find?*', async (route) => {
+    const given = new URL(route.request().url()).searchParams
+    if (given.get('q') !== 'coat') return route.fallback()
+    asked.push(given.get('named'))
+    await new Promise<void>((done) => (let_go = done))
+    return route.fallback()
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await prompt(page).fill('')
+  await prompt(page).pressSequentially('coat')
+  await expect(offered(page)).toHaveText([/^coat hanger/])
+  await expect.poll(() => !!let_go).toBe(true)
+  let_go!()
+  await expect(offered(page)).toHaveText([/^coat hanger/, /^Red Coat/])
+  expect(asked).toEqual(['1'])
+  await prompt(page).fill('')
+})
+
+test('[UI-051] every search field has its glass, and a cross that clears it and leaves the caret there', async ({ page }) => {
+  // All of them are the one SearchField: no other field of the page is of the kind.
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
+  const own = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx') && /type="search"/.test(readFileSync(join(src, file), 'utf8')))
+  expect(own.map((file) => file.replaceAll('\\', '/'))).toEqual(['components/ui/search.tsx'])
+
+  await page.route('**/nyxdiffusion/hf/search?*', (route) => route.fulfill({ json: { models: [], next: null } }))
+  await page.route('**/nyxdiffusion/civitai/search?*', (route) => route.fulfill({ json: { items: [], next: null } }))
+  await page.route('**/nyxdiffusion/fonts/catalog?*', (route) => route.fulfill({ json: { fonts: [], total: 0 } }))
+  await page.setViewportSize({ width: 1500, height: 900 })
+  await open(page)
+  const holds = async (name: string) => {
+    const field = page.locator('input').and(page.getByLabel(name, { exact: true })).first()
+    const place = field.locator('xpath=..')
+    const cross = place.getByRole('button', { name: 'Clear search' })
+    await expect(place.locator('svg.lucide-search'), name).toBeVisible()
+    await expect(cross).toHaveCount(0)
+    await field.fill('zz')
+    await cross.click()
+    await expect(field).toHaveValue('')
+    await expect(field).toBeFocused()
+    await expect(cross).toHaveCount(0)
+  }
+  await goTo(page, 'Generate')
+  await holds('Find a style')
+  await page.keyboard.press('Control+KeyK')
+  await holds('Station, tool, action or setting')
+  await page.keyboard.press('Escape')
+  await goTo(page, 'Library')
+  await holds('Prompt')
+  await goTo(page, 'Settings')
+  await holds('Search settings')
+  const nav = page.getByRole('navigation', { name: 'Settings' })
+  await nav.getByRole('button', { name: 'Optional models', exact: true }).click()
+  await holds('Find a model or a tool')
+  await nav.getByRole('button', { name: 'Fonts', exact: true }).click()
+  await holds('Search fonts')
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  await holds('Search Hugging Face')
+  await page.getByRole('tab', { name: 'Civitai' }).click()
+  await holds('Search Civitai')
+})

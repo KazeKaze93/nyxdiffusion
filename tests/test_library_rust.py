@@ -230,7 +230,7 @@ def build_rich(folder):
 
 SEARCHES = [
     {}, {"words": "маяк"}, {"words": "МАЯК скале"}, {"words": "ab"}, {"words": "cd sheet"}, {"words": "lowres"}, {"words": "\"quoted\""},
-    {"words": "nothing-like-this"}, {"words": "   "}, {"words": u"\U0001F30A"}, {"words": "sheet 1,"},
+    {"words": "nothing-like-this"}, {"words": "   "}, {"words": u"\U0001F30A"}, {"words": "sheet 1"},
     {"card": {"source": "pack.csv", "name": "STYLE_Ink_Wash"}}, {"card": {"source": "gone.csv", "name": "mood-calm-sea"}}, {"card": {"name": ""}},
     {"model": "model1.SAFETENSORS"}, {"model": "other\\Model2.safetensors [ffff]"}, {"lora": "detail one"}, {"lora": "nope"},
     {"models": ["model1.SAFETENSORS", "sd\\Model2.safetensors [ffff]"]}, {"models": []}, {"models": ["gone"]}, {"models": ["model1.safetensors"], "model": "model2.safetensors"},
@@ -308,6 +308,24 @@ class SameAnswersTest(Both):
         listed = self.ask_for("/library/search", {"ids": True, "limit": 1})
         self.assertEqual((listed["total"], len(listed["ids"])), (found["total"], found["total"]))
         self.assertEqual(listed["ids"], [one["final"] or one["id"] for one in found["pictures"]])
+
+    def test_words_as_they_are_written_and_as_they_are_typed(self):
+        """[UI-044] Words with a comma, brackets of a prompt, another case of ё or the other keyboard layout found nothing."""
+        sheet = self.library_of([r"hatsune miku \(vocaloid\), long_hair", u"\u0442\u0451\u043c\u043d\u0430\u044f \u0451\u043b\u043a\u0430", "a fox"])
+        self.start()
+        cases = [("(vocaloid)", [0]), ("miku, hatsune,", [0]), ("long hair", [0]), ("LONG_HAIR", [0]), (u"\u0442\u0435\u043c\u043d\u0430\u044f \u0435\u043b\u043a\u0430", [1]),
+                 (u"\u0430\u0449\u0447", [2]), ("tkrf", [1]), (" , ", [0, 1, 2]), ("fox miku", [])]
+        for words, places in cases:
+            _status, _headers, data = self.ask("POST", "/library/search", {"words": words})
+            found = sorted(one["id"] for one in json.loads(data.decode("utf-8"))["pictures"])
+            self.assertEqual(found, sorted(sheet[place] for place in places), words)
+
+    def library_of(self, prompts):
+        """A library of one picture for each prompt; their ids."""
+        library = Library(self.engine_folder)
+        ids = [library.add(picture((40, 90, 60)), {"prompt": prompt, "negative": "", "steps": 20, "width": 40, "height": 48}, "words")["id"] for prompt in prompts]
+        library.close()
+        return ids
 
     def test_statistics_count_pictures_alone(self):
         """[STATS-001] A film, a sound or a 3D model is no picture made: a row opened its pictures

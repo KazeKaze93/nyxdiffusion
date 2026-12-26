@@ -5,6 +5,8 @@ import { Check, ListPlus, MoveHorizontal, X } from 'lucide-react'
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD } from '@/components/Sheet'
 import { numbersOf, rangeOf } from '@/lib/axes'
+import { holding } from '@/lib/found'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -169,7 +171,7 @@ function Range({ label, step, whole, limits, onAdd }: { label: string; step: num
 /** What there is to choose from, found by typing, each ticked or not. */
 function PickKnown({ label, known, has, onToggle }: { label: string; known: Known[]; has: (value: string) => boolean; onToggle: (value: string) => void }) {
   const [query, setQuery] = useState('')
-  const shown = known.filter((one) => `${one.label} ${one.value}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const shown = holding(known, query, (one) => `${one.label} ${one.value}`)
   return (
     <Popover.Root onOpenChange={() => setQuery('')}>
       <Popover.Trigger asChild>
@@ -181,7 +183,7 @@ function PickKnown({ label, known, has, onToggle }: { label: string; known: Know
       <Popover.Portal>
         <Popover.Content data-keeps-panels align="start" sideOffset={4} collisionPadding={8} className="z-50 flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-72 flex-col rounded-md border bg-popover p-1 shadow-lg outline-none">
           {known.length > 8 && (
-            <input autoFocus type="search" aria-label={t('Find')} placeholder={t('Find')} value={query} onChange={(event) => setQuery(event.target.value)} className={cn(FIELD, 'mb-1 h-8 shrink-0')} />
+            <SearchField aria-label={t('Find')} placeholder={t('Find')} value={query} onChange={setQuery} wrapClass="mb-1 shrink-0" autoFocus />
           )}
           <div role="listbox" aria-label={label} aria-multiselectable className="scroll-thin min-h-0 overflow-y-auto">
             {shown.map((one) => (

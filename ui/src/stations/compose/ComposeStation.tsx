@@ -9,7 +9,7 @@ import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
 import { packName } from '@/lib/packName'
-import { CancelJob, ClearButton, FIELD, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
+import { CancelJob, ClearButton, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
 import { active, counted, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
@@ -37,6 +37,7 @@ import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
 import { Starters, useStarting } from './Starters'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { arranged } from '@/lib/layout'
 
@@ -974,6 +975,8 @@ export function ComposeStation() {
   // last key while a search is typed.
   const place = `${source}\n${category}\n${query}`
   const last = useRef({ query, place })
+  const notFound = useRef('')
+  const [adding, setAdding] = useState(false)
   useEffect(() => {
     const mine = ++asked.current
     if (!listed) return
@@ -988,8 +991,14 @@ export function ComposeStation() {
             // Another list begins at its top; the same one narrowed or read anew stays where it was.
             if (last.current.place !== place && gridBox.current) gridBox.current.scrollTop = 0
             last.current = { query, place }
+            // What this list itself complained of is over.
+            setFailed((now) => (now === notFound.current ? '' : now))
           })
-          .catch((error: Error) => mine === asked.current && setFailed(error.message))
+          .catch((error: Error) => {
+            if (mine !== asked.current) return
+            notFound.current = error.message
+            setFailed(error.message)
+          })
           .finally(() => {
             if (mine !== asked.current) return
             window.clearTimeout(dim)
@@ -1078,11 +1087,19 @@ export function ComposeStation() {
 
   const more = () => {
     const mine = asked.current
+    setAdding(true)
     ask(found.cards.length)
       .then((answer) => {
-        if (mine === asked.current) setFound((now) => ({ total: answer.total, cards: [...(now ?? NOTHING).cards, ...answer.cards], groups: answer.groups }))
+        if (mine !== asked.current) return
+        setFound((now) => ({ total: answer.total, cards: [...(now ?? NOTHING).cards, ...answer.cards], groups: answer.groups }))
+        setFailed((now) => (now === notFound.current ? '' : now))
       })
-      .catch((error: Error) => setFailed(error.message))
+      .catch((error: Error) => {
+        if (mine !== asked.current) return
+        notFound.current = error.message
+        setFailed(error.message)
+      })
+      .finally(() => setAdding(false))
   }
 
   // What the text and the cards give together, shown before a sheet is asked for.
@@ -1454,14 +1471,12 @@ export function ComposeStation() {
         ) : (
           <>
             <div className={cn('flex shrink-0 items-center gap-x-3 gap-y-2 px-4 pt-[10px]', !run && 'flex-wrap')}>
-              <input
-                type="search"
+              <SearchField
                 aria-label={t('Find a style')}
-                className={cn(FIELD, 'min-w-[160px] max-w-[420px] shrink-[4]')}
+                wrapClass="w-full min-w-[160px] max-w-[420px] shrink-[4]"
                 value={query}
                 placeholder={t('Find a style by its name, its description or its tags')}
-                spellCheck={false}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={setQuery}
                 onKeyDown={(event) => {
                   if (event.key !== 'ArrowDown') return
                   event.preventDefault()
@@ -1568,7 +1583,7 @@ export function ComposeStation() {
               )}
               {found.cards.length < found.total && (
                 <div className="mt-3 flex justify-center">
-                  <Button variant="outline" size="sm" onClick={more}>
+                  <Button variant="outline" size="sm" onClick={more} disabled={adding}>
                     {t('Show more ({0} left)', found.total - found.cards.length)}</Button>
                 </div>
               )}

@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Box, ChevronDown, ChevronRight, Download, Eraser, FileOutput, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
+import { ArrowUp, Box, ChevronDown, ChevronRight, Download, Eraser, FileOutput, Folder, ImagePlus, LayoutPanelTop, Loader2, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
 import { DropdownMenu, Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button, FOCUS, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { FolderField } from '@/components/ui/folder'
 import { NumberStepper } from '@/components/ui/number'
 import { openExport } from '@/components/ExportDialog'
+import { useDroppedPictures } from '@/components/PicturePicker'
+import { choosePictures } from '@/lib/openPictures'
 import { newestOf, savePictures } from '@/lib/saving'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
@@ -1016,7 +1018,19 @@ function TrayClear({ tray }: { tray: Picture[] }) {
   )
 }
 
+/** A picture from the disk into the tray. */
+function OpenPicture({ words }: { words: string }) {
+  const opening = useStore((state) => state.opening)
+  return (
+    <button type="button" aria-label={t('Open a picture…')} title={t('Open a picture from the disk (Ctrl+O). One copied is pasted with Ctrl+V.')} disabled={opening} onClick={choosePictures} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50', FOCUS)}>
+      {opening ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <ImagePlus className="size-3.5" aria-hidden />}
+      <span className={words}>{t('Open a picture…')}</span>
+    </button>
+  )
+}
+
 export function Tray() {
+  const [over, drop] = useDroppedPictures({ onFiles: (files) => void useStore.getState().openPictures(files) })
   const tray = useStore((state) => state.tray)
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
   // Enlarging and detail belong where pictures are made and chosen; a video, a sound or a 3D model has its own.
@@ -1064,13 +1078,16 @@ export function Tray() {
   )
   return (
     <footer
-      className="relative flex shrink-0 items-center gap-3 border-t bg-card px-4"
+      {...drop}
+      className={cn('relative flex shrink-0 items-center gap-3 border-t bg-card px-4', over && 'outline-dashed outline-2 -outline-offset-2 outline-chosen')}
       style={{ height: tray.length ? (inTool ? TRAY_TOOL : TRAY_FULL) : TRAY_EMPTY }}
     >
       <span className="shrink-0 text-xs text-muted-foreground">
         {t('Tray')}<span className="ml-1 tabular-nums text-foreground">{tray.length}</span>
       </span>
       {tray.length > 0 && <TrayClear tray={tray} />}
+      {/* In a narrow window the sign alone, so that the pictures keep their room. */}
+      <OpenPicture words={tray.length ? 'hidden min-[1400px]:inline' : ''} />
       {tray.length === 0 ? (
         <span className="truncate text-xs text-muted-foreground">{t('Pick pictures in the results: they stay here, also after a restart.')}</span>
       ) : (

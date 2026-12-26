@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
 
 import { KitInstall } from '@/components/KitInstall'
 import { ToggleGroup } from '@/components/ui/controls'
-import { FIELD } from '@/components/Sheet'
 import { fileSize } from '@/lib/fileSize'
+import { holding } from '@/lib/found'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { KIT_WORDS, SPEECH_KITS, STARTERS, kitState } from '@/lib/kits'
 import { cn } from '@/lib/utils'
@@ -39,10 +39,10 @@ export function ModelsSection() {
   useEffect(() => void useStore.getState().readKits(), [])
   const coming = useMemo(() => new Set((kits ?? []).filter((kit) => ['running', 'waiting', 'failed'].includes(kitState(kit, downloads).state)).map((kit) => kit.id)), [kits, downloads])
   const installed = (kits ?? []).filter((kit) => kit.ready)
-  const asked = words.trim().toLowerCase()
+  const asked = new Set(holding(kits ?? [], words, (kit) => `${KIT_WORDS[kit.id]?.title ?? ''} ${KIT_WORDS[kit.id]?.about ?? ''} ${kit.name}`).map((kit) => kit.id))
   const fits = (kit: Kit) =>
     (which === 'all' || (which === 'installed' ? kit.ready : which === 'coming' ? coming.has(kit.id) : !kit.ready)) &&
-    (!asked || `${KIT_WORDS[kit.id]?.title ?? ''} ${KIT_WORDS[kit.id]?.about ?? ''} ${kit.name}`.toLowerCase().includes(asked))
+    asked.has(kit.id)
   const rest = (kits ?? []).filter((kit) => !GROUPS.some((group) => group.ids.includes(kit.id))).map((kit) => kit.id)
   const groups = GROUPS.map((group, index) => ({ ...group, kits: [...group.ids, ...(index === 3 ? rest : [])].map((id) => kits?.find((kit) => kit.id === id)).filter((kit): kit is Kit => !!kit && fits(kit)) })).filter((group) => group.kits.length)
   const tab = (value: Which, label: string, count: number) => ({ value, label: `${label} ${count}` })
@@ -51,10 +51,7 @@ export function ModelsSection() {
       <h2 className="sr-only">{t('Optional models')}</h2>
       <div className="sticky -top-4 z-10 -mx-1 flex flex-col gap-2 border-b bg-background px-1 pb-3 pt-1">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative block w-72 max-w-full">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input type="search" aria-label={t('Find a model or a tool')} placeholder={t('Find a model or a tool')} value={words} onChange={(event) => setWords(event.target.value)} className={cn(FIELD, 'h-8 pl-7')} />
-          </label>
+          <SearchField aria-label={t('Find a model or a tool')} placeholder={t('Find a model or a tool')} value={words} onChange={setWords} wrapClass="w-72 max-w-full" />
           {kits && (
             <ToggleGroup
               label={t('Models shown')}

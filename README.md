@@ -142,7 +142,8 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 - **Random styles**: `{sg:lighting}` draws a style of that category for each picture, `{sgd:lighting}` deals them so that none comes twice before every one has come.
 - **Variants and wildcards** as Dynamic Prompts writes them: `{red|blue|green}`, `{2$$hat|scarf|gloves}`, `{0.2::rare|common}`, `__places__` for a line of `wildcards/places.txt`.
 - `Write it out` expands a short prompt with a TIPO model, when one is on disk (`config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json` in a `TIPO` folder beside the model folders). It runs on the processor. TIPO-100M is Apache-2.0, the others are under the Kohaku License.
-- A picture dropped on the prompt offers its tags; dropped on the page, it opens `What this file says`: the settings of an A1111, ComfyUI or NyxDiffusion file, to take whole or line by line.
+- `Open a picture…` in the tray, `Ctrl+O` or `Ctrl+V` puts a picture of your own to work: into the library and the tray, where `Fix` and `Letter` take it.
+- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of an A1111, ComfyUI or NyxDiffusion file, to take whole or line by line.
 
 ### Generation settings
 

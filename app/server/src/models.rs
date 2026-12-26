@@ -33,6 +33,7 @@ use serde_json::{json, Map, Value};
 use crate::library::{lora_key, model_file, truthy, Use};
 use crate::lockfile::Held;
 use crate::py;
+use crate::words::{plain, Words};
 
 pub const KINDS: [&str; 3] = ["checkpoints", "loras", "embeddings"];
 const EXTENSIONS: [&str; 7] = [".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft"];
@@ -498,15 +499,17 @@ impl ModelIndex {
             }
         };
         let text_of = |entry: &Value, key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
-        let words: Vec<String> = query.to_lowercase().split(py::is_space).filter(|word| !word.is_empty()).map(str::to_string).collect();
-        if !words.is_empty() {
-            made.retain(|(entry, _)| {
-                let tags: Vec<String> = entry.get("tags").and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect();
-                let text = [text_of(entry, "name"), text_of(entry, "title"), text_of(entry, "triggers"), text_of(entry, "description"), tags.join(" ")]
-                    .join(" ")
-                    .to_lowercase();
-                words.iter().all(|word| text.contains(word.as_str()))
-            });
+        if !Words::of(query).is_empty() {
+            let texts: Vec<String> = made
+                .iter()
+                .map(|(entry, _)| {
+                    let tags: Vec<String> = entry.get("tags").and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect();
+                    plain(&[text_of(entry, "name"), text_of(entry, "title"), text_of(entry, "triggers"), text_of(entry, "description"), tags.join(" ")].join(" "))
+                })
+                .collect();
+            let words = Words::met(query, |words| texts.iter().any(|text| words.all_in(text)));
+            let mut texts = texts.iter();
+            made.retain(|_| texts.next().is_some_and(|text| words.all_in(text)));
         }
         made
     }

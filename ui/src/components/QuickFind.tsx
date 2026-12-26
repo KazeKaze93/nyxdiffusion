@@ -1,23 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleStop, Images, LayoutPanelTop, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
+import { CircleStop, ImagePlus, Images, LayoutPanelTop, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
 import { StationSign } from '@/components/AddonFolder'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
 import { active, jobLine } from '@/components/Shell'
-import { FIELD } from '@/components/Sheet'
 import { ICON_GHOST } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Row } from '@/components/ui/row'
 import { folderRows } from '@/lib/addonStations'
 import { foundOf } from '@/lib/found'
 import { shown, type StationId, type ToolId } from '@/lib/layout'
+import { choosePictures, windowOpen } from '@/lib/openPictures'
 import { pageable } from '@/lib/pages'
 import { chooseTheme, currentBase } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { sectionGroups, settingRows } from '@/stations/settings/rows'
 import { useStore } from '@/store'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 
 interface Entry {
@@ -73,6 +74,7 @@ function entriesNow(): Entry[] {
     ...(options?.fixAddons ?? []).map((tool): Entry => ({ id: tool.tool, kind: 'tool', label: tool.label, note: t('From {0}', tool.addon), icon: <Puzzle />, off: noPicture, run: () => (goTo('fix'), state.setFixTool(tool.tool)) })),
     ...(running ? [{ id: 'stop', kind: 'action', label: t('Stop what is being made'), note: jobLine(running), icon: <CircleStop />, run: () => void state.cancel(running.id) } satisfies Entry] : []),
     { id: 'results', kind: 'action', label: t('Show the results'), note: STATIONS.compose.label, icon: <Images />, run: state.showResults },
+    { id: 'open', kind: 'action', label: t('Open a picture…'), note: t('From the disk into the tray (Ctrl+O)'), icon: <ImagePlus />, run: choosePictures },
     { id: 'theme', kind: 'action', label: light ? t('Switch to the dark theme') : t('Switch to the light theme'), note: t('Appearance'), icon: light ? <Moon /> : <Sun />, run: () => chooseTheme(light ? 'dark' : 'light') },
     { id: 'comic', kind: 'action', label: t('Make a comic page…'), note: t('From the tray pictures'), icon: <LayoutPanelTop />, off: tray.some(pageable) ? undefined : t('No tray pictures to place on a page'), run: () => state.setComicOpen(true) },
     { id: 'collage', kind: 'action', label: t('Make a collage…'), note: t('From the tray pictures'), icon: <Shapes />, off: tray.length ? undefined : t('No tray pictures to place on a canvas'), run: () => state.setCollageOpen(true) },
@@ -99,7 +101,7 @@ export function QuickFind() {
       event.preventDefault()
       const { finding } = useStore.getState()
       // Another window is open over the page: what is done there comes first.
-      if (!finding && document.querySelector('[role=dialog][data-state=open], [role=alertdialog]')) return
+      if (!finding && windowOpen()) return
       useStore.setState({ finding: !finding })
     }
     window.addEventListener('keydown', onKey, true)
@@ -161,9 +163,9 @@ function Finder({ close }: { close: () => void }) {
 
   return (
     <>
-      <label className="relative block shrink-0 border-b p-2">
-        <Search className="pointer-events-none absolute left-5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <input
+      <div className="shrink-0 border-b p-2">
+        <SearchField
+          type="text"
           autoFocus
           role="combobox"
           aria-expanded
@@ -172,8 +174,8 @@ function Finder({ close }: { close: () => void }) {
           aria-label={t('Station, tool, action or setting')}
           placeholder={t('Station, tool, action or setting')}
           value={words}
-          onChange={(event) => {
-            setWords(event.target.value)
+          onChange={(next) => {
+            setWords(next)
             setAt(0)
           }}
           onKeyDown={(event) => {
@@ -188,9 +190,9 @@ function Finder({ close }: { close: () => void }) {
               take(flat[here])
             }
           }}
-          className={cn(FIELD, 'h-9 pl-9')}
+          className="h-9"
         />
-      </label>
+      </div>
       <div ref={list} id="quick-find" role="listbox" aria-label={t('Found')} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1.5">
         {flat.length === 0 && <p role="status" className="px-2 py-3 text-sm text-muted-foreground">{t('Nothing found.')}</p>}
         {groups.map(([caption, found]) =>

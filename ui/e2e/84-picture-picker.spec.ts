@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { clearFrame, frameSlot, goTo, makeSheet, open, sheets } from './helpers'
+import { clearFrame, frameSlot, goTo, makeSheet, notice, open, sheets } from './helpers'
 
 /* One way to choose a picture at every station: in work, recent, the library, the reference
  * images, a file, Ctrl+V. */
@@ -89,8 +89,9 @@ test('[CN-004] looking through the sources and going back changes nothing', asyn
   await sources(page).locator('xpath=..').getByRole('button', { name: 'Back' }).click()
   await expect(panel(page)).toContainText('ControlNet0/4')
   expect(await cards(request)).toBe(before)
-  // Closed, it takes nothing pasted any more.
-  expect(await paste(page, { picture: PIXEL })).toBe(false)
+  // Closed, it takes nothing pasted any more: the picture goes where one pasted anywhere does.
+  expect(await paste(page, { picture: PIXEL })).toBe(true)
+  await expect(notice(page)).toContainText('it is in the tray')
   expect(await cards(request)).toBe(before)
 })
 

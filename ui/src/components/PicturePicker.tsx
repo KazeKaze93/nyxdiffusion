@@ -5,8 +5,10 @@ import { ImagePlus } from 'lucide-react'
 import { DeleteReference } from '@/components/DeleteReference'
 import { api } from '@/api'
 import { Button, FOCUS } from '@/components/ui/button'
-import { Input, ToggleGroup } from '@/components/ui/controls'
+import { ToggleGroup } from '@/components/ui/controls'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
+import { windowOpen } from '@/lib/openPictures'
 import { PICTURE_DRAG } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -30,11 +32,18 @@ const isPicture = (file: File) => file.type.startsWith('image/')
 
 /** Whoever takes pasted pictures now: the one opened last, so that one press fills one place. */
 const pasting: ((files: File[]) => void)[] = []
+/** Who takes them when no place on the page does. */
+let elsewhere: ((files: File[]) => void) | null = null
 const onPaste = (event: ClipboardEvent) => {
   const files = Array.from(event.clipboardData?.files ?? []).filter(isPicture)
-  const taker = pasting[pasting.length - 1]
-  // Words go on into the field they are pasted in.
-  if (!files.length || !taker || event.defaultPrevented) return
+  if (!files.length || event.defaultPrevented) return
+  let taker = pasting[pasting.length - 1]
+  if (!taker) {
+    // Words copied with a picture of them (Word, Excel) belong to the field they are pasted in.
+    const field = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea'))
+    if (!elsewhere || windowOpen() || (field && event.clipboardData?.getData('text'))) return
+    taker = elsewhere
+  }
   event.preventDefault()
   taker(files)
 }
@@ -45,21 +54,32 @@ export function usePastedPictures(take: (files: File[]) => void) {
   useEffect(() => { now.current = take })
   useEffect(() => {
     const mine = (files: File[]) => now.current(files)
-    if (!pasting.length) window.addEventListener('paste', onPaste)
+    window.addEventListener('paste', onPaste)
     pasting.push(mine)
     return () => {
       pasting.splice(pasting.indexOf(mine), 1)
-      if (!pasting.length) window.removeEventListener('paste', onPaste)
+      if (!pasting.length && !elsewhere) window.removeEventListener('paste', onPaste)
     }
   }, [])
 }
 
+/** The whole page: pictures pasted where no place of a station takes them. */
+export function pastedElsewhere(take: (files: File[]) => void) {
+  elsewhere = take
+  window.addEventListener('paste', onPaste)
+  return () => {
+    elsewhere = null
+    if (!pasting.length) window.removeEventListener('paste', onPaste)
+  }
+}
+
 /** Pictures dropped on a place: files from outside, or a picture dragged from the tray. */
-export function useDroppedPictures({ onFiles, onPicture }: { onFiles: (files: File[]) => void; onPicture: (id: string) => void }) {
+export function useDroppedPictures({ onFiles, onPicture }: { onFiles: (files: File[]) => void; onPicture?: (id: string) => void }) {
   const [over, setOver] = useState(false)
   const props = {
     onDragOver: (event: DragEvent) => {
       const ours = event.dataTransfer.types.includes(PICTURE_DRAG)
+      if (ours && !onPicture) return
       // Anything but a picture (a recipe) is left to the whole page.
       if (!ours && !Array.from(event.dataTransfer.items).some((item) => item.kind === 'file' && item.type.startsWith('image/'))) return
       event.preventDefault()
@@ -74,10 +94,10 @@ export function useDroppedPictures({ onFiles, onPicture }: { onFiles: (files: Fi
       setOver(false)
       const id = event.dataTransfer.getData(PICTURE_DRAG)
       const files = Array.from(event.dataTransfer.files).filter(isPicture)
-      if (!id && !files.length) return
+      if (id ? !onPicture : !files.length) return
       event.preventDefault()
       event.stopPropagation()
-      if (id) onPicture(id)
+      if (id) onPicture?.(id)
       else onFiles(files)
     },
   }
@@ -141,9 +161,16 @@ export function usePictureIntake(takes: Takes, onPick: (id: string) => void) {
   return { busy, takeFiles, takePicture }
 }
 
+/** The pictures shown with the next part: one made meanwhile moves the parts, and none comes twice. */
+export function withMore<T extends { id: string }>(before: T[], next: T[]): T[] {
+  const there = new Set(before.map((one) => one.id))
+  return [...before, ...next.filter((one) => !there.has(one.id))]
+}
+
 /** The library by the words of the prompt, a page at a time. */
 export function useLibrarySearch() {
-  const [words, setWords] = useState('')
+  const [typed, setWords] = useState('')
+  const words = typed.trim()
   const [found, setFound] = useState<LibraryFound | null>(null)
   const [failed, setFailed] = useState('')
   const [loading, setLoading] = useState(false)
@@ -154,7 +181,7 @@ export function useLibrarySearch() {
     setFailed('')
     api
       .searchLibrary({ words, offset, limit: PAGE })
-      .then((answer) => mine === asking.current && setFound({ ...answer, pictures: [...before, ...answer.pictures] }))
+      .then((answer) => mine === asking.current && setFound({ ...answer, pictures: withMore(before, answer.pictures) }))
       .catch((error: Error) => mine === asking.current && setFailed(error.message))
       .finally(() => mine === asking.current && setLoading(false))
   }
@@ -168,7 +195,7 @@ export function useLibrarySearch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [words])
   const pictures = found?.pictures ?? []
-  return { words, setWords, pictures, read: !!found, failed, loading, more: !!found && pictures.length < found.total ? () => ask(pictures.length, pictures) : null }
+  return { words, typed, setWords, pictures, read: !!found, failed, loading, more: !!found && pictures.length < found.total ? () => ask(pictures.length, pictures) : null }
 }
 
 /** The pictures of the batches made last, newest first. */
@@ -203,11 +230,13 @@ function PictureTiles({ pictures, wide, disabled, onPick, more, loading }: { pic
 const Nothing = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>
 
 function FromLibrary({ wide, disabled, onPick }: { wide?: boolean; disabled: boolean; onPick: (id: string) => void }) {
-  const { words, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
+  const { words, typed, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
   return (
     <>
-      <Input type="search" aria-label={t('Search the library')} placeholder={t('Words of the prompt')} value={words} onChange={(event) => setWords(event.target.value)} className={wide ? 'max-w-sm shrink-0' : undefined} />
-      {failed ? <p role="alert" className="text-xs text-destructive">{failed}</p>
+      <SearchField aria-label={t('Search the library')} placeholder={t('Words of the prompt')} value={typed} onChange={setWords} wrapClass={wide ? 'w-full max-w-sm shrink-0' : undefined} />
+      {/* A next part that did not come leaves those shown, with the way to ask again. */}
+      {failed && <p role="alert" className="text-xs text-destructive">{failed}</p>}
+      {failed && !pictures.length ? null
         : read && !pictures.length ? <Nothing>{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</Nothing>
         : <PictureTiles pictures={pictures} wide={wide} disabled={disabled} onPick={onPick} more={more} loading={loading} />}
     </>

@@ -84,7 +84,7 @@ test('[UI-011] the narrowest window: a tray of three groups folds into one, a lo
     expect(await outOfReach(page), code).toEqual([])
     if (code === 'ru') {
       // All of them are behind the one button.
-      await tray.getByRole('group').getByRole('button', { name: '31' }).click()
+      await tray.getByRole('group').getByRole('button', { name: 'Все 31' }).click()
       await expect(page.locator('[data-tray-panel]')).toContainText('31')
       await page.keyboard.press('Escape')
     }

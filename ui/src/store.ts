@@ -369,6 +369,10 @@ name`. */
   takeRead: (key: ReadKey | 'all') => Promise<void>
   /** The file read now into the library as a sheet of one, or every file of the drop as one sheet; the request stays. */
   addReadToLibrary: (all: boolean) => Promise<void>
+  /** Pictures from outside into the library and straight into the tray, to be worked on. */
+  openPictures: (files: File[]) => Promise<void>
+  /** Pictures are being taken in. */
+  opening: boolean
   /** A file is being dragged over the page. */
   dragging: boolean
   /** Read a picture's booru tags and put those the words lack at the end of them, with Undo; a
@@ -2283,6 +2287,43 @@ ${one.name}`, one])) } }))
       } catch (error) {
         fail(error)
       }
+    },
+
+    opening: false,
+    openPictures: async (given) => {
+      const files = given.filter((file) => file.type.startsWith('image/'))
+      if (!files.length) {
+        if (given.length) set({ error: t('There is no picture among these files.') })
+        return
+      }
+      if (get().opening) return
+      set({ opening: true, error: '' })
+      const taken: { id: string; name: string }[] = []
+      let sheet = ''
+      let wrong = ''
+      for (const file of files) {
+        try {
+          const { picture } = await api.addToLibrary(file, file.name, sheet)
+          sheet = picture.sheet
+          taken.push({ id: picture.id, name: file.name })
+        } catch (error) {
+          // One that cannot be read does not keep the others out.
+          wrong = `${file.name}: ${error instanceof Error ? error.message : String(error)}`
+        }
+      }
+      try {
+        if (taken.length) await loadLibrary()
+      } catch (error) {
+        wrong ||= error instanceof Error ? error.message : String(error)
+      }
+      for (const { id } of taken) await get().mark(id, { picked: true })
+      const there = new Set(get().tray.map((picture) => picture.id))
+      const ids = taken.filter(({ id }) => there.has(id)).map(({ id }) => id)
+      set({ opening: false })
+      if (wrong) set({ error: wrong })
+      if (!ids.length) return
+      const notice = ids.length > 1 ? t('Opened {0} {0|picture|pictures}: they are in the tray.', ids.length) : t('Opened {0}: it is in the tray.', taken.find(({ id }) => id === ids[0])!.name)
+      set({ notice, noticeUndo: { notice, run: () => void get().clearTray(ids) } })
     },
 
     cancel: async (job) => {

@@ -289,6 +289,13 @@ class ModelsTest(ModelFolders):
                           {"favourites": "1", "sort": "used", "q": "o"}):
                 self.same(dict(query, kind=kind))
 
+    def test_a_model_is_found_in_the_other_layout_too(self):
+        """[MODEL-017] Words typed in the Russian layout, or with a comma, found no model."""
+        ask = lambda words: [entry["file"] for entry in json.loads(self.get("/models?kind=loras&q=" + urllib.request.quote(words))[2].decode("utf-8"))["models"]]
+        self.assertIn("flux one.safetensors", ask("flux one"))
+        self.assertEqual(ask("one, flux"), ask("flux one"))
+        self.assertEqual(ask(u"\u0430\u0434\u0433\u0447 \u0449\u0442\u0443"), ask("flux one"))
+
     def test_previews_are_given_from_the_kinds_folders_only(self):
         for kind, file in (("checkpoints", "One.safetensors"), ("checkpoints", "sub/deeper/Pony mix.ckpt"), ("checkpoints", "framed.safetensors"),
                            ("loras", "style.safetensors"), ("loras", "linked/deep/linked lora.safetensors"), ("embeddings", "noob emb.safetensors"),

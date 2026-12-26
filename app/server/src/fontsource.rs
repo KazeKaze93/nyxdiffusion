@@ -22,6 +22,7 @@ use serde_json::{json, Map, Value};
 
 use crate::civitai::{self, text_or, unreachable_at, Done, Site, Trouble};
 use crate::downloads::{Downloads, Source, Wanted};
+use crate::words::{plain, Words};
 
 pub const API: &str = "https://api.fontsource.org";
 pub const API_ENV: &str = "NYXD_FONTSOURCE";
@@ -158,7 +159,7 @@ fn fetched(data: &Path, family: &str) -> bool {
 /// the kind and the script asked for, only those there or only those named when asked, and how many
 /// there are. MOST of them at a time, from the `from`th on.
 pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<String, String>) -> (u16, Value) {
-    let words = query.get("q").map(|q| q.trim().to_lowercase()).unwrap_or_default();
+    let asked = query.get("q").map(String::as_str).unwrap_or_default();
     let category = query.get("category").cloned().unwrap_or_default();
     let subset = query.get("subset").map(|one| one.trim().to_string()).unwrap_or_default();
     if !category.is_empty() && !CATEGORIES.contains(&category.as_str()) {
@@ -170,13 +171,19 @@ pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<Strin
     };
     let only_fetched = query.get("fetched").is_some_and(|one| one == "1");
     let ids: Option<Vec<&str>> = query.get("ids").map(|ids| ids.split(',').collect());
-    let matching: Vec<&Value> = list.iter()
+    let named = |one: &Value| plain(one["family"].as_str().unwrap_or(""));
+    let words = Words::met(asked, |words| list.iter().any(|one| words.all_in(&named(one))));
+    let mut matching: Vec<&Value> = list.iter()
         .filter(|one| ids.as_ref().is_none_or(|ids| one["id"].as_str().is_some_and(|id| ids.contains(&id))))
         .filter(|one| !only_fetched || fetched(data, one["family"].as_str().unwrap_or("")))
-        .filter(|one| words.is_empty() || one["family"].as_str().unwrap_or("").to_lowercase().contains(&words))
+        .filter(|one| words.all_in(&named(one)))
         .filter(|one| category.is_empty() || one["category"].as_str() == Some(category.as_str()))
         .filter(|one| subset.is_empty() || one["subsets"].as_array().is_some_and(|all| all.iter().any(|it| it.as_str() == Some(subset.as_str()))))
         .collect();
+    // A family that begins with the words asked for stands before one that only holds them.
+    if let Some(first) = words.first() {
+        matching.sort_by_cached_key(|one| !named(one).starts_with(first));
+    }
     let from = query.get("from").and_then(|one| one.parse::<usize>().ok()).unwrap_or(0);
     let fonts: Vec<Value> = matching.iter().skip(from).take(MOST).map(|one| {
         let family = one["family"].as_str().unwrap_or("");

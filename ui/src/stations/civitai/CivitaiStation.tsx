@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover } from 'radix-ui'
-import { Download, EyeOff, ImageOff, Search, Star, X } from 'lucide-react'
+import { Download, EyeOff, ImageOff, Star, X } from 'lucide-react'
 
 import { FamilyChoice } from '@/components/FamilyChoice'
 import { SMALL_OUTLINE } from '@/components/ui/button'
@@ -35,6 +35,7 @@ import type { CivitaiItem, ModelEntry } from '@/types'
 import type { Pick } from './CatalogStation'
 import { KeyRow } from './LeftParts'
 import { ModelPage } from './ModelPage'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { useHoverClip } from './HoverClip'
 
@@ -106,7 +107,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const aborter = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setAsked(words), 400)
+    const timer = window.setTimeout(() => setAsked(words.trim()), 400)
     return () => window.clearTimeout(timer)
   }, [words])
 
@@ -137,15 +138,18 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
 
   const more = async () => {
     if (!next) return
+    const mine = aborter.current
     setSearching(true)
     try {
       const found = await api.civitaiSearch(searchQuery(shownFilters, asked, next))
+      // Asked for something else meanwhile: this page belongs to the search before.
+      if (mine !== aborter.current) return
       setItems((was) => [...was, ...found.items.filter((item) => !was.some((old) => old.id === item.id))])
       setNext(found.next)
     } catch (error) {
-      setProblem((error as Error).message)
+      if (mine === aborter.current) setProblem((error as Error).message)
     } finally {
-      setSearching(false)
+      if (mine === aborter.current) setSearching(false)
     }
   }
 
@@ -173,22 +177,18 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
       {/* What to look for, in a row over the results; the key at its end. */}
       <div role="search" aria-label={t('Search Civitai')} className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative block w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
-            <Input
-              type="search"
-              aria-label={t('Search Civitai')}
-              placeholder={t('Words, or paste a Civitai link')}
-              value={words}
-              onChange={(event) => setWords(event.target.value)}
-              onPaste={(event) => {
-                // A link opens its model at once.
-                const text = event.clipboardData.getData('text')
-                if (/civitai\.(com|green)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
-              }}
-              className="pl-8 pr-1"
-            />
-          </label>
+          <SearchField
+            wrapClass="w-64"
+            aria-label={t('Search Civitai')}
+            placeholder={t('Words, or paste a Civitai link')}
+            value={words}
+            onChange={setWords}
+            onPaste={(event) => {
+              // A link opens its model at once.
+              const text = event.clipboardData.getData('text')
+              if (/civitai\.(com|green|red)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
+            }}
+          />
           <FilterMenu name={t('Kind')} said={shownFilters.kinds.map((kind) => KIND_WORDS[kind]).join(', ')} onClear={() => setFilters({ kinds: [] })}>
             <div role="group" aria-label={t('Kind')} className="flex flex-wrap gap-1.5">
               {KINDS.map((kind) => {

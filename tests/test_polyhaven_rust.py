@@ -99,7 +99,7 @@ class HdriTest(CivitaiRig):
         self.assertEqual(answer["hdris"][3]["name"], "no_name")
         self.assertEqual(Stand.seen[0][1], "/assets?t=hdris")
         self.assertEqual(self.agents, [AGENT])
-        for query, ids in (("q=PARK", ["parking"]), ("q=moon", ["night_sky"]), ("q=%20soft", ["studio_small"]), ("q=none", []),
+        for query, ids in (("q=PARK", ["parking"]), ("q=moon", ["night_sky"]), ("q=%20soft", ["studio_small"]), ("q=none", []), ("q=moon%20night", ["night_sky"]),
                            ("category=outdoor", ["night_sky", "parking", "no_name"]), ("category=studio", ["studio_small"]),
                            ("category=night&q=stars", ["night_sky"]), ("category=urban&q=stars", [])):
             status, answer = self.ask("GET", "/hdri/catalog?" + query)

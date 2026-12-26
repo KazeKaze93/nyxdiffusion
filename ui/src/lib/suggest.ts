@@ -115,18 +115,20 @@ const key = (value: string) =>
     .replace(/\\/g, '')
     .replace(/[\s_]+/g, '_')
 
-/** Up to `most` tags the typed piece may start: those that start with it first, then those
+/** Up to `most` tags the typed piece may start: itself first, then those that start with it, then those
  * with a word or an alias that does, the most used first in each. */
 export function matching(tags: ListedTag[], typed: string, { most, least, spaces, counts }: TagSettings = TAGS_USUAL): Suggestion[] {
   const wanted = key(typed)
   if (wanted.length < least) return []
+  const exact: ListedTag[] = []
   const first: ListedTag[] = []
   const then: ListedTag[] = []
   for (const tag of tags) {
     const name = tag[0].toLowerCase()
-    if (name.startsWith(wanted)) {
-      if (name !== wanted || first.length === 0) first.push(tag)
-      if (first.length >= most) break
+    if (name === wanted) {
+      exact.push(tag)
+    } else if (name.startsWith(wanted)) {
+      if (first.length < most) first.push(tag)
     } else if (
       then.length < most &&
       (name.includes(`_${wanted}`) ||
@@ -139,7 +141,7 @@ export function matching(tags: ListedTag[], typed: string, { most, least, spaces
       then.push(tag)
     }
   }
-  return [...first, ...then].slice(0, most).map(([name, category, count]) => ({
+  return [...exact, ...first, ...then].slice(0, most).map(([name, category, count]) => ({
     text: spoken(name, spaces),
     note: [CATEGORY[category], counts && count > 0 ? shortCount(count) : ''].filter(Boolean).join(' · '),
     kind: 'tag' as const,

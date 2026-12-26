@@ -2,6 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
+import { holding } from '@/lib/found'
+import { SearchField } from '@/components/ui/search'
 import { storedLanguage, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -55,7 +57,7 @@ export function FilterChip({
   const [find, setFind] = useState('')
   const on = value !== ''
   const current = options.find((option) => option.value === value)
-  const shown = find.trim() ? options.filter((option) => option.label.toLowerCase().includes(find.trim().toLowerCase())) : options
+  const shown = holding(options, find, (option) => option.label)
   const choose = (next: string) => {
     onChange(next)
     setOpen(false)
@@ -63,7 +65,7 @@ export function FilterChip({
   }
   return (
     <div className={cn('flex min-w-0', className)}>
-      <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), setFind(''))}>
         <Popover.Trigger asChild>
           <button type="button" aria-label={t('{0}: {1}', name, current?.label ?? (on ? value.split('\n').pop() : t('Any')))} className={cn(CHIP, chipLook(on), on && 'rounded-r-none', field && 'flex-1 text-left')}>
             {!field && <span className="shrink-0">{name}</span>}
@@ -75,17 +77,23 @@ export function FilterChip({
         <Popover.Portal>
           <Popover.Content align="start" sideOffset={4} className={cn(POPOVER, 'flex max-h-[min(420px,var(--radix-popover-content-available-height))] w-[280px] flex-col')}>
             {options.length > 8 && (
-              <input
+              <SearchField
                 autoFocus
                 value={find}
-                onChange={(event) => setFind(event.target.value)}
+                onChange={setFind}
+                onKeyDown={(event) => {
+                  // Enter takes the first of those found.
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || !find.trim() || !shown.length) return
+                  event.preventDefault()
+                  choose(shown[0].value)
+                }}
                 placeholder={t('Find')}
                 aria-label={t('Find in {0}', name)}
-                className="mb-1 h-8 shrink-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none placeholder:text-faint focus-visible:border-ring"
+                wrapClass="mb-1 shrink-0"
               />
             )}
             <div role="listbox" aria-label={name} className="scroll-thin min-h-0 overflow-y-auto">
-              {[{ value: '', label: t('Any') }, ...shown].map((option) => (
+              {[...(find.trim() ? [] : [{ value: '', label: t('Any') }]), ...shown].map((option) => (
                 <button
                   key={option.value || '\u0000any'}
                   type="button"

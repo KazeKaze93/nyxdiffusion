@@ -16,6 +16,7 @@ pub mod fix_prep;
 pub mod pose_regions;
 pub mod pyrandom;
 pub mod wildcards;
+pub mod words;
 pub mod adjust;
 pub mod cards;
 pub mod own_styles;

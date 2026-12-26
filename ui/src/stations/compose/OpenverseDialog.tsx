@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
-import { Check, ImageOff, Plus, Search, X } from 'lucide-react'
+import { Check, ImageOff, Plus, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -111,6 +112,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
   useEffect(() => {
     if (!open || !asked) {
       setFound(null)
+      setProblem('')
       return
     }
     const control = new AbortController()
@@ -159,12 +161,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
           </div>
           <p className="text-xs leading-snug text-muted-foreground">
             {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything. The reference image keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
-            <label className="relative block w-full shrink-0">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <input type="search" autoFocus aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words}
-                onChange={(event) => setWords(event.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-transparent pl-9 pr-3 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" />
-            </label>
+            <SearchField aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words} onChange={setWords} wrapClass="w-full shrink-0" className="h-10" autoFocus />
           {problem && (
             <p role="alert" className="flex shrink-0 items-center gap-2 text-xs text-destructive">
               {problem}
