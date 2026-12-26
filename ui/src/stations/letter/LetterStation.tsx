@@ -97,7 +97,6 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
   const slot = useStore((state) => state.slots[state.source])
   const onPage = useStore((state) => state.source === 'page')
   const pageSize = useStore((state) => state.page.size)
-  const busy = useStore((state) => state.busy)
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
   const canUndo = useStore((state) => state.canUndo)
@@ -107,6 +106,8 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
   // is worth keeping as soon as it is there: it is a new picture, lettered or not.
   const lettered = !!slot && !slot.empty && slot.version > 0
   const keepable = onPage ? !!slot : lettered
+  // Not off while it is drawn: leaving the text by pressing Keep starts a drawing, and a button that
+  // goes off under the press takes no click. Both ways of keeping wait for the drawing.
   useToolBar({
     seed: onPage ? '' : seed,
     size: onPage ? `${pageSize[0]} × ${pageSize[1]}` : size,
@@ -120,11 +121,15 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
       if (!slot) return
       if (onPage) void useStore.getState().savePage()
       // What is being typed is kept too: the picture the server holds has to be the one shown.
-      else void drawn().then(() => tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session }))
+      else
+        void drawn().then(() => {
+          // Another picture may have been opened meanwhile: this one is no longer Letter's.
+          if (useStore.getState().slots.own?.session === slot.session) tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })
+        })
     },
     // What Keep makes of a page is its saved copy in the comic; Export makes a picture of it.
     keepLabel: onPage ? t('Save page') : undefined,
-    canKeep: keepable && !busy,
+    canKeep: keepable,
     keepHint: onPage
       ? slot
         ? t('Save the page into the comic, to open and change it again')

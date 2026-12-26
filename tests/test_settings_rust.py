@@ -242,6 +242,10 @@ class SettingsTest(unittest.TestCase):
             while not stop.is_set():
                 self.works._remember(request={"prompt": "request %d" % len(made), "steps": len(made)})
                 made.append(1)
+                # Both ask for the lock every 10 ms and neither has a place in a queue: writing with no
+                # pause the engine kept the server out for up to 5 s, and on a busy computer for longer
+                # than the 10 s after which it goes on without the lock.
+                time.sleep(0.03)
 
         engine = threading.Thread(target=requests)
         engine.start()
