@@ -256,6 +256,41 @@ class MergeRoutesTest(unittest.TestCase):
         self.assertEqual([made[key].dtype for key in given], [torch.float16, torch.float32, torch.float32, torch.int64])
         self.assertIs(merging.in_precision(given, ""), given)
 
+    def test_model_024_weights_mixed_as_they_are_written_are_mixed_and_in_the_precision(self):
+        """[MODEL-024] ComfyUI's lazy weights: .to() mixes them whatever it is asked for, and everything
+        else is done to the weight from before the merge. Saving a merged SDXL failed on them."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch is not here")
+
+        class Lazy(torch.nn.Parameter):
+            def __new__(cls, tensor):
+                return super().__new__(cls, tensor)
+
+            @property
+            def device(self):
+                return ("comfy-lazy-caster", 0)
+
+            def to(self, *args, **kwargs):
+                return self.detach().as_subclass(torch.Tensor) + 1
+
+        class Clip:
+            def clone(self):
+                return Clip()
+
+            def state_dict_for_saving(self):
+                return {"a": Lazy(torch.ones(2, 3)), "words": "as they are"}
+
+        made = merging.in_precision({"a": Lazy(torch.ones(2)), "b": Lazy(torch.ones(2, dtype=torch.float16))}, "fp16")
+        self.assertEqual((made["a"].dtype, made["a"].tolist()), (torch.float16, [2, 2]))
+        self.assertIsInstance(made["b"], Lazy)  # of that kind already: mixed while the file is written
+        clip = Clip()
+        said = merging.mixed_encoder(clip).state_dict_for_saving()
+        self.assertEqual((said["a"].transpose(0, 1).tolist(), said["words"]), ([[2, 2]] * 3, "as they are"))
+        self.assertEqual(said["a"].device, torch.device("cpu"))
+        self.assertIsInstance(clip.state_dict_for_saving()["a"], Lazy)  # the encoder in use is not touched
+
     def test_a_lora_is_taken_out_of_two_different_checkpoints(self):
         works = self.works(MergingHost(self.folder))
         for body, said in (({"base": "two.safetensors", "name": "x"}, "trained on"), ({"tuned": "one.safetensors", "base": "one.safetensors", "name": "x"}, "different"),

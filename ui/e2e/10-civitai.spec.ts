@@ -585,6 +585,7 @@ test('[MODEL-023] Hugging Face: tiles say how a model goes with this computer; i
   const file = (path: string, size: number, kind: string, here = '') => ({ path, size: size * GB, sha256: '', kind, split: false, ...(here && { here }) })
   const about: Record<string, unknown> = {
     'maker/fits': { files: [file('diffusion_models/fits_fp8.safetensors', 6, 'diffusion_models'), file('diffusion_models/fits_bf16.safetensors', 20, 'diffusion_models'), file('text_encoders/words.safetensors', 4, 'text_encoders'), file('vae/ae.safetensors', 0.3, 'vae', 'ae.safetensors')] },
+    'zed/more': { files: [file('more.safetensors', 6, 'checkpoints', 'D:/m/more.safetensors')] },
     'maker/huge': { files: [file('huge.safetensors', 60, 'checkpoints')] },
   }
   const base = { rev: 'a'.repeat(40), gated: false, pipeline: 'text-to-image', tags: [], license: 'mit', downloads: 9, likes: 1, token: false, memory: 12 * GB }
@@ -614,7 +615,8 @@ test('[MODEL-023] Hugging Face: tiles say how a model goes with this computer; i
   await expect(list.getByRole('option')).toHaveCount(3)
   expect(searched[searched.length - 1].get('cursor')).toBe('a,b')
   await expect(list.getByRole('option', { name: 'huge' })).toContainText('Too big for your card, 60.0 GB')
-  await expect(list.getByRole('option', { name: 'fits' })).toContainText('Already here')
+  await expect(list.getByRole('option', { name: 'more' })).toContainText('Already here')
+  await expect(list.getByRole('option', { name: 'fits' })).toContainText('Fits, 6.0 GB') // its VAE is here, the model is not
 
   await list.getByRole('option', { name: 'fits' }).click()
   const side = page.getByRole('complementary', { name: 'The model on Hugging Face' })

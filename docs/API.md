@@ -40,7 +40,7 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /civitai/search` *server* | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
-| `GET /civitai/enums` *server* | | Civitai's own lists of `types` and `bases` (base models), read from it and kept for a day |
+| `GET /civitai/enums` *server* | | Civitai's own lists of `types` and `bases` (base models), read from it and kept a few minutes |
 | `GET /civitai/model` *server* | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
 | `POST /civitai/download` *server* | `version`, `file`, `folder`, `replace` (`kind` and `file` of a model here) | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten. A kind nothing here uses goes to the user's Downloads. With `replace` the old model goes to the bin once the new one is here and whole, and its note, favourite and weight pass to the new one |
 | `GET /civitai/downloads` *server* | | The download queue |

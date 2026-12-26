@@ -329,7 +329,8 @@ function Means({ item, about }: { item: HubItem; about: HubModel | null }): Reac
   if (!about) return item.gated ? t('Needs access') : from ? t('for {0}', from) : (PURPOSES[item.pipeline] ?? item.pipeline)
   if (about.language) return t('A language model: it does not run here')
   const { main, split } = sorted(about)
-  if (about.files.some((file) => file.here)) return <span className="text-chosen-text">{t('Already here')}</span>
+  // The model itself: a VAE or a text encoder that many share says nothing of it.
+  if (main.some((group) => group.files.some((file) => file.here))) return <span className="text-chosen-text">{t('Already here')}</span>
   if (item.gated && !about.token) return t('Needs access')
   const big = main.find((group) => heavy(group.kind))
   if (big) {

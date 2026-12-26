@@ -223,15 +223,28 @@ def clean_folder(given, root):
 def in_precision(tensors, precision):
     # type: (Dict[str, Any], str) -> Dict[str, Any]
     """The numbers of a checkpoint in another precision; its VAE stays as it is, for in half
-    precision that of SDXL gives black pictures."""
+    precision that of SDXL gives black pictures. A weight ComfyUI mixes only as it is written (its
+    lazy ones) is mixed by the first .to(), whatever it was asked for, so the kind is asked after.
+    Those already of that kind are left to be mixed while the file is written."""
     if not precision:
         return tensors
     import torch
 
     kind = getattr(torch, PRECISIONS[precision][0])
     wide = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
-    return dict((key, value.to(kind) if value.dtype in wide and value.numel() and not key.startswith("first_stage_model.") else value)
+    return dict((key, value.to("cpu").to(kind) if value.dtype in wide and value.dtype != kind and value.numel() and not key.startswith("first_stage_model.") else value)
                 for key, value in tensors.items())
+
+
+def mixed_encoder(clip):
+    # type: (Any) -> Any
+    """The text encoder with its weights mixed before ComfyUI puts them under a checkpoint's names:
+    for SDXL it joins and turns some, which its lazy weights do not bear (an error, or the weight
+    from before the merge)."""
+    clip = clip.clone()
+    plain = clip.state_dict_for_saving
+    clip.state_dict_for_saving = lambda: dict((key, value.to("cpu") if hasattr(value, "to") else value) for key, value in plain().items())
+    return clip
 
 
 def clean_rank(given):
