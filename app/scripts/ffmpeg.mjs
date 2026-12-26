@@ -26,7 +26,7 @@ const version = () => {
     return '';
   }
 };
-// The build writes its date after the version: `ffmpeg version n9.1-34-g0cad0744d7-20261213 …`.
+// The build writes its date after the version: `ffmpeg version n9.1-7-gb19b76de55-20261130 …`.
 const pinned = (line) => line.startsWith(`ffmpeg version ${pin.version}-`) || line.startsWith(`ffmpeg version ${pin.version} `);
 if (existsSync(exe) && pinned(version())) {
   console.log(`ffmpeg: ${pin.version} already in ${folder}`);

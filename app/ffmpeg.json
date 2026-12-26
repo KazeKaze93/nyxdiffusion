@@ -1,15 +1,15 @@
 {
-  "about": "ffmpeg, which writes NyxDiffusion's films (MP4 by OpenH264, WebM by VP9, GIF, animated WebP; AAC and Opus sound). An LGPL build of BtbN/FFmpeg-Builds, shared libraries, shipped in the installer; app/scripts/ffmpeg.mjs fetches this build for the system it runs on and checks it.",
-  "version": "n9.1-34-g0cad0744d7",
+  "about": "ffmpeg, which writes NyxDiffusion's films (MP4 by OpenH264, WebM by VP9, GIF, animated WebP; AAC and Opus sound). An LGPL build of BtbN/FFmpeg-Builds, shared libraries, shipped in the installer; app/scripts/ffmpeg.mjs fetches this build for the system it runs on and checks it. Take a build of the last day of a month: BtbN deletes the others after two weeks.",
+  "version": "n9.1-7-gb19b76de55",
   "platforms": {
     "win32": {
-      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n9.1-34-g0cad0744d7-win64-lgpl-shared-9.1.zip",
-      "sha256": "f22a18f6978160bfbfa0f0ba25670155ad5a7ba00a6cbbdbee052fd489d7df48",
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip",
+      "sha256": "6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7",
       "file": "bin/ffmpeg.exe"
     },
     "linux": {
-      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n9.1-34-g0cad0744d7-linux64-lgpl-shared-9.1.tar.xz",
-      "sha256": "77fe692a5c1c86316ef7beb8dc9d4e67dcf42d459fc86fcdd264cf92004e9692",
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-shared-9.1.tar.xz",
+      "sha256": "aa4a7da5ba80ffa819dd4eed785a40a5b3e28b513d72e48670208ec8f2afbbfc",
       "file": "bin/ffmpeg"
     }
   },
