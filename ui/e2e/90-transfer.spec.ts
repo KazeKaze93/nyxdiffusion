@@ -10,6 +10,7 @@ const look = (more: object = {}) => ({
   packs: { all: 3, new: 2, other: ['styles_a.csv'] },
   previews: { all: 40, new: 40 },
   presets: { all: 0, new: 0 },
+  oldPresets: { all: 1, new: 1, names: ['Night walk'] },
   favourites: { all: 5, new: 0 },
   models: { all: 7, new: 7, folders: [`${WEBUI}\\models\\Lora`] },
   settings: { sampler: 'Euler', scheduler: 'A schedule nobody has', steps: 31, cfg: 5.5, width: 640, height: 960 },
@@ -47,6 +48,9 @@ test('[MOVE-001] what is new is brought over, what is here is not offered, a sec
   await expect(row(page, 'presets')).toContainText('none there')
   await expect(row(page, 'presets').getByRole('checkbox')).toBeDisabled()
   await expect(row(page, 'favourites')).toContainText('all 5 are here')
+  // What was deleted there is offered by its name, and comes only when asked for.
+  await expect(row(page, 'oldPresets')).toContainText('Night walk')
+  await expect(row(page, 'oldPresets').getByRole('checkbox')).not.toBeChecked()
   expect(asked).toEqual([])
   await row(page, 'previews').getByRole('checkbox').click()
   await page.getByRole('button', { name: 'Bring over' }).click()

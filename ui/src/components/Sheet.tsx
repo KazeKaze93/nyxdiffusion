@@ -9,6 +9,8 @@ import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { active, DISABLED, jobLine } from '@/components/Shell'
 import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
+import { BatchStepper } from '@/components/BatchFields'
+import { countOf, sizeOf } from '@/lib/batches'
 import { lastSeedOf } from '@/lib/numbers'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
@@ -67,11 +69,12 @@ function EarlyField() {
   )
 }
 
-/** How many pictures of the sheet are made together in one pass, where the host can. */
-function BatchField() {
-  const can = useStore((state) => !!state.options?.batch?.can)
-  if (!can) return null
-  return <NumberField name="batch" label={t('Batch size')} field="batch" fallback={1} />
+/** Batch count and batch size, the same two as over the button (BatchFields). */
+function BatchField({ of }: { of: 'count' | 'batch' }) {
+  const entry = useField(of)
+  const value = useStore((state) => (!state.request ? '' : String(of === 'count' ? countOf(state.request, state.options) : sizeOf(state.request, state.options))))
+  const label = of === 'count' ? t('Batch count') : t('Batch size')
+  return <Labeled label={label} describe={{ name: label, value, entry }}>{(id) => <BatchStepper of={of} id={id} />}</Labeled>
 }
 
 /** Why the sheet goes one picture at a time though more at once are asked for. */
@@ -543,8 +546,8 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     scheduler: <ListField name="scheduler" label={t('Schedule type')} choices={options.schedulers} />,
     seed: <SeedOf />,
     clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
-    count: <NumberField name="count" label={t('Pictures')} field="count" />,
-    batch: <BatchField />,
+    count: <BatchField of="count" />,
+    batch: <BatchField of="batch" />,
     early: <EarlyField />,
     turbo: <TurboField />,
     transparent: <TransparentField />,

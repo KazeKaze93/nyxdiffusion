@@ -42,7 +42,7 @@ test('[GEN-001] Generate goes to the new batch and stays on it when it is ready'
   await open(page)
   await results(page)
   // One picture: its batch is in the library only once its job is over.
-  await page.locator('aside [role=spinbutton]').last().fill('1')
+  await page.locator('aside [aria-label="Batch count"]').fill('1')
   await page.getByLabel('Prompt', { exact: true }).first().fill('first lamp')
 
   // Scrolled far down, the pointer over the pictures, pressed by the keyboard.
@@ -64,7 +64,7 @@ test('[GEN-001] Generate goes to the new batch and stays on it when it is ready'
 
   // Scrolled away by the wheel while it is made: left alone, and told of once, as one.
   await page.getByLabel('Prompt', { exact: true }).first().fill('third lamp')
-  await page.locator('aside [role=spinbutton]').last().fill('4')
+  await page.locator('aside [aria-label="Batch count"]').fill('4')
   await generate(page).click()
   await onNewest(page, 'third lamp')
   await page.mouse.move(box.x + 200, box.y + 200)

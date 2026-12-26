@@ -76,6 +76,9 @@ struct Wanted {
     favourites: bool,
     /// In all the packs together, the pack a category is narrowed to: {category: source}.
     within: Map<String, Value>,
+    /// The categories folded on the page: they keep their headings and their numbers, and their
+    /// styles take no place in the pages sent.
+    shut: HashSet<String>,
 }
 
 /// GET /cards/find with view=1, as the page lists styles. All packs (and the favourites) come as
@@ -92,6 +95,7 @@ fn answer_view(cards: &Cards, pictures: &CardPictures, places: &Places, query: &
         named: given("named") == "1",
         favourites: matches!(given("favourites").as_str(), "1" | "true"),
         within: serde_json::from_str(&given("within")).unwrap_or_default(),
+        shut: serde_json::from_str(&given("shut")).unwrap_or_default(),
     };
     let liked = favourites(&places.data);
     let read = cards.load(places);
@@ -156,12 +160,14 @@ fn answer_view(cards: &Cards, pictures: &CardPictures, places: &Places, query: &
         if own[stands] != Own::Has && (own[stands] == Own::Hidden || !copies.iter().any(|one| own[*one] == Own::Has)) {
             section.without += 1;
         }
-        shown.push(stands);
+        if !wanted.shut.contains(&row.known.category) {
+            shown.push(stands);
+        }
     }
 
-    let total = shown.len();
-    let start = offset.min(total);
-    let page = &shown[start..start.saturating_add(PAGE).min(total)];
+    let total: usize = sections.iter().map(|section| section.count).sum();
+    let start = offset.min(shown.len());
+    let page = &shown[start..start.saturating_add(PAGE).min(shown.len())];
     let path_of = |source: &str| read.packs.iter().find(|pack| pack.source == source).map(|pack| pack.path.to_string_lossy().into_owned()).unwrap_or_default();
     let keys: Vec<(String, String)> = page.iter().map(|place| (source_of(*place).to_string(), read.rows[*place].name.clone())).collect();
     let about = pictures.about_all(&keys, &mut |source| path_of(source));

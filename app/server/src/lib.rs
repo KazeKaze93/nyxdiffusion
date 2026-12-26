@@ -82,6 +82,7 @@ pub mod pictures;
 pub mod png_read;
 pub mod py;
 pub mod recipes;
+pub mod recycle;
 pub mod references;
 pub mod setups;
 pub mod slices;
@@ -311,7 +312,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
-        .route(&format!("{PREFIX}/storage/clear"), axum::routing::post(storage_clear))
+        .route(&format!("{PREFIX}/storage/delete"), axum::routing::post(storage_delete))
         .route(&format!("{PREFIX}/storage/open"), axum::routing::post(storage_open))
         .route(&format!("{PREFIX}/image/{{id}}/{{size}}"), get(library_image))
         .route(&format!("{PREFIX}/library/{{id}}/video"), get(|state, path, request| library_beside(state, path, request, "video")))
@@ -1662,9 +1663,14 @@ async fn storage_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     answered(status, answer)
 }
 
-async fn storage_clear(State(shared): State<Shared>) -> Response {
-    let (status, answer) = on_files(move || storage::answer_clear(&shared.config.data)).await;
-    answered(status, answer)
+/// One part of the storage deleted; the page asked the user first.
+async fn storage_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = facts_of(&shared).await.ok();
+    let (data, given) = (shared.config.data.clone(), object_of(&body));
+    match ask_library(&shared, move |library, _| storage::answer_delete(library, &data, facts.as_ref(), &given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
 }
 
 async fn storage_open(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

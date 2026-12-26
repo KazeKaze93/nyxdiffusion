@@ -82,7 +82,7 @@ test('the tile being made says the picture, the step and the share; the button a
   await results(page)
   const main = page.locator('aside').getByRole('button', { name: /^(Generate|Add) \d+/ })
   await page.locator('aside textarea').first().fill('a harbour')
-  await page.locator('aside [role=spinbutton]').last().fill('1')
+  await page.locator('aside [aria-label="Batch count"]').fill('1')
   await main.click()
   const bar = list(page).getByRole('progressbar', { name: 'Generating' })
   await expect(list(page).getByText('2 of 2 · getting ready')).toBeVisible()

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-place"
+description = "Enables the save_place command without any pre-configured scope."
+commands.allow = ["save_place"]
+
+[[permission]]
+identifier = "deny-save-place"
+description = "Denies the save_place command without any pre-configured scope."
+commands.deny = ["save_place"]

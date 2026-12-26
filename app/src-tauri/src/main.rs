@@ -320,6 +320,25 @@ fn open_folder(app: AppHandle, path: PathBuf) -> Result<(), String> {
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
 }
 
+/// The folders the kinds of saved files go to, and the usual one for those without: for Settings.
+#[tauri::command]
+fn save_folders(app: AppHandle, state: tauri::State<AppState>, folders: Option<std::collections::BTreeMap<String, String>>) -> Result<serde_json::Value, String> {
+    let kept = match folders {
+        Some(folders) => downloads::choose(&state.places.library, folders)?,
+        None => downloads::chosen(&state.places.library),
+    };
+    let usual = app.path().download_dir().map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(serde_json::json!({ "folders": kept, "usual": usual }))
+}
+
+/// Where the files of a kind go now, tried: the engine writes an export of several files itself.
+#[tauri::command]
+fn save_place(app: AppHandle, state: tauri::State<AppState>, kind: String) -> Result<serde_json::Value, String> {
+    let usual = app.path().download_dir().map_err(|error| error.to_string())?;
+    let (folder, lost) = downloads::place(&state.places.library, &kind, &usual);
+    Ok(serde_json::json!({ "folder": folder.to_string_lossy(), "lost": lost }))
+}
+
 /// A file the page saved, by the number it was told, shown in its folder.
 #[tauri::command]
 fn show_saved(app: AppHandle, downloads: tauri::State<downloads::Downloads>, number: usize) -> Result<(), String> {
@@ -727,6 +746,8 @@ fn main() {
             pick_folder,
             open_folder,
             show_saved,
+            save_folders,
+            save_place,
             save_report,
             open_issue,
             report_fits,

@@ -7,15 +7,15 @@ import { api, type ExportRun } from '@/api'
 import { Button, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { Field, Input, Select, SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
-import { FolderField } from '@/components/ui/folder'
-import { onSaved, savedWords, saveFile, showSaved, type SavedFile } from '@/lib/saving'
+import { lostWords, onSaved, savedWords, saveFile, savePlace, showSaved, type SavedFile } from '@/lib/saving'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
 /* Export: pictures written out as PNG, JPEG
  * or WebP, smaller when asked, their generation settings kept or taken off, a watermark stamped
- * on, to a download (one file, or a zip of many) or into a folder of this computer. The choices
+ * on. They go where Settings, Storage says for exports: one file, or of many a zip or each by
+ * itself. The choices
  * are kept for the next time; whether the settings go with the pictures is asked once. */
 
 type Place = 'top-left' | 'top' | 'top-right' | 'left' | 'centre' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right'
@@ -53,8 +53,8 @@ export interface ExportChoices {
     size: number
     opacity: number
   }
-  to: 'download' | 'folder'
-  folder: string
+  /** Many pictures: in one archive, or each a file (only in the app's window). */
+  many: 'zip' | 'files'
 }
 
 const KEY = 'nyxdiffusion.export'
@@ -66,14 +66,19 @@ export const FIRST: ExportChoices = {
   words: null,
   names: '{seed}',
   mark: { kind: 'none', text: '', font: '', colour: '#ffffff', edge: 'outline', picture: '', place: 'bottom-right', margin: 3, size: 5, opacity: 60 },
-  to: 'download',
-  folder: '',
+  many: 'zip',
+}
+
+/** Choices kept earlier: what is not known now is dropped, and a folder chosen then means files. */
+function known(kept: Partial<ExportChoices> & { to?: string; folder?: string }): ExportChoices {
+  const { to, folder: _, ...rest } = kept
+  return { ...FIRST, ...(to === 'folder' && { many: 'files' as const }), ...rest, mark: { ...FIRST.mark, ...(kept.mark ?? {}) } }
 }
 
 function stored(): ExportChoices {
   try {
     const kept = JSON.parse(window.localStorage.getItem(KEY) ?? 'null')
-    if (kept && typeof kept === 'object') return { ...FIRST, ...kept, mark: { ...FIRST.mark, ...(kept.mark ?? {}) } }
+    if (kept && typeof kept === 'object') return known(kept)
   } catch {
     // A broken setting is forgotten.
   }
@@ -171,6 +176,10 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   /** The file downloaded last, once the app's window has written it. */
   const [written, setFile] = useState<SavedFile | null>(null)
   useEffect(() => onSaved(setFile), [])
+  /** Where exports go now; null in a browser, which decides itself. */
+  const [place, setPlace] = useState<Awaited<ReturnType<typeof savePlace>>>(null)
+  useEffect(() => void savePlace('exports').then(setPlace, () => undefined), [])
+  const apart = ids.length > 1 && !!place && choices.many === 'files'
   const [names, setNames] = useState<{ names: string[]; numbered: number } | null>(null)
   const [presets, setPresets] = useState(storedPresets)
   const [naming, setNaming] = useState<string | null>(null)
@@ -208,7 +217,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   }
 
   // What the files will be called, asked a moment after a change.
-  const namesAsked = JSON.stringify({ settings: settingsOf(choices, false), to: choices.to, folder: choices.folder })
+  const namesAsked = JSON.stringify({ settings: settingsOf(choices, false), ...(apart ? { to: 'folder', folder: place.folder } : { to: 'download' }) })
   useEffect(() => {
     let gone = false
     const timer = window.setTimeout(() => {
@@ -270,7 +279,10 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
     setProblem('')
     setFile(null)
     try {
-      const answer = await api.exportStart({ ids, settings: settingsOf(choices, choices.words), to: choices.to, folder: choices.to === 'folder' ? choices.folder : undefined })
+      // The folder is tried anew: a disk may have been taken out since the window opened.
+      const now = apart ? await savePlace('exports') : null
+      if (now) setPlace(now)
+      const answer = await api.exportStart({ ids, settings: settingsOf(choices, choices.words), to: now ? 'folder' : 'download', folder: now?.folder })
       setRun(answer.run)
     } catch (error) {
       setProblem(said(error))
@@ -355,7 +367,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   ))}
                   {presets.map((one) => (
                     <span key={one.name} className="flex">
-                      <button type="button" title={t('Your preset')} onClick={() => setChoices({ ...FIRST, ...one.choices, mark: { ...FIRST.mark, ...one.choices.mark } })} className={cn(PRESET, 'rounded-r-none')}>
+                      <button type="button" title={t('Your preset')} onClick={() => setChoices(known(one.choices))} className={cn(PRESET, 'rounded-r-none')}>
                         {one.name}</button>
                       <button type="button" aria-label={t('Delete the preset {0}', one.name)} title={t('Delete the preset {0}', one.name)} onClick={() => keepPresets(presets.filter((other) => other !== one))} className={cn(PRESET, '-ml-px rounded-l-none px-1')}>
                         <X className="size-3" aria-hidden />
@@ -509,16 +521,21 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                     {names.numbered > 0 && ` · ${t('{0} {0|file|files} numbered: the name is taken', names.numbered)}`}
                   </p>
                 )}
-                <ToggleGroup
-                  value={choices.to}
-                  onValueChange={(to) => change({ to })}
-                  items={[
-                    { value: 'download', label: many ? t('ZIP archive') : t('Download') },
-                    { value: 'folder', label: t('To a folder') },
-                  ]}
-                />
-                {choices.to === 'folder' && (
-                  <FolderField label={t('Folder')} value={choices.folder} onChange={(folder) => change({ folder })} empty={t('The library’s exports folder of today')} />
+                {many && place && (
+                  <ToggleGroup
+                    value={choices.many}
+                    onValueChange={(many) => change({ many })}
+                    items={[
+                      { value: 'zip', label: t('ZIP archive') },
+                      { value: 'files', label: t('Separate files') },
+                    ]}
+                  />
+                )}
+                {place && (
+                  <p data-export-place className="text-2xs leading-snug text-muted-foreground [overflow-wrap:anywhere]" title={t('Chosen in Settings, Storage')}>
+                    {place.lost && <span className="block text-warning">{lostWords(place.lost)}</span>}
+                    {t('Saved to {0}', place.folder)}
+                  </p>
                 )}
               </section>
             </div>

@@ -4,7 +4,9 @@ import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings
 
 import { api } from '@/api'
 import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
-import { NumberStepper } from '@/components/ui/number'
+import { BatchRow } from '@/components/BatchFields'
+import { FoldAll, FoldButton } from '@/components/ui/fold'
+import { useFolds } from '@/lib/folds'
 import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
@@ -14,7 +16,7 @@ import { active, counted, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor, categoryName } from '@/lib/category'
 import { arrive } from '@/lib/motion'
-import { makesPictures, settingsSentence } from '@/lib/loras'
+import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
@@ -222,7 +224,7 @@ function PackList({
     <div className="relative flex min-h-0 max-w-[40%] shrink-0" style={{ width }}>
       <nav aria-label={t('Style packs')} className="scroll-thin flex w-full min-w-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
         <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
-        {KINDS.map((kind) => row(kind, KIND_NAMES[kind].many, counts[kind]?.filter(makesPictures).length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
+        {KINDS.map((kind) => row(kind, KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
         <hr className="my-1" />
         {row('references', t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
         <RowMore
@@ -666,7 +668,8 @@ const PictureTile = memo(function PictureTile({
   )
 })
 
-type Found = { total: number; cards: Card[]; groups: CardGroup[] }
+/** `shut`: the categories that were folded when it was read, whose styles are not among `cards`. */
+type Found = { total: number; cards: Card[]; groups: CardGroup[]; shut: string[] }
 type Together = { total: number; categories: Pack['categories'] }
 
 /** Every different style of a category (as a pack writes it), page by page: its name, and the
@@ -727,7 +730,7 @@ const lessOne = (groups: CardGroup[], card: Card) =>
     .map((group) => (group.category === card.category ? { ...group, count: group.count - 1, without: group.without - (card.picture ? 0 : 1) } : group))
     .filter((group) => group.count > 0 || group.category !== card.category)
 
-const NOTHING: Found = { total: 0, cards: [], groups: [] }
+const NOTHING: Found = { total: 0, cards: [], groups: [], shut: [] }
 /** How long an answer may take before the styles shown are dimmed, and how long typing rests before it is searched for, ms. */
 const DIM_AFTER = 120
 const TYPING = 120
@@ -970,7 +973,15 @@ export function ComposeStation() {
   const liked = source === FAVOURITES
   // Each category of all packs narrowed to one of them; a pack open is a filter already.
   const narrowed = useMemo(() => (source === '' || source === FAVOURITES ? within : {}), [source, within])
-  const ask = (offset: number) => api.findCards(liked ? '' : source, liked ? '' : category, query, offset, liked, narrowed)
+  // Folded categories; a search and a category chosen by itself open what they show.
+  const folds = useFolds('styles', query.trim() || category ? `${query.trim()}\n${category}` : '')
+  const shut = folds.folded
+  const shutKey = [...shut].sort().join('\n')
+  const ask = (offset: number) => api.findCards(liked ? '' : source, liked ? '' : category, query, offset, liked, narrowed, false, shut).then((answer) => ({ ...answer, shut }))
+  /** /cards/find gives 200 cards a page: as many pages as are shown. */
+  const askShown = () =>
+    Promise.all(Array.from({ length: Math.max(1, Math.ceil(found.cards.length / 200)) }, (_, index) => ask(index * 200)))
+      .then((answers): Found => ({ total: answers[0].total, cards: answers.flatMap((answer) => answer.cards), groups: answers[0].groups, shut }))
   // The cards shown follow the pack, the category and the search: at once, or a moment after the
   // last key while a search is typed.
   const place = `${source}\n${category}\n${query}`
@@ -984,10 +995,11 @@ export function ComposeStation() {
     const dim = window.setTimeout(() => setWaiting(true), DIM_AFTER + (typing ? TYPING : 0))
     const timer = window.setTimeout(
       () => {
-        ask(0)
+        const first = last.current.place !== place
+        ;(first ? ask(0) : askShown())
           .then((answer) => {
             if (mine !== asked.current) return
-            setFound({ total: answer.total, cards: answer.cards, groups: answer.groups })
+            setFound({ total: answer.total, cards: answer.cards, groups: answer.groups, shut: answer.shut })
             // Another list begins at its top; the same one narrowed or read anew stays where it was.
             if (last.current.place !== place && gridBox.current) gridBox.current.scrollTop = 0
             last.current = { query, place }
@@ -1013,7 +1025,7 @@ export function ComposeStation() {
       setWaiting(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, category, query, narrowed, reread])
+  }, [source, category, query, narrowed, reread, shutKey])
 
   // A card's picture changed (here, in the large view, or a run made one): the pages shown are
   // read again.
@@ -1024,12 +1036,9 @@ export function ComposeStation() {
     seen.current = { stamp, runStep }
     if (!listed) return
     const mine = asked.current
-    // /cards/find gives 200 cards a page: as many pages as are shown.
-    const pages = Array.from({ length: Math.max(1, Math.ceil(found.cards.length / 200)) }, (_, index) => index * 200)
-    void Promise.all(pages.map(ask))
-      .then((answers) => {
-        if (mine !== asked.current) return
-        setFound({ total: answers[0].total, cards: answers.flatMap((answer) => answer.cards), groups: answers[0].groups })
+    void askShown()
+      .then((answer) => {
+        if (mine === asked.current) setFound(answer)
       })
       .catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1058,7 +1067,7 @@ export function ComposeStation() {
       if (!now) return now
       if (!leaving) return { ...now, cards: now.cards.map((entry) => (same(entry, card) ? { ...entry, favourite, ...(entry.copies && { likedIn: favourite ? stars : [] }) } : entry)) }
       if (!now.cards.some((entry) => same(entry, card))) return now
-      return { total: now.total - 1, cards: now.cards.filter((entry) => !same(entry, card)), groups: lessOne(now.groups, card) }
+      return { total: now.total - 1, cards: now.cards.filter((entry) => !same(entry, card)), groups: lessOne(now.groups, card), shut: now.shut }
     })
     setFavourites((now) => (now === null ? now : now + (favourite ? 1 : -1)))
     mark(favourite).then(
@@ -1091,7 +1100,7 @@ export function ComposeStation() {
     ask(found.cards.length)
       .then((answer) => {
         if (mine !== asked.current) return
-        setFound((now) => ({ total: answer.total, cards: [...(now ?? NOTHING).cards, ...answer.cards], groups: answer.groups }))
+        setFound((now) => ({ total: answer.total, cards: [...(now ?? NOTHING).cards, ...answer.cards], groups: answer.groups, shut: answer.shut }))
         setFailed((now) => (now === notFound.current ? '' : now))
       })
       .catch((error: Error) => {
@@ -1180,7 +1189,6 @@ export function ComposeStation() {
   const partNames = request.regions ? namesOf(request.regions) : []
   const settings = settingsSentence(request, loaded, regionCount)
   const samplingLabels = onLabels(useStore.getState().options, request)
-  const limits = useStore.getState().options?.limits.count
 
   /** Where a random style goes: the words of the part `Styles go to` names, else the prompt. */
   const part = target >= 0 && request.regions ? target : -1
@@ -1232,18 +1240,23 @@ export function ComposeStation() {
   // come first; those without lie under them as low tiles.
   const cells: ReactNode[] = []
   let at = 0
+  /** Styles of open categories still to be read. */
+  const left = found.total - found.cards.length - found.groups.reduce((sum, group) => sum + (found.shut.includes(group.category) ? group.count : 0), 0)
   for (const group of found.groups) {
-    const mine = found.cards.slice(at, at + group.count)
+    // Folded when the list was read: none of its styles came with it.
+    const away = found.shut.includes(group.category)
+    const open = !shut.includes(group.category)
+    const mine = away ? [] : found.cards.slice(at, at + group.count)
     // A heading whose styles are still to be read comes with them; one with none (its category
     // narrowed to a pack where nothing matches) stays, or the choice of its pack could not be changed.
-    if (!mine.length && (group.count > 0 || at < found.total && at >= found.cards.length)) break
-    at += group.count
+    if (!away && !mine.length && (group.count > 0 || (left > 0 && at >= found.cards.length))) break
+    if (!away) at += group.count
     const only = narrowed[group.category] ?? ''
     // The pack looked at: the one open, or the one this category is narrowed to.
     const pack = liked ? only : source || only
     const tilesOf: ReactNode[] = []
     const low: ReactNode[] = []
-    for (const card of mine) {
+    for (const card of open ? mine : []) {
       const copies = copiesOf(card)
       const shared = {
         card,
@@ -1265,9 +1278,11 @@ export function ComposeStation() {
           setCategoryAsk({ category: group.category, source: pack, favourites: liked, x: event.clientX, y: event.clientY })
         }}
         className="col-span-full mt-3 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground first:mt-0">
-        <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(group.category) }} />
-        <span className="max-w-[80%] shrink-0 truncate text-base font-semibold text-foreground" title={categoryName(group.category)}>{categoryName(group.category)}</span>
-        <span className="text-sm tabular-nums">{group.count}</span>
+        <FoldButton open={open} onToggle={() => folds.toggle(group.category)} className="max-w-[80%] shrink-0">
+          <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: categoryColor(group.category) }} />
+          <span className="min-w-0 truncate text-base font-semibold text-foreground" title={categoryName(group.category)}>{categoryName(group.category)}</span>
+          <span className="text-sm tabular-nums">{group.count}</span>
+        </FoldButton>
         {(source === '' || liked) &&
           (group.packs.length > 1 || only ? (
             <Select
@@ -1304,7 +1319,7 @@ export function ComposeStation() {
       </h3>,
       ...tilesOf,
     )
-    if (!mine.length) cells.push(<p key={`none:${group.category}`} className="col-span-full text-sm text-muted-foreground">{t('Nothing found in this pack.')}</p>)
+    if (open && !mine.length && !group.count) cells.push(<p key={`none:${group.category}`} className="col-span-full text-sm text-muted-foreground">{t('Nothing found in this pack.')}</p>)
     if (low.length && tiles !== 'S')
       cells.push(
         <div key={`words:${group.category}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_TILE_WIDTH[tiles]}px, 1fr))` }}>
@@ -1526,6 +1541,7 @@ export function ComposeStation() {
                     {t('Stop')}</Button>
                 </span>
               )}
+              {found.groups.length > 1 && <FoldAll folded={found.groups.every((group) => shut.includes(group.category))} onToggle={() => folds.toggleAll(found.groups.map((group) => group.category))} />}
               <TileSizes label={t('Size of the tiles')} value={tiles} sizes={['S', 'M', 'L'] as CardTiles[]} onChange={setTiles} title={(size) => t('Tiles at least {0} pixels wide', CARD_TILE_WIDTH[size])} />
             </div>
             {request.regions && (
@@ -1581,10 +1597,10 @@ export function ComposeStation() {
                   {cells}
                 </div>
               )}
-              {found.cards.length < found.total && (
+              {left > 0 && (
                 <div className="mt-3 flex justify-center">
-                  <Button variant="outline" size="sm" onClick={more} disabled={adding}>
-                    {t('Show more ({0} left)', found.total - found.cards.length)}</Button>
+                  <Button variant="outline" size="sm" onClick={more} disabled={adding || [...found.shut].sort().join('\n') !== shutKey}>
+                    {t('Show more ({0} left)', left)}</Button>
                 </div>
               )}
             </div>
@@ -1844,10 +1860,8 @@ export function ComposeStation() {
             </button>
           </div>
           <HiddenInUse onOpen={() => setForm(true)} />
+          <BatchRow />
           <div className="flex items-center gap-2">
-            <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              {t('Pictures')}<NumberStepper whole label={t('Pictures')} min={limits?.[0]} max={limits?.[1]} value={request.count} onChange={(count) => setRequest({ count })} className="h-9 w-[92px] text-foreground" />
-            </span>
             <Button
               className="h-9 min-w-0 flex-1"
               aria-disabled={why ? true : undefined}

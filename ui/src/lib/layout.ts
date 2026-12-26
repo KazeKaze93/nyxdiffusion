@@ -41,17 +41,17 @@ export const PARTS: Record<PlaceName, readonly string[]> = {
   fixTools: ['anatomy', 'text', 'repaint', 'retouch', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
   compose: ['words', 'negative', 'cards', 'references', 'guides', 'regions', 'prompt'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
-  request: ['model', 'vae', 'width', 'height', 'count', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'batch', 'early', 'turbo'],
+  request: ['model', 'vae', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo'],
 }
 /** The groups of the generation settings, in their order. A field moves only inside its group. */
 export type RequestGroup = 'model' | 'picture' | 'sampling' | 'more' | 'speed'
 export const REQUEST_GROUPS: readonly RequestGroup[] = ['model', 'picture', 'sampling', 'more', 'speed']
 export const REQUEST_GROUP: Record<string, RequestGroup> = {
   model: 'model', vae: 'model',
-  width: 'picture', height: 'picture', count: 'picture', transparent: 'picture', seamless: 'picture',
+  width: 'picture', height: 'picture', count: 'picture', batch: 'picture', transparent: 'picture', seamless: 'picture',
   steps: 'sampling', cfg: 'sampling', sampler: 'sampling', scheduler: 'sampling', seed: 'sampling', shift: 'sampling', prediction: 'sampling',
   clipSkip: 'more', likeness: 'more', sampling: 'more',
-  batch: 'speed', early: 'speed', turbo: 'speed',
+  early: 'speed', turbo: 'speed',
 }
 /** The fields short enough to stand two in a row, unless the setup says one column. */
 export const REQUEST_HALF: readonly string[] = ['width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'count', 'batch']
@@ -160,7 +160,7 @@ export function movedTo(place: PlaceName, parts: Arranged[], id: string, onto: s
 
 /** The quick choices of the generation settings: what each hides. */
 export type RequestPreset = 'minimal' | 'standard' | 'all'
-const STANDARD_HIDES = ['vae', 'shift', 'prediction', 'clipSkip', 'likeness', 'batch', 'early']
+const STANDARD_HIDES = ['vae', 'shift', 'prediction', 'clipSkip', 'likeness', 'early']
 export const REQUEST_PRESETS: Record<RequestPreset, readonly string[]> = {
   minimal: [...STANDARD_HIDES, 'transparent', 'seamless', 'sampler', 'scheduler', 'sampling', 'turbo'],
   standard: STANDARD_HIDES,

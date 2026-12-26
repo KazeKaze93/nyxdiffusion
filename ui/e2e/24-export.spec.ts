@@ -4,16 +4,16 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
-import { chooseFolder, goTo, inApp, open, settled, sheets } from './helpers'
+import { goTo, inApp, open, settled, sheets } from './helpers'
 
 // Export. From the library, the pictures shown as a zip: the settings
 // asked about once, the choices kept for the next time, the preview at the size it will have;
-// from the large view, one picture into a folder of this computer.
+// in the app's window each picture a file, where the settings say.
 test.describe.configure({ mode: 'serial' })
 
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog')
 
-test('Export: the library shown as a zip, the choices kept, one picture into a folder', async ({ page, request }) => {
+test('Export: the library shown as a zip, the choices kept; separate files go where the settings say', async ({ page, request }) => {
   // The size asked for outright: earlier tests change the saved defaults.
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
   const made = await request.post('/nyxdiffusion/sheet', {
@@ -66,24 +66,40 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   const kept = JSON.parse((await page.evaluate<string | null>("window.localStorage.getItem('nyxdiffusion.export')")) ?? '{}')
   expect(kept).toMatchObject({ format: 'jpeg', words: false, names: 'lighthouse-{n}', mark: { kind: 'text', text: 'Nyx', place: 'top-left' } })
 
-  // From the large view: one picture, into a folder; the folder is not opened by the test.
+  // In the app's window: where it goes is said, not chosen. Several can be separate files, written
+  // where Settings says exports go; choices kept with a folder of their own mean that now.
   const folder = mkdtempSync(join(tmpdir(), 'nyxd-e2e-export-'))
   try {
+    await page.evaluate(() => {
+      const kept = JSON.parse(window.localStorage.getItem('nyxdiffusion.export') ?? '{}')
+      delete kept.many
+      window.localStorage.setItem('nyxdiffusion.export', JSON.stringify({ ...kept, to: 'folder', folder: 'D:/an/old/choice' }))
+    })
+    await inApp(page, null, { save_place: { folder, lost: null } })
+    await page.getByRole('button', { name: 'Export all found (3)' }).click()
+    await expect(dialog(page).getByRole('radio', { name: 'Separate files' })).toHaveAttribute('aria-checked', 'true')
+    await expect(dialog(page).locator('[data-export-place]')).toHaveText(`Saved to ${folder}`)
+    await expect(dialog(page).getByRole('button', { name: 'Choose folder…' })).toHaveCount(0)
+    await go.click()
+    await expect(dialog(page).getByRole('status')).toHaveText(`3 files written into ${folder}.`)
+    await expect(dialog(page).getByRole('button', { name: 'Show the folder' })).toBeVisible()
+    expect(readdirSync(folder)).toEqual(['lighthouse-1.jpg', 'lighthouse-2.jpg', 'lighthouse-3.jpg'])
+    await page.keyboard.press('Escape')
+
+    // One picture is one file: nothing to choose, and the window saves it.
     await page.locator('[data-found]').first().dblclick()
-    await inApp(page)
     await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'Export…' }).click()
     await expect(dialog(page).getByRole('heading', { name: 'Export the picture' })).toBeVisible()
+    await expect(dialog(page).getByRole('radio', { name: 'Separate files' })).toHaveCount(0)
     await expect(dialog(page).getByRole('radio', { name: 'Remove them' })).toHaveAttribute('aria-checked', 'true')
     await dialog(page).getByRole('radio', { name: 'PNG' }).click()
     await dialog(page).getByRole('radio', { name: 'None' }).first().click()
     await dialog(page).getByRole('radio', { name: 'Keep the prompt and settings' }).click()
-    await dialog(page).getByRole('radio', { name: 'To a folder' }).click()
-    await chooseFolder(page, dialog(page).getByRole('group', { name: 'Folder', exact: true }), folder)
+    const saving = page.waitForEvent('download')
     await dialog(page).getByRole('button', { name: 'Export', exact: true }).click()
-    await expect(dialog(page).getByRole('status')).toHaveText(`1 file written into ${folder}.`)
-    await expect(dialog(page).getByRole('button', { name: 'Show the folder' })).toBeVisible()
-    expect(readdirSync(folder)).toEqual(['lighthouse-1.png'])
-    expect(readFileSync(join(folder, 'lighthouse-1.png')).includes(Buffer.from('parameters'))).toBe(true)
+    const saved = await saving
+    expect(saved.suggestedFilename()).toBe('lighthouse-1.png')
+    expect(readFileSync(await saved.path()).includes(Buffer.from('parameters'))).toBe(true)
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }

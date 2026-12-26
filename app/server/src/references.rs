@@ -84,6 +84,18 @@ pub fn delete(data: &Path, id: &str) -> bool {
     true
 }
 
+/// The list of references emptied: their pictures are deleted by who asks (storage.rs).
+pub fn forget_all(data: &Path) {
+    let index = folder(data).join("index.json");
+    if !index.is_file() {
+        return;
+    }
+    let mut lock = index.clone().into_os_string();
+    lock.push(".lock");
+    let _held = crate::lockfile::Held::take(PathBuf::from(lock));
+    let _ = py::write_whole(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": []})));
+}
+
 /// `References.MAX_SIDE`, `THUMB_SIDE`, `MAX_NAME`, `MAX_BYTES`.
 const MAX_SIDE: u32 = 2048;
 const THUMB_SIDE: u32 = 320;

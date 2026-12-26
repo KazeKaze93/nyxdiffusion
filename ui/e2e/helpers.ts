@@ -44,20 +44,20 @@ export async function open(page: Page) {
 }
 
 /** The page as the app's window has it, from here on: `chooses` is what its folder window gives next.
- * What was asked of the window is in `nyxAsked`. */
-export const inApp = (page: Page, chooses: string | null = null) =>
-  page.evaluate((chooses) => {
+ * `answers`: what its other commands say. What was asked of the window is in `nyxAsked`. */
+export const inApp = (page: Page, chooses: string | null = null, answers: Record<string, unknown> = {}) =>
+  page.evaluate(([chooses, answers]) => {
     const all = window as unknown as Record<string, unknown>
     all.nyxAsked = []
     all.__TAURI__ = {
       core: {
         invoke: async (command: string, args?: unknown) => {
           ;(all.nyxAsked as unknown[]).push([command, args])
-          return command === 'pick_folder' ? chooses : undefined
+          return command === 'pick_folder' ? chooses : (answers as Record<string, unknown>)[command]
         },
       },
     }
-  }, chooses)
+  }, [chooses, answers] as const)
 
 /** Choose a folder in the field of that name: the window of the system gives `folder`. */
 export async function chooseFolder(page: Page, field: import('@playwright/test').Locator, folder: string) {

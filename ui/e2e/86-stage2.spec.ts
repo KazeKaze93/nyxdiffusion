@@ -208,7 +208,7 @@ test('[UI-019] cleared results say so and come back by one button', async ({ pag
 test('[UI-020] the drafts the next batch deletes are shown, and kept by one button', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await panel(page).getByRole('spinbutton', { name: 'Pictures' }).fill('2')
+  await panel(page).getByRole('spinbutton', { name: 'Batch count' }).fill('2')
   await generated(page, 'a gate')
   await expect(panel(page).getByRole('button', { name: 'Cancel' })).toHaveCount(0, { timeout: 30_000 })
   // As if the history were full.

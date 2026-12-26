@@ -4,10 +4,12 @@ import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, Star, X } fr
 import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { FilterMany } from '@/components/ui/filter'
+import { FoldAll, FoldButton } from '@/components/ui/fold'
+import { useFolds } from '@/lib/folds'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
-import { FIT_WORDS, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesPictures, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { FIT_WORDS, MAKES, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
 import { modelOf, useStore } from '@/store'
@@ -45,6 +47,10 @@ const SORTS: { value: string; label: string; use?: boolean }[] = [
 const UNKNOWN = '\u0000unknown'
 const baseOf = (entry: ModelEntry) => entry.base || UNKNOWN
 const lineOf = (entry: ModelEntry) => entry.line || UNKNOWN
+const typeOf = (entry: ModelEntry) => makesOf(entry) || UNKNOWN
+const TYPE_NAMES: Record<Makes, string> = { pictures: t('Pictures'), video: t('Video'), audio: t('Sound'), mesh: t('3D') }
+const OPEN_STATION: Record<Exclude<Makes, 'pictures'>, string> = { video: t('Open the Video station'), audio: t('Open the Audio station'), mesh: t('Open the 3D station') }
+const filterWord = (value: string) => (value === UNKNOWN ? t('not stated') : (TYPE_NAMES[value as Makes] ?? value))
 
 /** The values of a filter, by how many models have each, the unnamed ones last. */
 function counted(entries: ModelEntry[], of: (entry: ModelEntry) => string, chosen: string[]) {
@@ -52,7 +58,7 @@ function counted(entries: ModelEntry[], of: (entry: ModelEntry) => string, chose
   for (const entry of entries) counts.set(of(entry), (counts.get(of(entry)) ?? 0) + 1)
   return [...counts]
     .sort(([a, one], [b, two]) => Number(a === UNKNOWN) - Number(b === UNKNOWN) || two - one || a.localeCompare(b))
-    .map(([value, count]) => ({ value, label: value === UNKNOWN ? t('not stated') : value, count }))
+    .map(([value, count]) => ({ value, label: filterWord(value), count }))
 }
 
 
@@ -486,7 +492,7 @@ function Detail({
       )}
     </div>
     <div className="shrink-0 border-t px-4 py-3">
-      <button type="button" className={MAIN} onClick={onMain} disabled={entry.kind === 'checkpoints' && !!tag}>
+      <button type="button" className={MAIN} onClick={onMain} disabled={entry.kind === 'checkpoints' && makesPictures(entry) && !!tag}>
         {entry.kind === 'loras' ? (
           tag ? (
             <>
@@ -498,7 +504,9 @@ function Detail({
               {t('Use it')}</>
           )
         ) : entry.kind === 'checkpoints' ? (
-          tag ? (
+          !makesPictures(entry) ? (
+            OPEN_STATION[makesOf(entry) as keyof typeof OPEN_STATION]
+          ) : tag ? (
             t('In use')
           ) : (
             t('Use for generation')
@@ -527,6 +535,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const [sort, setSort] = useState('')
   const [bases, setBases] = useState<string[]>([])
   const [lines, setLines] = useState<string[]>([])
+  const [types, setTypes] = useState<string[]>([])
   const [found, setFound] = useState<ModelEntry[] | null>(null)
   const [selected, setSelected] = useState(select ?? '')
   const [othersOpen, setOthersOpen] = useState<string[]>([])
@@ -560,7 +569,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
         const asking = plainList ? readModels(kind, true) : api.models(kind, { q: query, favourites, sort: order }).then((answer) => answer.models)
         asking
           .then((models) => {
-            if (mine === asked.current) setFound(models.filter(makesPictures))
+            if (mine === asked.current) setFound(models)
           })
           .catch((error: Error) => {
             if (mine === asked.current) {
@@ -581,7 +590,20 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     setSort('')
     setBases([])
     setLines([])
+    setTypes([])
   }, [kind])
+
+  const searching = !!query || favourites || types.length > 0 || bases.length > 0 || lines.length > 0
+  const folds = useFolds(kind, searching ? JSON.stringify([query, favourites, types, bases, lines]) : '')
+  /** The group a model is in, as it is kept when folded. */
+  const groupOf = (entry: ModelEntry, by: string) => (by === 'base' ? `base:${baseOf(entry)}` : `folder:${entry.folder}`)
+  // A model shown from elsewhere is not left in a folded group.
+  useEffect(() => {
+    const entry = select && found?.find((one) => one.file === select)
+    const group = entry && groupOf(entry, sort)
+    if (group && folds.folded.includes(group)) folds.toggle(group)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [select, ready])
 
   const against = useMemo(() => madeFor(options, model, checkpoints ?? []), [options, model, checkpoints])
   if (!options) return null
@@ -590,18 +612,22 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   // Two filters over what was found: the family, and of SDXL alone the line. Each counts what the other leaves.
   const inBases = (entry: ModelEntry) => !bases.length || bases.includes(baseOf(entry))
   const inLines = (entry: ModelEntry) => !lines.length || (entry.base === 'SDXL' && lines.includes(lineOf(entry)))
-  const entries = all.filter((entry) => inBases(entry) && inLines(entry))
-  const filtering = bases.length > 0 || lines.length > 0
-  const baseOptions = counted(all.filter(inLines), baseOf, bases)
-  const lineOptions = counted(all.filter((entry) => entry.base === 'SDXL' && inBases(entry)), lineOf, lines)
+  const inTypes = (entry: ModelEntry) => !types.length || types.includes(typeOf(entry))
+  const entries = all.filter((entry) => inTypes(entry) && inBases(entry) && inLines(entry))
+  const filtering = types.length > 0 || bases.length > 0 || lines.length > 0
+  const typeOptions = counted(all.filter((entry) => inBases(entry) && inLines(entry)), typeOf, [...MAKES, ...types])
+  const baseOptions = counted(all.filter((entry) => inTypes(entry) && inLines(entry)), baseOf, bases)
+  const lineOptions = counted(all.filter((entry) => entry.base === 'SDXL' && inTypes(entry) && inBases(entry)), lineOf, lines)
   // A checkpoint is not for another one: every one of them is in the list, whatever its family.
   const otherOf = (entry: ModelEntry) => (kind === 'checkpoints' ? '' : otherBase(entry, against))
   // Asked for by its family, a model is shown where it is, not folded away as one for another checkpoint.
   const whole = filtering || sort === 'base'
-  const shown = whole ? entries : entries.filter((entry) => !otherOf(entry))
+  // Checkpoints of the other stations stand apart, at the bottom.
+  const apart = (entry: ModelEntry) => kind === 'checkpoints' && !makesPictures(entry)
+  const shown = whole ? entries : entries.filter((entry) => !otherOf(entry) && !apart(entry))
   // Of another family it may still work; of another architecture it cannot.
-  const others = (['architecture', 'no'] as const)
-    .map((fit) => ({ fit, entries: entries.filter((entry) => otherOf(entry) && (fitOf(entry, against) === 'no') === (fit === 'no')) }))
+  const others = (['architecture', 'no', 'apart'] as const)
+    .map((fit) => ({ fit, entries: entries.filter((entry) => (fit === 'apart' ? apart(entry) : otherOf(entry) && (fitOf(entry, against) === 'no') === (fit === 'no'))) }))
     .filter((group) => !whole && group.entries.length > 0)
   const chosen = entries.find((entry) => entry.file === selected)
   const sorts = SORTS.filter((entry) => kind !== 'embeddings' || !entry.use)
@@ -643,6 +669,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       const at = useStore.getState().request?.loras?.findIndex((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ?? -1
       if (at >= 0) removeChip(at)
       else addChip(entry.name)
+    } else if (kind === 'checkpoints' && !makesPictures(entry)) {
+      useStore.getState().goTo(makesOf(entry) as 'video' | 'audio' | 'mesh')
     } else if (kind === 'checkpoints') {
       const name = options.models.find((one) => entryOfCheckpoint(one, [entry]))
       if (name) pickModel(name)
@@ -671,6 +699,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     star: (entry: ModelEntry) => now.current.star(entry),
   }))
 
+  const order = sort === '' ? 'folder' : sort === 'base' ? 'base' : ''
+  const headings = order ? [...new Set(shown.map((entry) => groupOf(entry, order)))] : []
   /** The tiles of some models, by folder or by family when that is the order. */
   const tiles = (list: ModelEntry[], by: '' | 'folder' | 'base') => {
     const groups: { folder: string; entries: ModelEntry[] }[] = []
@@ -682,15 +712,21 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       else groups.push({ folder, entries: [entry] })
     }
     if (by === 'base') groups.sort((a, b) => Number(a.folder === UNKNOWN) - Number(b.folder === UNKNOWN) || a.folder.localeCompare(b.folder))
-    return groups.map((group) => ({ ...group, rows: compact(group.entries) })).map((group, index) => (
+    return groups.map((group) => ({ ...group, rows: compact(group.entries) })).map((group, index) => {
+      const key = groupOf(group.entries[0], by)
+      const open = !by || !folds.folded.includes(key)
+      return (
       <section key={`${group.folder}:${index}`} className="flex flex-col gap-2">
         {by && (
-          <h3 className={cn('flex items-baseline gap-2', index > 0 && 'mt-3')}>
-            <span className="text-base font-semibold text-foreground">{group.folder === UNKNOWN ? t('Family not stated') : group.folder || t('In the folder itself')}</span>
-            <span className="text-sm tabular-nums text-muted-foreground">{group.entries.length}</span>
+          <h3 className={cn('flex items-center gap-2', index > 0 && open && 'mt-3')}>
+            <FoldButton open={open} onToggle={() => folds.toggle(key)}>
+              <span className="min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{group.folder === UNKNOWN ? t('Family not stated') : group.folder || t('In the folder itself')}</span>
+              <span className="text-sm tabular-nums text-muted-foreground">{group.entries.length}</span>
+              {!open && group.entries.some((entry) => inRequest(entry)) && <span className="shrink-0 rounded bg-chosen px-1.5 py-px text-2xs font-semibold text-chosen-foreground">{t('in use')}</span>}
+            </FoldButton>
           </h3>
         )}
-        <div className={cn('grid', group.rows ? 'grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] gap-2' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>
+        {open && <div className={cn('grid', group.rows ? 'grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] gap-2' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>
           {group.entries.map((entry) => (
             <Tile
               key={entry.file}
@@ -704,9 +740,10 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               onStar={tileDo.star}
             />
           ))}
-        </div>
+        </div>}
       </section>
-    ))
+      )
+    })
   }
 
   return (
@@ -727,9 +764,11 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             >
               <Star className={cn('size-3.5', favourites && 'fill-foreground')} aria-hidden />
               {t('Favourites only')}</button>
+            {kind !== 'embeddings' && <FilterMany name={t('Type')} value={types} options={typeOptions} onChange={setTypes} className="max-w-72" />}
             {(baseOptions.length > 1 || bases.length > 0) && <FilterMany name={t('Model family')} value={bases} options={baseOptions} onChange={setBases} className="max-w-72" />}
             {(lineOptions.length > 1 || lines.length > 0) && <FilterMany name={t('SDXL family')} value={lines} options={lineOptions} onChange={setLines} className="max-w-72" />}
             <Select small label={t('Sort')} className="h-8 w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
+            {headings.length > 1 && <FoldAll folded={headings.every((one) => folds.folded.includes(one))} onToggle={() => folds.toggleAll(headings)} />}
           </div>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
             {found ? (filtering ? t('{0} of {1}', entries.length, all.length) : howMany(kind, entries.length)) : names.many}
@@ -757,8 +796,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 && filtering && all.length > 0 ? (
             <p className="text-sm text-muted-foreground">
-              {t('No {0} match the filter {1}.', names.many, [...bases, ...lines].map((one) => (one === UNKNOWN ? t('not stated') : one)).join(', '))}{' '}
-              <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => (setBases([]), setLines([]))}>
+              {t('No {0} match the filter {1}.', names.many, [...types, ...bases, ...lines].map(filterWord).join(', '))}{' '}
+              <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => (setTypes([]), setBases([]), setLines([]))}>
                 {t('Clear the filters')}</button>
             </p>
           ) : entries.length === 0 ? (
@@ -770,7 +809,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {shown.length === 0 && (
                 <p className="text-sm text-muted-foreground">{query ? t('Nothing matches “{0}” for this model.', query) : t('None for this model.')}</p>
               )}
-              {tiles(shown, sort === '' ? 'folder' : sort === 'base' ? 'base' : '')}
+              {tiles(shown, order)}
               {others.map(({ fit, entries: list }) => {
                 const open = othersOpen.includes(fit)
                 return (
@@ -778,12 +817,12 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                     <button
                       type="button"
                       aria-expanded={open}
-                      title={FIT_WORDS[fit]}
+                      title={fit === 'apart' ? t('These checkpoints work in the stations Video, Audio and 3D') : FIT_WORDS[fit]}
                       onClick={() => setOthersOpen(open ? othersOpen.filter((one) => one !== fit) : [...othersOpen, fit])}
                       className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                     >
                       <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
-                      {fit === 'no' ? t('Do not fit this checkpoint ({0})', list.length) : t('Of another family, the result is not guaranteed ({0})', list.length)}
+                      {fit === 'apart' ? t('For video, sound and 3D ({0})', list.length) : fit === 'no' ? t('Do not fit this checkpoint ({0})', list.length) : t('Of another family, the result is not guaranteed ({0})', list.length)}
                     </button>
                     {open && tiles(list, '')}
                   </section>

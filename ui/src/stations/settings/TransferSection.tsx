@@ -13,6 +13,7 @@ const PART_WORDS: Record<TransferPart, { title: string; about: string }> = {
   packs: { title: t('Styles'), about: t('Style packs: the CSV files of the WebUI and of Style Grid.') },
   previews: { title: t('Previews of styles'), about: t('The pictures Style Grid shows for styles.') },
   presets: { title: t('Presets'), about: t('The presets of Style Grid: named sets of styles.') },
+  oldPresets: { title: t('Presets from backups'), about: t('Those deleted from Style Grid that its backups still hold.') },
   favourites: { title: t('Favourites'), about: t('The styles starred in Style Grid.') },
   models: { title: t('Models'), about: t('Their folders are connected where they are; nothing is copied.') },
 }
@@ -44,7 +45,7 @@ export function TransferSection() {
   const [connected, setConnected] = useState<string[]>([])
   const [folder, setFolder] = useState('')
   const [look, setLook] = useState<TransferLook | null>(null)
-  const [off, setOff] = useState<TransferPart[]>([])
+  const [off, setOff] = useState<TransferPart[]>(['oldPresets'])
   const [busy, setBusy] = useState<'' | 'look' | 'take'>('')
   const [problem, setProblem] = useState('')
   const [said, setSaid] = useState('')
@@ -146,6 +147,7 @@ export function TransferSection() {
                   <label htmlFor={id} className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{PART_WORDS[part].title}</span>
                     <span className="block text-xs text-muted-foreground">{PART_WORDS[part].about}</span>
+                    {part === 'oldPresets' && look.oldPresets.names.length > 0 && <span className="block text-xs">{look.oldPresets.names.join(', ')}</span>}
                     {part === 'packs' && look.packs.other.length > 0 && (
                       <span className="block text-xs text-warning">{t('Differ from those of the same name here, and stay as they are here: {0}', look.packs.other.join(', '))}</span>
                     )}

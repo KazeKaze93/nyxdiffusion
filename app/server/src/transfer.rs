@@ -20,7 +20,7 @@ use crate::cards::{Cards, Places};
 use crate::{card_answers, card_presets, py};
 
 pub const FOLDERS: &str = "model-folders.json";
-pub const PARTS: [&str; 5] = ["packs", "previews", "presets", "favourites", "models"];
+pub const PARTS: [&str; 6] = ["packs", "previews", "presets", "oldPresets", "favourites", "models"];
 /// The folders of a WebUI by the engine's name for their kind; each is one folder of models/, or
 /// from the WebUI's own folder where it starts with "/".
 const KINDS: [(&str, &[&str]); 7] = [
@@ -140,6 +140,29 @@ fn presets_of(webui: &Path) -> Map<String, Value> {
     for given in data_of(webui).iter().filter_map(|data| json_of(&data.join("presets.json"))) {
         for (name, preset) in given.as_object().into_iter().flatten().filter(|(_, preset)| preset["styles"].is_array()) {
             found.entry(name.clone()).or_insert_with(|| preset.clone());
+        }
+    }
+    found
+}
+
+/// The presets its presets.json no longer has, from the copies Style Grid makes of it: those beside
+/// it (.bak, .bak.2, …) and its backups by day, the newest first.
+fn old_presets_of(webui: &Path) -> Map<String, Value> {
+    let now = presets_of(webui);
+    let mut found = Map::new();
+    for data in data_of(webui) {
+        let mut copies: Vec<PathBuf> = files_in(&data).into_iter()
+            .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("presets.json.bak"))).collect();
+        let mut days: Vec<PathBuf> = std::fs::read_dir(data.join("backups")).into_iter().flatten().flatten()
+            .map(|entry| entry.path().join("presets.json")).filter(|path| path.is_file()).collect();
+        days.sort();
+        copies.extend(days.into_iter().rev());
+        for given in copies.iter().filter_map(|path| json_of(path)) {
+            for (name, preset) in given.as_object().into_iter().flatten().filter(|(_, preset)| preset["styles"].is_array()) {
+                if !now.keys().any(|one| card_presets::same_name(one.trim(), name.trim())) {
+                    found.entry(name.clone()).or_insert_with(|| preset.clone());
+                }
+            }
         }
     }
     found
@@ -272,7 +295,10 @@ pub fn answer_look(cards: &Cards, places: &Places, facts: &Value, body: &Map<Str
     let (previews, all_previews) = previews_of(&webui, into);
     let presets = presets_of(&webui);
     let kept = card_presets::read(&places.data);
-    let new_presets = presets.keys().filter(|name| !kept.iter().any(|one| card_presets::same_name(&one.name, name.trim()))).count();
+    let new_of = |there: &Map<String, Value>| there.keys().filter(|name| !kept.iter().any(|one| card_presets::same_name(&one.name, name.trim()))).cloned().collect::<Vec<_>>();
+    let new_presets = new_of(&presets).len();
+    let old_presets = old_presets_of(&webui);
+    let new_old = new_of(&old_presets);
     // A favourite counts as new also where its pack is still to come.
     let liked = card_answers::favourites(&places.data);
     let favourites = favourites_of(&webui);
@@ -285,6 +311,7 @@ pub fn answer_look(cards: &Cards, places: &Places, facts: &Value, body: &Map<Str
                   "other": packs.iter().filter(|pack| pack.2 == "other").map(|pack| pack.1.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>()},
         "previews": {"all": all_previews, "new": previews.len()},
         "presets": {"all": presets.len(), "new": new_presets},
+        "oldPresets": {"all": old_presets.len(), "new": new_old.len(), "names": new_old},
         "favourites": {"all": favourites.len(), "new": new_favourites},
         "models": {"all": models, "new": new_models, "folders": folders.values().flatten().collect::<Vec<_>>()},
         "settings": settings_of(&webui),
@@ -333,14 +360,17 @@ pub fn answer_take(cards: &Cards, places: &Places, locks: &Locks, facts: &Value,
         answer.insert("previews".into(), json!(missing.len()));
     }
     // After the packs: both name styles of theirs.
-    if asked.contains(&"presets") {
-        let given = json!({"presets": presets_of(&webui), "missingOnly": true});
+    for (part, there) in [("presets", presets_of as fn(&Path) -> Map<String, Value>), ("oldPresets", old_presets_of)] {
+        if !asked.contains(&part) {
+            continue;
+        }
+        let given = json!({"presets": there(&webui), "missingOnly": true});
         let (status, done) = card_presets::answer_import(cards, places, locks.presets, given.as_object().expect("an object"));
         if status != 200 {
             return (status, done);
         }
         left_out += done["leftOut"].as_u64().unwrap_or(0);
-        answer.insert("presets".into(), done["added"].clone());
+        answer.insert(part.into(), done["added"].clone());
     }
     if asked.contains(&"favourites") {
         let sources = card_presets::Sources::of(cards, places);

@@ -114,7 +114,7 @@ test('tooltips: the page’s own in place of the system’s, with the key apart'
   const make = panel(page).getByRole('button', { name: /^Generate \d+$/ })
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a harbour')
   await expect(make).toBeEnabled()
-  await panel(page).getByRole('spinbutton', { name: 'Pictures' }).focus()
+  await panel(page).getByRole('spinbutton', { name: 'Batch count' }).focus()
   await page.keyboard.press('Tab')
   await expect(make).toBeFocused()
   await expect(tip(page)).toBeVisible()

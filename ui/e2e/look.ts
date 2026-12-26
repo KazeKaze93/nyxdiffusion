@@ -60,7 +60,8 @@ export const faults = (page: Page) =>
     for (const one of document.querySelectorAll('button')) {
       const box = one.getBoundingClientRect()
       if (one.scrollWidth > one.clientWidth + 2 && !one.querySelector('.truncate')) out.push(`words out of: ${name(one)}`)
-      if ((box.height < 23.5 || box.width < 23.5) && !one.matches('[role=switch], [role=checkbox], [title="Ввести число"]')) out.push(`small: ${name(one)} ${box.width.toFixed(0)}x${box.height.toFixed(0)}`)
+      // The two arrows of a number field share its height; the field itself is typed in and takes the arrow keys.
+      if ((box.height < 23.5 || box.width < 23.5) && !one.matches('[role=switch], [role=checkbox], [title="Ввести число"], [data-slot=number] button')) out.push(`small: ${name(one)} ${box.width.toFixed(0)}x${box.height.toFixed(0)}`)
     }
     if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways')
     return [...new Set(out)]
