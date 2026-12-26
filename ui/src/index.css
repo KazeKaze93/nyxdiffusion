@@ -57,7 +57,7 @@
     /* ---- States ---- */
     --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
-    --warning: 34 92% 42%;
+    --warning: 32 95% 32%;
     --warning-foreground: 224 45% 7%;     /* NEW */
     --success: 152 60% 32%;               /* NEW: done, ready, on disk (small marks only) */
     --found: 45 100% 50%;
@@ -327,10 +327,15 @@
     display: inline;
   }
 }
-/* The words of a tile's quick actions: only on a tile wide enough for them in one line; the
-   keys stay on every tile. */
-@container (max-width: 299px) {
+/* The words of a tile's quick actions: only on a tile wide enough for them in one line; on a
+   smaller one the keys go too (their hints name them), and the icons stay whole. */
+@container (max-width: 459px) {
   .glass-label {
+    display: none;
+  }
+}
+@container (max-width: 259px) {
+  [data-acts] kbd {
     display: none;
   }
 }

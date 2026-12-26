@@ -191,6 +191,12 @@ def build_rich(folder):
     library.promote(chosen, third)
     library.add(picture(), dict(base, prompt="p", fixed="x"), "x", parent=newest[3], kind="variant")
     library.mark(newest[4], {"rejected": True})
+    # Picked, and off the tray by its own Hires fix: still counted as chosen.
+    done = drafts[-8]
+    library.mark(done, {"picked": True})
+    library.add(picture(), dict(base, prompt="p", finish={"enlarge_only": False}), "x", parent=done, kind="final", made_from=done)
+    library.finished(done)
+    ids["done"] = done
     # Redrawn, then changed with words by an edit model: the mark that is its own names the tool.
     fifth = newest[5]
     library.mark(fifth, {"picked": True})
@@ -339,7 +345,7 @@ class SameAnswersTest(Both):
             {"id": draft, "picked": True}, {"id": draft, "rejected": True}, {"id": draft, "station": "letter"},
             {"id": draft, "station": "nowhere"}, {"id": draft, "picked": "yes", "rejected": 1}, {"id": draft, "picked": True, "rejected": True},
             {"id": ids["finished"], "picked": True}, {"id": gone, "picked": True}, {"id": "nope", "picked": True}, {"id": None},
-            {"picked": True}, {"id": ids["early"], "rejected": True, "extra": [1, 2]},
+            {"id": ids["done"], "station": "letter"}, {"id": ids["done"], "picked": False}, {"picked": True}, {"id": ids["early"], "rejected": True, "extra": [1, 2]},
         ]
         for mark in marks:
             self.same(works.answer_mark(mark), "POST", "/mark", mark)

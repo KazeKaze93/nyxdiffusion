@@ -744,7 +744,7 @@ class Library(object):
                     continue
                 cards = [card for card in (record.get("params") or {}).get("cards") or [] if isinstance(card, dict)]
                 if any(card.get("source") == source and card.get("name") == name for card in cards):
-                    found.append({"id": record["id"], "picked": bool(record.get("picked")),
+                    found.append({"id": record["id"], "picked": chosen(record),
                                   "cards": [{"source": card.get("source", ""), "name": card.get("name", "")} for card in cards],
                                   "at": record.get("created", 0)})
         found.sort(key=lambda one: (not one["picked"], -one["at"]))
@@ -789,6 +789,8 @@ class Library(object):
                     if key == "station" and changes[key] not in STATIONS:
                         continue
                     record[key] = changes[key]
+                    if key != "station":
+                        record.pop("chosen", None)  # the user's own word stands over what Hires fix kept
             if changes.get("picked") is True:
                 record["rejected"] = False
             if changes.get("rejected") is True:
@@ -797,24 +799,42 @@ class Library(object):
             self._save()
             return dict(record)
 
+    def finished(self, picture_id):
+        # type: (str) -> None
+        """Hires fix of a picture is done: it goes off the tray by itself, on to the next
+        station. That it was chosen is kept, for the statistics and the library."""
+        with self._lock:
+            record = self._live(picture_id)
+            if record is None:
+                return
+            if record.get("picked"):
+                record["picked"], record["chosen"] = False, True
+            record["station"] = "fix"
+            self._touch(picture_id)
+            self._save()
+
     def sheets(self, limit=KEEP_SHEETS, medium="picture"):
         # type: (int, str) -> List[Dict[str, Any]]
         """The latest sheets of one medium ("picture", "film", "sound"), newest first, each with
         its pictures in the order they were made, in "deletes" which and in "deletable" how many of them the pruning
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
         (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
-        its newest finished version ("" for none)."""
+        its newest finished version ("" for none); a picture has it in "final", and in "last"
+        what made it, as in tray()."""
         with self._lock:
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone") and medium_of(record) == medium]
             parents = self._parents()
-            if medium != "picture":
-                finished = {}  # type: Dict[str, str]
-                for record in self._records.values():
-                    if record.get("kind") == "final" and medium_of(record) == medium and record.get("parent") and not record.get("gone"):
-                        finished[record["parent"]] = record["id"]
-                for record in records:
-                    record["finished"] = finished.get(record["id"], "")
+            finished = {}  # type: Dict[str, Dict[str, Any]]
+            for record in self._records.values():
+                if record.get("kind") == "final" and medium_of(record) == medium and record.get("parent") and not record.get("gone"):
+                    finished[record["parent"]] = record
+            for record in records:
+                newest = finished.get(record["id"])
+                if medium == "picture":
+                    record["final"], record["last"] = (newest["id"], made_by(newest["params"])) if newest else ("", "")
+                else:
+                    record["finished"] = newest["id"] if newest else ""
         latest = newest_first(records)[:max(1, int(limit))]
         return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
                  "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents)),
@@ -859,8 +879,7 @@ class Library(object):
                     fixed = record["params"].get("fixed")
                     # A repainted, redrawn or extended picture carries the marks of the version it
                     # was made from, so its own mark is looked at first: all three are tools of Fix.
-                    lasts[record["parent"]] = ("fixed" if FIX_MARKS.intersection(record["params"]) else
-                                               "lettered" if fixed == LETTERED else "fixed" if fixed else "finished")
+                    lasts[record["parent"]] = made_by(record["params"])
                     if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
                         reached[record["parent"]] = lasts[record["parent"]]
@@ -966,6 +985,19 @@ class Library(object):
             return None
         with Image.open(path) as image:
             return image.convert("RGB")
+
+
+def chosen(record):
+    # type: (Dict[str, Any]) -> bool
+    """Whether the user chose it: it is picked, or was until its own Hires fix (Library.finished())."""
+    return bool(record.get("picked") or record.get("chosen"))
+
+
+def made_by(params):
+    # type: (Dict[str, Any]) -> str
+    """What a version was made by last: "fixed", "lettered" or "finished" (Hires fix)."""
+    fixed = params.get("fixed")
+    return "fixed" if FIX_MARKS.intersection(params) else "lettered" if fixed == LETTERED else "fixed" if fixed else "finished"
 
 
 def survives_pruning(record, parents):

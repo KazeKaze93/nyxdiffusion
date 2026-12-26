@@ -56,9 +56,8 @@ export function PullEdge({ side, label, width, kept }: { side: 'left' | 'right';
       tabIndex={0}
       title={t('Drag to change the width, double-click for the usual one')}
       className={cn(
-        'absolute bottom-0 top-0 z-30 w-2 cursor-col-resize touch-none outline-none hover:bg-chosen/40 focus-visible:bg-chosen/60',
+        'absolute bottom-0 top-0 z-30 w-2 cursor-col-resize touch-none outline-none focus-visible:bg-foreground/25',
         side === 'left' ? '-left-1' : '-right-1',
-        pulled && 'bg-chosen/60',
       )}
       onPointerDown={(event) => {
         if (event.button !== 0) return

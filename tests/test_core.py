@@ -2,6 +2,7 @@
 
     python -m unittest discover tests
 """
+import errno
 import io
 import json
 import os
@@ -11,6 +12,8 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -169,6 +172,35 @@ class LibraryTest(Temp):
         self.assertEqual([sheet["id"] for sheet in sheets], ["b", "a"])
         self.assertEqual([p["id"] for p in sheets[1]["pictures"]], [a1["id"], a2["id"]])
         self.assertEqual(sheets[0]["pictures"][0]["id"], b1["id"])
+
+
+class ReachTest(unittest.TestCase):
+    def tried(self, *errors):
+        """How many times the server is asked when the first asks end with these errors, and the answer."""
+        from nyxdiffusion import jobs
+
+        asked = []
+
+        class Opener(object):
+            def open(self, request, timeout):
+                asked.append(request)
+                if len(asked) <= len(errors):
+                    raise urllib.error.URLError(errors[len(asked) - 1])
+                return io.BytesIO(b'{"jobs": []}')
+
+        with mock.patch.object(jobs, "_OPENER", Opener()):
+            try:
+                return jobs.ServerQueue("http://127.0.0.1:1", "", None).state(), len(asked)
+            except urllib.error.URLError as error:
+                return error.reason, len(asked)
+
+    def test_a_connection_not_made_in_its_time_is_tried_again(self):
+        """[ENG-001] On a busy machine one connection to the app's server that timed out failed a whole batch."""
+        late = OSError(errno.ETIMEDOUT, "no answer in time")
+        self.assertEqual(self.tried(late), ([], 2))
+        self.assertEqual(self.tried(late, late, late), (late, 3))
+        gone = ConnectionRefusedError(errno.ECONNREFUSED, "nobody there")
+        self.assertEqual(self.tried(gone), (gone, 1))
 
 
 class QueueTest(unittest.TestCase):
@@ -509,7 +541,7 @@ class SecondStepTest(Temp):
         out_of_range = works.clean_finish({"scale": 99, "denoise": -1, "upscaler": "No such"})
         self.assertEqual(out_of_range, dict({"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False}, steps=STEPS, **BY_HAND))
 
-    def test_finishing_makes_a_final_that_stands_in_the_tray(self):
+    def test_finishing_makes_a_final_that_stands_for_its_picture_and_takes_it_off_the_tray(self):
         works = Works(FakeHost(), self.folder)
         first, second = self.sheet(works)
         works.answer_mark({"id": first["id"], "picked": True})
@@ -521,9 +553,19 @@ class SecondStepTest(Temp):
         self.assertEqual((job["kind"], job["state"], job["done"]), ("finish", "done", 1))
         library = works.answer_library()[1]
         self.assertEqual(len(library["sheets"][0]["pictures"]), 2)       # the final is not a picture of the sheet
-        tray = library["tray"]
-        self.assertEqual([(p["id"], p["final"], p["station"]) for p in tray], [(first["id"], job["pictures"][0], "fix")])
-        final = works.library.get(tray[0]["final"])
+        self.assertEqual(library["tray"], [])                            # done: nothing is left to do with it there
+        shown = library["sheets"][0]["pictures"]
+        self.assertEqual([(p["final"], p["last"], p["picked"], p["station"]) for p in shown],
+                         [(job["pictures"][0], "finished", False, "fix"), ("", "", False, "pick")])
+        # That it was chosen still counts, until the user says otherwise.
+        self.assertEqual(works.answer_stats()[1]["picked"], 1)
+        # What a version was made from is never thrown away by the pruning, picked or not.
+        self.assertEqual(library["sheets"][0]["deletes"], [second["id"]])
+        works.answer_mark({"id": first["id"], "picked": True})
+        self.assertEqual([(p["id"], p["final"]) for p in works.answer_library()[1]["tray"]], [(first["id"], job["pictures"][0])])
+        works.answer_mark({"id": first["id"], "picked": False})
+        self.assertEqual(works.answer_stats()[1]["picked"], 0)
+        final = works.library.get(job["pictures"][0])
         self.assertEqual((final["kind"], final["parent"], final["width"], final["height"]), ("final", first["id"], 512, 640))
         self.assertEqual(final["params"]["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS, **BY_HAND))
         self.assertEqual(works.finish_settings()["upscaler"], "Nearest")
@@ -531,6 +573,38 @@ class SecondStepTest(Temp):
         # A final is not finished again, and nothing picked is an error.
         self.assertEqual(works.answer_finish({"ids": [final["id"]]})[0], 400)
         self.assertEqual(works.answer_finish({"ids": []})[0], 400)
+
+    def test_a_picture_whose_finish_failed_or_was_given_up_stays_in_the_tray(self):
+        """[GEN-015] Only what was finished leaves the tray, picture by picture."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        first, second = self.sheet(works)
+        for one in (first, second):
+            works.answer_mark({"id": one["id"], "picked": True})
+        real, seen = host.finish, []
+
+        def second_fails(image, given, how):
+            seen.append(given["seed"])
+            if len(seen) == 2:
+                raise RuntimeError("out of memory")
+            return real(image, given, how)
+
+        host.finish = second_fails
+        ask = {"ids": [first["id"], second["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}}
+        works.answer_finish(ask)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([(p["id"], p["final"]) for p in works.answer_library()[1]["tray"]], [(second["id"], "")])
+
+        def given_up(image, given, how):
+            for job in works.queue.state():
+                if job["state"] == "running":
+                    works.queue.cancel(job["id"])
+            return real(image, given, how)
+
+        host.finish = given_up
+        works.answer_finish(dict(ask, ids=[second["id"]]))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([(p["id"], p["final"]) for p in works.answer_library()[1]["tray"]], [(second["id"], "")])
 
     def test_a_picture_from_outside_is_taken_in_with_what_it_says(self):
         works = Works(FakeHost(), self.folder)
@@ -613,6 +687,7 @@ class FixTest(Temp):
         self.assertEqual((last(), reached()), ("", "draft"))
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": picture["id"], "picked": True})   # Hires fix took it off the tray
         self.assertEqual((last(), reached()), ("finished", "finished"))
         works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: made)
         # Lettered after finishing: it had come as far as finished.
@@ -646,11 +721,13 @@ class FixTest(Temp):
 
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": picture["id"], "picked": True})   # Hires fix took it off the tray
         self.assertEqual(tray(), ("finished", "finished"))
         keep_variant(works.answer_redraw({"id": picture["id"], "prompt": "a dog at night", "count": 1, "seed": 3}))
         self.assertEqual(tray(), ("fixed", "fixed"))
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": picture["id"], "picked": True})   # Hires fix took it off the tray
         self.assertEqual(tray(), ("finished", "finished"))
         keep_variant(works.answer_extend({"id": picture["id"], "sides": {"right": 64}, "count": 1, "seed": 4}))
         self.assertEqual(tray(), ("fixed", "fixed"))

@@ -1975,8 +1975,8 @@ class Works(object):
             out = out.convert("RGB")
             out.putalpha(alpha.resize(out.size, Image.LANCZOS))
         final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
-        # A finished picture goes on to the next station.
-        self.library.mark(picture_id, {"station": "fix"})
+        # A finished picture goes on to the next station, and off the tray: nothing is left to do there.
+        self.library.finished(picture_id)
         job.pictures.append(final["id"])
         job.done += 1
 

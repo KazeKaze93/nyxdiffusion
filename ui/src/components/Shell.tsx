@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Box, ChevronDown, ChevronRight, Eraser, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
+import { ArrowUp, Box, ChevronDown, ChevronRight, Download, Eraser, FileOutput, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings2, Shapes, Undo2, X } from 'lucide-react'
 import { DropdownMenu, Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
+import { FolderField } from '@/components/ui/folder'
 import { NumberStepper } from '@/components/ui/number'
+import { openExport } from '@/components/ExportDialog'
+import { newestOf, savePictures } from '@/lib/saving'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
@@ -363,6 +366,7 @@ function Finishing({ waiting }: { waiting: number }) {
     <div ref={inside} className="flex min-w-0 shrink items-center gap-2">
       <button
         type="button"
+        data-tray-action
         aria-expanded={open}
         aria-label={t('Hires fix: {0}', sentence)}
         title={`${sentence}\n${t('Hires fix of the picked pictures: upscaler, denoising strength and detailers. Press to change it.')}`}
@@ -380,7 +384,8 @@ function Finishing({ waiting }: { waiting: number }) {
       </button>
       <Button
         variant="outline"
-        className="shrink-0"
+        data-tray-action
+        className="h-[38px] shrink-0"
         disabled={!waiting}
         onClick={() => void finishPicked()}
         title={t('Enlarge the picked pictures and go over them with the model')}
@@ -544,7 +549,7 @@ function Finishing({ waiting }: { waiting: number }) {
 const LAST_FOLDER = 'nyxdiffusion.finishFolder'
 
 /** `Finish a folder…`: every picture of a folder on the host's machine, finished with the
- * panel's settings as one new sheet. The path is typed: a browser cannot hand a folder over. */
+ * panel's settings as one new sheet. */
 function FolderFinish() {
   const { finishFolder } = useStore.getState()
   const [open, setOpen] = useState(false)
@@ -566,7 +571,7 @@ function FolderFinish() {
     try {
       window.localStorage.setItem(LAST_FOLDER, path)
     } catch {
-      // no storage: the folder is typed again next time
+      // no storage: the folder is chosen again next time
     }
     const said = await finishFolder(path, words)
     setSending(false)
@@ -606,16 +611,7 @@ function FolderFinish() {
             <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
               {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the prompt stored in its file.')}</p>
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Folder on the engine\'s computer')}<input
-              className={cn(FIELD, 'h-8 text-foreground')}
-              placeholder={t('e.g. {0}', 'D:\\SD\\Output\\2026-12-07')}
-              value={folder}
-              onChange={(event) => setFolder(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && void go()}
-            />
-            <span className="text-2xs">{t('Type or paste its path: the browser cannot provide it.')}</span>
-          </label>
+          <FolderField label={t('Folder')} value={folder} onChange={setFolder} />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {t('Prompt for pictures with no prompt')}<input className={cn(FIELD, 'h-8 text-foreground')} placeholder={t('optional')} value={words} onChange={(event) => setWords(event.target.value)} />
           </label>
@@ -808,6 +804,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
               )}
             </>
           )}
+          {(picture.final || !picture.early) && button(t('Download'), t('PNG with its settings'), () => void savePictures([picture]))}
           <button type="button" onClick={act(() => void mark(picture.id, { picked: false }))} className={PANEL_BUTTON}>
             {t('Remove from tray')}</button>
         </div>
@@ -838,14 +835,17 @@ function WithThese() {
     </button>
   )
   const { setComicOpen, setCollageOpen, setDraftOpen } = useStore.getState()
+  const whole = tray.filter((picture) => picture.final || !picture.early)
+  const NONE = t('The pictures are not finished yet')
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           type="button"
+          data-tray-action
           aria-haspopup="menu"
           className={cn(
-            'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input bg-raised px-2.5 text-xs shadow-elevation-1 outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+            'flex h-[38px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
             open && 'bg-accent',
           )}
         >
@@ -864,6 +864,9 @@ function WithThese() {
           collisionPadding={8}
           className="z-50 flex w-60 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"
         >
+          {item(<Download className="size-4 text-muted-foreground" aria-hidden />, t('Download all ({0})', whole.length), () => void savePictures(whole), whole.length ? undefined : NONE, t('PNG with its settings, the newest version of each'))}
+          {item(<FileOutput className="size-4 text-muted-foreground" aria-hidden />, t('Export all…'), () => openExport(whole.map(newestOf)), whole.length ? undefined : NONE)}
+          <span role="separator" className="mx-1 my-1 h-px shrink-0 bg-border" />
           {item(<LayoutPanelTop className="size-4 text-muted-foreground" aria-hidden />, t('Make a comic page…'), () => setComicOpen(true), tray.some(pageable) ? undefined : t('No tray pictures to place on a page'))}
           {item(<Shapes className="size-4 text-muted-foreground" aria-hidden />, t('Make a collage…'), () => setCollageOpen(true), tray.length ? undefined : t('No tray pictures to place on a canvas'), t('Tray pictures laid on a canvas, then redrawn as one'))}
           {item(<ArrowUp className="size-4 text-muted-foreground" aria-hidden />, t('Post a draft to Civitai…'), () => setDraftOpen(true))}

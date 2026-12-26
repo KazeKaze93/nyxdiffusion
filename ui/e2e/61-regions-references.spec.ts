@@ -89,7 +89,7 @@ test('regions: one row of tools, the frame centred, one line in the panel', asyn
 
 test('references: one place to drop a picture, which is kept and not read for its settings', async ({ page, request }) => {
   const count = async () => (await (await request.get('/nyxdiffusion/references')).json()).cards.length
-  await page.route('**/nyxdiffusion/references', async (route) => {
+  await page.route(/\/nyxdiffusion\/references(\?|$)/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const answer = await route.fetch()
     return route.fulfill({ response: answer, json: { ...(await answer.json()), cards: [] } })

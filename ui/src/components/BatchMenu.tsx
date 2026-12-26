@@ -43,9 +43,9 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
             <Check aria-hidden />
             {t('Pick all pictures')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={ROW} onSelect={() => void copyText(parametersOf(sheet.pictures[0]), t('All parameters copied. They can be pasted into A1111, Forge or reForge.'))}>
+          <DropdownMenu.Item className={ROW} onSelect={() => void copyText(parametersOf(sheet.pictures[0]), t('All metadata copied.'))}>
             <Copy aria-hidden />
-            {t('Copy all parameters')}
+            {t('Copy all metadata')}
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />
           <DropdownMenu.Item className={ROW} onSelect={() => hideSheet(sheet.id)}>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import { Dialog } from 'radix-ui'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 
@@ -6,6 +7,8 @@ import { api, type ExportRun } from '@/api'
 import { Button, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { Field, Input, Select, SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
+import { FolderField } from '@/components/ui/folder'
+import { onSaved, savedWords, saveFile, showSaved, type SavedFile } from '@/lib/saving'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -120,6 +123,14 @@ const said = (error: unknown) => (error instanceof Error ? error.message : Strin
 const ARROW = 'flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const PRESET = SMALL_OUTLINE
 
+/** The export window opened from a menu that closes, over whatever is on the page. */
+const useExport = create<{ ids: string[] | null }>(() => ({ ids: null }))
+export const openExport = (ids: string[]) => useExport.setState({ ids })
+export function ExportHost() {
+  const ids = useExport((state) => state.ids)
+  return ids?.length ? <Exporting ids={ids} close={() => useExport.setState({ ids: null })} /> : null
+}
+
 /** `ids`: the pictures, or how to ask for them when they are more than the page holds. */
 export function ExportDialog({ ids, label, hint, row, onDone }: { ids: string[] | (() => Promise<string[]>); label: string; hint: string; row: string; onDone?: () => void }) {
   const [open, setOpen] = useState<string[] | null>(null)
@@ -157,6 +168,9 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const [problem, setProblem] = useState('')
   const [run, setRun] = useState<ExportRun | null>(null)
   const [at, setAt] = useState(0) // the picture on show
+  /** The file downloaded last, once the app's window has written it. */
+  const [written, setFile] = useState<SavedFile | null>(null)
+  useEffect(() => onSaved(setFile), [])
   const [names, setNames] = useState<{ names: string[]; numbered: number } | null>(null)
   const [presets, setPresets] = useState(storedPresets)
   const [naming, setNaming] = useState<string | null>(null)
@@ -243,10 +257,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
         .then((answer) => {
           setRun(answer.run)
           if (answer.run.state === 'done' && answer.run.file) {
-            const link = document.createElement('a')
-            link.href = api.exportFileUrl(answer.run.id)
-            link.download = answer.run.file_name
-            link.click()
+            saveFile(api.exportFileUrl(answer.run.id), answer.run.file_name)
           }
         })
         .catch((error) => setProblem(said(error)))
@@ -257,6 +268,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const start = async () => {
     if (choices.words === null) return
     setProblem('')
+    setFile(null)
     try {
       const answer = await api.exportStart({ ids, settings: settingsOf(choices, choices.words), to: choices.to, folder: choices.to === 'folder' ? choices.folder : undefined })
       setRun(answer.run)
@@ -506,7 +518,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   ]}
                 />
                 {choices.to === 'folder' && (
-                  <Input value={choices.folder} onChange={(event) => change({ folder: event.target.value })} placeholder={t('The library’s exports folder of today')} aria-label={t('Folder')} />
+                  <FolderField label={t('Folder')} value={choices.folder} onChange={(folder) => change({ folder })} empty={t('The library’s exports folder of today')} />
                 )}
               </section>
             </div>
@@ -519,7 +531,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 <span className="text-muted-foreground">{t('Exporting {0} of {1}…', run.done + 1 > run.total ? run.total : run.done + 1, run.total)}</span>
               ) : ended && run.state === 'done' ? (
                 <span className="text-muted-foreground">
-                  {run.folder ? t('{0} {0|file|files} written into {1}.', run.names.length, run.folder) : t('{0} {0|file|files} exported.', run.names.length)}
+                  {run.folder ? t('{0} {0|file|files} written into {1}.', run.names.length, run.folder) : written ? savedWords([written]) : t('{0} {0|file|files} exported.', run.names.length)}
                   {run.words_left_out > 0 && ' ' + t('{0} {0|picture|pictures} kept no settings: too long for a JPEG.', run.words_left_out)}
                 </span>
               ) : ended && run.state === 'cancelled' ? (
@@ -533,6 +545,10 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
             {ended && run.state === 'done' && run.folder && (
               <Button variant="outline" className="h-9" onClick={() => void api.exportShow(run.id).catch((error) => useStore.setState({ error: said(error) }))}>
                 {t('Show the folder')}</Button>
+            )}
+            {ended && run.state === 'done' && written && (
+              <Button variant="outline" className="h-9" onClick={() => showSaved(written)}>
+                {t('Show in folder')}</Button>
             )}
             {running ? (
               <Button variant="outline" className="h-9" onClick={() => void api.exportCancel(run.id).catch(() => undefined)}>

@@ -49,7 +49,7 @@ export function SelectedPicture({ found }: { found: { sheet: Sheet; picture: Pic
             ))}
           </dl>
           {matrix?.set && (
-            <Button variant="outline" className="h-auto min-h-8 w-full whitespace-normal py-1.5" title={t('Put what the axes changed for this picture into the settings (A)')} onClick={() => applyPlace(found.picture)}>
+            <Button variant="outline" className="h-auto min-h-8 w-full whitespace-normal py-1.5" title={t('Apply its settings (A)')} onClick={() => applyPlace(found.picture)}>
               {t('Apply these settings')}
             </Button>
           )}

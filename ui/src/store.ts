@@ -254,7 +254,7 @@ interface State {
   error: string
   notice: string
   /** What `Undo` in the notice does, while that notice is on the page. */
-  noticeUndo: { notice: string; run: () => void; label?: string } | null
+  noticeUndo: { notice: string; run: () => void; label?: string; /** Undoes nothing (shows a file): never in the way of an Undo. */ aside?: boolean } | null
   /** Goes up whenever a card's picture changes, for the tiles to read theirs again. */
   cardPictureStamp: number
   /** What the places outside the grid know of a card's picture, by `source
@@ -383,6 +383,8 @@ name`. */
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
+  /** The same, of any version of it: the picture of a sheet that `id` is, or is the newest version of. */
+  draftOf: (id: string) => Picture | undefined
   /** The host's models of each kind as the index has them, read once a kind is wanted. */
   models: Partial<Record<ModelKind, ModelEntry[]>>
   /** Read the models of a kind (again, with `fresh`). */
@@ -798,6 +800,18 @@ const marking = new Map<string, Promise<unknown>>()
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
+/** The large view with every picture a newer version was just made of standing as that version;
+ * null when nothing changes. Two pictures put beside each other are left as they are. */
+function newerViewed(viewing: Viewing | null, before: Sheet[], now: Sheet[]): Viewing | null {
+  if (!viewing || viewing.beside !== null) return null
+  const was = new Map(before.flatMap((sheet) => sheet.pictures.map((picture) => [picture.id, picture.final || picture.id] as const)))
+  const newer = new Map<string, string>()
+  for (const sheet of now)
+    for (const picture of sheet.pictures) if (picture.final && was.has(picture.id) && was.get(picture.id) !== picture.final) newer.set(was.get(picture.id) ?? '', picture.final)
+  if (!viewing.ids.some((id) => newer.has(id))) return null
+  return { ...viewing, ids: viewing.ids.map((id) => newer.get(id) ?? id) }
+}
+
 export const useStore = create<State>((set, get) => {
   /** The asking again of a page opened before the engine was ready; 0 when there is none. */
   let starting = 0
@@ -873,6 +887,17 @@ export const useStore = create<State>((set, get) => {
       })
   }
 
+  /** Hires fix takes a picture off the tray as it ends. One open in Fix or Letter at that moment stays there. */
+  const keepInHand = (library: { sheets: Sheet[]; tray: Picture[] }) => {
+    const { station, fixing, tray } = get()
+    if ((station !== 'fix' && station !== 'letter') || !fixing || library.tray.some((picture) => picture.id === fixing)) return
+    const was = tray.find((picture) => picture.id === fixing)
+    const now = library.sheets.flatMap((sheet) => sheet.pictures).find((picture) => picture.id === fixing)
+    if (!was || !now) return
+    library.tray = [...library.tray, { ...was, final: now.final, last: now.last, clean: now.final || was.clean }]
+    void get().mark(fixing, { picked: true })
+  }
+
   /** Ask how the jobs are getting on while any is waiting or running; the sheets are read
    * again each time a picture is finished, and once more when the last job ends. */
   const watch = () => {
@@ -901,7 +926,9 @@ export const useStore = create<State>((set, get) => {
           const known = new Set([...before, ...jobs].map((job) => job.id))
           jobs.push(...get().jobs.filter((job) => !known.has(job.id)))
         }
-        set({ jobs, ...stamp, ...library, ...(options && typeof model === 'string' && model !== options.model ? { options: { ...(get().options ?? options), model } } : {}) })
+        if (library) keepInHand(library)
+        const viewed = library && newerViewed(get().viewing, get().sheets, library.sheets)
+        set({ jobs, ...stamp, ...library, ...(viewed ? { viewing: viewed, versions: {} } : {}), ...(options && typeof model === 'string' && model !== options.model ? { options: { ...(get().options ?? options), model } } : {}) })
         if (unread) throw unread
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
@@ -2259,12 +2286,14 @@ ${one.name}`, one])) } }))
         if (!picture) return
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
         const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, { deletable: sheet.deletable, deletes: sheet.deletes }]))
+        // The newest version of each is told by the sheets, not by the picture itself.
+        const newest = new Map((sheets ?? []).flatMap((sheet) => sheet.pictures.map((entry) => [entry.id, { final: entry.final, last: entry.last }] as const)))
         set({
           tray,
           sheets: get().sheets.map((sheet) => ({
             ...sheet,
             ...deletable.get(sheet.id),
-            pictures: sheet.pictures.map((entry) => (entry.id === picture.id ? picture : entry)),
+            pictures: sheet.pictures.map((entry) => ({ ...(entry.id === picture.id ? { ...picture, final: entry.final, last: entry.last } : entry), ...newest.get(entry.id) })),
           })),
         })
       } catch (error) {
@@ -2450,6 +2479,14 @@ ${one.name}`, one])) } }))
     find: (id) => {
       for (const sheet of get().sheets) {
         const found = sheet.pictures.find((picture) => picture.id === id)
+        if (found) return found
+      }
+      return undefined
+    },
+
+    draftOf: (id) => {
+      for (const sheet of get().sheets) {
+        const found = sheet.pictures.find((picture) => picture.id === id || picture.final === id)
         if (found) return found
       }
       return undefined

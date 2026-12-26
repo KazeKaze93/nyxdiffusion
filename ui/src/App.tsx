@@ -46,6 +46,8 @@ import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
 import { stationArrives } from './lib/motion'
 import { followSounds } from './lib/soundEvents'
+import { followSaves } from './lib/saving'
+import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
 import { t } from '@/lib/i18n'
 
@@ -75,6 +77,7 @@ export default function App() {
     void useStore.getState().start()
     reportToApp()
     followSounds()
+    return followSaves()
   }, [])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])
 
@@ -164,6 +167,7 @@ export default function App() {
         )}
         <Message />
         <PictureMenu />
+        <ExportHost />
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
           <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">

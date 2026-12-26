@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { chooseFolder, goTo, inApp, open } from './helpers'
 
 // What a WebUI has, brought over: the page's side. The files themselves: tests/test_transfer_rust.py.
 
@@ -16,8 +16,8 @@ const look = (more: object = {}) => ({
   ...more,
 })
 
-const section = async (page: Page) => {
-  await open(page)
+const section = async (page: Page, fresh = true) => {
+  if (fresh) await open(page)
   await goTo(page, 'Settings')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Transfer from WebUI' }).click()
 }
@@ -81,9 +81,10 @@ test('[MOVE-002] the settings go into Generate only when asked, without what the
 
 test('[MOVE-003] a folder that is no WebUI is said so by the server itself', async ({ page }) => {
   await page.route('**/nyxdiffusion/transfer', (route) => route.fulfill({ json: { found: [], connected: [] } }))
-  await section(page)
-  await page.getByRole('textbox', { name: 'Folder of the WebUI' }).fill('D:\\nowhere at all')
-  await page.getByRole('button', { name: 'Look inside' }).click()
+  await open(page)
+  await inApp(page)
+  await section(page, false)
+  await chooseFolder(page, page.getByRole('group', { name: 'Folder of the WebUI' }), 'D:\\nowhere at all')
   await expect(page.locator('main').getByRole('alert')).toContainText('This is not the folder of a WebUI')
   await expect(page.getByRole('button', { name: 'Bring over' })).toHaveCount(0)
 })

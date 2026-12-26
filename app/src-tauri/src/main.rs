@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod detect;
+mod downloads;
 mod engine;
 mod gpu;
 mod history;
@@ -302,6 +303,33 @@ fn problem_report(app: AppHandle, state: tauri::State<AppState>) -> String {
 fn open_logs(app: AppHandle, state: tauri::State<AppState>) -> Result<(), String> {
     std::fs::create_dir_all(&state.places.logs).map_err(|error| error.to_string())?;
     app.opener().open_path(state.places.logs.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
+}
+
+/// A folder chosen in the system's own window: no path is ever typed on the page.
+#[tauri::command]
+async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
+    downloads::ask_folder(&app, start)
+}
+
+/// A folder shown in the file manager; nothing but a folder is opened.
+#[tauri::command]
+fn open_folder(app: AppHandle, path: PathBuf) -> Result<(), String> {
+    if !path.is_dir() {
+        return Err("no such folder".into());
+    }
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
+}
+
+/// A file the page saved, by the number it was told, shown in its folder.
+#[tauri::command]
+fn show_saved(app: AppHandle, downloads: tauri::State<downloads::Downloads>, number: usize) -> Result<(), String> {
+    let path = downloads.path(number).ok_or("no such file")?;
+    if !path.is_file() {
+        // Moved or deleted since: its folder at least.
+        let folder = path.parent().filter(|folder| folder.is_dir()).ok_or("the folder is gone")?;
+        return app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|error| error.to_string());
+    }
+    app.opener().reveal_item_in_dir(&path).map_err(|error| error.to_string())
 }
 
 /// A report kept as a file in Logs/reports, shown in its folder.
@@ -660,6 +688,17 @@ fn main() {
                 splash: Mutex::new(None),
                 words,
             });
+            app.manage(downloads::Downloads::default());
+            // Made here, not by Tauri from the settings, so that it can say where a file was saved.
+            let window = app.config().app.windows.iter().find(|window| window.label == "main").cloned().expect("the main window's settings");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?
+                .on_download(downloads::hook)
+                // Several pictures saved at once: asked for by the user already.
+                .on_permission_request(|_, kind| match kind {
+                    tauri::webview::PermissionKind::AutomaticDownloads => tauri::webview::PermissionResponse::Allow,
+                    _ => tauri::webview::PermissionResponse::Default,
+                })
+                .build()?;
             build_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = fit_window(&window) {
@@ -685,6 +724,9 @@ fn main() {
             open_log_window,
             problem_report,
             open_logs,
+            pick_folder,
+            open_folder,
+            show_saved,
             save_report,
             open_issue,
             report_fits,

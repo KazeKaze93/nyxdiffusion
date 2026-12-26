@@ -66,14 +66,17 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Picture, large' })).toHaveCount(0)
 
-  // Finish both.
+  // Finish both: they leave the tray, and their tiles show the finished pictures.
   await page.getByRole('button', { name: /^Hires fix 2$/ }).click()
-  await expect(page.locator('footer').getByRole('group', { name: 'hires fix' }).getByRole('button')).toHaveCount(2, { timeout: 30_000 })
+  await expect(page.locator('main [data-made="finished"]')).toHaveCount(2, { timeout: 30_000 })
+  await expect(page.locator('footer')).toContainText('Tray0')
 })
 
 test('a picture in work goes to Fix and to Letter from its panel', async ({ page }) => {
   await open(page)
   await results(page)
+  // Taken into work again, finished as it is.
+  await page.locator('[data-tile]').first().click()
   const thumb = page.locator('footer').getByRole('button', { name: /^Seed \d+, hires fix$/ }).first()
   await thumb.hover()
   for (const name of ['Fix', 'Letter', 'Remove from tray']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()
@@ -111,7 +114,7 @@ test('a reload keeps the sheets and the tray, and starts the request empty', asy
   await expect(current(page)).toHaveText('Statistics')
   await results(page)
   await expect(page.locator('[data-tile]')).toHaveCount(4)
-  await expect(page.locator('footer')).toContainText('Tray2')
+  await expect(page.locator('footer')).toContainText('Tray1')
   await goTo(page, 'Generate')
   await expect(page.locator('aside ul button')).toHaveCount(0)
   await expect(page.locator('aside').getByLabel('Prompt', { exact: true })).toHaveValue('')

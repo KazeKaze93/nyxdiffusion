@@ -252,7 +252,7 @@ function PackList({
           <button type="button" aria-label={t('New style…')} title={t('New style from the prompt as it is written')} className={ICON_GHOST} onClick={onNewStyle}>
             <Plus aria-hidden />
           </button>
-          <button type="button" aria-label={t('Add a pack from a file…')} title={t('Add a pack: a CSV of styles, copied into the styles folder')} className={ICON_GHOST} onClick={onAddPack}>
+          <button type="button" aria-label={t('Add a pack from a file…')} title={t('Add a CSV pack')} className={ICON_GHOST} onClick={onAddPack}>
             <Upload aria-hidden />
           </button>
         </div>

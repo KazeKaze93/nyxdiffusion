@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
-import { goTo, open, settled, sheets } from './helpers'
+import { chooseFolder, goTo, inApp, open, settled, sheets } from './helpers'
 
 // Export. From the library, the pictures shown as a zip: the settings
 // asked about once, the choices kept for the next time, the preview at the size it will have;
@@ -70,16 +70,15 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   const folder = mkdtempSync(join(tmpdir(), 'nyxd-e2e-export-'))
   try {
     await page.locator('[data-found]').first().dblclick()
-    // In the large view, Export is under ···.
-    await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'More', exact: true }).click()
-    await page.getByRole('button', { name: 'Export…' }).first().click()
+    await inApp(page)
+    await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'Export…' }).click()
     await expect(dialog(page).getByRole('heading', { name: 'Export the picture' })).toBeVisible()
     await expect(dialog(page).getByRole('radio', { name: 'Remove them' })).toHaveAttribute('aria-checked', 'true')
     await dialog(page).getByRole('radio', { name: 'PNG' }).click()
     await dialog(page).getByRole('radio', { name: 'None' }).first().click()
     await dialog(page).getByRole('radio', { name: 'Keep the prompt and settings' }).click()
     await dialog(page).getByRole('radio', { name: 'To a folder' }).click()
-    await dialog(page).getByRole('textbox', { name: 'Folder' }).fill(folder)
+    await chooseFolder(page, dialog(page).getByRole('group', { name: 'Folder', exact: true }), folder)
     await dialog(page).getByRole('button', { name: 'Export', exact: true }).click()
     await expect(dialog(page).getByRole('status')).toHaveText(`1 file written into ${folder}.`)
     await expect(dialog(page).getByRole('button', { name: 'Show the folder' })).toBeVisible()

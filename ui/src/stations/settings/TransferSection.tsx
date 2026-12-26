@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { api } from '@/api'
-import { FIELD } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/controls'
+import { FolderField } from '@/components/ui/folder'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -125,24 +125,14 @@ export function TransferSection() {
       <p className="text-sm text-muted-foreground">
         {t('From A1111, Forge or reForge. Nothing in the WebUI is changed, and nothing you have here is replaced. It can be repeated: only what is new comes over.')}
       </p>
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (folder.trim()) pick(folder.trim())
-        }}
-      >
-        <label htmlFor="transfer-folder" className="text-sm font-medium">{t('Folder of the WebUI')}</label>
-        <div className="flex gap-2">
-          <input id="transfer-folder" className={cn(FIELD, 'h-8 min-w-0 flex-1')} value={folder} spellCheck={false} placeholder="D:\stable-diffusion-webui" onChange={(event) => setFolder(event.target.value)} />
-          <Button type="submit" variant="outline" className="h-8" disabled={!folder.trim()} busy={busy === 'look'}>{t('Look inside')}</Button>
-        </div>
+      <div className="flex flex-col gap-2">
+        <FolderField label={t('Folder of the WebUI')} value={folder} onChange={pick} busy={busy === 'look'} className="text-sm font-medium text-foreground" />
         {found.length > 1 && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Found on this computer')}>
             {found.map((path) => <Button key={path} type="button" variant="outline" size="sm" title={path} onClick={() => pick(path)}>{path.split(/[\\/]/).at(-1)}</Button>)}
           </div>
         )}
-      </form>
+      </div>
       {problem && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{problem}</p>}
       {look && (
         <section aria-label={t('What to bring over')} className={cn('flex flex-col gap-3', busy === 'look' && 'opacity-60')}>

@@ -11,6 +11,7 @@ In the app the line is kept by the app's server (app/server/src/jobs.rs): Server
 same methods, asks the server for the next job and tells it how each ended. Queue, the line in
 this process, is for the engine run alone (tests, scripts).
 """
+import errno
 import json
 import re
 import threading
@@ -222,6 +223,20 @@ def make_queue(run, part=None, interrupt=None, steps=None):
     return Queue(run, part, interrupt, steps)
 
 
+def _reach(request, timeout):
+    # type: (urllib.request.Request, float) -> Dict[str, Any]
+    """The JSON answer of the app's server. On a machine with no strength left a connection may not be
+    made in its time: nothing was sent then, and it is tried again, as a batch would fail for it."""
+    for left in (2, 1, 0):
+        try:
+            with _OPENER.open(request, timeout=timeout) as answer:
+                return json.loads(answer.read().decode("utf-8"))
+        except urllib.error.URLError as error:
+            if not left or isinstance(error, urllib.error.HTTPError) or getattr(error.reason, "errno", None) != errno.ETIMEDOUT and getattr(error.reason, "winerror", None) != 10060:
+                raise
+    raise AssertionError("not reached")
+
+
 class ServerQueue(object):
     """Queue's methods over the line the app's server keeps. One thread takes the jobs from the
     server one at a time and runs them; the jobs it holds are kept here, as Job objects the
@@ -263,8 +278,7 @@ class ServerQueue(object):
         if self._key:
             request.add_header(WORKER_KEY_HEADER, self._key)
         request.add_header("x-nyxd-engine", self.session)
-        with _OPENER.open(request, timeout=timeout) as answer:
-            return json.loads(answer.read().decode("utf-8"))
+        return _reach(request, timeout)
 
     def ask(self, method, path, body=None, timeout=30.0):
         # type: (str, str, Any, float) -> Dict[str, Any]
@@ -279,8 +293,7 @@ class ServerQueue(object):
         if self._key:
             request.add_header(WORKER_KEY_HEADER, self._key)
         request.add_header("x-nyxd-engine", self.session)
-        with _OPENER.open(request, timeout=timeout) as answer:
-            return json.loads(answer.read().decode("utf-8"))
+        return _reach(request, timeout)
 
     def submit(self, kind, request, total):
         # type: (str, Dict[str, Any], int) -> Dict[str, Any]

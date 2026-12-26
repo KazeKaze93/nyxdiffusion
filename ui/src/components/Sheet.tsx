@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, SlidersHorizontal, TriangleAlert, Undo2, Wand2, X } from 'lucide-react'
+import { Download, Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, SlidersHorizontal, TriangleAlert, Undo2, Wand2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
@@ -25,6 +25,7 @@ import { cardTitle } from '@/lib/tokens'
 import { ControlChip } from '@/components/ControlMark'
 import { pointAt, pointAway } from '@/lib/pointedKeys'
 import { keyOf } from '@/lib/keyOf'
+import { newestOf, savePictures } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, resetHidden, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
@@ -277,7 +278,7 @@ export function ClearButton() {
     <button
       type="button"
       
-      title={t('Clears the prompt, styles, LoRAs, reference images, ControlNet and Regional Prompter. The negative prompt and the settings stay.')}
+      title={t('Clear all but negative and settings')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
       className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground"
@@ -821,7 +822,7 @@ export function ResultsBar() {
           type="button"
           onClick={clearResults}
           aria-label={t('Clear results')}
-          title={t('Take the batches off this screen. The files are kept, and picked pictures stay in the tray.')}
+          title={t('Clear results, files stay')}
           className={cn(SMALL_BUTTON, 'gap-1.5 px-2 text-muted-foreground hover:text-foreground')}
         >
           <Eraser className="size-3.5" aria-hidden />
@@ -880,6 +881,9 @@ export function HiddenInUse({ onOpen }: { onOpen: () => void }) {
 const CORNER =
   'flex size-[26px] items-center justify-center rounded-md bg-overlay/70 text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
+/** What was done to a picture last, on its tile. */
+const MADE_WORDS = { finished: t('Hires fix'), fixed: t('Fixed'), lettered: t('Lettered') }
+
 /** A quick action over a picture: glass, readable whatever the picture. */
 const GLASS =
   'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -890,7 +894,19 @@ const GLASS =
 export function Tile({ picture, sheet, large, flat, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; /** Close beside others: square, and its rings inside its own place. */ flat?: boolean; onApply?: () => void }) {
   const { mark, moreLike, sendTo, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
-  const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
+  // What was made of it stands for it: Hires fix and Fix are seen where the picture was. In a
+  // plot the cells are compared, so each shows what its own values gave.
+  const working = useStore((state) => state.tray.find((entry) => entry.id === picture.id))
+  const newest = { id: picture.id, final: working?.final || picture.final }
+  const last = working?.final ? working.last : picture.last
+  // A cell of a plot is there to be compared with its neighbours: it keeps the picture it was made as.
+  const shown = flat || picture.params.matrix ? picture.id : newestOf(newest)
+  const early = shown === picture.id && picture.early
+  const open = () => {
+    const { tray } = useStore.getState()
+    const ids = sheet.pictures.map((entry) => newestOf(tray.find((one) => one.id === entry.id) ?? entry))
+    view({ ids, index: sheet.pictures.indexOf(picture), beside: null })
+  }
   const act = (key: string, held = false) => {
     if (key === 'x') void mark(picture.id, { rejected: !picture.rejected })
     else if (key === 'v') {
@@ -904,7 +920,7 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
   }
   // The last frame it was seen as while it was made, under the file until that is there.
   const [guess] = useState(() => lastFrame(picture.id))
-  const under = [large && api.imageUrl(picture.id, 'thumb', picture.early), guess].filter(Boolean)
+  const under = [large && api.imageUrl(shown, 'thumb', early), shown === picture.id && guess].filter(Boolean)
   // The newest `act`, for the keys pressed while the mouse is over the tile.
   const acts = useRef(act)
   acts.current = act
@@ -949,13 +965,13 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
         )}
       >
         <img
-          src={api.imageUrl(picture.id, large ? 'full' : 'thumb', picture.early)}
+          src={api.imageUrl(shown, large ? 'full' : 'thumb', early)}
           alt=""
           loading="lazy"
           // Arrives once in its kept place; the whole picture after the half-way one, softly.
           // One seen while it was made takes the place of its last frame at once.
-          onLoad={(event) => arrive(event.currentTarget, `${picture.id}${picture.early ? ':early' : ''}`, 'quick', guess ? 1 : picture.early ? 0 : seenEarly(picture.id) ? 0.85 : 0)}
-          className={cn('block w-full transition-opacity duration-instant', picture.rejected && 'opacity-35 saturate-[.3]')}
+          onLoad={(event) => arrive(event.currentTarget, `${shown}${early ? ':early' : ''}`, 'quick', guess ? 1 : picture.early ? 0 : seenEarly(picture.id) ? 0.85 : 0)}
+          className={cn('block w-full object-cover transition-opacity duration-instant', picture.rejected && 'opacity-35 saturate-[.3]')}
           // Large: the small picture stands in until the whole one is there.
           style={{ aspectRatio: `${picture.width} / ${picture.height}`, ...(under.length ? { backgroundImage: under.map((url) => `url("${url}")`).join(', '), backgroundSize: 'cover' } : {}) }}
         />
@@ -981,6 +997,11 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
           <Check className="size-3" strokeWidth={3} aria-hidden />
         </span>
       )}
+      {newest.final && last && (
+        <span data-made={last} className={cn('pointer-events-none absolute top-2 rounded bg-overlay/70 px-1.5 py-1 text-2xs font-medium leading-none text-on-overlay', picture.picked ? 'left-9' : 'left-2')}>
+          {MADE_WORDS[last]}
+        </span>
+      )}
       {picture.rejected ? (
         <button
           type="button"
@@ -1000,13 +1021,13 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
             <Kbd glass>V</Kbd>
           </button>
           {onApply && (
-            <button type="button" aria-label={t('Seed {0}: apply its settings', seed)} title={t('Put what the axes changed for this picture into the settings (A)')} onClick={onApply} className={GLASS}>
+            <button type="button" aria-label={t('Seed {0}: apply its settings', seed)} title={t('Apply its settings (A)')} onClick={onApply} className={GLASS}>
               <SlidersHorizontal className="size-3.5" aria-hidden />
               <span className="glass-label whitespace-nowrap">{t('Apply')}</span>
               <Kbd glass>A</Kbd>
             </button>
           )}
-          <button type="button" aria-label={t('Seed {0}: send to Fix', seed)} title={t('Send to Fix: repaint a part, extend, correct (F)')} onClick={() => void sendTo(picture.id, 'fix')} className={GLASS}>
+          <button type="button" aria-label={t('Seed {0}: send to Fix', seed)} title={t('Send to Fix (F)')} onClick={() => void sendTo(picture.id, 'fix')} className={GLASS}>
             <Wand2 className="size-3.5" aria-hidden />
             <span className="glass-label whitespace-nowrap">{t('Fix')}</span>
             <Kbd glass>F</Kbd>
@@ -1016,6 +1037,12 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
             <span className="glass-label whitespace-nowrap">{t('More like it')}</span>
             <Kbd glass>M</Kbd>
           </button>
+          {!early && (
+            <button type="button" aria-label={t('Seed {0}: download', seed)} title={t('Download')} onClick={() => void savePictures([{ ...picture, final: newest.final }])} className={GLASS}>
+              <Download className="size-3.5" aria-hidden />
+              <span className="glass-label whitespace-nowrap">{t('Download')}</span>
+            </button>
+          )}
           <button type="button" aria-label={t('Seed {0}: reject', seed)} title={t('Reject (X)')} onClick={() => void mark(picture.id, { rejected: true })} className={cn(GLASS, 'ml-auto')}>
             <X className="size-3.5" aria-hidden />
           </button>
