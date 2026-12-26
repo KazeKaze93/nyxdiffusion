@@ -91,7 +91,7 @@ export function FixPalette() {
     // The tips of the narrow palette need a provider of their own: the page has none around it.
     <TooltipProvider delayDuration={300}>
     <div className={cn('flex shrink-0 flex-col border-r bg-card', narrow ? 'w-[52px] items-center' : 'w-[148px]')}>
-    <div role="group" aria-label={t('Tool of the Fix station')} className={cn('scroll-thin flex min-h-0 w-full flex-1 flex-col overflow-y-auto py-2', narrow ? 'items-center px-1.5' : 'px-2')}>
+    <div role="group" aria-label={t('Tool of the Fix station')} className={cn('scroll-thin flex min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden py-2', narrow ? 'items-center' : 'px-2')}>
       {filled.map(([caption, entries], index) => (
         <div key={caption} className={cn('flex flex-col gap-0.5', index > 0 && 'mt-2')}>
           {narrow ? (
