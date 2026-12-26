@@ -404,6 +404,8 @@ name`. */
   moveChip: (key: string, before: string | null) => void
   removeRandom: (key: string) => void
   /** The last change of the words and chips taken back, and made again; false when there is none. */
+  /** An own style that is chosen was changed: its new words in the place of the old ones. */
+  restyled: (card: CardRef, words: { prompt: string; negative: string }) => void
   undoWords: () => boolean
   redoWords: () => boolean
   /** Choose the checkpoint of the next sheet: its own settings, or its family's, are taken over the form's, with `Undo`. */
@@ -2411,6 +2413,7 @@ ${one.name}`, one])) } }))
       const request = get().request
       if (request) set({ request: { ...request, ...withoutRandom(request, key) } })
     },
+    restyled: words.restyled,
     undoWords: words.undo,
     redoWords: words.redo,
 

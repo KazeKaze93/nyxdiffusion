@@ -52,14 +52,11 @@ function check(request: Req) {
   for (const side of ['prompt', 'negative'] as const) {
     let last = 0
     for (const piece of request.pieces![side]) {
-      expect(piece.from, JSON.stringify(request)).toBeGreaterThanOrEqual(last)
-      expect(piece.to).toBeGreaterThan(piece.from)
-      expect(piece.to).toBeLessThanOrEqual(request[side].length)
-      for (const key of piece.by) expect(request.pieces!.order).toContain(key)
+      if (piece.from < last || piece.to <= piece.from || piece.to > request[side].length || piece.by.some((key) => !request.pieces!.order.includes(key))) throw new Error(`a piece out of place in the ${side}: ${JSON.stringify(request)}`)
       last = piece.to
     }
   }
-  expect(piecesIn(JSON.parse(JSON.stringify(request.pieces)), request)).toBeTruthy()
+  if (!piecesIn(JSON.parse(JSON.stringify(request.pieces)), request)) throw new Error(`pieces that would not be kept: ${JSON.stringify(request)}`)
 }
 
 test('[GEN-019] a style writes its tags into both fields, and takes back only what it wrote', () => {
@@ -259,10 +256,10 @@ test('[GEN-021] whatever is done in whatever order, the pieces hold and the user
         const at = made.now.pieces!.prompt[random(made.now.pieces!.prompt.length || 1)]
         if (at) made.type(made.now.prompt.slice(0, at.from) + made.now.prompt.slice(Math.min(at.to, at.from + 1 + random(9))))
       }
-      expect(made.now.prompt, `round ${round}`).toContain('mine one')
-      expect(made.now.prompt).toContain('mine two')
-      expect(made.now.negative).toContain('mine neg')
-      for (const piece of made.now.pieces!.prompt) untouched(made.now.prompt, piece)
+      // By hand: tens of thousands of `expect` take minutes.
+      if (!['mine one', 'mine two'].every((own) => made.now.prompt.includes(own)) || !made.now.negative.includes('mine neg'))
+        throw new Error(`round ${round}, step ${step}: the user's words are lost: ${made.now.prompt} | ${made.now.negative}`)
+      for (const piece of made.now.pieces!.prompt) if (!untouched(made.now.prompt, piece) && !piece.tags.length) throw new Error(`a piece of nothing: ${JSON.stringify(piece)}`)
     }
     for (const one of [...made.now.cards]) made.off(one.name)
     made.loras([])

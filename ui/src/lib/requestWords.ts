@@ -1,5 +1,5 @@
 import { api } from '@/api'
-import { cardKey, settle, unwritten, type CardWords, type Settling } from '@/lib/pieces'
+import { cardKey, movedChip, settle, unwritten, type CardWords, type Settling } from '@/lib/pieces'
 import type { CardRef, SheetRequest } from '@/types'
 
 /* The request in the store is always whole: whoever sets it, its words, styles and LoRAs are brought to one
@@ -100,6 +100,19 @@ export function keeper(get: () => SheetRequest | null, put: (request: SheetReque
   return {
     settled,
     again,
+    /** A chosen style has other words now: they stand in the place of the old ones, what the user changed by hand stays. */
+    restyled: (card: CardRef, words: CardWords) => {
+      const now = get()
+      const key = cardKey(card)
+      const order = now?.pieces?.order ?? []
+      if (!now || !order.includes(key)) return
+      const off = own(settle(now, { ...now, cards: now.cards.filter((one) => cardKey(one) !== key) }, env))
+      env.words.set(key, words)
+      const on = own(settle(off, { ...off, cards: [...off.cards, { source: card.source, name: card.name }] }, env))
+      const next = own(settle(on, movedChip(on, key, order[order.indexOf(key) + 1] ?? null), env))
+      remember(now, next)
+      put(next)
+    },
     undo: () => step(past, future),
     redo: () => step(future, past),
     /** A page opened anew has nothing to take back. */

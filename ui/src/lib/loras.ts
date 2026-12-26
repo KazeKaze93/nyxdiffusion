@@ -7,8 +7,6 @@ import { t } from '@/lib/i18n'
  * checkpoint's own settings (§5.1–5.3) and the names a model goes by. The tag forms are the
  * server's: nyxdiffusion/lora_steps.py and nyxdiffusion/comfy.py `split_loras`. */
 
-/** A LoRA tag of the A1111 family: the name, then everything after its first colon. */
-const TAG = /<lora:([^:>]+)(?::([^>]*))?>/gi
 const POINT = /^\s*(-?\d+(?:\.\d+)?)\s*@\s*(\d+(?:\.\d+)?)\s*$/
 
 /** A weight as the chip and the tag write it: two decimals at most, no trailing zeros in the tag. */
@@ -79,81 +77,6 @@ export function loraNameOf(options: Pick<Options, 'loras' | 'loraAliases'> | nul
   const names = new Map((options?.loras ?? []).map((name) => [name.toLowerCase(), name]))
   const aliases = new Map(Object.entries(options?.loraAliases ?? {}).map(([alias, name]) => [alias.toLowerCase(), name]))
   return (name) => names.get(name.toLowerCase()) ?? aliases.get(name.toLowerCase()) ?? name
-}
-
-/** Words split at their commas, except those inside `<…>`: a weight over the steps,
- * `<lora:x:0@0,1@0.5>`, stays one piece. */
-function piecesOf(words: string): string[] {
-  const pieces: string[] = []
-  let depth = 0
-  let from = 0
-  for (let at = 0; at < words.length; at++) {
-    const letter = words[at]
-    if (letter === '<') depth++
-    else if (letter === '>' && depth > 0) depth--
-    else if (letter === ',' && depth === 0) {
-      pieces.push(words.slice(from, at))
-      from = at + 1
-    }
-  }
-  pieces.push(words.slice(from))
-  return pieces
-}
-
-/** The LoRA tags of some words taken out as chips, with the words without them. The words
- * right after a tag that are trigger words of its LoRA (`triggers`) go with it as ticked:
- * so words sent with chips come back as the same chips. Chips that are there already are
- * kept; a tag of one of them changes it. Words with no tag are given back as they are. */
-export function takeChips(
-  words: string,
-  chips: LoraChip[],
-  triggers: (name: string) => string[],
-  nameOf: (name: string) => string = (name) => name,
-): { words: string; chips: LoraChip[] } {
-  if (!new RegExp(TAG.source, 'i').test(words)) return { words, chips }
-  const made = [...chips]
-  const put = (chip: LoraChip) => {
-    const at = made.findIndex((one) => one.name.toLowerCase() === chip.name.toLowerCase())
-    if (at >= 0) made[at] = { ...made[at], weight: chip.weight, text: chip.text, blocks: chip.blocks, triggers: chip.triggers.length ? chip.triggers : made[at].triggers }
-    else made.push(chip)
-    return at >= 0 ? at : made.length - 1
-  }
-  const kept: string[] = []
-  let last = -1
-  for (const piece of piecesOf(words)) {
-    let found = false
-    const rest = piece.replace(new RegExp(TAG.source, 'gi'), (_, name: string, tail: string | undefined) => {
-      found = true
-      last = put(chipOfTag(nameOf(name.trim()), tail))
-      return ''
-    })
-    if (found) {
-      if (rest.trim()) {
-        kept.push(rest.trim())
-        last = -1
-      }
-      continue
-    }
-    const word = piece.trim()
-    if (last >= 0 && word) {
-      const chip = made[last]
-      const own = triggers(chip.name).find((entry) => entry.toLowerCase() === word.toLowerCase())
-      if (own) {
-        if (!chip.triggers.some((entry) => entry.toLowerCase() === own.toLowerCase())) made[last] = { ...chip, triggers: [...chip.triggers, own] }
-        continue
-      }
-    }
-    last = -1
-    if (word) kept.push(piece.trim())
-  }
-  return { words: kept.join(', '), chips: made }
-}
-
-/** The words as they are sent: the own words, then each chip's tag with its ticked words. */
-export function wordsWithChips(words: string, chips: LoraChip[] | undefined): string {
-  if (!chips?.length) return words
-  const own = words.replace(/[\s,]+$/, '')
-  return [own, ...chips.map((chip) => [tagOf(chip), ...chip.triggers].join(', '))].filter(Boolean).join(', ')
 }
 
 /** What is wrong with a chip's weight over the steps, in the server's sentence; '' for nothing. */

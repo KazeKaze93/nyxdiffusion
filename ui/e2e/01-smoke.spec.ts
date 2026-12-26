@@ -18,22 +18,26 @@ test('a request is put together from cards, cleared and brought back', async ({ 
   await open(page)
   const panel = page.locator('aside')
   for (const name of ['Knight', 'Dragon', 'Meadow']) await page.locator('main').getByRole('button', { name, exact: true }).click()
-  await expect(panel.locator('ul button')).toHaveText([/^1\s*Knight/, /^2\s*Dragon/, /^3\s*Meadow/])
-  await panel.getByLabel('Prompt', { exact: true }).fill('on a hill, wind')
+  await expect(panel.locator('[data-chip]')).toHaveText([/^Knight/, /^Dragon/, /^Meadow/])
+  // One's own words, before those of the styles.
+  await panel.getByLabel('Prompt', { exact: true }).press('Control+Home')
+  await page.keyboard.type('on a hill, wind, ')
+  const whole = await panel.getByLabel('Prompt', { exact: true }).inputValue()
+  expect(whole).toMatch(/^on a hill, wind, 1girl, knight, /)
   await unfold(page, 'Full prompt')
   await panel.getByLabel('Negative prompt', { exact: true }).fill('blurry')
   await expect(panel.getByText('Full prompt').locator('../..')).toContainText('knight')
 
   await page.getByRole('button', { name: 'Clear the prompt' }).click()
-  await expect(panel.locator('ul button')).toHaveCount(0)
+  await expect(panel.locator('[data-chip]')).toHaveCount(0)
   await expect(panel.getByLabel('Prompt', { exact: true })).toHaveValue('')
   await expect(panel.getByLabel('Negative prompt', { exact: true })).toHaveValue('blurry')
   await expect(notice(page)).toContainText('The prompt is cleared.')
   await expect(page.getByRole('button', { name: 'Clear the prompt' })).toBeDisabled()
 
   await notice(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(panel.locator('ul button')).toHaveText([/^1\s*Knight/, /^2\s*Dragon/, /^3\s*Meadow/])
-  await expect(panel.getByLabel('Prompt', { exact: true })).toHaveValue('on a hill, wind')
+  await expect(panel.locator('[data-chip]')).toHaveText([/^Knight/, /^Dragon/, /^Meadow/])
+  await expect(panel.getByLabel('Prompt', { exact: true })).toHaveValue(whole)
 })
 
 test('a sheet is made, picked from, and finished', async ({ page, request }) => {

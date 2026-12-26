@@ -40,13 +40,13 @@ test('no pictures yet: two ways to begin, then what will be made and its button'
   await expect(empty).toContainText('a quiet harbour')
   await expect(empty).toContainText(/\d+ × \d+/)
 
-  // A style alone is enough, and is named.
+  // A style alone is enough: its words are the prompt.
   await words.fill('')
   await empty.getByRole('button', { name: 'Choose styles' }).click()
   await expect(tab(page, 'Styles')).toBeChecked()
   await page.locator('main').getByRole('button', { name: 'Knight', exact: true }).click()
   await results(page)
-  await expect(empty).toContainText('Knight')
+  await expect(empty).toContainText(/knight.*1 style/)
 
   // A reason not to generate is said, and the button waits.
   await whole(page)

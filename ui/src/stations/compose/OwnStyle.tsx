@@ -82,6 +82,7 @@ export function StyleDialog({ ask, categories, onClose, onSaved }: { ask: StyleA
     try {
       const { card } = await api.saveOwnStyle(form)
       useStore.setState({ error: '', notice: t('Saved the style {0}.', card.title), noticeUndo: null })
+      if (form.name) useStore.getState().restyled(card, { prompt: form.prompt, negative: form.negative })
       onSaved({ source: card.source, name: card.name })
       onClose()
     } catch (error) {
