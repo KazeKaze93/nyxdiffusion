@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
+import { FolderField } from '@/components/ui/folder'
 import { cn } from '@/lib/utils'
 import { namedFew, useStore } from '@/store'
 import type { Look } from '@/types'
@@ -258,7 +259,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
       try {
         window.localStorage.setItem(LAST_FOLDER, path)
       } catch {
-        // no storage: the folder is typed again next time
+        // no storage: the folder is chosen again next time
       }
       useStore.getState().track(job)
       // The new sheet is on Pick at once, before its first picture is graded.
@@ -293,17 +294,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
           <Dialog.Title className="text-md font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
             {t('All pictures in a folder on the engine\'s computer are added to Results as one new batch. Each gets a version with this preset. Original files are only read.')}</p>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t('Folder on the engine\'s computer')}<input
-              autoFocus
-              className={cn(FIELD, 'text-foreground')}
-              placeholder={t('e.g. {0}', 'D:\\SD\\Output\\2026-12-07')}
-              value={folder}
-              onChange={(event) => setFolder(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && void go()}
-            />
-            <span className="text-2xs">{t('Type or paste its path: the browser cannot provide it.')}</span>
-          </label>
+          <FolderField label={t('Folder')} value={folder} onChange={setFolder} />
           <p className="text-2xs leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex justify-end gap-2">

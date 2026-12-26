@@ -58,7 +58,7 @@ test('the full prompt: the next one, the last picture, and all parameters copied
   await panel(page).getByRole('radio', { name: 'Last picture' }).click()
   await expect(words).toContainText('a made harbour')
   await expect(words).not.toContainText('next')
-  await panel(page).getByRole('button', { name: 'Copy all' }).click()
+  await panel(page).getByRole('button', { name: 'Copy all metadata' }).click()
   await expect(notice(page)).toContainText('copied')
   const text = await clipboard(page)
   expect(text).toContain('a made harbour')

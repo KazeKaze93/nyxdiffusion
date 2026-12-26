@@ -6,7 +6,7 @@ One still on disk is found as itself: a draft of a sheet still shown, or one kep
 was picked, or something was made from it). A draft the pruning threw away has no picture any
 more: it is only counted ("gone"), so the page can say that more matched.
 
-A picked picture stands for what was made of it: "final" is the newest version finished, fixed
+A picture stands for what was made of it: "final" is the newest version finished, fixed
 or lettered from it, as in the tray. Plain Python: every host has it.
 """
 import re
@@ -90,11 +90,11 @@ def _matches(record, query):
     if query["until"] is not None and made >= query["until"]:
         return False
     mark = query["mark"]
-    if mark == "picked" and not record.get("picked"):
+    if mark == "picked" and not (record.get("picked") or record.get("chosen")):
         return False
     if mark == "rejected" and not record.get("rejected"):
         return False
-    if mark == "unmarked" and (record.get("picked") or record.get("rejected")):
+    if mark == "unmarked" and (record.get("picked") or record.get("chosen") or record.get("rejected")):
         return False
     return True
 
@@ -126,7 +126,7 @@ def search(records, query, title_of=None):
             found.append(record)
     found.sort(key=lambda record: -float(record.get("created") or 0))
     page = found[query["offset"]:query["offset"] + query["limit"]]
-    return {"pictures": [dict(record, final=finals.get(record["id"], "") if record.get("picked") else "") for record in page],
+    return {"pictures": [dict(record, final=finals.get(record["id"], "")) for record in page],
             "total": len(found), "gone": gone, "offset": query["offset"], "choices": choices(kept, title_of)}
 
 

@@ -1,9 +1,11 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Box, Check, Copy, CopyPlus, Film, Maximize2, MessageSquare, Undo2, Wand2, X } from 'lucide-react'
+import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, Maximize2, MessageSquare, Undo2, Wand2, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
+import { openExport } from '@/components/ExportDialog'
 import { t } from '@/lib/i18n'
 import { copyText, parametersOf } from '@/lib/parameters'
+import { newestOf, savePictures } from '@/lib/saving'
 import { useStore } from '@/store'
 
 /** Open the picture's menu where the right button was pressed. */
@@ -25,7 +27,8 @@ export function PictureMenu() {
   const at = useStore((state) => state.pictureMenu)
   const picture = useStore((state) => {
     const id = state.pictureMenu?.id
-    return id === undefined ? undefined : (state.find(id) ?? state.tray.find((one) => one.id === id))
+    // The tray first: what was made of a picture in work is told there at once.
+    return id === undefined ? undefined : (state.tray.find((one) => one.id === id) ?? state.find(id))
   })
   const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const shapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
@@ -67,6 +70,9 @@ export function PictureMenu() {
             {row(picture.picked ? <Undo2 /> : <Check />, picture.picked ? t('Remove from tray') : t('Pick'), () => void mark(picture.id, { picked: !picture.picked }))}
             {!page && row(<CopyPlus />, t('More like this'), () => void moreLike(picture.id), 'M')}
             {line}
+            {!picture.early && row(<Download />, t('Download'), () => void savePictures([picture]))}
+            {!picture.early && row(<FileOutput />, t('Export…'), () => openExport([newestOf(picture)]))}
+            {line}
             {row(<Wand2 />, t('Send to Fix'), () => void sendTo(picture.id, 'fix'), 'F')}
             {!page && row(<MessageSquare />, t('Send to Letter'), () => void sendTo(picture.id, 'letter'))}
             {films && row(<Film />, t('Animate'), () => void sendTo(picture.id, 'video'))}
@@ -74,7 +80,7 @@ export function PictureMenu() {
             {(prompt || negative) && line}
             {prompt && row(<Copy />, t('Copy prompt'), () => void copyText(prompt, t('Prompt copied.')))}
             {negative && row(<Copy />, t('Copy negative prompt'), () => void copyText(negative, t('Negative prompt copied.')))}
-            {prompt && row(<Copy />, t('Copy all parameters'), () => void copyText(parametersOf(picture), t('All parameters copied. They can be pasted into A1111, Forge or reForge.')))}
+            {prompt && row(<Copy />, t('Copy all metadata'), () => void copyText(parametersOf(picture), t('All metadata copied.')))}
             {!picture.picked && line}
             {!picture.picked && row(picture.rejected ? <Undo2 /> : <X />, picture.rejected ? t('Undo rejection') : t('Reject'), () => void mark(picture.id, { rejected: !picture.rejected }), 'X')}
           </DropdownMenu.Content>

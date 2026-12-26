@@ -77,9 +77,8 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
   const copyAll = prompt && (
     <CopyButton
       all
-      label={t('Copy all')}
-      title={t('Copy both prompts and the settings, as A1111, Forge and reForge read them')}
-      onClick={() => void copyText(everything(), t('All parameters copied. They can be pasted into A1111, Forge or reForge.'))}
+      label={t('Copy all metadata')}
+      onClick={() => void copyText(everything(), t('All metadata copied.'))}
     />
   )
   return (

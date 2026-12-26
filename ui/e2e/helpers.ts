@@ -43,6 +43,29 @@ export async function open(page: Page) {
   await expect(current(page)).toBeVisible()
 }
 
+/** The page as the app's window has it, from here on: `chooses` is what its folder window gives next.
+ * What was asked of the window is in `nyxAsked`. */
+export const inApp = (page: Page, chooses: string | null = null) =>
+  page.evaluate((chooses) => {
+    const all = window as unknown as Record<string, unknown>
+    all.nyxAsked = []
+    all.__TAURI__ = {
+      core: {
+        invoke: async (command: string, args?: unknown) => {
+          ;(all.nyxAsked as unknown[]).push([command, args])
+          return command === 'pick_folder' ? chooses : undefined
+        },
+      },
+    }
+  }, chooses)
+
+/** Choose a folder in the field of that name: the window of the system gives `folder`. */
+export async function chooseFolder(page: Page, field: import('@playwright/test').Locator, folder: string) {
+  await inApp(page, folder)
+  await field.getByRole('button', { name: 'Choose folder…' }).click()
+  await expect(field.locator('[data-folder]')).toHaveAttribute('data-folder', folder)
+}
+
 /** For a page with a fake shell: it keeps its settings on the server (pageSettings.ts), and the next
  * test would open where this one ended. Here nothing is kept. */
 export const ownSettings = (page: Page) => page.route('**/nyxdiffusion/page-settings', (route) => route.fulfill({ status: 404 }))

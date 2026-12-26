@@ -204,6 +204,8 @@ struct Rec {
     created: f64,
     gone: bool,
     picked: bool,
+    /// Picked, or picked once and taken off the tray by its own Hires fix: the choice counted.
+    chosen: bool,
     rejected: bool,
     medium: &'static str,
     imported: bool,
@@ -286,6 +288,7 @@ impl Rec {
             created: float_of(record.get("created")),
             gone,
             picked: truthy(record.get("picked")),
+            chosen: truthy(record.get("picked")) || truthy(record.get("chosen")),
             rejected: truthy(record.get("rejected")),
             medium: medium_of(&record),
             voice: match params.get("sample") {
@@ -536,7 +539,7 @@ impl Library {
                     .map(|card| json!({"source": card.get("source").cloned().unwrap_or(json!("")), "name": card.get("name").cloned().unwrap_or(json!(""))}))
                     .collect();
                 let at = body.get("created").cloned().unwrap_or(json!(0));
-                found.push((rec.picked, float_of(Some(&at)), json!({"id": id, "picked": rec.picked, "cards": listed, "at": at})));
+                found.push((rec.chosen, float_of(Some(&at)), json!({"id": id, "picked": rec.chosen, "cards": listed, "at": at})));
             }
             found.sort_by(|a, b| (!a.0).cmp(&!b.0).then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)));
             Ok(found.into_iter().take(24).map(|(_, _, one)| one).collect())
@@ -553,7 +556,7 @@ impl Library {
                     continue;
                 }
                 let Some(Value::String(recipe)) = rec.body.as_ref().and_then(|body| body.get("params")).and_then(|params| params.get("recipe")) else { continue };
-                found.entry(recipe.clone()).or_default().push((rec.picked, rec.created, id.to_string()));
+                found.entry(recipe.clone()).or_default().push((rec.chosen, rec.created, id.to_string()));
             }
             Ok(found
                 .into_iter()
@@ -578,7 +581,7 @@ impl Library {
                     for key in keys {
                         let row = use_of[at].entry(key.clone()).or_default();
                         row.used += 1;
-                        row.picked += u64::from(rec.picked);
+                        row.picked += u64::from(rec.chosen);
                         row.last = row.last.max(rec.created as i64);
                     }
                 }
@@ -617,6 +620,8 @@ impl Library {
             for key in ["picked", "rejected"] {
                 if let Some(Value::Bool(one)) = body.get(key) {
                     record.insert(key.into(), Value::Bool(*one));
+                    // The user's own word stands over what Hires fix kept of the choice.
+                    record.remove("chosen");
                 }
             }
             if let Some(Value::String(station)) = body.get("station") {
@@ -738,12 +743,10 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
 fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && rec.medium == medium).collect();
     let parents = state.parents();
-    let mut finished: HashMap<&str, &str> = HashMap::new();
-    if medium != "picture" {
-        for (id, rec) in state.in_order() {
-            if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
-                finished.insert(rec.parent.as_str(), id.as_str());
-            }
+    let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
+    for (id, rec) in state.in_order() {
+        if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
+            finished.insert(rec.parent.as_str(), (id.as_str(), rec.params().map_or("finished", made_by)));
         }
     }
     newest_first(drafts)
@@ -756,8 +759,13 @@ fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
                 .iter()
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
-                    if medium != "picture" {
-                        record.insert("finished".into(), Value::String(finished.get(id.as_str()).copied().unwrap_or("").into()));
+                    let (newest, last) = finished.get(id.as_str()).copied().unwrap_or(("", ""));
+                    if medium == "picture" {
+                        // The newest version made from it, and by what: the page shows that one.
+                        record.insert("final".into(), Value::String(newest.into()));
+                        record.insert("last".into(), Value::String(last.into()));
+                    } else {
+                        record.insert("finished".into(), Value::String(newest.into()));
                     }
                     Value::Object(record)
                 })
@@ -765,6 +773,20 @@ fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
             json!({"id": sheet, "created": created, "pictures": listed, "deletable": deletes.len(), "deletes": deletes})
         })
         .collect()
+}
+
+/// What a version was made by last: "fixed", "lettered" or "finished" (Hires fix).
+fn made_by(params: &Map<String, Value>) -> &'static str {
+    let fixed = params.get("fixed");
+    if FIX_MARKS.iter().any(|mark| params.contains_key(*mark)) {
+        "fixed"
+    } else if fixed == Some(&Value::String(LETTERED.into())) {
+        "lettered"
+    } else if truthy(fixed) {
+        "fixed"
+    } else {
+        "finished"
+    }
 }
 
 fn tray(state: &State) -> Vec<Value> {
@@ -784,15 +806,7 @@ fn tray(state: &State) -> Vec<Value> {
         finals.insert(parent.clone(), id.clone());
         let fixed = params.get("fixed");
         let is_lettered = fixed == Some(&Value::String(LETTERED.into()));
-        let last = if FIX_MARKS.iter().any(|mark| params.contains_key(*mark)) {
-            "fixed"
-        } else if is_lettered {
-            "lettered"
-        } else if truthy(fixed) {
-            "fixed"
-        } else {
-            "finished"
-        };
+        let last = made_by(params);
         lasts.insert(parent.clone(), last);
         if !is_lettered {
             cleans.insert(parent.clone(), id.clone());
@@ -1062,9 +1076,9 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str,
         return false;
     }
     match query.mark.as_str() {
-        "picked" => rec.picked,
+        "picked" => rec.chosen,
         "rejected" => rec.rejected,
-        "unmarked" => !(rec.picked || rec.rejected),
+        "unmarked" => !(rec.chosen || rec.rejected),
         _ => true,
     }
 }
@@ -1127,7 +1141,7 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
     }
     let total = found.len();
     if query.ids {
-        let ids: Vec<&str> = found.iter().map(|(id, rec)| if rec.picked { finals.get(id.as_str()).copied().unwrap_or(id) } else { id }).collect();
+        let ids: Vec<&str> = found.iter().map(|(id, _)| finals.get(id.as_str()).copied().unwrap_or(id)).collect();
         return Ok(json!({"ids": ids, "total": total}));
     }
     let pictures: Vec<Value> = found
@@ -1136,7 +1150,7 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
         .take(query.limit as usize)
         .map(|(id, rec)| {
             let mut record = whole(rec);
-            let final_id = if rec.picked { finals.get(id.as_str()).copied().unwrap_or("") } else { "" };
+            let final_id = finals.get(id.as_str()).copied().unwrap_or("");
             record.insert("final".into(), Value::String(final_id.into()));
             record.insert("made".into(), json!(made.get(id.as_str()).map(|one| one.0.clone()).unwrap_or_default()));
             Value::Object(record)
@@ -1279,7 +1293,7 @@ fn count_into<K: std::hash::Hash + Eq + Clone>(rows: &mut (Vec<K>, HashMap<K, Ro
         Row { shown, made: 0, picked: 0, rejected: 0 }
     });
     row.made += 1;
-    row.picked += u64::from(rec.picked);
+    row.picked += u64::from(rec.chosen);
     row.rejected += u64::from(rec.rejected);
 }
 
@@ -1334,7 +1348,7 @@ fn statistics(state: &State, titles: &HashMap<(String, String), std::sync::Arc<K
     for (at, key) in keys.iter().enumerate() {
         by_key.insert(key.to_string(), Value::Array(ranked(&settings[at])));
     }
-    json!({"pictures": drafts.len(), "picked": drafts.iter().filter(|rec| rec.picked).count(),
+    json!({"pictures": drafts.len(), "picked": drafts.iter().filter(|rec| rec.chosen).count(),
            "rejected": drafts.iter().filter(|rec| rec.rejected).count(), "cards": ranked(&cards), "settings": by_key,
            "all": {"pictures": every.len(), "models": values_of(&every, "model", names),
                    "sources": SOURCES.iter().filter(|source| every.iter().any(|rec| rec.source == **source)).collect::<Vec<_>>()}})

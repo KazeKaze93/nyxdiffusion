@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, goTo, notice, open, results, settled, sheets } from './helpers'
+import { chooseFolder, current, goTo, inApp, notice, open, results, settled, sheets } from './helpers'
 
 // Redraw in Fix, Enlarge only and finishing a folder, tags from a picture (the fake
 // host has no tagger), favourite cards and tokens on Compose.
@@ -122,19 +122,20 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   await open(page)
   await results(page)
   await sentence(page).click()
+  await inApp(page)
   await page.getByRole('button', { name: 'Hires fix for a folder…' }).click()
   const popover = page.getByRole('dialog', { name: 'Hires fix for a folder' })
-  const path = popover.getByLabel('Folder on the engine\'s computer')
+  const path = popover.getByRole('group', { name: 'Folder', exact: true })
   const go = popover.getByRole('button', { name: 'Hires fix the folder' })
   await expect(go).toBeDisabled()
 
   // 9. A path that is not there: the popover stays open with the refusal.
-  await path.fill(join(folder, 'nowhere'))
+  await chooseFolder(page, path, join(folder, 'nowhere'))
   await go.click()
   await expect(popover).toContainText('There is no such folder.')
 
   // 7. The folder: one sheet of two, the text file named as skipped.
-  await path.fill(folder)
+  await chooseFolder(page, path, folder)
   await go.click()
   await expect(notice(page)).toContainText('2 pictures added to Results as one batch.')
   await expect(notice(page)).toContainText('1 skipped: notes.webp.')

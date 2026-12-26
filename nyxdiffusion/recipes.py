@@ -311,7 +311,7 @@ def model_use(records):
             for key in keys:
                 row = use[kind].setdefault(key, {"used": 0, "picked": 0, "last": 0})
                 row["used"] += 1
-                row["picked"] += 1 if record.get("picked") else 0
+                row["picked"] += 1 if record.get("picked") or record.get("chosen") else 0
                 row["last"] = max(row["last"], int(record.get("created") or 0))
     return use
 
@@ -340,7 +340,7 @@ def statistics(records, title_of, names=None):
         if row is None:
             row = into[key] = dict(value, made=0, picked=0, rejected=0)
         row["made"] += 1
-        row["picked"] += 1 if record.get("picked") else 0
+        row["picked"] += 1 if record.get("picked") or record.get("chosen") else 0
         row["rejected"] += 1 if record.get("rejected") else 0
 
     for record in drafts:
@@ -370,6 +370,6 @@ def statistics(records, title_of, names=None):
     def ranked(rows):
         return sorted(rows.values(), key=lambda row: (-row["picked"], -row["made"], str(row.get("title") or row.get("value")).lower()))
 
-    return {"pictures": len(drafts), "picked": sum(1 for record in drafts if record.get("picked")),
+    return {"pictures": len(drafts), "picked": sum(1 for record in drafts if record.get("picked") or record.get("chosen")),
             "rejected": sum(1 for record in drafts if record.get("rejected")),
             "cards": ranked(cards), "settings": dict((key, ranked(rows)) for key, rows in settings.items())}

@@ -509,7 +509,7 @@ class SecondStepTest(Temp):
         out_of_range = works.clean_finish({"scale": 99, "denoise": -1, "upscaler": "No such"})
         self.assertEqual(out_of_range, dict({"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False}, steps=STEPS, **BY_HAND))
 
-    def test_finishing_makes_a_final_that_stands_in_the_tray(self):
+    def test_finishing_makes_a_final_that_stands_for_its_picture_and_takes_it_off_the_tray(self):
         works = Works(FakeHost(), self.folder)
         first, second = self.sheet(works)
         works.answer_mark({"id": first["id"], "picked": True})
@@ -521,9 +521,19 @@ class SecondStepTest(Temp):
         self.assertEqual((job["kind"], job["state"], job["done"]), ("finish", "done", 1))
         library = works.answer_library()[1]
         self.assertEqual(len(library["sheets"][0]["pictures"]), 2)       # the final is not a picture of the sheet
-        tray = library["tray"]
-        self.assertEqual([(p["id"], p["final"], p["station"]) for p in tray], [(first["id"], job["pictures"][0], "fix")])
-        final = works.library.get(tray[0]["final"])
+        self.assertEqual(library["tray"], [])                            # done: nothing is left to do with it there
+        shown = library["sheets"][0]["pictures"]
+        self.assertEqual([(p["final"], p["last"], p["picked"], p["station"]) for p in shown],
+                         [(job["pictures"][0], "finished", False, "fix"), ("", "", False, "pick")])
+        # That it was chosen still counts, until the user says otherwise.
+        self.assertEqual(works.answer_stats()[1]["picked"], 1)
+        # What a version was made from is never thrown away by the pruning, picked or not.
+        self.assertEqual(library["sheets"][0]["deletes"], [second["id"]])
+        works.answer_mark({"id": first["id"], "picked": True})
+        self.assertEqual([(p["id"], p["final"]) for p in works.answer_library()[1]["tray"]], [(first["id"], job["pictures"][0])])
+        works.answer_mark({"id": first["id"], "picked": False})
+        self.assertEqual(works.answer_stats()[1]["picked"], 0)
+        final = works.library.get(job["pictures"][0])
         self.assertEqual((final["kind"], final["parent"], final["width"], final["height"]), ("final", first["id"], 512, 640))
         self.assertEqual(final["params"]["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS, **BY_HAND))
         self.assertEqual(works.finish_settings()["upscaler"], "Nearest")
@@ -613,6 +623,7 @@ class FixTest(Temp):
         self.assertEqual((last(), reached()), ("", "draft"))
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": picture["id"], "picked": True})   # Hires fix took it off the tray
         self.assertEqual((last(), reached()), ("finished", "finished"))
         works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: made)
         # Lettered after finishing: it had come as far as finished.
@@ -646,11 +657,13 @@ class FixTest(Temp):
 
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": picture["id"], "picked": True})   # Hires fix took it off the tray
         self.assertEqual(tray(), ("finished", "finished"))
         keep_variant(works.answer_redraw({"id": picture["id"], "prompt": "a dog at night", "count": 1, "seed": 3}))
         self.assertEqual(tray(), ("fixed", "fixed"))
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": picture["id"], "picked": True})   # Hires fix took it off the tray
         self.assertEqual(tray(), ("finished", "finished"))
         keep_variant(works.answer_extend({"id": picture["id"], "sides": {"right": 64}, "count": 1, "seed": 4}))
         self.assertEqual(tray(), ("fixed", "fixed"))

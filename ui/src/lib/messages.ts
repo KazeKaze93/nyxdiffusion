@@ -6,7 +6,7 @@ import { useStore } from '@/store'
 export interface Said {
   id: number
   text: string
-  undo: { label?: string; run: () => void } | null
+  undo: { label?: string; run: () => void; aside?: boolean } | null
 }
 
 /** As many notices as stand on the page at once. */
@@ -23,16 +23,19 @@ let current = 0
 
 const said = () => useMessages.getState().said
 
+/** A button that undoes something. One `aside` (show a file) can be pressed at any time and stands in nobody's way. */
+const undoes = (entry: Said) => !!entry.undo && !entry.undo.aside
+
 /** What was done last is undone first: many an Undo puts back the whole of what was there, or
  * undoes the last thing done. An older one can be undone again once all after it are undone. */
-export const canUndo = (all: Said[], entry: Said) => !!entry.undo && !all.some((other) => other.id > entry.id && other.undo)
+export const canUndo = (all: Said[], entry: Said) => !!entry.undo && (!!entry.undo.aside || !all.some((other) => other.id > entry.id && undoes(other)))
 
 /** Take one off the page. What it did stays done, so nothing before it can be undone any more. */
 export function leave(id: number) {
   const gone = said().find((entry) => entry.id === id)
   if (!gone) return
   const left = said().filter((entry) => entry.id !== id)
-  useMessages.setState({ said: gone.undo ? left.map((entry) => (entry.id < id ? { ...entry, undo: null } : entry)) : left })
+  useMessages.setState({ said: undoes(gone) ? left.map((entry) => (entry.id < id && undoes(entry) ? { ...entry, undo: null } : entry)) : left })
   if (current !== id) return
   current = 0
   useStore.setState({ notice: '', noticeUndo: null })
@@ -59,7 +62,7 @@ useStore.subscribe((state, before) => {
     return
   }
   const run = state.noticeUndo?.notice === state.notice ? state.noticeUndo : null
-  const entry: Said = { id: next++, text: state.notice, undo: run && { label: run.label, run: run.run } }
+  const entry: Said = { id: next++, text: state.notice, undo: run && { label: run.label, run: run.run, aside: run.aside } }
   current = entry.id
   // The same words again are the same message, unless each has something of its own to undo.
   const kept = said().filter((one) => !(one === last && passing) && !(one.text === entry.text && !one.undo))

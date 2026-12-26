@@ -2,9 +2,9 @@ import { FOCUS, SMALL_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { Cutout } from '@/components/Cutout'
 import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
-import { ExportDialog } from '@/components/ExportDialog'
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Eye, EyeOff, History, Sparkles, Wand2, X } from 'lucide-react'
+import { openExport } from '@/components/ExportDialog'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, History, Sparkles, Wand2, X } from 'lucide-react'
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
@@ -18,6 +18,7 @@ import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/pa
 import { detailsOn, finishingSentence, plainWhy } from '@/lib/loras'
 import { layoutOf } from '@/lib/regions'
 import { keyOf } from '@/lib/keyOf'
+import { savePictures } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
@@ -504,6 +505,14 @@ const CHIP = cn(SMALL_GHOST, 'px-2 font-normal')
  *
  * What is said about the picture and what can be done with it stands beside it when it leaves
  * room at both sides, and in a bar under it when it does not, or when two are shown. */
+/** Save the picture on show: the very version seen. */
+const saveShown = (id: string) => {
+  const { draftOf, tray, versions } = useStore.getState()
+  const picture = draftOf(id) ?? tray.find((entry) => entry.id === id || entry.final === id) ?? tray.find((entry) => versions[id]?.some((version) => version.id === entry.id))
+  if (picture?.early && picture.id === id) return
+  void savePictures([picture ?? ({ id, params: {} } as Picture)], id)
+}
+
 export function Viewer() {
   const viewing = useStore((state) => state.viewing)
   const sheets = useStore((state) => state.sheets)
@@ -540,6 +549,23 @@ export function Viewer() {
   useClosing(made, () => setMade(false), madeInside)
   useClosing(menu, () => setMenu(false), menuInside)
   useClosing(choosing, () => setChoosing(false), choosingInside)
+
+  // The bar fits whatever the window and the language: first its keys go (they stay in the hints),
+  // then the words of what has an icon. What was put away comes back only with another room.
+  const bar = useRef<HTMLSpanElement>(null)
+  const [tight, setTight] = useState(0)
+  const roomKey = `${box.width} ${!!viewing} ${viewing?.beside !== null} ${!!viewing?.before}`
+  const roomed = useRef(roomKey)
+  useLayoutEffect(() => {
+    if (roomed.current !== roomKey) {
+      roomed.current = roomKey
+      if (tight) return setTight(0)
+    }
+    const line = bar.current?.parentElement
+    if (!line || tight >= 2) return
+    const cut = (element: Element) => element.scrollWidth > element.clientWidth + 1
+    if (cut(line) || Array.from(line.children).some((child) => child !== bar.current && child.clientWidth > 0 && cut(child))) setTight(tight + 1)
+  })
 
   /** Side by side or Split, kept for the next time. */
   const switchMode = () =>
@@ -585,9 +611,15 @@ export function Viewer() {
     const onKey = (event: KeyboardEvent) => {
       const state = useStore.getState()
       const now = state.viewing
+      if (now && !state.pictureMenu && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && keyOf(event) === 's') {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) saveShown(now.ids[now.index])
+        return
+      }
       if (!now || state.pictureMenu || event.ctrlKey || event.metaKey || event.altKey) return
       const here = now.ids[now.index]
-      const picture = state.find(here)
+      const picture = state.draftOf(here)
       const key = keyOf(event)
       if (key === 'escape') {
         // A panel over the picture closes first (it hears the key itself); the viewer on the next press.
@@ -615,10 +647,10 @@ export function Viewer() {
         if (!event.repeat) state.view(null)
       } else if (key === '0') setLens(START)
       else if (key === 'h' && now.beside === null && !now.before) setBare((was) => !was)
-      else if (picture && (key === 'p' || key === ' ')) void state.mark(here, { picked: !picture.picked })
-      else if (picture && key === 'x') void state.mark(here, { rejected: !picture.rejected })
-      else if (picture && key === 'm') void state.moreLike(here)
-      else if (picture && key === 'f') void state.sendTo(here, 'fix')
+      else if (picture && (key === 'p' || key === ' ')) void state.mark(picture.id, { picked: !picture.picked })
+      else if (picture && key === 'x') void state.mark(picture.id, { rejected: !picture.rejected })
+      else if (picture && key === 'm') void state.moreLike(picture.id)
+      else if (picture && key === 'f') void state.sendTo(picture.id, 'fix')
       else return
       // The page under the viewer must not hear the same key.
       event.preventDefault()
@@ -634,7 +666,7 @@ export function Viewer() {
   const { view, mark, moreLike, recipeFrom, referenceFrom, putTags, putDescription } = useStore.getState()
   const find = (picture: string) => {
     for (const sheet of sheets) {
-      const found = sheet.pictures.find((entry) => entry.id === picture)
+      const found = sheet.pictures.find((entry) => entry.id === picture || entry.final === picture)
       if (found) return found
     }
     return undefined
@@ -670,7 +702,7 @@ export function Viewer() {
   const size =
     loaded && loaded.id === id
       ? { width: loaded.width, height: loaded.height }
-      : current
+      : current?.id === id
         ? { width: current.width, height: current.height }
         : shownVersion
           ? { width: shownVersion.width, height: shownVersion.height }
@@ -713,8 +745,8 @@ export function Viewer() {
   // Its own time: a version made by Hires fix or Fix has another than its draft.
   const seconds = shownVersion?.took ?? (current?.id === id ? current.took : undefined)
   const took = seconds ? lasting(seconds) : ''
-  const pick = () => current && void mark(id, { picked: !current.picked })
-  const reject = () => current && void mark(id, { rejected: !current.rejected })
+  const pick = () => current && void mark(current.id, { picked: !current.picked })
+  const reject = () => current && void mark(current.id, { rejected: !current.rejected })
   const compare = () => view({ ...viewing, beside: viewing.beside === null ? id : null, before: null })
   // The tray's newest version is named so on its tag.
   const newest = tray.some((entry) => entry.final === id)
@@ -723,7 +755,7 @@ export function Viewer() {
     <button
       type="button"
       onClick={oneToOne}
-      title={t('One pixel of the picture on one pixel of the screen')}
+      title={t('Actual size')}
       className={cn(SMALL_OUTLINE, 'text-muted-foreground')}
     >
       1 : 1
@@ -732,7 +764,7 @@ export function Viewer() {
   // In the bar, the words of M and C go first when the room is short, then "How it was made".
   const paired = !!beside || !!before
   const room = paired ? box.width / 2 : box.width
-  const words = room >= (paired ? 700 : 1180)
+  const words = tight < 2 && room >= (paired ? 700 : 1000)
   const madeInBar = !paired && box.width >= 980
 
   // A picked picture and its versions can be edited in another program, and a file edited
@@ -839,7 +871,7 @@ export function Viewer() {
 
   /** The buttons of the bar: what can be done with the picture the keys act on. */
   const actions = (
-    <span className="ml-auto flex shrink-0 items-center gap-0.5">
+    <span ref={bar} data-bar className={cn('ml-auto flex shrink-0 items-center gap-0.5', tight > 0 && '[&_kbd]:hidden')}>
       {current && (
         <>
           <button
@@ -853,17 +885,17 @@ export function Viewer() {
             {current.picked ? t('Picked') : t('Pick')}
             <Key>P</Key>
           </button>
-          <button type="button" onClick={reject} aria-pressed={current.rejected} className={CHIP}>
+          <button type="button" onClick={reject} aria-pressed={current.rejected} title={`${current.rejected ? t('Rejected') : t('Reject')} (X)`} className={CHIP}>
             <X className="size-3.5" aria-hidden />
             {current.rejected ? t('Rejected') : t('Reject')}
             <Key>X</Key>
           </button>
-          <button type="button" onClick={() => void moreLike(id)} title={t('More like this')} aria-label={t('More like this')} className={CHIP}>
+          <button type="button" onClick={() => void moreLike(current.id)} title={t('More like this')} aria-label={t('More like this')} className={CHIP}>
             <Sparkles className="size-3.5" aria-hidden />
             {words && t('More like this')}
             <Key>M</Key>
           </button>
-          <button type="button" onClick={() => void useStore.getState().sendTo(id, 'fix')} title={t('Send to Fix: repaint a part, extend, correct (F)')} className={CHIP}>
+          <button type="button" onClick={() => void useStore.getState().sendTo(current.id, 'fix')} title={t('Send to Fix (F)')} className={CHIP}>
             <Wand2 className="size-3.5" aria-hidden />
             {t('Fix')}
             <Key>F</Key>
@@ -888,6 +920,14 @@ export function Viewer() {
           <Key>B</Key>
         </button>
       )}
+      <button type="button" onClick={() => saveShown(id)} title={t('Download as PNG with its settings (Ctrl+S)')} aria-label={t('Download')} className={CHIP}>
+        <Download className="size-3.5" aria-hidden />
+        {words && t('Download')}
+      </button>
+      <button type="button" onClick={() => openExport([id])} title={t('Export with options')} aria-label={t('Export…')} className={CHIP}>
+        <FileOutput className="size-3.5" aria-hidden />
+        {words && t('Export…')}
+      </button>
       {draft && madeInBar && (
         <div ref={madeInside} className="flex">
           <button type="button" aria-expanded={made} onClick={() => setMade(!made)} className={cn(CHIP, made && 'bg-accent')}>
@@ -917,10 +957,10 @@ export function Viewer() {
                     type="button"
                     role="menuitem"
                     className={ROW}
-                    title={t('Keep how this picture was made as a recipe: its prompt, styles, settings and seed')}
+                    title={t('Save as recipe')}
                     onClick={() => {
                       setMenu(false)
-                      void recipeFrom(id)
+                      void recipeFrom(current.id)
                     }}
                   >
                     {t('Save as a recipe')}</button>
@@ -928,7 +968,7 @@ export function Viewer() {
                     type="button"
                     role="menuitem"
                     className={ROW}
-                    title={t('Keep this picture as a reference image: for its pose, for who is in it, or for its style')}
+                    title={t('Use as reference')}
                     onClick={() => {
                       setMenu(false)
                       void referenceFrom(id)
@@ -974,12 +1014,11 @@ export function Viewer() {
                     setMenu(false)
                     setRound(true)
                   }}
-                  title={t('A 360° panorama: look round in it as if standing in the middle')}
+                  title={t('Look round in 360°')}
                   className={ROW}
                 >
                   {t('Look round in 360°')}</button>
               )}
-              <ExportDialog ids={[id]} label={t('Export…')} hint={t('As PNG, JPEG or WebP, smaller, with a watermark, with its settings or without')} row={ROW} onDone={() => setMenu(false)} />
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
                   <RegionsSection picture={draft} onPoint={setPointing} />

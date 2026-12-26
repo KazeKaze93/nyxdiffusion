@@ -6,6 +6,7 @@ import type { LayoutNode, PageDoc, SpecEntry } from '../types'
 import { Button, Icon, Label, Section, Segmented, Select, Slider } from './controls'
 import { PagePictures } from './PagePictures'
 import { t } from '@/lib/i18n'
+import { FolderField } from '@/components/ui/folder'
 
 const SPEC_FOLDER = 'nyxdiffusion.letter:spec-folder'
 
@@ -16,7 +17,7 @@ function SpecPages() {
   const [folder, setFolder] = useState(() => window.localStorage.getItem(SPEC_FOLDER) ?? '')
   const [specs, setSpecs] = useState<SpecEntry[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const listSpecs = async () => {
+  const listSpecs = async (folder: string) => {
     setProblem(null)
     try {
       const listed = await api.specs(folder)
@@ -37,23 +38,14 @@ function SpecPages() {
       </div>
       {shown && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-end gap-1.5">
-            <label className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <Label>{t('Folder with spec files')}</Label>
-              <input
-                type="text"
-                value={folder}
-                spellCheck={false}
-                placeholder={t('e.g. {0}', 'C:\\Users\\you\\comic\\specs')}
-                onChange={(event) => setFolder(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void listSpecs()
-                }}
-                className={FIELD}
-              />
-            </label>
-            <Button onClick={() => void listSpecs()}>{t('List')}</Button>
-          </div>
+          <FolderField
+            label={t('Folder with spec files')}
+            value={folder}
+            onChange={(chosen) => {
+              setFolder(chosen)
+              void listSpecs(chosen)
+            }}
+          />
           {problem && <p className="text-2xs text-cl-danger">{problem}</p>}
           {specs && (
             <div className="flex max-h-64 flex-col overflow-y-auto rounded border border-cl-border">
@@ -100,7 +92,6 @@ export function TemplateIcon({ layout, width = 26 }: { layout: LayoutNode; width
   )
 }
 
-const FIELD = 'h-7 w-full rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text'
 
 /** How many panels a layout has, to choose among: all, or that many. */
 const COUNTS = ['all', '1', '2', '3', '4', '5+'] as const

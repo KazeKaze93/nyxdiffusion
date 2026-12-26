@@ -232,6 +232,47 @@ const keepFolder = (kind: ModelKind, folder: string) => {
   }
 }
 
+const NEW_FOLDER = '\0new'
+/** Which of the folders of its kind a file goes to: one that is there, or a new one by its name. */
+function Subfolder({ value, onChange, folders }: { value: string; onChange: (folder: string) => void; folders: string[] }) {
+  const [naming, setNaming] = useState<string | null>(null)
+  const there = [...new Set([...folders, value].filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const done = () => {
+    const name = (naming ?? '').replace(/[\\/:*?"<>|]/g, ' ').trim()
+    if (name) onChange(name)
+    setNaming(null)
+  }
+  if (naming !== null)
+    return (
+      <input
+        autoFocus
+        aria-label={t('Name of the new folder')}
+        placeholder={t('Name of the new folder')}
+        maxLength={80}
+        value={naming}
+        onChange={(event) => setNaming(event.target.value)}
+        onBlur={done}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') done()
+          else if (event.key === 'Escape') {
+            event.stopPropagation()
+            setNaming(null)
+          }
+        }}
+        className="h-[26px] w-36 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      />
+    )
+  return (
+    <Select
+      label={t('Subfolder')}
+      value={value}
+      onValueChange={(to) => (to === NEW_FOLDER ? setNaming('') : onChange(to))}
+      items={[{ value: '', label: t('Main folder') }, ...there.map((folder) => ({ value: folder, label: folder })), { value: NEW_FOLDER, label: t('New folder…') }]}
+      className="h-[26px] w-36 px-1.5 text-2xs"
+    />
+  )
+}
+
 /** One file: its name and size, its format and scan, where it goes and `Download`. */
 function FileCard({ version, file, index }: { version: CivitaiVersion; file: CivitaiFile; index: ModelEntry[] }) {
   const [folder, setFolder] = useState(() => storedFolder(version.kind))
@@ -281,13 +322,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       ) : (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{[file.format, scan].filter(Boolean).join(' · ')}</span>
-          <input
-            aria-label={t('Subfolder')}
-            placeholder={t('Subfolder')}
-            value={folder}
-            onChange={(event) => setFolder(event.target.value)}
-            className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-          />
+          <Subfolder value={folder} onChange={setFolder} folders={index.filter((entry) => entry.kind === version.kind).map((entry) => entry.folder)} />
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (
               t('In the downloads')
