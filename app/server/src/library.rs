@@ -339,6 +339,8 @@ pub struct Library {
     folder: PathBuf,
     state: Mutex<Option<State>>,
     pub cards: Cards,
+    /// Whether what came back from the Recycle Bin was looked for since the start.
+    looked: std::sync::atomic::AtomicBool,
 }
 
 impl State {
@@ -465,7 +467,7 @@ fn whole(rec: &Rec) -> Map<String, Value> {
 
 impl Library {
     pub fn new(folder: PathBuf) -> Library {
-        Library { folder, state: Mutex::new(None), cards: Cards::default() }
+        Library { folder, state: Mutex::new(None), cards: Cards::default(), looked: Default::default() }
     }
 
     pub fn folder(&self) -> &Path {
@@ -625,6 +627,9 @@ impl Library {
 
     /// GET /library.
     pub fn answer_library(&self) -> Result<Value, Trouble> {
+        if !self.looked.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            self.come_back()?;
+        }
         self.with(|state| Ok(json!({"sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state), "keep": crate::storage::kept_number(&self.folder)})))
     }
 

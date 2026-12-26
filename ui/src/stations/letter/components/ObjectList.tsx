@@ -51,7 +51,8 @@ function Row({ object, index, count, chosen, fresh, ordering }: { object: Letter
   const label = object.label || t('No text')
   const named = () => {
     // The name of an object is its text; a name of its own goes when it is emptied.
-    if (naming !== null) setFlag(object.key, { name: naming.trim() || undefined })
+    // Left as it was, it goes on following the text.
+    if (naming !== null && naming.trim() !== object.label) setFlag(object.key, { name: naming.trim() || undefined })
     setNaming(null)
   }
   return (

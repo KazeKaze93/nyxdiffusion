@@ -144,7 +144,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
           <span className="pt-px text-xs text-muted-foreground">{line.label}</span>
           <div className="flex min-w-0 flex-col gap-1">
             {value(line)}
-            {line.differs && line.key !== 'loras' && <p className="break-words text-xs text-muted-foreground">{t('now:')}{' '}{line.now.trim() || 'nothing'}</p>}
+            {line.differs && line.key !== 'loras' && <p className="break-words text-xs text-muted-foreground">{t('now:')}{' '}{line.now.trim() || t('nothing')}</p>}
             {notes(line)}
           </div>
           <div className="pt-px text-right">
@@ -202,7 +202,7 @@ export function FileReading() {
   const reading = useStore((state) => state.reading)
   const request = useStore((state) => state.request)
   const options = useStore((state) => state.options)
-  const { readAt, closeReading, takeRead, addReadToLibrary, openPictures, addReference, putTags, putDescription } = useStore.getState()
+  const { readAt, closeReading, readDone, takeRead, addReadToLibrary, openPictures, addReference, putTags, putDescription } = useStore.getState()
   const file = reading?.files[reading.at]
   const read = reading?.reads[reading.at]
   const url = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file])
@@ -312,7 +312,7 @@ export function FileReading() {
               </>
             )}
             <span className={cn(takes.length === 0 && 'flex-1')} />
-            <Button variant="outline" size="sm" disabled={typeof read === 'string'} title={t('Into the library and the tray: Fix and Letter work on it')} onClick={() => void openPictures([file]).then(closeReading)}>
+            <Button variant="outline" size="sm" disabled={typeof read === 'string'} title={t('Into the library and the tray: Fix and Letter work on it')} onClick={() => void openPictures([file]).then((taken) => taken && readDone(file))}>
               {t('Put it in the tray')}</Button>
             {total > 1 && (
               <Button variant="outline" size="sm" onClick={() => void addReadToLibrary(true)}>

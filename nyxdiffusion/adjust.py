@@ -69,7 +69,7 @@ from PIL import Image
 from scipy.interpolate import PchipInterpolator
 
 from . import luts
-from .shared import Guard, read_kept
+from .shared import Guard, read_kept, settled
 
 VERSION = 1
 MAX_STEPS = 32
@@ -1689,6 +1689,7 @@ class Looks(object):
         temp = self.path + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"version": 1, "looks": looks}, ensure_ascii=False))
+            settled(handle)
         os.replace(temp, self.path)
 
     @staticmethod

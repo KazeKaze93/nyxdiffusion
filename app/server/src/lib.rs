@@ -465,7 +465,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         )
         .route(&format!("{PREFIX}/adjust/preview"), axum::routing::post(adjust_preview).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/export/fonts"), get(export_fonts))
-        .route(&format!("{PREFIX}/export/marks"), get(export_marks).post(export_mark_add))
+        .route(&format!("{PREFIX}/export/marks"), get(export_marks).post(export_mark_add).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/export/marks/delete"), axum::routing::post(export_mark_delete))
         .route(&format!("{PREFIX}/export/preview"), axum::routing::post(export_preview))
         .route(&format!("{PREFIX}/export/names"), axum::routing::post(export_names))
@@ -1300,7 +1300,7 @@ fn watch_edits(shared: &Shared) {
             }
             let (edits, library, packs) = (shared.edits.clone(), shared.library.clone(), shared.packs());
             let _ = tokio::task::spawn_blocking(move || {
-                edits.look(py::seconds_now(), &|draft, from, opened| bring_edit(&library, &packs, draft, from, opened).ok().flatten())
+                edits.look(py::seconds_now(), &|draft, from, opened| bring_edit(&library, &packs, draft, from, opened).map_err(drop))
             })
             .await;
         }
@@ -2497,7 +2497,7 @@ async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         }
         let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let named = py::splitext(request::basename(&name)).0.to_string();
-        match references::add(&data, &opened.rgb, &named, None) {
+        match references::add(&data, &opened.flat(), &named, None) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
             Err(_) => (500, json!({"error": "The reference image could not be saved."})),
         }
@@ -2513,7 +2513,7 @@ async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -
     let answer = ask_library(&shared, move |library, _| {
         let id = importing::text_or_empty(given.get("id"));
         let record = library.record(&id)?;
-        let picture = if record.is_some() { library.open(&id)? } else { None };
+        let picture = if record.is_some() { library.opened(&id)?.map(pictures::Opened::flat) } else { None };
         let (Some(record), Some(picture)) = (record, picture) else {
             return Ok((404, json!({"error": "That picture is not in the library."})));
         };
@@ -2782,12 +2782,23 @@ const COMIC_PAGE: &str = "A comic page is adjusted panel by panel: adjust its pi
 /// A copy of a version for the preview: its pixels, its full size, its seed.
 struct Copied {
     rgb: pictures::Pixels,
+    /// Its clear parts: the preview, which has none, shows them white.
+    alpha: Option<Vec<u8>>,
     full: (usize, usize),
     seed: Option<Value>,
 }
 
 /// The copies kept, the newest last.
 type Copies = std::sync::Mutex<Vec<(String, Arc<Copied>)>>;
+
+/// The copies of a picture whose pixels change let go, once they have.
+struct Dropped<'a>(&'a Copies, String);
+
+impl Drop for Dropped<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|(key, _)| !key.starts_with(&self.1));
+    }
+}
 
 fn adjust_refused(why: adjust::Refused) -> (u16, Value) {
     (400, json!({"error": why.0}))
@@ -2812,15 +2823,18 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
         }
     }
     let Some(record) = library.record(source)? else { return Ok(None) };
-    let Some(mut image) = library.open(source)? else { return Ok(None) };
+    let Some(opened) = library.opened(source)? else { return Ok(None) };
+    let (mut image, mut alpha) = (opened.rgb, opened.alpha);
     let full = (image.width as usize, image.height as usize);
     if !cleaning.is_empty() {
         image = grade::cleaned(&image, &json!({"v": 1, "steps": cleaning, "parts": []}), luts);
     }
     if full.0.max(full.1) > long {
-        image = pictures::thumbnail(&image, long as u32);
+        let small = pictures::thumbnail(&image, long as u32);
+        alpha = alpha.and_then(|alpha| export::resized(&image, Some(&alpha), small.width, small.height).1);
+        image = small;
     }
-    let copied = Arc::new(Copied { rgb: image, full, seed: record.get("params").and_then(|params| params.get("seed")).cloned() });
+    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: record.get("params").and_then(|params| params.get("seed")).cloned() });
     let mut held = copies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     held.push((key, copied.clone()));
     while held.len() > COPIES {
@@ -2860,6 +2874,9 @@ fn adjust_target(library: &library::Library, given: &serde_json::Map<String, Val
     let id = importing::text_or_empty(record.get("id"));
     let source = importing::text_or_empty(given.get("source"));
     let version = library.record(&source)?;
+    if version.as_ref().is_some_and(|version| library::truthy(version.get("early"))) {
+        return Ok(Err((400, json!({"error": "This picture is shown half-way: it can be worked on once it is whole."}))));
+    }
     let of_it = version.is_some_and(|version| {
         source == id || (version.get("kind").and_then(Value::as_str) == Some("final") && version.get("parent").and_then(Value::as_str) == Some(id.as_str()))
     });
@@ -3055,7 +3072,10 @@ async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
         let depth = if grade::needs_depth(&stack) { depth_map(library.folder(), &source) } else { None };
         Ok(match grade::render(&found.rgb, &stack, found.seed.as_ref(), Some(found.full), &luts, depth, Some(&run)) {
             // Colour at full resolution (4:4:4): halved colour would soften fringes the Keep has.
-            Ok(made) => Ok(pictures::jpeg_sampled(&made, 92, true)),
+            Ok(made) => Ok(match &found.alpha {
+                Some(alpha) if alpha.len() * 3 == made.data.len() => pictures::jpeg_sampled(&pictures::on_white(&made, alpha), 92, true),
+                _ => pictures::jpeg_sampled(&made, 92, true),
+            }),
             Err(why) => Err((400, json!({"error": why.0}))),
         })
     })
@@ -3268,7 +3288,7 @@ async fn export_names(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok(settings) => settings,
         Err(why) => return answered(400, json!({"error": why})),
     };
-    let items = match export_items(&shared, ids, true).await {
+    let items = match export_items(&shared, ids, false).await {
         Ok(items) => items,
         Err(response) => return response,
     };
@@ -3744,7 +3764,7 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
                 .ok_or((400, json!({"error": why})))
         };
         let eyes = frame(settings.blink, "closed", motion::NO_CLOSED).and_then(|closed| Ok((closed, frame(settings.glance, "aside", motion::NO_ASIDE)?)));
-        Ok(eyes.map(|(closed, aside)| (source, opened.rgb, params, closed, aside)))
+        Ok(eyes.map(|(closed, aside)| (source, opened.flat(), params, closed, aside)))
     })
     .await?;
     let (source, picture, params, closed, aside) = opened.map_err(|(status, answer)| answered(status, answer))?;
@@ -3961,7 +3981,8 @@ async fn relight_preview(State(shared): State<Shared>, body: axum::body::Bytes) 
     };
     let data = on_files(move || {
         let size = motion::film_size(made.picture.width, made.picture.height, 640);
-        pictures::png(&relight::painted_on(relight::lit(&made.picture, &made.depth, &made.light, size), &made.painted), &[])
+        let alpha = made.alpha.as_deref().and_then(|alpha| export::resized(&made.picture, Some(alpha), size.0, size.1).1);
+        pictures::png(&pixel::joined(relight::painted_on(relight::lit(&made.picture, &made.depth, &made.light, size), &made.painted), alpha), &[])
     })
     .await;
     ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], data).into_response()
@@ -4164,8 +4185,9 @@ async fn warp_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     };
     let drawn = on_files(move || {
         let size = motion::film_size(made.picture.width, made.picture.height, 640);
-        let mut warping = warp::Warping::new(&made.picture, None, &made.warp, size)?;
-        Ok::<_, String>(pictures::png(&warping.posed(&made.warp.to, warp::STILL_TURNS).0, &[]))
+        let mut warping = warp::Warping::new(&made.picture, made.alpha.as_deref(), &made.warp, size)?;
+        let (rgb, alpha) = warping.posed(&made.warp.to, warp::STILL_TURNS);
+        Ok::<_, String>(pictures::png(&pixel::joined(rgb, alpha), &[]))
     })
     .await;
     match drawn {
@@ -4213,7 +4235,9 @@ async fn warp_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Res
 /// cover (the first frame) and how many frames it has.
 fn warp_film_write(code: &std::path::Path, made: &WarpSource, size: (u32, u32), fps: u32, out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
-    let mut warping = warp::Warping::new(&made.picture, None, &made.warp, size)?;
+    // A film has no clear parts: white, as the library shows them.
+    let flat = made.alpha.as_deref().map(|alpha| pictures::on_white(&made.picture, alpha));
+    let mut warping = warp::Warping::new(flat.as_ref().unwrap_or(&made.picture), None, &made.warp, size)?;
     let count = (made.warp.seconds * fps) as usize;
     let mut cover = None;
     let frames = warping.film(&made.warp.poses, count).inspect(|frame| {
@@ -4761,8 +4785,10 @@ async fn worker_carried(State(shared): State<Shared>, headers: axum::http::Heade
         Err(why) => return error(StatusCode::BAD_REQUEST, why),
     };
     let id = importing::text_or_empty(given.get("id"));
+    let copies = shared.copies.clone();
     let answer = ask_library(&shared, move |library, packs| {
         let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
+        let _dropped = Dropped(&copies, format!("{id}\n"));
         Ok(json!({"record": library.carried_on(&id, &made, seconds_of(given.get("took")), &card_of)?}))
     })
     .await;
@@ -4782,7 +4808,8 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
     // The engine's job waits for this answer without holding its turn, so it can be asked.
     if adjust::clean_stack(given.get("stack")).is_ok_and(|stack| grade::needs_depth(&stack)) {
         if let Err(why) = ensure_depth(&shared, &importing::text_or_empty(given.get("source"))).await {
-            return answered(400, json!({"error": why}));
+            // 200, as a step of an add-on that failed: the engine reads the reason of its job there.
+            return answered(200, json!({"picture": null, "error": why}));
         }
     }
     let luts = shared.luts.clone();
@@ -5368,7 +5395,7 @@ async fn library_scene_wallpaper(State(shared): State<Shared>, axum::extract::Pa
         let Some(opened) = std::fs::read(library::picture_file(library.folder(), &asked, false)).ok().and_then(|data| pictures::open(&data)) else {
             return Ok(None);
         };
-        Ok(Some((opened.rgb, version.get("params").and_then(Value::as_object).cloned().unwrap_or_default())))
+        Ok(Some((opened.flat(), version.get("params").and_then(Value::as_object).cloned().unwrap_or_default())))
     })
     .await;
     let (picture, params) = match found {

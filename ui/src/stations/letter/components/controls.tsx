@@ -266,11 +266,28 @@ export function Slider({
   /** The value it starts with: a double-click on the name sets it again. */
   usual?: number
   onChange: (value: number) => void
-  onCommit: () => void
+  /** With the value it was let go on: one typed, or set again by a double click, is not in a draft yet. */
+  onCommit: (value: number) => void
 }) {
   return (
     <SliderField label={label} hint={hint} value={value} min={min} max={max} step={step} usual={usual} format={unit && UNITS[unit]} onChange={onChange} onCommit={onCommit} />
   )
+}
+
+/** The colour a system picker was closed on. React's onChange hears every move inside the picker;
+ * the browser's own "change" comes once, when it is closed: that is the moment to draw. */
+export function usePickedColour(onPicked: (value: string) => void) {
+  const input = useRef<HTMLInputElement>(null)
+  const picked = useRef(onPicked)
+  picked.current = onPicked
+  useEffect(() => {
+    const element = input.current
+    if (!element) return
+    const done = () => picked.current(element.value)
+    element.addEventListener('change', done)
+    return () => element.removeEventListener('change', done)
+  })
+  return input
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
@@ -293,22 +310,11 @@ export function ColorField({
   /** The color the picker was closed on, or 'auto'. */
   onCommit: (value: string) => void
 }) {
-  const input = useRef<HTMLInputElement>(null)
+  const input = usePickedColour(onCommit)
   const picked = HEX_COLOR.test(value)
   // What the picker opens on while the color is left to the script: the color picked last.
   const last = useRef('#ffffff')
   if (picked) last.current = value.toLowerCase()
-  const commit = useRef(onCommit)
-  commit.current = onCommit
-  useEffect(() => {
-    const element = input.current
-    if (!element) return
-    // React's onChange hears every move inside the picker. The browser's own "change" comes
-    // once, when the picker is closed: that is the moment to draw.
-    const done = () => commit.current(element.value)
-    element.addEventListener('change', done)
-    return () => element.removeEventListener('change', done)
-  }, [])
   return (
     <div className="grid min-h-[22px] min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
       <span className="truncate text-xs text-cl-text" title={hint ?? label}>

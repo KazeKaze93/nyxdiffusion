@@ -15,22 +15,44 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// so did adding up refusals that came apart from each other during one long wait.
 const DENIED: Duration = Duration::from_secs(1);
 
-/// A lock held until it is dropped. None: there was nothing to guard with.
-pub struct Held(Option<PathBuf>);
+/// A lock held until it is dropped. None: there was nothing to guard with. The file is kept open:
+/// Windows then lets nobody take it away while its program lives, however long that holds it. One left
+/// by a program that died is open in none.
+pub struct Held(Option<(PathBuf, Option<std::fs::File>)>);
+
+/// The lock file made, only if it is not there, and open so that others cannot delete it.
+fn made(path: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
+    let mut how = std::fs::OpenOptions::new();
+    how.write(true).create_new(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut how, 1 | 2); // reading and writing, not deleting
+    how.open(path).map(Some)
+}
+
+/// Elsewhere than on Windows a lock held long may have been taken over: then it is another's.
+#[cfg(unix)]
+fn own(path: &std::path::Path, file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    matches!((std::fs::metadata(path), file.metadata()), (Ok(there), Ok(held)) if there.ino() == held.ino() && there.dev() == held.dev())
+}
+#[cfg(not(unix))]
+fn own(_path: &std::path::Path, _file: &std::fs::File) -> bool {
+    true
+}
 
 impl Held {
     pub fn take(path: PathBuf) -> Held {
-        let made = path.clone();
-        Held::take_with(path, move || std::fs::OpenOptions::new().write(true).create_new(true).open(&made).map(drop))
+        let lock = path.clone();
+        Held::take_with(path, move || made(&lock))
     }
 
     /// `make` makes the lock file, only if it is not there.
-    fn take_with(path: PathBuf, mut make: impl FnMut() -> std::io::Result<()>) -> Held {
+    fn take_with(path: PathBuf, mut make: impl FnMut() -> std::io::Result<Option<std::fs::File>>) -> Held {
         let end = Instant::now() + PATIENCE;
         let mut denied: Option<Instant> = None;
         loop {
             match make() {
-                Ok(()) => return Held(Some(path)),
+                Ok(file) => return Held(Some((path, file))),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     denied = None; // it can be made here: the next refusal is counted anew
                     let stale = std::fs::metadata(&path)
@@ -38,8 +60,8 @@ impl Held {
                         .ok()
                         .and_then(|when| SystemTime::now().duration_since(when).ok())
                         .is_some_and(|age| age > STALE);
-                    if stale {
-                        let _ = std::fs::remove_file(&path);
+                    // One that cannot be taken away is held by a program that lives: waited for.
+                    if stale && std::fs::remove_file(&path).is_ok() {
                         continue;
                     }
                 }
@@ -60,8 +82,12 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        if let Some(path) = &self.0 {
-            let _ = std::fs::remove_file(path);
+        if let Some((path, file)) = self.0.take() {
+            let own = file.as_ref().is_none_or(|file| own(&path, file));
+            drop(file);
+            if own {
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
 }
@@ -103,6 +129,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
+    /// [STORAGE-013] A program that held the lock longer than STALE lost it to the next one, and on
+    /// letting go took away that one's: three could write at once.
+    #[test]
+    fn a_lock_held_long_by_a_program_that_lives_is_not_taken_from_it() {
+        let folder = crate::tests::scratch("lock-long");
+        let path = folder.join("library.db.lock");
+        let held = Held::take(path.clone());
+        let old = SystemTime::now() - Duration::from_secs(60);
+        held.0.as_ref().unwrap().1.as_ref().unwrap().set_modified(old).unwrap();
+        #[cfg(windows)]
+        {
+            let (done, taken) = std::sync::mpsc::channel();
+            let other = std::thread::spawn({
+                let path = path.clone();
+                move || {
+                    let again = Held::take(path);
+                    done.send(()).unwrap();
+                    again.0.is_some()
+                }
+            });
+            assert!(taken.recv_timeout(Duration::from_millis(300)).is_err(), "waited for");
+            drop(held);
+            assert!(other.join().unwrap(), "taken once let go");
+        }
+        #[cfg(unix)]
+        {
+            let next = Held::take(path.clone());
+            drop(held);
+            assert!(path.exists(), "the lock of the next one stays");
+            drop(next);
+        }
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
     /// [STORAGE-002] Under load the lock is seen being taken away more than once while it is waited for. Each
     /// time is counted by itself: together they do not make a folder that cannot be written to.
     #[test]
@@ -115,7 +176,7 @@ mod tests {
                 refused += 1;
                 return Err(std::io::ErrorKind::PermissionDenied.into());
             }
-            if refused == 1 { Err(std::io::ErrorKind::AlreadyExists.into()) } else { Ok(()) }
+            if refused == 1 { Err(std::io::ErrorKind::AlreadyExists.into()) } else { Ok(None) }
         });
         assert!(held.0.is_some(), "waited for, not gone round");
         assert_eq!(refused, 2);

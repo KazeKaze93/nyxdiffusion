@@ -384,9 +384,14 @@ export function RecipesView() {
   }, detail)
   const parts = now.map((one) => one.part).filter((part) => !left.includes(part))
   const worthIt = parts.length > 0 && (!!request.prompt.trim() || request.cards.length > 0 || !!request.loras?.length)
+  const saving = useRef(false)
   const save = async () => {
+    // A double click is one recipe.
+    if (saving.current) return
+    saving.current = true
     awaited.current = true
-    if (await saveRecipe(name.trim() || t('Recipe'), note, parts)) {
+    const kept = await saveRecipe(name.trim() || t('Recipe'), note, parts).finally(() => (saving.current = false))
+    if (kept) {
       setName('')
       setNote('')
     }

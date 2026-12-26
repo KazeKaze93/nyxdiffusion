@@ -1,3 +1,4 @@
+import { translateAnswer } from '@/lib/i18n'
 import type { FontMatch, Look, Model, Models, Options, Recipe, SessionInfo, Settings, Shape } from './types'
 
 const BASE = '/nyxdiffusion/text'
@@ -11,7 +12,7 @@ async function unwrap<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
-    throw new Error(message || `${response.status} ${response.statusText}`)
+    throw new Error(translateAnswer(message) || `${response.status} ${response.statusText}`)
   }
   return body as T
 }

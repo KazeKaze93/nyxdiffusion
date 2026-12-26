@@ -57,6 +57,13 @@ def read_kept(path):
     return None
 
 
+def settled(handle):
+    """The file just written is on the disk, not only in the memory of the system: asked before it
+    takes the place of the old one, or a power cut leaves an empty file and the old one gone."""
+    handle.flush()
+    os.fsync(handle.fileno())
+
+
 class Guard(object):
     def __init__(self, path, reload):
         # type: (str, Callable[[], None]) -> None
@@ -66,6 +73,7 @@ class Guard(object):
         self._reload = reload
         self._thread = threading.RLock()
         self._depth = 0
+        self._held = None  # type: Any  # the lock file, open, while it is held
         self._stamp = None  # type: Any
 
     def _now(self):
@@ -80,24 +88,26 @@ class Guard(object):
         denied = None
         while True:
             try:
-                os.close(os.open(self._lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-                return True
+                # Kept open while it is held: Windows then lets nobody take it away, however long it takes.
+                return os.open(self._lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 denied = None  # it can be made here: the next refusal is counted anew
                 try:
                     if time.time() - os.path.getmtime(self._lock_file) > STALE:
                         os.remove(self._lock_file)
                         continue
-                except OSError:
+                except FileNotFoundError:
                     continue  # gone meanwhile: try again at once
+                except OSError:
+                    pass  # its program lives and holds it: waited for
             except PermissionError:
                 denied = time.time() if denied is None else denied
                 if time.time() - denied > DENIED:
-                    return False  # the folder cannot be written to: nothing to guard with
+                    return None  # the folder cannot be written to: nothing to guard with
             except OSError:
-                return False  # the folder cannot be written to: nothing to guard with
+                return None  # the folder cannot be written to: nothing to guard with
             if time.time() > end:
-                return False  # better to go on than to hang the page
+                return None  # better to go on than to hang the page
             time.sleep(0.01)
 
     def __enter__(self):
@@ -119,9 +129,17 @@ class Guard(object):
 
     def __exit__(self, *_error):
         self._depth -= 1
-        if self._depth == 0 and self._held:
+        if self._depth == 0 and self._held is not None:
+            held, self._held = self._held, None
             try:
-                os.remove(self._lock_file)
+                # Elsewhere than on Windows it may have been taken over: another's is not taken away.
+                own = os.name == "nt" or os.path.samestat(os.fstat(held), os.stat(self._lock_file))
+            except OSError:
+                own = False
+            os.close(held)
+            try:
+                if own:
+                    os.remove(self._lock_file)
             except OSError:
                 pass
         self._thread.release()

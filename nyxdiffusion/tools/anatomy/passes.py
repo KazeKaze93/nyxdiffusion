@@ -158,13 +158,13 @@ def crop_rect(mask, pad, side):
     return x0, y0, x1 - x0, y1 - y0
 
 
-def crop(image, area, side=1024, pad=48, blur=6.0):
-    # type: (np.ndarray, np.ndarray, int, int, float) -> Tuple[np.ndarray, np.ndarray, Tuple[int, int, int, int]]
+def crop(image, area, side=1024, pad=48, blur=6.0, step=8):
+    # type: (np.ndarray, np.ndarray, int, int, float, int) -> Tuple[np.ndarray, np.ndarray, Tuple[int, int, int, int]]
     """The place the model works on (crop_rect): (image with its longer side at `side`, in
-    multiples of 8, its mask as uint8 0..255, (x0, y0, width, height) in the full picture)."""
+    multiples of `step`, its mask as uint8 0..255, (x0, y0, width, height) in the full picture)."""
     x0, y0, width, height = crop_rect(area, context_padding(area, pad), side)
     scale = float(side) / max(width, height)
-    size = (max(8, int(round(width * scale / 8.0)) * 8), max(8, int(round(height * scale / 8.0)) * 8))
+    size = (max(step, int(round(width * scale / step)) * step), max(step, int(round(height * scale / step)) * step))
     piece = cv2.resize(image[y0:y0 + height, x0:x0 + width], size, interpolation=cv2.INTER_LANCZOS4)
     soft = soft_edge(area, blur)[y0:y0 + height, x0:x0 + width]
     mask = cv2.resize(soft, size, interpolation=cv2.INTER_LINEAR)

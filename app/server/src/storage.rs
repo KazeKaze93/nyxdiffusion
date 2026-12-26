@@ -179,6 +179,7 @@ pub fn free_space(path: &Path) -> Option<u64> {
 /// GET /storage. `facts`: what the engine said of its folders, None while it is away: then the
 /// models are not counted, and "models" says so.
 pub fn answer(library: &Library, data: &Path, facts: Option<&Value>) -> Result<Value, Trouble> {
+    library.come_back()?;
     let weight = |files: &[PathBuf]| files.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
     let parts: Vec<Value> = parts(data, facts).iter()
         .map(|part| json!({"id": part.id, "files": part.count, "bytes": weight(&part.files), "folder": part.folders.first().cloned().unwrap_or_default(),
@@ -352,6 +353,31 @@ mod tests {
         assert_eq!((ask("references"), ask("pictures")), (200, 200));
         assert_eq!((references::kept(&data).len(), shown()), (1, json!(1)), "only what went is forgotten");
         drop(some);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// [STORAGE-014] Pictures deleted here and put back from the Recycle Bin stayed marked as deleted.
+    #[test]
+    fn what_was_put_back_from_the_bin_is_of_the_library_again() {
+        std::env::set_var("NYXD_NO_BIN", "1");
+        let data = folder("back");
+        let ids = ["1".repeat(32), "2".repeat(32)];
+        let library = library_with(&data, &ids);
+        library.answer_mark(json!({"id": ids[0], "picked": true}).as_object().unwrap()).ok().unwrap();
+        let shown = |library: &Library| library.answer_search(&crate::cards::Places { data: data.clone(), ..Default::default() }, &Map::new()).ok().unwrap()["total"].clone();
+        assert_eq!(answer_delete(&library, &data, None, json!({"id": "pictures", "files": 2}).as_object().unwrap()).ok().unwrap().0, 200);
+        assert_eq!(library.answer_library().ok().unwrap()["tray"], json!([]));
+        put(&data, &[&format!("images/{}.png", ids[0])]);
+        answer(&library, &data, None).ok().unwrap();
+        let there = library.answer_library().ok().unwrap();
+        assert_eq!((there["tray"][0]["id"].clone(), there["tray"].as_array().unwrap().len()), (json!(ids[0]), 1), "picked as it was");
+        assert!(there["tray"][0].get("binned").is_none() && there["tray"][0].get("gone").is_none());
+        assert_eq!(library.record(&ids[1]).ok().unwrap(), None, "the other is still in the bin");
+        // The program started anew finds them too.
+        put(&data, &[&format!("images/{}.png", ids[1])]);
+        let library = Library::new(data.clone());
+        library.answer_library().ok().unwrap();
+        assert_eq!(shown(&library), json!(2));
         std::fs::remove_dir_all(&data).unwrap();
     }
 

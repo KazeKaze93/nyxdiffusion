@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image
 
-from .shared import Guard, read_kept
+from .shared import Guard, read_kept, settled
 
 KINDS = ("pose", "character", "style")
 MAX_IN_REQUEST = 3
@@ -89,6 +89,7 @@ class References(object):
         temp = self.index_file + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"version": 1, "cards": list(self._cards.values())}, ensure_ascii=False))
+            settled(handle)
         os.replace(temp, self.index_file)
         self._lock.saved()
 
@@ -97,6 +98,11 @@ class References(object):
         """Keep a picture as a reference card. A very large one is made smaller: no host
         follows a reference at more than its own size. `pose`: a pose set by hand, {"figures",
         "width", "height"} (nyxdiffusion.pose_edit), whose skeleton the picture is."""
+        if image.mode in ("RGBA", "LA"):
+            # Its clear parts white, as the library shows them: what lies under them is not a picture.
+            flat = Image.new("RGB", image.size, (255, 255, 255))
+            flat.paste(image, (0, 0), image.getchannel("A"))
+            image = flat
         image = image.convert("RGB")
         if max(image.size) > MAX_SIDE:
             image.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)

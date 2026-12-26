@@ -322,7 +322,12 @@ pub fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(".tmp");
     let text = if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() };
-    std::fs::write(&temp, text)?;
+    // On the disk before it takes the old one's place: at a power cut the name would else stand for an
+    // empty file, and the old one be gone too.
+    let mut fresh = std::fs::File::create(&temp)?;
+    std::io::Write::write_all(&mut fresh, text.as_bytes())?;
+    fresh.sync_all()?;
+    drop(fresh);
     // On Windows a file someone has open without letting it be deleted (the engine reading it
     // with Python's open()) cannot be replaced for that moment: try again, for up to 2 s.
     let mut tries = 0;

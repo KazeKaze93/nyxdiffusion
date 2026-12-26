@@ -607,15 +607,13 @@ class RoutesTest(unittest.TestCase):
         final = works.library.get(job.pictures[0])
         self.assertEqual(final["params"]["after"], before)
         self.assertGreater(video.frame_at(works.video_file(final["id"])[0], 0).getpixel((32, 32))[2], 180)
-        # A picture is not a film to carry on; nor is a film that is gone. Finished then, from words.
+        # A picture is not a film to carry on; nor is a film that is gone, and it is not finished without it:
+        # another film would come of a long render ([VIDEO-029]).
         refused = (400, {"error": "The video to continue is no longer in the library."})
         self.assertEqual(works.answer_video(dict(asked, after=red)), refused)
         os.remove(works.library.video_path(before))
         self.assertEqual(works.answer_video(dict(asked, after=before)), refused)
-        status, finish = works.answer_video_finish({"id": carried["id"]})
-        job = self.wait(works, finish["job"]["id"])
-        self.assertEqual(job.state, "done", job.error)
-        self.assertEqual(works.library.get(job.pictures[0])["params"]["after"], "")
+        self.assertEqual(works.answer_video_finish({"id": carried["id"]}), refused)
 
     def test_a_picture_moved_as_the_people_of_a_film_move(self):
         works = self.works(FakeHost())

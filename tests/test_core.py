@@ -2227,7 +2227,9 @@ class TwoHostsTest(Temp):
                     refused.append(1)
             return real(name, *rest, **more)
         with mock.patch.object(shared.os, "open", opened):
-            self.assertTrue(guard._take())
+            held = guard._take()
+        self.assertIsNotNone(held)
+        os.close(held)  # the lock file stays open while it is held
         os.remove(path + ".lock")
 
     def test_a_lock_being_taken_away_is_waited_for(self):

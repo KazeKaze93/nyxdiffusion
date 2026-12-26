@@ -20,7 +20,7 @@ export const COLOURS = [
   '0,85,255', '0,0,255', '85,0,255', '170,0,255', '255,0,255', '255,0,170', '255,0,85',
 ]
 const NAMES = [
-  'nose', 'neck', t('right shoulder'), t('right elbow'), t('right wrist'), t('left shoulder'), t('left elbow'), t('left wrist'), t('right hip'), t('right knee'),
+  t('nose'), t('neck'), t('right shoulder'), t('right elbow'), t('right wrist'), t('left shoulder'), t('left elbow'), t('left wrist'), t('right hip'), t('right knee'),
   t('right ankle'), t('left hip'), t('left knee'), t('left ankle'), t('right eye'), t('left eye'), t('right ear'), t('left ear'),
 ]
 /** The figure's left and right points, swapped when it is mirrored. */
@@ -80,7 +80,7 @@ function mirrored(figure: PoseFigure): PoseFigure {
   return { body, left: figure.right.map(flip), right: figure.left.map(flip), face: figure.face.map((point) => flip(point) as [number, number]) }
 }
 
-type Drag = { figure: number; joint: number | null; from: [number, number]; start: PoseFigure }
+type Drag = { figure: number; joint: number | null; from: [number, number]; start: PoseFigure; moved: boolean }
 
 /** The pose of a Pose reference set by hand, over its picture: joints moved, a figure mirrored,
  * hidden joints, a second figure. Kept as a reference card of its own, which takes the old one's
@@ -154,8 +154,7 @@ export function PoseEditor({
     event.stopPropagation()
     ;(event.target as Element).setPointerCapture(event.pointerId)
     setChosen(figure)
-    setHistory((before) => [...before.slice(-49), copy(figures)])
-    drag.current = { figure, joint, from: at(event), start: copy(figures)[figure] }
+    drag.current = { figure, joint, from: at(event), start: copy(figures)[figure], moved: false }
   }
   const move = (event: ReactPointerEvent) => {
     const now = drag.current
@@ -163,6 +162,12 @@ export function PoseEditor({
     const [x, y] = at(event)
     const dx = x - now.from[0]
     const dy = y - now.from[1]
+    if (!now.moved) {
+      // A press alone moves nothing and is no step to take back.
+      if (!dx && !dy) return
+      now.moved = true
+      setHistory((before) => [...before.slice(-49), copy(figures)])
+    }
     const start = now.start
     let figure: PoseFigure
     if (now.joint === null) {
@@ -210,7 +215,7 @@ export function PoseEditor({
     setSaving(true)
     setError('')
     try {
-      const answer = await api.poseSave(figures, width, height, t('{0}, set by hand', name || 'Pose'))
+      const answer = await api.poseSave(figures, width, height, t('{0}, set by hand', name || t('Pose')))
       onSaved(answer.card.id, answer.cards)
       onClose()
     } catch (failed) {
@@ -228,6 +233,9 @@ export function PoseEditor({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80" />
         <Dialog.Content
           aria-describedby={undefined}
+          // A pose set by hand is not lost by a click beside the window or by Escape.
+          onInteractOutside={(event) => history.length > 0 && event.preventDefault()}
+          onEscapeKeyDown={(event) => history.length > 0 && event.preventDefault()}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-32px)] w-[min(1100px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <Dialog.Title className="text-sm font-semibold">{t('Set the pose by hand')}</Dialog.Title>

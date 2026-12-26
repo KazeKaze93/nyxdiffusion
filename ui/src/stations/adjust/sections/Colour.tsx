@@ -114,11 +114,12 @@ function LutGroup() {
 
   const takeIn = async (picked: File | undefined) => {
     if (!picked) return
+    const { source } = useAdjust.getState()
     setBusy(true)
     try {
       const { lut, already, luts: all } = await api.lutAdd(picked, picked.name)
       useAdjust.getState().setLuts(all)
-      chooseLut(lut)
+      if (useAdjust.getState().source === source) chooseLut(lut) // not on a picture opened meanwhile
       useStore.setState({ error: '', notice: already ? t('That LUT is here already, as {0}.', lut.name) : t('{0} was imported.', lut.name), noticeUndo: null })
     } catch (error) {
       useStore.setState({ error: said(error) })
@@ -200,10 +201,12 @@ function MatchGroup() {
   const others = tray.filter((picture) => picture.id !== fixing)
 
   const take = async (made: Promise<ColourStats>) => {
+    const { source } = useAdjust.getState()
     setBusy(true)
     try {
       const { name, mean, spread } = await made
       const state = useAdjust.getState()
+      if (state.source !== source) return // another picture is open by now
       const amount = (stepOf(state.stack, 'colour_match')?.amount as number | undefined) ?? 100
       state.apply(withStep(state.stack, 'colour_match', { name, mean, spread, amount }))
     } catch (error) {
@@ -242,7 +245,7 @@ function MatchGroup() {
         value=""
         onValueChange={(value) => value && void take(api.colours(value))}
         items={[
-          { value: '', label: step ? t('Like {0}', String(step.name || 'a picture')) : t('A tray picture…') },
+          { value: '', label: step ? t('Like {0}', String(step.name || t('a picture'))) : t('A tray picture…') },
           ...others.map((picture) => ({ value: picture.id, label: `${t('Seed')} ${String(picture.params.seed ?? '')}` })),
         ]}
       />

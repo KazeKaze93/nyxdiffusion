@@ -447,6 +447,7 @@ class ComfyEditTest(unittest.TestCase):
                 return "reference%d" % len(seen["all"])
 
         host = object.__new__(comfy.ComfyHost)
+        host._checkpoint = ""
         host._in_parts = lambda: {"flux-2-klein-4b.safetensors": "flux2klein", "z.safetensors": "zimage", "klein-base.safetensors": "flux2klein"}
         host._edit_only = lambda: {}
         host.family = lambda name: host._in_parts().get(name)
@@ -660,6 +661,7 @@ class ComfyEditOnlyTest(unittest.TestCase):
                 return "start"
 
         host = object.__new__(comfy.ComfyHost)
+        host._checkpoint = ""
         host._in_parts = lambda: {"flux-2-klein-4b.safetensors": "flux2klein"}
         host.family = lambda name: host._in_parts().get(name)
         host._edit_only = lambda: {"qwen_image_edit_2511.safetensors": "qwen_image_edit"}

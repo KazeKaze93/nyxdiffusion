@@ -161,6 +161,7 @@ function ComicName() {
 export function ComicStrip() {
   const page = useStore((state) => state.page)
   const comics = useStore((state) => state.comics)
+  const failed = useStore((state) => state.comicsFailed)
   const savedAs = useStore((state) => state.savedAs)
   const changed = useStore(pageChanged)
   const deletedFrom = useStore((state) => state.deletedFrom)
@@ -180,7 +181,15 @@ export function ComicStrip() {
     window.addEventListener('nyx:comic-pages', follow)
     return () => window.removeEventListener('nyx:comic-pages', follow)
   }, [loadComics])
-  if (comics === null) return null
+  if (comics === null) {
+    if (!failed) return null
+    return (
+      <section aria-label={t('Pages of the comic')} className="flex shrink-0 items-center gap-3 border-t border-cl-border bg-cl-surface px-3 py-2 text-xs text-cl-muted">
+        {t('The pages of the comic could not be read.')}
+        <Button onClick={() => void loadComics()}>{t('Try again')}</Button>
+      </section>
+    )
+  }
   const pages = comicPages({ comics, page })
   const saved = savedAs !== null && pages.some((entry) => entry.number === savedAs.number)
   return (

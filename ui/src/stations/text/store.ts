@@ -189,6 +189,9 @@ interface State {
 export const useStore = create<State>((set, get) => {
   const fail = (error: unknown) => set({ status: { text: error instanceof Error ? error.message : String(error), tone: 'error' } })
 
+  /** What was written while the picture was on its way: its own words do not go over that. */
+  let written = { prompt: false, negative: false }
+
   /** A new image (or the same one after "Use as the image" or "Undo"): nothing is selected on it. */
   const opened = (session: SessionInfo, keepPrompt = false) => {
     set((state) => ({
@@ -202,8 +205,8 @@ export const useStore = create<State>((set, get) => {
       previewed: '',
       variants: null,
       blended: false,
-      prompt: keepPrompt ? state.prompt : session.prompt,
-      negative: keepPrompt ? state.negative : session.negative,
+      prompt: keepPrompt || written.prompt ? state.prompt : session.prompt,
+      negative: keepPrompt || written.negative ? state.negative : session.negative,
       status: {
         text: session.found.length
           ? t('Possible text areas: {0}. {1}', session.found.length, HINT)
@@ -301,6 +304,7 @@ export const useStore = create<State>((set, get) => {
     setTab: (tab) => set({ tab }),
 
     openFile: async (file, name) => {
+      written = { prompt: false, negative: false }
       set({ loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
       try {
         opened(await api.upload(file, name))
@@ -313,8 +317,9 @@ export const useStore = create<State>((set, get) => {
 
     openUrl: async (url, name) => {
       const mine = ++opening
+      written = { prompt: false, negative: false }
       // The picture before is no longer here: nothing of it can be kept as the one being opened.
-      set({ session: null, items: [], active: null, resultVersion: null, previewed: '', variants: null, loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
+      set({ prompt: '', negative: '', session: null, items: [], active: null, resultVersion: null, previewed: '', variants: null, loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
       try {
         const response = await fetch(url)
         if (!response.ok) throw new Error(t('Could not load the image ({0}).', response.status))
@@ -347,6 +352,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     openNode: async (node, state) => {
+      written = { prompt: false, negative: false }
       set({ node, loading: true, status: { text: t('Opening the image the node received…'), tone: 'info' } })
       if (state.look) set((current) => ({ look: { ...current.look, ...state.look } }))
       try {
@@ -467,8 +473,14 @@ export const useStore = create<State>((set, get) => {
     },
 
     setModel: (patch) => set((state) => ({ model: { ...state.model, ...patch } })),
-    setPrompt: (prompt) => set({ prompt }),
-    setNegative: (negative) => set({ negative }),
+    setPrompt: (prompt) => {
+      written.prompt = true
+      set({ prompt })
+    },
+    setNegative: (negative) => {
+      written.negative = true
+      set({ negative })
+    },
     setView: (view) => set({ view }),
 
     preview: async () => {

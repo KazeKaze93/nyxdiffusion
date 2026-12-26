@@ -349,8 +349,8 @@ pub struct Edits {
 }
 
 /// What `look` hands a changed file to: (draft id, the version it was saved from, the picture)
-/// → the new version's id, or None.
-pub type Bring<'a> = &'a dyn Fn(&str, &str, Opened) -> Option<String>;
+/// → the new version's id, None when its picture is gone, or Err when it could not be kept now.
+pub type Bring<'a> = &'a dyn Fn(&str, &str, Opened) -> Result<Option<String>, ()>;
 
 impl Edits {
     pub fn new(folder: PathBuf) -> Edits {
@@ -420,7 +420,8 @@ impl Edits {
             let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::open(&data)) else { continue };
             let draft = entry.get("draft").map(py::py_str).unwrap_or_default();
             let from = entry.get("from").map(py::py_str).unwrap_or_default();
-            let new_id = bring(&draft, &from, opened);
+            // Not kept (the disk is full, the library is busy): the file stays as not seen, asked again.
+            let Ok(new_id) = bring(&draft, &from, opened) else { continue };
             let Some(Value::Object(kept)) = files_mut(&mut held.state).get_mut(&name) else { continue };
             kept.insert("stamp".into(), now_stamp);
             if let Some(new_id) = new_id {
@@ -496,9 +497,11 @@ mod tests {
         let brought = std::cell::RefCell::new(Vec::new());
         let bring = |draft: &str, _: &str, opened: Opened| {
             brought.borrow_mut().push((draft.to_string(), opened.rgb.width));
-            Some("version-2".to_string())
+            Ok(Some("version-2".to_string()))
         };
         let later = py::seconds_now() + 60.0;
+        // [EDIT-006] The library could not take it: the edit was taken as seen and never came back.
+        assert_eq!(edits.look(later, &|_, _, _| Err(())), Vec::<String>::new());
         assert_eq!(edits.look(later, &bring), ["version-2"]);
         assert_eq!(edits.look(later, &bring), Vec::<String>::new());
         assert_eq!(*brought.borrow(), [("draft".to_string(), 5)]);

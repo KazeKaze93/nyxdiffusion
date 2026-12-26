@@ -30,8 +30,9 @@ interface Piece {
 }
 
 const sizeOf = (picture: Picture | undefined) => ({
-  width: Number(picture?.params.width) || 1024,
-  height: Number(picture?.params.height) || 1024,
+  // Its own size: a picture enlarged or cut has other ones in its settings.
+  width: picture?.width || 1024,
+  height: picture?.height || 1024,
 })
 
 export function Collage() {
@@ -125,10 +126,11 @@ export function Collage() {
         pieces: pieces.map(({ id, x, y, width, cut, flip }) => ({ id, x, y, width, cut, flip })),
       })
       useStore.setState({ tray: made.tray })
-      if (!made.cut && pieces.some((one) => one.cut)) useStore.setState({ error: t('The pieces are in the collage with their backgrounds: they could not be cut out.') })
       close()
       useStore.getState().setFixTool('redraw')
       useStore.getState().openFix(made.picture.id)
+      // After it: opening Fix clears what was said before.
+      if (!made.cut && pieces.some((one) => one.cut)) useStore.setState({ error: t('The pieces are in the collage with their backgrounds: they could not be cut out.') })
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
       setBusy(false)

@@ -93,6 +93,7 @@ class EditTest(unittest.TestCase):
         sys.modules.update({"comfy_extras": extras, "comfy_extras.nodes_qwen": qwen, "node_helpers": helpers})
 
         host = object.__new__(comfy.ComfyHost)
+        host._checkpoint = ""
         host._in_parts = lambda: {NAME: "qwenimage21"}
         host._edit_only = lambda: {}
         host.family = lambda name: host._in_parts().get(name)

@@ -337,6 +337,16 @@ pub struct Opened {
     pub texts: crate::png_read::Texts,
 }
 
+impl Opened {
+    /// For what has no alpha (a film, a reference): its clear parts white, as the library shows them.
+    pub fn flat(self) -> Pixels {
+        match &self.alpha {
+            Some(alpha) => on_white(&self.rgb, alpha),
+            None => self.rgb,
+        }
+    }
+}
+
 /// Above twice Pillow's MAX_IMAGE_PIXELS it refuses to open a picture (a decompression bomb).
 const MOST_PIXELS: u64 = 2 * 89_478_485;
 

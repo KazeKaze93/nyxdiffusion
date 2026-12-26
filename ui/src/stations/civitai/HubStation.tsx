@@ -368,6 +368,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
   const downloads = useStore((state) => state.downloads)
   const coming = downloads.filter((job) => job.source === 'huggingface' && job.model === id && (job.state === 'waiting' || job.state === 'running')).map((job) => job.remote)
   const [besideWrong, setBesideWrong] = useState('')
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     const control = new AbortController()
     api
@@ -378,8 +379,14 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
       })
       .catch((error: Error) => !control.signal.aborted && setProblem(error.message))
     return () => control.abort()
-  }, [id, reads])
-  if (problem) return <p className="text-xs text-destructive">{problem}</p>
+  }, [id, reads, tries])
+  if (problem)
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-xs text-destructive">{problem}</p>
+        <Button size="sm" variant="outline" onClick={() => { setProblem(''); setTries(tries + 1) }}>{t('Try again')}</Button>
+      </div>
+    )
   if (!model) return <p className="text-xs text-muted-foreground">{t('Reading its files…')}</p>
   const { main, beside, split } = sorted(model)
   const count = main.reduce((sum, group) => sum + group.files.length, 0)

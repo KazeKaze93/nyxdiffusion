@@ -80,7 +80,7 @@ function OptionRow({
   // A LoRA typed into a part blocks the option without turning it off: then its line is red.
   const blocked = !!clash && !on
   const values = valuesOf(option, request?.sampling)
-  const target = useHintTarget({ name: option.label, value: on ? 'on' : 'off', entry: description })
+  const target = useHintTarget({ name: option.label, value: on ? t('on') : t('off'), entry: description })
   const rare = RARE[option.name] ?? []
   const settings = option.settings.filter((setting) => more || !rare.includes(setting.key))
   const changed = on && request?.sampling?.[option.name] !== true

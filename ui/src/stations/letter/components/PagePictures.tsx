@@ -89,11 +89,12 @@ function Recent() {
 
 function FromLibrary() {
   const places = usePlaces()
-  const { words, typed, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
+  const { again, words, typed, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
   return (
     <div className="flex flex-col gap-1.5">
       <SearchField aria-label={t('Search the library')} placeholder={t('Words of the prompt')} value={typed} onChange={setWords} className="h-7 rounded border-cl-border bg-cl-raised text-xs text-cl-text" />
       {failed && <p className="text-2xs text-cl-danger">{failed}</p>}
+      {failed && !pictures.length && <span><Button disabled={loading} onClick={again}>{t('Try again')}</Button></span>}
       {read && !failed && !pictures.length && <p className="text-2xs text-cl-muted">{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</p>}
       <div className="scroll-thin flex max-h-72 flex-col gap-1.5 overflow-y-auto">
         <div className="grid grid-cols-4 gap-1.5">

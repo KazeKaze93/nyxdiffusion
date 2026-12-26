@@ -4,15 +4,17 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from nyxdiffusion import comfy as engine, detail, prompt_syntax  # noqa: E402
+from nyxdiffusion import comfy as engine, detail, prompt_syntax, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.jobs import Job, Queue  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
@@ -127,6 +129,121 @@ class RunsTest(unittest.TestCase):
         self.assertEqual(kept, ["a", "c"])
 
 
+    def test_one_cell_that_fails_leaves_the_others_to_be_made(self):
+        """[GEN-039] An X/Y/Z plot, or a sheet whose words draw something: one bad cell ended it."""
+        cells = [dict(self.works.clean({"prompt": one, "width": 64, "height": 64}), seed=1) for one in ("one", "bad", "three")]
+        made = []
+        with self.assertRaisesRegex(RuntimeError, "These words cannot be used"):
+            self.works._make_sheet(Job("matrix", {}, 3), {"cells": cells}, lambda image, params, text: made.append(params["prompt"]))
+        self.assertEqual(made, ["one", "three"])
+
+    def test_one_picture_a_preset_cannot_be_put_on_leaves_the_others(self):
+        """[GEN-040]"""
+        ids = [self.picture(one) for one in ("one", "two", "three")]
+        graded = []
+
+        def one(record, source, stack, look):
+            if source == ids[1]:
+                raise RuntimeError("no depth")
+            graded.append(source)
+
+        with mock.patch.object(self.works, "_graded", one):
+            with self.assertRaisesRegex(RuntimeError, "no depth"):
+                self.works._run_adjust(Job("adjust", {"pictures": [[one, one] for one in ids], "stack": {}}, 3))
+        self.assertEqual(graded, [ids[0], ids[2]])
+
+    def clear(self):
+        alpha = Image.new("L", (64, 96), 0)
+        alpha.paste(255, (0, 0, 32, 96))
+        return self.picture("one", alpha=alpha)
+
+    def test_what_is_made_over_a_clear_picture_stays_clear(self):
+        """[GEN-041] Repaint, Redraw and Extend made the background of a cut-out opaque."""
+        one = self.clear()
+        base = {"picture": one, "source": one, "prompt": "a", "negative": "", "strength": 0.5, "seed": 1}
+        strokes = [{"points": [[0.5, 0.5]], "size": 0.2}]
+        jobs = (("repaint", self.works._run_repaint, dict(base, strokes=strokes), (64, 96), 0),
+                ("redraw", self.works._run_redraw, base, (64, 96), 0),
+                ("extend", self.works._run_extend, dict(base, sides={"left": 0, "right": 64, "top": 0, "bottom": 0}), (128, 96), 0))
+        for kind, run, request, size, right in jobs:
+            job = Job(kind, request, 1)
+            with mock.patch("nyxdiffusion.canvas.spot_with_colours", lambda size, *_: Image.new("L", size, 255)), \
+                    mock.patch("nyxdiffusion.canvas.extended", lambda image, sides: (Image.new("RGB", (128, 96)), [])):
+                run(job)
+            alpha = self.works.library.alpha(job.pictures[0])
+            self.assertIsNotNone(alpha, kind)
+            self.assertEqual((alpha.size, alpha.getpixel((5, 5)), alpha.getpixel((60, 5))), (size, 255, right), kind)
+            if kind == "extend":
+                self.assertEqual(alpha.getpixel((100, 5)), 255, "what was added is there")
+
+    def test_every_pass_over_a_picture_says_that_its_checkpoint_is_gone(self):
+        """[GEN-042] Only Hires fix said so; the others used the one in use and wrote down the old one."""
+        one = self.picture("one")
+        self.works.library._records[one]["params"]["model"] = "deleted long ago.safetensors"
+        request = {"picture": one, "source": one, "prompt": "a", "negative": "", "strength": 0.5, "seed": 1}
+        job = Job("redraw", request, 1)
+        self.works._run_redraw(job)
+        self.assertEqual(job.notes.get("gone"), "deleted long ago.safetensors")
+        self.assertEqual(self.works.library.get(job.pictures[0])["params"]["model"], self.works.host.model())
+        status, said = self.works.answer_sheet({"like": {"id": one, "count": 1}})
+        self.assertEqual(status, 200)
+        for _ in range(200):
+            if not self.works.queue.busy():
+                break
+            time.sleep(0.02)
+        job = self.works.queue.get(said["job"]["id"])
+        self.assertEqual((job.notes.get("gone"), len(job.pictures)), ("deleted long ago.safetensors", 1))
+        self.assertNotIn("gone", self.works.library.get(job.pictures[0])["params"])
+
+    def test_a_card_deleted_meanwhile_is_said(self):
+        """[GEN-043] It was left out in silence, and the Hires fix written down as keeping the pose."""
+        one = self.picture("one")
+        self.works.library._records[one]["params"]["refs"] = [{"id": "0" * 32, "kind": "pose", "weight": 1.0}]
+        job = self.job([one])
+        with mock.patch.object(self.works, "finish_for", lambda asked, model: {"scale": 2.0, "denoise": 0.3, "pose": True}):
+            self.works._run_finish(job)
+        self.assertTrue(job.notes.get("lost"))
+        self.assertFalse(self.finals()[0]["params"]["finish"]["pose"])
+
+    def test_every_picked_picture_is_finished(self):
+        """[GEN-044] Those past the 64th were left out unsaid."""
+        ids = [self.picture("one") for _ in range(65)]
+        with mock.patch.object(self.works.queue, "submit", lambda kind, request, total: (len(request["ids"]), total)):
+            self.assertEqual(self.works.answer_finish({"ids": ids, "how": {}})[1]["job"], (65, 65))
+
+    def test_a_folder_with_a_file_that_is_held_and_a_photo_on_its_side(self):
+        """[GEN-045] A file another program held ended it; a phone's photo was taken in lying down."""
+        folder = os.path.join(self.root, "photos")
+        os.makedirs(folder)
+        turned = Image.Exif()
+        turned[0x0112] = 6
+        Image.new("RGB", (96, 64), (9, 9, 9)).save(os.path.join(folder, "a.jpg"), exif=turned)
+        Image.new("RGB", (64, 64)).save(os.path.join(folder, "held.png"))
+        real = open
+
+        def opened(path, *rest, **more):
+            if str(path).endswith("held.png"):
+                raise PermissionError("held")
+            return real(path, *rest, **more)
+
+        with mock.patch("builtins.open", opened):
+            refused, _sheet, ids, skipped = self.works._take_folder({"folder": folder, web.CLIENT: "127.0.0.1"}, "no")
+        self.assertIsNone(refused)
+        self.assertEqual((len(ids), skipped), (1, ["held.png"]))
+        self.assertEqual(self.works.library.open(ids[0]).size, (64, 96))
+
+    def test_the_seed_of_a_picture_that_says_none_is_written_down(self):
+        """[GEN-046]"""
+        one = self.picture("one")
+        self.works.library._records[one]["params"]["seed"] = -1
+        seen = []
+        real = self.host.finish
+        with mock.patch.object(self.host, "finish", lambda image, given, how: seen.append(given["seed"]) or real(image, given, how)):
+            self.works._run_finish(self.job([one]))
+        self.assertGreaterEqual(seen[0], 0)
+        self.assertEqual(self.finals()[0]["params"]["seed"], seen[0])
+
+
 class WeightTest(unittest.TestCase):
     def test_a_weight_that_is_no_number_is_said_in_words(self):
         """[GEN-032]"""
@@ -199,15 +316,16 @@ class PassTest(unittest.TestCase):
         class Mixed(Exception):
             pass
 
-        def mixed(model, mix):
-            raise Mixed(model, mix)
+        def mixed(*given):
+            raise Mixed(given[0], given[-1])
 
-        host._mixed = mixed
+        host._conditioning = mixed
+        host._checkpoint_for = lambda name: "one"
         with mock.patch.dict(sys.modules, modules()):
             with self.assertRaises(Mixed) as told:
                 host.repaint(Image.new("RGB", (64, 64)), Image.new("L", (64, 64), 255), {"mix": {"model": "b", "ratio": 0.5}},
                              {"prompt": "a", "strength": 0.5, "seed": 1})
-        self.assertEqual(told.exception.args, ("model", {"model": "b", "ratio": 0.5}))
+        self.assertEqual(told.exception.args, (None, {"model": "b", "ratio": 0.5}))
 
     def test_a_finish_prepared_ahead_wraps_the_edges_of_a_tile(self):
         """[GEN-035]"""
@@ -251,6 +369,160 @@ class PassTest(unittest.TestCase):
         with mock.patch.object(engine.sampling, "apply", lambda model, *_, **__: model):
             host.finish(Image.new("RGB", (64, 64)), {"sampling": {"discardsigma": {}}}, {"scale": 2, "denoise": 0.4})
         self.assertIn("discardsigma", seen[0].get("sampling") or {})
+
+
+    def test_a_mix_comes_before_the_loras(self):
+        """[GEN-047] Mixed in after them, a second checkpoint thinned every LoRA out by its share."""
+        host = self.host()
+        host._shift, host._prediction = 0.0, ""
+        host.family = lambda name: None
+        host._checkpoint_for = lambda name: "one"
+        host._models = lambda name: ("model", "clip", "vae")
+        host._mixed = lambda model, mix: model + "+mix" if mix else model
+        host._with_loras = lambda model, clip, tags, blocks=None: (model + "+lora", clip)
+        with mock.patch.object(engine, "sampled_as", lambda model, *_: model), \
+                mock.patch.object(prompt_syntax, "encode", lambda *_: None):
+            self.assertEqual(host._conditioning("one", "a <lora:x:1>", "", 20, {"model": "b"})[0], "model+mix+lora")
+
+    def test_regions_read_their_words_with_the_loras_on_their_blocks(self):
+        """[GEN-059] The weights of the blocks were left out for the words of the regions."""
+        host = self.host()
+        host.family = lambda name: None
+        host._checkpoint_for = lambda name: "one"
+        host._models = lambda name: ("model", "clip", "vae")
+        seen = []
+
+        def with_loras(model, clip, tags, blocks=None):
+            seen.append(blocks)
+            raise KeyError("enough")
+
+        host._with_loras = with_loras
+        prompt = "a <lora:x:1:lbw=1,0,0,0,1,1,1,1,1,1,1,1>"
+        self.assertRaises(KeyError, host._regional, "model", [], [], {"regions": {"parts": []}, "prompt": prompt, "steps": 20}, 64, 64)
+        self.assertEqual(list(seen[0] or {}), ["x"])
+
+    def test_a_pass_sets_what_it_is_made_with_in_its_own_turn(self):
+        """[GEN-048] Set before its turn, it took the VAE and Clip skip from the pass still running."""
+        host = self.host()
+        turns = []
+        host._for_pass = lambda params: turns.append("set")
+        host._checkpoint_for = lambda name: "one"
+        host._checkpoint = "one"
+        host._settings = lambda *_: {"steps": 20}
+        host._check_sampling = host._check_mix = lambda *_: None
+        host.family = lambda name: None
+        host.edit_models = lambda: ["edit"]
+        host._edit_only = lambda: {}
+        picture, spot = Image.new("RGB", (64, 64)), Image.new("L", (64, 64), 255)
+
+        class Turn(Exception):
+            pass
+
+        def run(work):
+            self.assertEqual(turns, [])
+            raise Turn()
+
+        host._run = run
+        with mock.patch.object(engine, "made_for", lambda *_: {"sampler": "", "scheduler": "", "steps": 1, "cfg": 1}):
+            for call in (lambda: host.finish(picture, {}, {"scale": 1, "denoise": 0.5}),
+                         lambda: host.repaint(picture, spot, {}, {"prompt": "a", "strength": 0.5, "seed": 1}),
+                         lambda: host.edit(picture, "a", {"model": "edit", "seed": 1})):
+                self.assertRaises(Turn, call)
+
+    def test_changing_a_picture_does_not_change_the_checkpoint(self):
+        """[GEN-049] After Change with a model that draws too, the form at "loaded now" drew with that one."""
+        host = self.host()
+        host._checkpoint = "mine"
+        host._for_pass = lambda params: None
+        host._settings = lambda *_: {"steps": 1}
+        host.family = lambda name: "qwenimage21"
+        host.edit_models = lambda: ["edit"]
+        host._edit_only = lambda: {}
+        host._run = lambda work: work()
+        host._picture = lambda *_: Image.new("RGB", (64, 64))
+
+        def pass_over(*_):
+            host._checkpoint = "edit"
+            return ("vae", "samples")
+
+        host._qwen21_edit = pass_over
+        with mock.patch.object(engine, "made_for", lambda *_: {"sampler": "", "scheduler": "", "steps": 1, "cfg": 1}), \
+                mock.patch.dict(sys.modules, {"node_helpers": types.ModuleType("node_helpers")}):
+            host.edit(Image.new("RGB", (64, 64)), "a", {"model": "edit", "seed": 1})
+        self.assertEqual(host._checkpoint, "mine")
+
+    def test_sizes_fit_the_cells_of_the_model(self):
+        """[GEN-050] FLUX.2 Klein and Qwen-Image 2.1 have cells of 16 pixels: a side between two was cut."""
+        from nyxdiffusion.tools.anatomy import passes
+
+        self.assertEqual(engine.finish_size(832, 1216, 1.3, engine.size_step("flux2klein")), (1088, 1584))
+        self.assertEqual(engine.finish_size(832, 1216, 1.3, engine.size_step(None)), (1080, 1584))
+        area = np.zeros((1200, 500), bool)
+        area[10:1190, 100:300] = True
+        piece = passes.crop(np.zeros((1200, 500, 3), np.uint8), area, 1024, 48, step=16)[0]
+        self.assertEqual((piece.shape[0] % 16, piece.shape[1] % 16), (0, 0))
+
+    def test_a_repaint_has_the_sampling_options_of_the_picture(self):
+        """[GEN-051]"""
+        host = self.host()
+        host._run = lambda work: work()
+        host._for_pass = host._check_sampling = lambda params: None
+        host._settings = lambda *_: {}
+        seen = []
+        host._masked = lambda image, area, prompt, negative, strength, seed, settings, *_, **__: seen.append(settings.get("sampling")) or image
+        host.repaint(Image.new("RGB", (64, 64)), Image.new("L", (64, 64), 255), {"sampling": {"cfg_rescale": {}}}, {"prompt": "a", "strength": 0.5, "seed": 1})
+        self.assertEqual(seen, [{"cfg_rescale": {}}])
+
+    def test_the_second_models_are_let_go_for_another_station(self):
+        """[GEN-052] A checkpoint mixed in once stayed in memory beside the video model."""
+        host = self.host()
+        host._mixed_with, host._switch_to, host._merge_parts = ("b", 1), ("c", 1, 1), {"d": 1}
+        host._let_go_of_seconds()
+        self.assertEqual((host._mixed_with, host._switch_to, host._merge_parts), (None, None, {}))
+
+    def test_animas_adapter_is_taken_out_when_the_pass_does_not_begin(self):
+        """[GEN-053] A failure between putting it on and the sampling left it in every later picture."""
+        host = self.host()
+        host._for_pass = lambda params: None
+        host._checkpoint_for = lambda name: "one"
+        host.family = lambda name: "anima"
+        host._mixed = lambda model, mix: model
+        host._conditioning = lambda *_: ("model", "vae", "p", "n")
+        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._sampling_helpers = lambda: {}
+        done = []
+        host._like_anima = lambda model, looks: done.append("on") or model
+        host._unlike_anima = lambda model: done.append("off")
+
+        def broken(*_):
+            raise RuntimeError("no turbo")
+
+        host._turbo_on = host._layered = broken
+        request = {"prompt": "a", "negative": "", "width": 64, "height": 64, "seed": 1, "steps": 1}
+        with mock.patch.object(engine.sampling, "apply", lambda model, *_, **__: model):
+            for more in ({}, {"transparent": True}):
+                with self.assertRaisesRegex(RuntimeError, "no turbo"):
+                    host._made(dict(request, **more), dict(request, **more), [{"kind": "character"}], "anima")
+        self.assertEqual(done, ["on", "off"] * 2)
+
+    def test_tiles_take_a_latent_with_a_place_for_frames(self):
+        """[GEN-054] Anima's latent has five dimensions: its Hires fix in tiles always failed. And a pose
+        unit of ControlNet cannot go in tiles, which was not said."""
+        import torch
+
+        from nyxdiffusion import tiled
+
+        latent = torch.rand(1, 16, 1, 192, 160)
+        self.assertTrue(torch.allclose(tiled.Tiles().run(lambda x, t, **c: x, latent, 0, {}), latent, atol=1e-5))
+        self.assertIn("Keep the pose", tiled.conflict({"_controls": [{"type": "pose"}]}))
+
+    def test_a_film_keeps_its_rate(self):
+        """[VIDEO-030] Written at a whole rate, its pictures ran away from its sound."""
+        from fractions import Fraction
+
+        from nyxdiffusion import video
+
+        self.assertEqual([video.rate_of(one) for one in (24, 12.5, 24000 / 1001.0, 0.2)], [24, Fraction(25, 2), Fraction(24000, 1001), 1])
 
 
 class BatchTest(unittest.TestCase):

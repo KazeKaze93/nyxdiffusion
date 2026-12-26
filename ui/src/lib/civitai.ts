@@ -140,9 +140,19 @@ export function storedFilters(): Filters | null {
   }
 }
 
-export function keepFilters(filters: Filters) {
+/** Whether the base models kept were chosen, and not only what went with the checkpoint then. */
+export function basesChosen(): boolean {
   try {
-    window.localStorage.setItem(FILTERS_KEY, JSON.stringify(filters))
+    const kept = JSON.parse(window.localStorage.getItem(FILTERS_KEY) ?? 'null') as { basesChosen?: boolean } | null
+    return !!kept && kept.basesChosen !== false
+  } catch {
+    return false
+  }
+}
+
+export function keepFilters(filters: Filters, basesChosen: boolean) {
+  try {
+    window.localStorage.setItem(FILTERS_KEY, JSON.stringify({ ...filters, basesChosen }))
   } catch {
     // Without storage the filters start from their defaults next time.
   }

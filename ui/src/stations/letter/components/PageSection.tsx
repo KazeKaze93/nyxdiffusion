@@ -3,7 +3,7 @@ import { api } from '../api'
 import { layoutRects, MAX_ZOOM, PAGE_PRESETS, panelIds, readingOrder, sameCut, TEMPLATES, UPSCALE_WARN, viewCrop } from '../pageLayout'
 import { useStore } from '../store'
 import type { LayoutNode, PageDoc, SpecEntry } from '../types'
-import { Button, Icon, Label, Section, Segmented, Select, Slider } from './controls'
+import { Button, Icon, Label, Section, Segmented, Select, Slider, usePickedColour } from './controls'
 import { PagePictures } from './PagePictures'
 import { t } from '@/lib/i18n'
 import { FolderField } from '@/components/ui/folder'
@@ -152,6 +152,10 @@ export function PageSection() {
     upscale = (rect[2] - rect[0]) / (crop[2] - crop[0])
   }
   const preset = PAGE_PRESETS.find((entry) => entry.size[0] === page.size[0] && entry.size[1] === page.size[1])
+  const paint = usePickedColour((background) => {
+    if (background !== page.background) store.changePage({ background })
+    setDraft({})
+  })
   const paper = (key: 'margin' | 'gutter' | 'border', label: string, max: number) => (
     <Slider
       label={label}
@@ -160,8 +164,8 @@ export function PageSection() {
       max={max}
       step={1}
       onChange={(value) => setDraft({ ...draft, [key]: value })}
-      onCommit={() => {
-        if (draft[key] !== undefined && draft[key] !== page[key]) store.changePage({ [key]: draft[key] })
+      onCommit={(value) => {
+        if (value !== page[key]) store.changePage({ [key]: value })
         setDraft({})
       }}
     />
@@ -233,8 +237,8 @@ export function PageSection() {
                 max={MAX_ZOOM}
                 step={0.05}
                 onChange={setZoom}
-                onCommit={() => {
-                  if (zoom !== null) store.setPanelView(picked, { cx: fill.cx, cy: fill.cy, zoom })
+                onCommit={(value) => {
+                  if (value !== Math.round((fill.zoom ?? 1) * 100) / 100) store.setPanelView(picked, { cx: fill.cx, cy: fill.cy, zoom: value })
                   setZoom(null)
                 }}
               />
@@ -265,15 +269,12 @@ export function PageSection() {
           <Label>{t('Background')}</Label>
           <span className="flex h-7 items-center gap-2">
             <input
+              ref={paint}
               type="color"
-              value={page.background}
+              value={draft.background ?? page.background}
               aria-label={t('Page background colour')}
-              // The picker reports every move; the page is built once it is closed.
+              // The picker reports every move; the page is built once it is closed (`usePickedColour`).
               onChange={(event) => setDraft({ ...draft, background: event.target.value })}
-              onBlur={() => {
-                if (draft.background && draft.background !== page.background) store.changePage({ background: draft.background })
-                setDraft({})
-              }}
               className="cl-swatch h-[22px] w-[22px] cursor-pointer rounded border border-cl-border bg-transparent p-0"
             />
             <span className="text-2xs text-cl-muted">{draft.background ?? page.background}</span>

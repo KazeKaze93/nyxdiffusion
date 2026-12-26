@@ -7,7 +7,7 @@ import { packName } from '@/lib/packName'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardPictureKind, CardRef } from '@/types'
-import { t } from '@/lib/i18n'
+import { storedLanguage, t } from '@/lib/i18n'
 
 /** What a mark or a hover picture needs of a card: where its picture is from and its version. */
 export type Pictured = CardRef & {
@@ -27,7 +27,7 @@ type Side = 'right' | 'bottom' | 'left' | 'top'
 /** A day as `8 Dec`. */
 const day = (iso?: string) => {
   const date = iso ? new Date(iso) : null
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString(storedLanguage() === 'en' ? 'en-GB' : storedLanguage(), { day: 'numeric', month: 'short' }) : ''
 }
 
 export const shortModel = (name: string) =>

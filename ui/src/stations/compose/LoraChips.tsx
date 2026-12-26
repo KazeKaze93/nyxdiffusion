@@ -149,7 +149,9 @@ export function LoraSettings({ chip, index }: { chip: LoraChip; index: number })
           max={2}
           step={0.05}
           format={weightText}
-          onChange={(weight) => change({ weight: Math.round(weight * 100) / 100 })}
+          onChange={(weight) => setChip(index, { weight: Math.round(weight * 100) / 100 })}
+          // Its note is written once the slider is let go.
+          onCommit={(weight) => change({ weight: Math.round(weight * 100) / 100 })}
         />
       )}
       <BlocksField chip={chip} index={index} />
