@@ -1,11 +1,11 @@
 // Puts ffmpeg into app/ffmpeg for the installer: the build app/ffmpeg.json pins for the system
 // this runs on, its checksum checked. Only what ffmpeg needs is kept: bin/ffmpeg(.exe), its
-// shared libraries (beside it on Windows, in lib/ on Linux) and LICENSE.txt; not ffplay,
+// libraries (Windows; the Linux build is one file) and LICENSE.txt; not ffplay,
 // ffprobe, the headers or the docs. Run before every build and every debug window
 // (tauri.conf.json); kept when it is there already at that version.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,10 +60,6 @@ mkdirSync(join(folder, 'bin'), { recursive: true });
 for (const name of readdirSync(join(source, 'bin'))) {
   if (name === pin.file.split('/')[1] || name.endsWith('.dll')) renameSync(join(source, 'bin', name), join(folder, 'bin', name));
 }
-// Of the three names of each library (libavutil.so, .so.61, .so.61.2.100) the one ffmpeg asks for.
-const shared = existsSync(join(source, 'lib')) ? readdirSync(join(source, 'lib')).filter((name) => /\.so\.\d+$/.test(name)) : [];
-if (shared.length) mkdirSync(join(folder, 'lib'), { recursive: true });
-for (const name of shared) copyFileSync(join(source, 'lib', name), join(folder, 'lib', name));
 renameSync(join(source, 'LICENSE.txt'), join(folder, 'LICENSE.txt'));
 rmSync(unpacked, { recursive: true, force: true });
 if (!pinned(version())) {
