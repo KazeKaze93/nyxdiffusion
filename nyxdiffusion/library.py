@@ -818,9 +818,10 @@ class Library(object):
             self._touch(picture_id)
             self._save()
 
-    def sheets(self, limit=KEEP_SHEETS, medium="picture"):
-        # type: (int, str) -> List[Dict[str, Any]]
-        """The latest sheets of one medium ("picture", "film", "sound"), newest first, each with
+    def sheets(self, limit=None, medium="picture"):
+        # type: (Optional[int], str) -> List[Dict[str, Any]]
+        """The latest sheets of one medium ("picture", "film", "sound"), newest first (without a limit: of pictures
+        KEEP_SHEETS, as the Library finds the older ones; of the others, which have no other list, all), each with
         its pictures in the order they were made, in "deletes" which and in "deletable" how many of them the pruning
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
         (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
@@ -840,6 +841,8 @@ class Library(object):
                     record["final"], record["last"] = (newest["id"], made_by(newest["params"])) if newest else ("", "")
                 else:
                     record["finished"] = newest["id"] if newest else ""
+        if limit is None:
+            limit = KEEP_SHEETS if medium == "picture" else len(records)
         latest = newest_first(records)[:max(1, int(limit))]
         return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
                  "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents)),

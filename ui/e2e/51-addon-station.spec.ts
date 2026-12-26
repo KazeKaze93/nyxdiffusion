@@ -152,6 +152,27 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await expect(current(page)).toHaveText('Add-on stations')
   await expect(page.locator('header')).toContainText('Quiet')
 
+  // [ADDON-004] The list of stations read anew meanwhile (a loader installed): what the page added is still its own to read.
+  let install = 'running'
+  await page.route('**/nyxdiffusion/jobs', async (route) => {
+    const answer = await (await route.fetch()).json()
+    answer.jobs = [...answer.jobs, { id: 'loader', kind: 'gguf_install', state: install, done: 0, total: 1, sheet: '', error: '', notes: {} }]
+    await route.fulfill({ json: answer })
+  })
+  await page.reload()
+  await rail(page).getByRole('button', { name: 'Board' }).click()
+  await expect(out).toContainText('noted true', { timeout: 20_000 })
+  const inside = page.frames().find((one) => one.url().includes('/station/board/'))!
+  const own = (await inside.evaluate(`(async () => {
+    const [one] = (await ask('pictures.picked')).value
+    const read = await ask('picture.read', { id: one.id })
+    return (await ask('picture.add', { data: read.value.data, name: 'mine.png' })).value.id
+  })()`)) as string
+  install = 'done'
+  await expect(notice(page)).toContainText('The GGUF loader is installed')
+  await page.waitForTimeout(500)
+  expect(await inside.evaluate(`ask('picture.read', { id: '${own}' }).then((answer) => answer.ok || answer.error)`)).toBe(true)
+
   // Off: gone from the rail; the page on it says so; its files are not served.
   await goTo(page, 'Add-ons')
   await page.getByRole('switch', { name: /Board kit/ }).click()

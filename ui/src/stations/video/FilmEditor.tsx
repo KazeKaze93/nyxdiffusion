@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { reordered } from '@/lib/order'
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
-import { srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
+import { clipStarts, srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
 import { useStore } from '@/store'
 import type { EditClip, EditTitle, FilmEdit, Picture } from '@/types'
 
@@ -198,12 +198,24 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   useEffect(() => {
     api.sounds().then(({ sheets }) => setSounds(sheets.flatMap((sheet) => sheet.pictures)), () => setSounds([]))
   }, [])
-  // Films gone from the library leave the line.
-  const known = films.map((film) => film.finished || film.id).join(',')
+  // A film made in full since takes its draft's place on the line. One the list does not have is asked
+  // for: a film gone from the library leaves the line, an earlier version of one stays.
+  const known = films.map((film) => `${film.id}:${film.finished || film.id}`).join(',')
+  const asked = useRef(new Set<string>())
   useEffect(() => {
     if (!known) return
-    const there = new Set(known.split(','))
-    setEditState((was) => (was.clips.every((clip) => there.has(clip.id)) ? was : { ...was, clips: was.clips.filter((clip) => there.has(clip.id)) }))
+    const now = new Map(known.split(',').map((pair) => pair.split(':') as [string, string]))
+    const there = new Set(now.values())
+    setEditState((was) => (was.clips.some((clip) => now.has(clip.id) && now.get(clip.id) !== clip.id)
+      ? { ...was, clips: was.clips.map((clip) => ({ ...clip, id: now.get(clip.id) ?? clip.id })) } : was))
+    for (const { id } of storedEdit().clips) {
+      if (there.has(id) || now.has(id) || asked.current.has(id)) continue
+      asked.current.add(id)
+      fetch(api.imageUrl(id, 'thumb')).then(
+        (answer) => answer.status === 404 && setEditState((was) => ({ ...was, clips: was.clips.filter((clip) => clip.id !== id) })),
+        () => asked.current.delete(id),
+      )
+    }
   }, [known])
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview)
@@ -248,12 +260,18 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       }
     }
     setBusy('')
-    if (!said.size) return setError(failure)
-    if (!titlesOf(edit.clips, said).length) return setError(t('Nothing is said in the parts of the videos that are kept.'))
+    // Said also when the other videos were heard: the line is not subtitled whole.
+    setError(failure)
+    if (!said.size) return
+    if (!failure && !titlesOf(fitted(edit).clips, said).length) return setError(t('Nothing is said in the parts of the videos that are kept.'))
     setOpened(-1)
     setEdit((was) => {
-      const own = was.titles.filter((title) => !title.said)
-      return { ...was, titles: [...own, ...titlesOf(was.clips, said).slice(0, MOST_TITLES - own.length).map((title) => ({ ...title, said: true }))] }
+      // The clips as they will be joined; the subtitles of a video that could not be heard now stay.
+      const clips = fitted(was).clips
+      const starts = clipStarts(clips)
+      const unheard = clips.flatMap((clip, i) => (said.has(clip.id) ? [] : [[starts[i], starts[i] + clipLength(clip)]]))
+      const own = was.titles.filter((title) => !title.said || unheard.some(([from, to]) => title.from >= from && title.from < to))
+      return { ...was, titles: [...own, ...titlesOf(clips, said).slice(0, MOST_TITLES - own.length).map((title) => ({ ...title, said: true }))] }
     })
   }
   const saveSrt = () => {

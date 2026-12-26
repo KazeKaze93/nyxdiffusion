@@ -388,6 +388,11 @@ test('[PLOT-001] cells stand close, the one pressed shows at the right with its 
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
 
+  // [PLOT-003] After another station the same picture is at the right, and no preview of what is made already.
+  await goTo(page, 'Library')
+  await goTo(page, 'X/Y/Z plot')
+  await expect(row('Steps')).toHaveText('12')
+
   // Put away, and it stays so; the plot takes its room.
   const toggle = page.getByRole('button', { name: 'Selected picture', exact: true })
   const before = (await made.getByRole('cell').first().boundingBox())!.width

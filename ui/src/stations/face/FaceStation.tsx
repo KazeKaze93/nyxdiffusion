@@ -12,6 +12,7 @@ import { useCanvasView } from '@/lib/canvasView'
 import { crisp } from '@/lib/fit'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -60,10 +61,10 @@ function filmName(film: Picture) {
 function Moving({ picture }: { picture: Picture }) {
   const source = picture.final || picture.id
   const [films, setFilms] = useState<Picture[]>([])
-  const [settings, setSettings] = useState<FaceSettings>({ film: NO_FILM, strength: 1, sound: true })
+  const [settings, setSettings] = useWork<FaceSettings>('face.settings', source, { film: NO_FILM, strength: 1, sound: true })
   const [taking, setTaking] = useState(false)
-  const [asked, setAsked] = useState('')
-  const [made, setMade] = useState('')
+  const [asked, setAsked] = useWork('face.asked', source, '')
+  const [made, setMade] = useWork('face.made', source, '')
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const jobs = useStore((state) => state.jobs)
   const file = useRef<HTMLInputElement>(null)

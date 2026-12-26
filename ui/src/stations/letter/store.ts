@@ -151,6 +151,8 @@ interface State {
   render: (options?: { record?: boolean }) => Promise<void>
   save: () => Promise<void>
   /** Take back the last change of the texts, the look, a place or an area; and do it again. */
+  /** Another picture is opened: the steps taken on the last one are not of it. */
+  forgetOwn: () => void
   undo: () => void
   redo: () => void
 
@@ -257,6 +259,12 @@ let leftSavedAs: { project: string; number: number } | null = null
 const NO_WORDS: Texts = { text: '', caption: '', sfx: '' }
 /** The words of the source that is not shown: a page has its own, and so has a picture. */
 const words: Record<Source, Texts> = { generation: NO_WORDS, own: NO_WORDS, page: NO_WORDS }
+
+/** The words of a source, shown or not. */
+export function wordsOf(source: Source): Texts {
+  const { source: shown, text, caption, sfx } = useStore.getState()
+  return source === shown ? { text, caption, sfx } : words[source]
+}
 
 /** Give a source its words, shown or not. */
 export function setWords(source: Source, given: Texts) {
@@ -532,8 +540,9 @@ export const useStore = create<State>((set, get) => {
   const syncHistoryFlags = () => set({ canUndo: past.length > 0, canRedo: future.length > 0 })
 
   /** Everything undo can bring back, as it stands now. */
-  const liveEntry = (): HistoryEntry => {
-    const { text, caption, sfx, settings, source, slots } = get()
+  const liveEntry = (source: Source = get().source): HistoryEntry => {
+    const { settings, slots } = get()
+    const { text, caption, sfx } = source === get().source ? get() : words[source]
     const slot = slots[source]
     return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], hidden: hiddenIn(slot?.flags ?? {}), page: get().page, savedAs: get().savedAs }
   }
@@ -553,6 +562,9 @@ export const useStore = create<State>((set, get) => {
     if (back !== undefined && stable(back) !== stable(get().savedAs)) {
       set((state) => ({ savedAs: back, page: back ? { ...state.page, project: back.project, number: back.number } : state.page }))
     }
+    // The step is of another source than the one shown: the words of that one are kept with it.
+    const shown = get()
+    if (shown.source !== entry.source && shown.slots[entry.source]) words[shown.source] = { text: shown.text, caption: shown.caption, sfx: shown.sfx }
     set((state) => {
       const slot = state.slots[entry.source]
       // Places and areas go back only onto the image they were made on.
@@ -657,9 +669,9 @@ export const useStore = create<State>((set, get) => {
   }
 
   /** A page change: a step undo takes back (unless `record` is false), then the page is built again. */
-  const changePageDoc = (change: Partial<PageDoc>, record = true) => {
+  const changePageDoc = (change: Partial<PageDoc>, record: boolean | HistoryEntry = true) => {
     if (record) {
-      past.push(liveEntry())
+      past.push(record === true ? liveEntry() : record)
       if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
       future = []
       syncHistoryFlags()
@@ -1499,17 +1511,23 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
+    forgetOwn: () => {
+      past = past.filter((entry) => entry.source !== 'own')
+      future = future.filter((entry) => entry.source !== 'own')
+      syncHistoryFlags()
+    },
+
     undo: () => {
       const entry = past.pop()
       if (!entry) return
-      future.push(liveEntry())
+      future.push(liveEntry(entry.source))
       restore(entry)
     },
 
     redo: () => {
       const entry = future.pop()
       if (!entry) return
-      past.push(liveEntry())
+      past.push(liveEntry(entry.source))
       if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
       restore(entry)
     },
@@ -1810,9 +1828,10 @@ export const useStore = create<State>((set, get) => {
       const added = opened.filter((image): image is PageImage => image !== null)
       set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
       // A new page starts with no text: undo brings back the page and what was written on it.
+      const before = liveEntry()
       savedLettering = null
       set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [], flags: {} } } : state.slots }))
-      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, number: await nextNumber(page.project) })
+      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, number: await nextNumber(page.project) }, before)
       // Nor with the words of the picture Letter held: the step above keeps them for Undo.
       set({ text: '', caption: '', sfx: '' })
       persist()

@@ -29,6 +29,7 @@ import type {
   ToolSettings,
 } from './types'
 import { t } from '@/lib/i18n'
+import { leftWork } from '@/lib/leftWork'
 
 /** The marks the user placed: what Undo steps through. */
 export interface Marks {
@@ -347,13 +348,14 @@ async function preview() {
   const { session, marks } = get()
   if (!session) return
   if (isEmpty(marks)) {
+    previewAsked += 1 // one asked for before the marks went is not shown
     set({ draft: null, showing: get().showing === 'draft' || get().showing === 'levels' ? 'image' : get().showing })
     return
   }
   const asked = ++previewAsked
   try {
     const draft = await api.draft(session.session, currentJob())
-    if (asked !== previewAsked) return // a newer one is on its way
+    if (asked !== previewAsked || get().session !== session) return // a newer one is on its way
     const showing = get().showing
     set({ draft, error: '', showing: showing === 'image' ? 'draft' : showing })
   } catch (error) {
@@ -460,7 +462,9 @@ export async function hostOpened(message: HostMessage) {
     set({ status: t('Generate an image first, or open one from the gallery.') })
     return
   }
-  set({ busy: true, status: t('Opening the image…'), error: '' })
+  // The picture before is no longer here: nothing of it can be kept as the one being opened.
+  window.clearTimeout(pollTimer)
+  set({ session: null, seed: null, run: null, resultVersion: 0, marks: EMPTY, past: [], future: [], busy: true, status: t('Opening the image…'), error: '' })
   try {
     const blob = await fetch(message.image.url).then((response) => {
       if (!response.ok) throw new Error(t('Could not read the gallery image ({0}).', response.status))
@@ -470,7 +474,34 @@ export async function hostOpened(message: HostMessage) {
     if (mine !== opened) return
     opened_(session)
   } catch (error) {
-    fail(error)
+    if (mine === opened) fail(error)
+  }
+}
+
+const lefts = leftWork<{ shown: string; state: Partial<State> }>()
+
+/** The editor is left on a version of a picture of the tray. */
+export function leaveOn(picture: string, shown: string) {
+  const { session, busy, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } = get()
+  opened += 1 // a picture still on its way is not opened over the next one
+  window.clearTimeout(pollTimer)
+  if (session && !busy) lefts.leave(picture, { shown, state: { session, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } })
+}
+
+/** The editor is opened on a version of a picture: as it was left, if it was. */
+export async function comeBack(picture: string, shown: string, message: HostMessage) {
+  const work = lefts.back(picture, shown)
+  if (!work) return hostOpened(message)
+  const mine = ++opened
+  set({ ...work.state, busy: false, error: '' })
+  try {
+    const run = await api.runState(work.state.session!.session)
+    if (mine !== opened) return
+    if (get().run) set({ run })
+    if (get().run && !run.done) poll()
+  } catch {
+    // The server no longer has it (it was started again): opened anew.
+    if (mine === opened) await hostOpened(message)
   }
 }
 
@@ -495,6 +526,7 @@ function opened_(session: SessionInfo) {
     draft: null,
     run: null,
     seed: null,
+    resultVersion: 0,
     showing: 'image',
     gaze: [0, 0],
     prompts: { ...get().prompts, prompt: session.prompt, negative: session.negative },
@@ -512,25 +544,32 @@ export async function runVariants() {
   set({ error: '', seed: null })
   try {
     const run = await api.run(session.session, currentJob(), { ...model, ...prompts })
+    if (get().session !== session) return // another picture is here by now
     set({ run })
     poll()
   } catch (error) {
-    fail(error)
+    if (get().session === session) fail(error)
   }
 }
 
-function poll() {
+/** How often in a row the server may not answer before it is said. */
+const MOST_UNANSWERED = 8
+
+function poll(unanswered = 0) {
   const { session } = get()
   if (!session) return
   pollTimer = window.setTimeout(async () => {
     try {
       const run = await api.runState(session.session)
+      if (get().session !== session) return
       const first = !get().run?.variants?.length && run.variants?.length
       set({ run, error: run.error || '' })
       if (first && run.variants) showVariant(run.variants[0].seed)
       if (!run.done) poll()
     } catch (error) {
-      fail(error)
+      if (get().session !== session) return
+      if (unanswered + 1 < MOST_UNANSWERED) poll(unanswered + 1)
+      else fail(error)
     }
   }, 700)
 }

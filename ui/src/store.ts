@@ -115,8 +115,9 @@ interface State {
   /** The setups kept by name, as Settings lists them. */
   savedSetups: SavedSetup[]
   loadSetups: () => Promise<void>
-  saveSetup: (name: string, note: string) => Promise<void>
-  useSetup: (id: string) => Promise<void>
+  /** Whether it was saved; a failure is said. */
+  saveSetup: (name: string, note: string) => Promise<boolean>
+  useSetup: (id: string) => Promise<boolean>
   renameSetup: (id: string, name: string, note: string) => Promise<void>
   deleteSetup: (id: string) => Promise<void>
   importSetup: (file: Blob) => Promise<void>
@@ -388,7 +389,10 @@ name`. */
   /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
   putDescription: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
-  mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
+  /** Whether the library took it; a failure is said. */
+  mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<boolean>
+  /** How many marks the library took. */
+  marks: number
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
   /** The same, of any version of it: the picture of a sheet that `id` is, or is the newest version of. */
@@ -984,6 +988,10 @@ export const useStore = create<State>((write, get, store) => {
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
           const was = before.find((entry) => entry.id === job.id)
+          if (job.kind === 'finish' && job.notes?.gone && was && was.state !== job.state && job.state === 'done') {
+            set({ notice: t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone), noticeUndo: null })
+            continue
+          }
           // A finish in tiles that took some the plain way says which and why; else nothing more.
           const plain = job.notes?.plain ?? 0
           if (job.kind === 'finish' && plain > 0 && job.state === 'done' && was && was.state !== 'done') {
@@ -1566,8 +1574,10 @@ ${one.name}`, one])) } }))
       try {
         const { saved, setups } = await api.saveSetup(named(get().options?.setup, name, note))
         set({ savedSetups: setups, error: '', notice: t('Saved the layout “{0}”.', saved.name) })
+        return true
       } catch (error) {
         fail(error)
+        return false
       }
     },
     useSetup: async (id) => {
@@ -1575,8 +1585,10 @@ ${one.name}`, one])) } }))
         const { setup } = await api.useSetup(id)
         const options = get().options
         if (options) set({ options: { ...options, setup }, error: '', notice: t('The page is laid out as “{0}”.', setup.name) })
+        return true
       } catch (error) {
         fail(error)
+        return false
       }
     },
     renameSetup: async (id, name, note) => {
@@ -2372,6 +2384,7 @@ ${one.name}`, one])) } }))
       }
     },
 
+    marks: 0,
     mark: async (id, changes) => {
       if (changes.picked) play('pick')
       // Shown at once; the answer brings what the library really holds.
@@ -2389,13 +2402,17 @@ ${one.name}`, one])) } }))
       marking.set(id, asked)
       try {
         const { picture, cleared, sheets, tray } = await asked
-        if (marking.get(id) !== asked) return
+        set({ marks: get().marks + 1 })
+        if (marking.get(id) !== asked) return false
         // Several at once are answered in any order, each with the tray as it was then: read anew after the last.
         if (marking.size > 1) crowded = true
         // A picture of the oldest sheet that was deleted a moment ago: nothing to pick, and
         // nothing went wrong either. The sheet goes with the answer's sheets.
-        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
-        if (!picture) return
+        if (cleared) {
+          set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
+          return false
+        }
+        if (!picture) return false
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
         const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, { deletable: sheet.deletable, deletes: sheet.deletes }]))
         // The newest version of each is told by the sheets, not by the picture itself.
@@ -2408,9 +2425,11 @@ ${one.name}`, one])) } }))
             pictures: sheet.pictures.map((entry) => ({ ...(entry.id === picture.id ? { ...picture, final: entry.final, last: entry.last } : entry), ...newest.get(entry.id) })),
           })),
         })
+        return true
       } catch (error) {
         fail(error)
         void loadLibrary().catch(() => undefined)
+        return false
       } finally {
         if (marking.get(id) === asked) marking.delete(id)
         if (crowded && !marking.size) {

@@ -27,6 +27,8 @@ const MAX_TEXT: usize = 20000;
 const MAX_FIELD: usize = 200;
 const MAX_CARDS: usize = 200;
 const NUMBERS: [&str; 7] = ["width", "height", "steps", "cfg", "seed", "count", "shift"];
+/// How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
+const SET: [&str; 4] = ["clipSkip", "vae", "transparent", "seamless"];
 const NAMES: [&str; 4] = ["sampler", "scheduler", "model", "prediction"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
 const MAX_EXTRA: usize = 20000;
@@ -42,8 +44,8 @@ type Recipe = Map<String, Value>;
 pub const PARTS: [(&str, &[&str]); 7] = [
     ("prompt", &["prompt", "negative", "regions"]),
     ("styles", &["cards"]),
-    ("model", &["model", "prediction", "shift", "mix", "switch"]),
-    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs"]),
+    ("model", &["model", "prediction", "shift", "mix", "switch", "clipSkip", "vae"]),
+    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless"]),
     ("seed", &["seed"]),
     ("finish", &[]),
     ("axes", &[]),
@@ -163,6 +165,18 @@ pub fn clean(given: &Value) -> Option<Recipe> {
             kept.insert(key.into(), json!(text(request.get(key), MAX_FIELD)));
         }
     }
+    for key in SET {
+        let value = match (key, request.get(key)) {
+            ("clipSkip", value) => number(value).filter(|value| value.as_f64().is_some_and(|skip| skip > 0.0)),
+            ("vae", Some(Value::String(name))) if !name.is_empty() => Some(json!(text(request.get(key), MAX_FIELD))),
+            ("transparent" | "seamless", Some(Value::Bool(true))) => Some(json!(true)),
+            ("seamless", Some(Value::String(how))) if how == "across" => Some(json!("across")),
+            _ => None,
+        };
+        if let Some(value) = value {
+            kept.insert(key.into(), value);
+        }
+    }
     let mut cards = Vec::new();
     if let Some(Value::Array(given_cards)) = request.get("cards") {
         for card in given_cards {
@@ -216,8 +230,10 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         if let Some(detail @ Value::Bool(_)) = finish.get("detail") {
             how.insert("detail".into(), detail.clone());
         }
-        if finish.get("tiles") == Some(&Value::Bool(true)) {
-            how.insert("tiles".into(), json!(true)); // only when on: a recipe without it finishes the plain way
+        for key in ["tiles", "enlarge_only", "pose"] {
+            if finish.get(key) == Some(&Value::Bool(true)) {
+                how.insert(key.into(), json!(true)); // only when on: a recipe without it finishes the plain way
+            }
         }
         if let Some(steps) = object(finish.get("steps")) {
             how.insert("steps".into(), Value::Object(clean_steps(steps)));

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
@@ -12,6 +12,7 @@ import { cardTitle, tokensOf } from '@/lib/tokens'
 import { categoryName } from '@/lib/category'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -75,13 +76,13 @@ export function RedrawStation() {
   const left = leftOut(picture)
 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const [prompt, setPrompt] = useState(own)
-  const [strength, setStrength] = useState(limits?.strength ?? 0.5)
+  const [prompt, setPrompt] = useWork('redraw.prompt', source, own)
+  const [strength, setStrength] = useWork('redraw.strength', '', limits?.strength ?? 0.5)
   const [count, setCount] = useVariants('redraw')
-  const [jobId, setJobId] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>('redraw.job', source, null)
   // How many variants the last press asked for; 0 before the first. The strip stands from then on.
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
+  const [asked, setAsked] = useWork('redraw.asked', source, 0)
+  const [shown, setShown] = useWork<string | null>('redraw.shown', source, null) // a variant on show, or null for the picture
 
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
@@ -90,10 +91,6 @@ export function RedrawStation() {
   // Another picture sent here, or a variant kept: its own size and words, nothing of the last one.
   useEffect(() => {
     setSize(null)
-    setShown(null)
-    setJobId(null)
-    setAsked(0)
-    setPrompt(startWords(useStore.getState().tray.find((entry) => entry.id === useStore.getState().fixing)))
     if (!source) return
     const image = new Image()
     image.onload = () => setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -113,8 +110,13 @@ export function RedrawStation() {
   const token = tokensOf(prompt)[0]?.text ?? ''
   const ready = !!size && prompt.trim().length > 0 && !token && !running
 
+  const asking = useRef(false)
   const run = async () => {
-    if (!ready) return
+    if (!ready || asking.current) return
+    asking.current = true
+    await ask().finally(() => (asking.current = false))
+  }
+  const ask = async () => {
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
     setAsked(count)

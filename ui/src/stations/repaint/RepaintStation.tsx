@@ -11,6 +11,7 @@ import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -117,35 +118,35 @@ export function RepaintStation() {
   const source = picture ? picture.final || picture.id : null
 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const [strokes, setStrokes] = useState<Stroke[]>([])
+  const [strokes, setStrokes] = useWork<Stroke[]>('repaint.strokes', source, [])
   const [brush, setBrush] = useState(0.06) // of the picture's shorter side
-  const [prompt, setPrompt] = useState('')
-  const [strength, setStrength] = useState(limits?.strength ?? 0.75)
+  const [prompt, setPrompt] = useWork('repaint.prompt', '', '')
+  const [strength, setStrength] = useWork('repaint.strength', '', limits?.strength ?? 0.75)
   // What is done with the spot: repainted by words, or the thing in it taken away.
-  const [mode, setMode] = useState<'repaint' | 'take' | 'face'>('repaint')
+  const [mode, setMode] = useWork<'repaint' | 'take' | 'face'>('repaint.mode', '', 'repaint')
   const take = mode === 'take'
   // A face put on from another picture: a reference card, its face followed inside the spot.
   const faceLimits = limits?.face
   const faceMode = mode === 'face'
-  const [faceStrength, setFaceStrength] = useState(faceLimits?.strength ?? 0.8)
+  const [faceStrength, setFaceStrength] = useWork('repaint.face', '', faceLimits?.strength ?? 0.8)
   const [cards, setCards] = useState<ReferenceCard[]>([])
-  const [donor, setDonor] = useState<string | null>(null)
+  const [donor, setDonor] = useWork<string | null>('repaint.donor', '', null)
   const takeLimits = limits?.take
-  const [takeStrength, setTakeStrength] = useState(takeLimits?.strength ?? 0.3)
+  const [takeStrength, setTakeStrength] = useWork('repaint.take', '', takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useVariants('repaint')
-  const [jobId, setJobId] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>('repaint.job', source, null)
   // How many variants were asked for with the last press of Repaint; 0 before the first one.
   // The strip of variants stands from that press on, so the picture is fitted anew only once.
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
+  const [asked, setAsked] = useWork('repaint.asked', source, 0)
+  const [shown, setShown] = useWork<string | null>('repaint.shown', source, null) // a variant on show, or null for the picture
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
   const [hand, setHand] = useState<'spot' | 'erase' | 'colour' | 'click'>('spot')
   // The mask is over the picture; put away to see what is under it, and back with the next stroke.
   const [maskSeen, setMaskSeen] = useState(true)
   // A mask without a brush: points clicked on a thing (SAM), or what the detectors found.
-  const [points, setPoints] = useState<{ x: number; y: number; on: boolean }[]>([])
-  const [mask, setMask] = useState<string | null>(null)
+  const [points, setPoints] = useWork<{ x: number; y: number; on: boolean }[]>('repaint.points', source, [])
+  const [mask, setMask] = useWork<string | null>('repaint.mask', source, null)
   // The masks made here by number: a step of Undo holds the number, not the picture.
   const masks = useRef<string[]>([])
   const maskNumber = (url: string | null) => {
@@ -187,16 +188,10 @@ export function RepaintStation() {
   const running = job?.state === 'waiting' || job?.state === 'running'
   const variants = job?.pictures ?? []
 
-  // Another picture sent here: its own size, and nothing left of the last one. What was kept
+  // Another picture sent here: its own size, and its own strokes and variants. What was kept
   // from this one changes the source too, and the next spot is painted on that.
   useEffect(() => {
     setSize(null)
-    setStrokes([])
-    setPoints([])
-    setMask(null)
-    setShown(null)
-    setJobId(null)
-    setAsked(0)
     if (!source) return
     const image = new Image()
     image.onload = () => setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -238,21 +233,25 @@ export function RepaintStation() {
   }
 
   /** The mask asked for anew: from these points, or from what a detector finds. */
+  const maskAsked = useRef(0)
   const askMask = async (body: { points?: typeof points; find?: Finds }) => {
     if (!fixing) return
+    const mine = ++maskAsked.current
     if (body.points && !body.points.some((point) => point.on)) {
       setMask(null)
+      setMasking(false)
       return
     }
     setMasking(true)
     try {
       const made = await api.mask({ id: fixing, ...body })
+      if (mine !== maskAsked.current) return // clicked again since: that answer is the one to show
       setMask(made.mask || null)
       if (body.find && !made.found) useStore.setState({ notice: t('No {0} found on the picture.', FIND_NAMES[body.find].toLowerCase()), noticeUndo: null })
     } catch (error) {
-      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+      if (mine === maskAsked.current) useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     } finally {
-      setMasking(false)
+      if (mine === maskAsked.current) setMasking(false)
     }
   }
   const click = (point: { x: number; y: number; on: boolean }) => {
@@ -290,8 +289,14 @@ export function RepaintStation() {
     }
   }
 
+  const asking = useRef(false)
   const run = async () => {
-    if (!ready || !size) return
+    if (!ready || !size || asking.current) return
+    asking.current = true
+    await ask().finally(() => (asking.current = false))
+  }
+  const ask = async () => {
+    if (!size) return
     // With something erased the mask is made here, as one picture; else the server draws the strokes.
     let [sent, whole] = [spot, mask]
     if (spot.some((stroke) => stroke.erase)) {
@@ -348,9 +353,8 @@ export function RepaintStation() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // `run` reads the state of this render: the listener is set anew when that changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, strokes, prompt, strength, count, switches, dropper, mode, takeStrength, faceStrength, donor, points, hand, mask])
+    // `run` reads the state of this render: the listener is set anew with each.
+  })
 
   /** Where the pointer is, in the pixels of the picture. */
   const at = (event: PointerEvent): [number, number] | null => {

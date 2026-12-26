@@ -11,6 +11,7 @@ import { NumberField, SliderField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -65,11 +66,11 @@ function Framing({ picture }: { picture: Picture }) {
   const source = picture.final || picture.id
   const lettered = picture.last === 'lettered'
   const [image, setImage] = useState<HTMLImageElement | null>(null)
-  const [frame, setFrame] = useState<Frame>(NEUTRAL)
-  const [past, setPast] = useState<Frame[]>([])
-  const [future, setFuture] = useState<Frame[]>([])
-  const [ratioId, setRatioId] = useState('free')
-  const [locked, setLocked] = useState<number | null>(null) // Free with its sides locked: their ratio
+  const [frame, setFrame] = useWork<Frame>('frame.frame', source, NEUTRAL)
+  const [past, setPast] = useWork<Frame[]>('frame.past', source, [])
+  const [future, setFuture] = useWork<Frame[]>('frame.future', source, [])
+  const [ratioId, setRatioId] = useWork('frame.ratio', source, 'free')
+  const [locked, setLocked] = useWork<number | null>('frame.locked', source, null) // Free with its sides locked: their ratio
   const [fitting, setFitting] = useState(false)
   const [found, setFound] = useState('')
 
@@ -146,12 +147,15 @@ function Framing({ picture }: { picture: Picture }) {
     } else if (pixels) setLocked(pixels.width / pixels.height)
   }
 
+  const latest = useRef(frame)
+  latest.current = frame
   const fit = async () => {
     if (!base) return
     const value = ratio ?? base.width / base.height
     setFitting(true)
     try {
       const answer = await api.frameFit(source, { ...frame, crop: WHOLE }, [value, 1])
+      if (latest.current !== frame) return // changed by hand while it was looked for: that stands
       change({ ...frame, crop: answer.crop })
       setFound(answer.by)
     } catch (error) {

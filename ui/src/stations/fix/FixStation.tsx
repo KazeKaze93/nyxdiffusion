@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
@@ -11,7 +11,7 @@ import { onEditorMessage } from './bridge'
 import { Canvas } from './components/Canvas'
 import { TOOLS, ToolRail, VariantStrip } from './components/Bars'
 import { SidePanel } from './components/SidePanel'
-import { close, hostOpened, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
+import { close, comeBack, leaveOn, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
 import { t } from '@/lib/i18n'
 
 function typing(target: EventTarget | null) {
@@ -51,6 +51,11 @@ export function FixStation() {
   const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
   // The newest version of the picture: what was finished or fixed last, or the draft.
   const shown = picture ? picture.final || picture.id : null
+  const version = useRef('')
+  // Known as of the last look at it: on leaving, the version that was open, not that of the next picture.
+  useEffect(() => {
+    if (shown) version.current = shown
+  }, [shown])
   // Marks made or a result drawn, and not kept yet: leaving the page asks first.
   const marked = useStore((s) => s.past.length)
   const drawn = useStore((s) => s.resultVersion)
@@ -87,12 +92,13 @@ export function FixStation() {
   // so going on fixing does not start over.
   useEffect(() => {
     if (!fixing || !shown) return
-    void hostOpened({
+    void comeBack(fixing, shown, {
       type: 'AF_INIT',
       theme: currentBase(),
       tab: 'txt2img',
       image: { url: works.imageUrl(shown, 'full'), name: t('seed {0}', String(picture?.params.seed ?? '')) },
     })
+    return () => leaveOn(fixing, version.current)
     // Only a change of the picture sent opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fixing])

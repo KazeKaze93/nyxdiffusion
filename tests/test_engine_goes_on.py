@@ -96,6 +96,23 @@ class RunsTest(unittest.TestCase):
         self.assertIsNotNone(alpha)
         self.assertEqual(alpha.getextrema(), (0, 0))
 
+    def test_a_checkpoint_that_is_gone_is_said(self):
+        """[GEN-038] The Hires fix of a picture whose checkpoint was moved or deleted took the one in use, and no word of it."""
+        here = self.works.host.models()[0]
+        for wanted, used, gone in (("elsewhere/" + here, here, None), ("deleted long ago.safetensors", self.works.host.model(), "deleted long ago")):
+            one = self.picture("one")
+            record = dict(self.works.library.get(one), params=dict(self.works.library.get(one)["params"], model=wanted))
+            job = self.job([one])
+            seen = []
+            real, known = self.works.host.finish, self.works.library.get
+            with mock.patch.object(self.works.library, "get", lambda picture_id: record if picture_id == one else known(picture_id)), \
+                    mock.patch.object(self.works.host, "finish", lambda image, given, how: seen.append(given["model"]) or real(image, given, how)):
+                self.works._run_finish(job)
+            self.assertEqual(seen, [used])
+            self.assertEqual([made["params"]["model"] for made in self.finals() if made["parent"] == one], [used])
+            self.assertIn(gone or "", job.notes.get("gone", ""))
+            self.assertEqual("gone" in job.notes, gone is not None)
+
     def test_one_card_that_fails_leaves_the_others_their_previews(self):
         """[GEN-031]"""
         titles = {"a": "a", "b": "bad", "c": "c"}

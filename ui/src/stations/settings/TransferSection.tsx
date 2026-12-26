@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -51,13 +51,19 @@ export function TransferSection() {
   const [said, setSaid] = useState('')
   const theirs = useTheirs(look)
 
+  // The folder chosen last is the one shown, whichever answer comes last.
+  const asked = useRef('')
   const see = useCallback(async (path: string) => {
+    asked.current = path
     setBusy('look')
     setProblem('')
+    setLook(null)
     try {
-      setLook(await api.transferLook(path))
+      const seen = await api.transferLook(path)
+      if (asked.current !== path) return
+      setLook(seen)
     } catch (error) {
-      setLook(null)
+      if (asked.current !== path) return
       setProblem((error as Error).message)
     }
     setBusy('')

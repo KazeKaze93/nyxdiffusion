@@ -13,6 +13,7 @@ import { SliderField, Steps, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -148,10 +149,10 @@ function onCut(cut: Shape[], point: Point, size: { width: number; height: number
 
 function Warping({ picture }: { picture: Picture }) {
   const source = picture.final || picture.id
-  const [warp, setWarp] = useState<Warp>(EMPTY)
-  const [past, setPast] = useState<Warp[]>([])
-  const [future, setFuture] = useState<Warp[]>([])
-  const [step, setStep] = useState<Step>('part')
+  const [warp, setWarp] = useWork<Warp>('warp.warp', source, EMPTY)
+  const [past, setPast] = useWork<Warp[]>('warp.past', source, [])
+  const [future, setFuture] = useWork<Warp[]>('warp.future', source, [])
+  const [step, setStep] = useWork<Step>('warp.step', source, 'part')
   const [paint, setPaint] = useState<Shape['how']>('brush')
   const [pinTool, setPinTool] = useState<'pin' | 'bone'>('pin')
   const [brush, setBrushState] = useState(storedBrush)
@@ -400,7 +401,7 @@ function Warping({ picture }: { picture: Picture }) {
       setBusy('')
     }
   }
-  useUnkept(t('Puppet warp has unsaved changes'), moved ? asked : '')
+  useUnkept(t('Puppet warp has unsaved changes'), moved || warp.cut.length ? asked : '')
   const size = width && height ? filmSize(width, height, film.size) : null
   useToolBar({
     seed: String(picture.params.seed ?? ''),

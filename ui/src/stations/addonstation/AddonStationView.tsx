@@ -96,9 +96,14 @@ export function AddonStationView() {
   // Pictures the page added itself: it may read them back, as it may the picked ones.
   const added = useRef(new Set<string>())
 
+  // The list of stations is read anew now and then: it is still the same page, with the pictures it added.
+  const key = station?.key
+  useEffect(() => {
+    added.current = new Set()
+  }, [key, reloads])
+
   useEffect(() => {
     if (!station) return
-    added.current = new Set()
     const send = (data: unknown, transfer: Transferable[] = []) => frame.current?.contentWindow?.postMessage(data, '*', transfer)
     const answer = async (call: string, args: Record<string, unknown>): Promise<[unknown, Transferable[]]> => {
       if (call === 'hello')

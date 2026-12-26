@@ -14,6 +14,7 @@ import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -76,14 +77,14 @@ export function AddonToolStation() {
   const source = picture ? picture.final || picture.id : null
 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const [settings, setSettings] = useState<Record<string, number | boolean | string>>(() => (tool ? defaults(tool) : {}))
-  const [words, setWords] = useState('')
-  const [strokes, setStrokes] = useState<Stroke[]>([])
+  const [settings, setSettings] = useWork<Record<string, number | boolean | string>>(`${fixTool}.settings`, tool ? 'on' : '', () => (tool ? defaults(tool) : {}))
+  const [words, setWords] = useWork(`${fixTool}.words`, '', '')
+  const [strokes, setStrokes] = useWork<Stroke[]>(`${fixTool}.strokes`, source, [])
   const [brush, setBrush] = useState(40)
   const [count, setCount] = useVariants(fixTool)
-  const [jobId, setJobId] = useState<string | null>(null)
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>(`${fixTool}.job`, source, null)
+  const [asked, setAsked] = useWork(`${fixTool}.asked`, source, 0)
+  const [shown, setShown] = useWork<string | null>(`${fixTool}.shown`, source, null)
   const svg = useRef<SVGSVGElement | null>(null)
   const drawing = useRef(false)
 
@@ -91,19 +92,9 @@ export function AddonToolStation() {
   const running = job?.state === 'waiting' || job?.state === 'running'
   const variants = job?.pictures ?? []
 
-  // Another tool or another picture: its own settings and nothing of the last one.
-  useEffect(() => {
-    if (tool) setSettings(defaults(tool))
-    setWords('')
-    setStrokes([])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fixTool])
+  // Another tool or another picture has settings and strokes of its own.
   useEffect(() => {
     setSize(null)
-    setShown(null)
-    setJobId(null)
-    setAsked(0)
-    setStrokes([])
     if (!source) return
     const image = new Image()
     image.onload = () => setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -120,8 +111,14 @@ export function AddonToolStation() {
   const needsSpot = !!tool?.mask && strokes.length === 0
   const ready = !!tool && !!size && !needsSpot && !running
 
+  const asking = useRef(false)
   const run = async () => {
-    if (!ready || !tool) return
+    if (!ready || !tool || asking.current) return
+    asking.current = true
+    await ask().finally(() => (asking.current = false))
+  }
+  const ask = async () => {
+    if (!tool) return
     setShown(null)
     setAsked(count)
     const started = await useStore.getState().fixAddon(tool.tool, settings, tool.words ? words : '', tool.mask ? strokes : [], count)
@@ -137,7 +134,7 @@ export function AddonToolStation() {
     setStrokes(next.strokes)
     setShown(null)
   }, { of: `${fixTool}:${source}` })
-  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length || strokes.length ? `${jobId}:${shown ?? ''}:${strokes.length}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

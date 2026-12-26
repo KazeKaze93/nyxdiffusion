@@ -7,8 +7,8 @@ export const RECIPE_PARTS: RecipePart[] = ['prompt', 'styles', 'model', 'setting
 const KEYS: Record<RecipePart, (keyof SheetRequest)[]> = {
   prompt: ['prompt', 'negative', 'loras', 'regions'],
   styles: ['cards'],
-  model: ['model', 'prediction', 'shift', 'mix', 'switch'],
-  settings: ['width', 'height', 'steps', 'cfg', 'count', 'sampler', 'scheduler', 'sampling', 'controls', 'refs'],
+  model: ['model', 'prediction', 'shift', 'mix', 'switch', 'clipSkip', 'vae'],
+  settings: ['width', 'height', 'steps', 'cfg', 'count', 'sampler', 'scheduler', 'sampling', 'controls', 'refs', 'transparent', 'seamless'],
   seed: ['seed'],
   finish: [],
   axes: [],

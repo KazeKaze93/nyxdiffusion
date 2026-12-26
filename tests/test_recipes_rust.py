@@ -107,6 +107,9 @@ class RecipeMaker(Maker):
             for key in recipes.NAMES:
                 if self.chance(0.4):
                     request[key] = self.text(recipes.MAX_FIELD)
+            for key in recipes.SET:
+                if self.chance(0.4):
+                    request[key] = self.pick([self.text(recipes.MAX_FIELD), self.number(), True, False, None, "", 2])
             if self.chance(0.6):
                 request["cards"] = [self.card() for _ in range(self.pick([0, 1, 3, 7]))] if self.chance(0.9) else "cards"
             for key in recipes.EXTRAS:
@@ -124,7 +127,7 @@ class RecipeMaker(Maker):
                     finish[key] = self.number()
             if self.chance(0.5):
                 finish["upscaler"] = self.text(recipes.MAX_FIELD)
-            for key in ("detail", "tiles"):
+            for key in ("detail", "tiles", "enlarge_only", "pose"):
                 if self.chance(0.5):
                     finish[key] = self.pick([True, False, 1, 0, None, "true"])
             if self.chance(0.6):
@@ -199,6 +202,20 @@ class CleanTest(unittest.TestCase):
             self.assertEqual(json.dumps(mine, ensure_ascii=False), json.dumps(theirs, ensure_ascii=False),
                              "seed %s, recipe %s" % (seed, json.dumps(given)[:1500]))
         return kinds
+
+    def test_a_recipe_keeps_all_that_was_set(self):
+        """[RECIPE-003] Clip skip, the VAE, transparency, seamless tiles and how it is finished were left out of a recipe."""
+        request = {"prompt": "a", "clipSkip": 2, "vae": "soft.safetensors", "transparent": True, "seamless": "across"}
+        finish = {"scale": 2, "enlarge_only": True, "pose": True, "tiles": True}
+        kept = recipes.clean({"kind": MARK, "name": "n", "request": request, "finish": finish})
+        for key in ("clipSkip", "vae", "transparent", "seamless"):
+            self.assertEqual(kept["request"].get(key), request[key], key)
+        for key in ("enlarge_only", "pose", "tiles"):
+            self.assertTrue(kept["finish"].get(key), key)
+        # What was not set is not there: a recipe of before stays as it was.
+        plain = recipes.clean({"kind": MARK, "name": "n", "request": {"prompt": "a", "clipSkip": 0, "vae": "", "transparent": False}, "finish": {"scale": 2}})
+        self.assertEqual([key for key in recipes.SET if key in plain["request"]], [])
+        self.assertEqual([key for key in ("enlarge_only", "pose") if key in plain["finish"]], [])
 
     def test_a_fixed_seed(self):
         kinds = self.compare(20261212, 3000)

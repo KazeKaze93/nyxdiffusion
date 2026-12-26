@@ -30,6 +30,8 @@ MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
 MAX_CARDS = 200
 NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift")
 NAMES = ("sampler", "scheduler", "model", "prediction")
+# How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
+SET = ("clipSkip", "vae", "transparent", "seamless")
 # The rest of a request, kept as the request had it: regions of the frame, the sampling options,
 # a checkpoint mixed in, a second checkpoint for the last steps, guides and reference pictures.
 # What they mean to this host is judged when the recipe is used (Works.clean). Guides and
@@ -74,6 +76,14 @@ def clean(given):
     for key in NAMES:
         if isinstance(request.get(key), str):
             kept[key] = request[key][:MAX_FIELD]
+    if (_number(request.get("clipSkip")) or 0) > 0:
+        kept["clipSkip"] = request["clipSkip"]
+    if _text(request.get("vae"), MAX_FIELD):
+        kept["vae"] = _text(request["vae"], MAX_FIELD)
+    if request.get("transparent") is True:
+        kept["transparent"] = True
+    if request.get("seamless") is True or request.get("seamless") == "across":
+        kept["seamless"] = request["seamless"]
     cards = []
     for card in request.get("cards") if isinstance(request.get("cards"), list) else []:
         if isinstance(card, dict) and isinstance(card.get("name"), str) and card["name"]:
@@ -108,8 +118,9 @@ def clean(given):
             how["upscaler"] = finish["upscaler"][:MAX_FIELD]
         if isinstance(finish.get("detail"), bool):
             how["detail"] = finish["detail"]
-        if finish.get("tiles") is True:
-            how["tiles"] = True  # only when on: a recipe without it finishes the plain way
+        for key in ("tiles", "enlarge_only", "pose"):
+            if finish.get(key) is True:
+                how[key] = True  # only when on: a recipe without it finishes the plain way
         if isinstance(finish.get("steps"), dict):
             how["steps"] = detail.clean_steps(finish["steps"])
         recipe["finish"] = how

@@ -22,6 +22,7 @@ import { useLivePreview } from '@/lib/livePreview'
 import { usePictureSize } from '@/lib/pictureSize'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -75,7 +76,7 @@ function Colouring({ picture }: { picture: Picture }) {
   const limits = useStore((state) => state.options?.instruct)
   const jobs = useStore((state) => state.jobs)
   const tray = useStore((state) => state.tray)
-  const [settings, setSettings] = useState<ColourSettings>({ way: 'model', model: '', strength: 1, strokes: [], gap: 8, lines: 50, ownLines: false })
+  const [settings, setSettings] = useWork<ColourSettings>('colour.settings', source, { way: 'model', model: '', strength: 1, strokes: [], gap: 8, lines: 50, ownLines: false })
   const { way, strokes } = settings
   const change = (next: Partial<ColourSettings>) => setSettings((now) => ({ ...now, ...next }))
   const size = usePictureSize(source)
@@ -91,12 +92,12 @@ function Colouring({ picture }: { picture: Picture }) {
   const models = limits?.models ?? []
   const [wantedModel, setWantedModel] = useState('')
   const editModel = models.includes(wantedModel) ? wantedModel : (models[0] ?? '')
-  const [like, setLike] = useState<string | null>(null)
-  const [extra, setExtra] = useState('')
+  const [like, setLike] = useWork<string | null>('colour.like', source, null)
+  const [extra, setExtra] = useWork('colour.extra', '', '')
   const [count, setCount] = useVariants('colour-like')
-  const [jobId, setJobId] = useState<string | null>(null)
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>('colour.job', source, null)
+  const [asked, setAsked] = useWork('colour.asked', source, 0)
+  const [shown, setShown] = useWork<string | null>('colour.shown', source, null)
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
   const variants = job?.pictures ?? []
@@ -134,7 +135,7 @@ function Colouring({ picture }: { picture: Picture }) {
     }
   }
   const history = useHistory(settings, setSettings, { of: source })
-  useUnkept(t('Colorize has unsaved changes'), canKeep || painted ? JSON.stringify([settings, shown]) : '')
+  useUnkept(t('Colorize has unsaved changes'), painted || shown ? JSON.stringify([settings, shown]) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

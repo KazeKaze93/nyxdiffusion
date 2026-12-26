@@ -70,7 +70,8 @@ function startForm(video: VideoOptions): Form {
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
-    const merged = { ...usual, ...kept, between: [], motion: '', voice: '', voice2: '' }
+    // The pictures, films and voices chosen are there until the page is loaded anew.
+    const merged = { ...usual, ...kept, between: [], motion: '', voice: '', voice2: '', ...left.form }
     if (merged.firstSide !== 'right') merged.firstSide = 'left'
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
@@ -520,6 +521,15 @@ function chosenModelOf(video: VideoOptions | undefined, name: string | undefined
   return video?.models.length ? video.models.find((one) => one.name === name) ?? video.models[0] : undefined
 }
 
+/** What was chosen in the station, kept while another one is open (not over a reload: its pictures may be gone by then). */
+const left: {
+  form: Partial<Pick<Form, 'between' | 'motion' | 'voice' | 'voice2'>>
+  crops: Record<string, Crop>
+  after: string
+  /** The batches of films through keyframes asked for here: their stretches are joined once all are made. */
+  toJoin: { sheet: string; films: number }[]
+} = { form: {}, crops: {}, after: '', toJoin: [] }
+
 export function VideoStation() {
   const video = useStore((state) => state.options?.video)
   const first = useStore((state) => state.videoFirst)
@@ -528,7 +538,7 @@ export function VideoStation() {
   const { setVideoFirst, setVideoLast, takeFrame, watchJobs, cancel, setStationModel } = useStore.getState()
   const [count, setCount] = useVariants('video', video?.most)
   // Which part of each picture is kept, by the picture: chosen again, it is as it was left.
-  const [crops, setCrops] = useState<Record<string, Crop>>({})
+  const [crops, setCrops] = useState(left.crops)
   const [form, setFormState] = useState<Form | null>(() => (video?.models.length ? startForm(video) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   /** The film chosen by a click; none: the newest one is in the panel. */
@@ -536,10 +546,9 @@ export function VideoStation() {
   const [large, setLarge] = useState(false)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  // The batches of films through keyframes asked for here: their stretches are joined once all are made.
-  const toJoin = useRef<{ sheet: string; films: number }[]>([])
   // A film to carry on from its end: the new film starts on its last frame.
-  const [after, setAfter] = useState('')
+  const [after, setAfter] = useState(left.after)
+  useEffect(() => void Object.assign(left, { crops, after }), [crops, after])
   const [joining, setJoining] = useState(false)
   // Opened with no model here, the form is filled once the first one comes.
   useEffect(() => {
@@ -549,6 +558,7 @@ export function VideoStation() {
     setFormState((was) => {
       if (!was) return was
       const next = { ...was, ...changes }
+      left.form = { between: next.between, motion: next.motion, voice: next.voice, voice2: next.voice2 }
       localStorage.setItem(FORM_KEY, JSON.stringify({ ...next, prompt: next.prompt }))
       return next
     })
@@ -574,11 +584,11 @@ export function VideoStation() {
   }, [load])
   // The films through keyframes asked for here, joined as soon as every stretch of them is made.
   useEffect(() => {
-    for (const waiting of toJoin.current) {
+    for (const waiting of left.toJoin) {
       const sheet = sheets.find((one) => one.id === waiting.sheet)
       const groups = sheet ? stretchesOf(sheet.pictures) : []
       if (groups.length < waiting.films) continue
-      toJoin.current = toJoin.current.filter((one) => one !== waiting)
+      left.toJoin = left.toJoin.filter((one) => one !== waiting)
       void join(groups)
     }
   }, [sheets, join])
@@ -648,13 +658,19 @@ export function VideoStation() {
       setError((failed as Error).message)
     }
   }
+  // Asked for again while it is being made: one new film, not two.
+  const sounding = useRef(false)
   const putSound = async (id: string, sound: string) => {
+    if (sounding.current) return
+    sounding.current = true
     try {
       const { film } = await api.videoSound(id, sound)
       load()
       setOpen(film)
     } catch (failed) {
       setError((failed as Error).message)
+    } finally {
+      sounding.current = false
     }
   }
   const makeLoop = async (id: string, settings: LoopSettings) => {
@@ -752,6 +768,7 @@ export function VideoStation() {
           <NoModel purpose="text-to-video" folder="diffusion_models" className="py-1" />
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </aside>
         {shown()}
         {player}
@@ -778,7 +795,7 @@ export function VideoStation() {
         between, after: carried ? after : '', motion_from: family.motion ? form.motion : '', voice: talking ? form.voice : '',
         ...(twoTalking ? { voice2: form.voice2, first_side: form.firstSide } : {}),
       })
-      if (between.length) toJoin.current = [...toJoin.current, { sheet, films: count }]
+      if (between.length) left.toJoin = [...left.toJoin, { sheet, films: count }]
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)

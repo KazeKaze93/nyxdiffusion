@@ -251,6 +251,9 @@ type Drag =
 const GLOW_GRAB = 12 // px from the glow's point that take it
 const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 
+/** The steps not kept yet, by the picture and version they were made on: there when one comes back. */
+const left = new Map<string, Pick<ReturnType<typeof useAdjust.getState>, 'stack' | 'opened' | 'past' | 'future' | 'look' | 'chosen'>>()
+
 /** Whole or Split under the picture, and where Split's line stands: kept for the next time,
  * apart from the large view's own setting. */
 function Adjusting({ picture }: { picture: Picture }) {
@@ -264,6 +267,13 @@ function Adjusting({ picture }: { picture: Picture }) {
   useLayoutEffect(() => {
     forgetMaps()
     useAdjust.getState().open(picture.id, source, graded?.from ? fromWire(graded.stack) : empty())
+    const held = left.get(openedKey)
+    if (held) useAdjust.setState(held)
+    return () => {
+      const { stack, opened, past, future, look, chosen } = useAdjust.getState()
+      left.delete(openedKey)
+      if (past.length || !same(stack, opened)) left.set(openedKey, { stack, opened, past, future, look, chosen })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openedKey])
 

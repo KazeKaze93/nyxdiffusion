@@ -14,7 +14,7 @@ import { SidePanel } from './components/SidePanel'
 import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
 import { areaOf } from './objects'
-import { chosenKey, drawn, pageChanged, setWords, useStore } from './store'
+import { chosenKey, drawn, pageChanged, setWords, useStore, wordsOf } from './store'
 import type { Region, Slot, Tool } from './types'
 import { t } from '@/lib/i18n'
 
@@ -83,9 +83,9 @@ function writeKept(picture: string, kept: Kept) {
 /** Keep what is written and placed for the picture the editor holds. Only the picture's own
  * words: those written on a comic page are the page's. */
 function keepHeld() {
-  const { text, caption, sfx, slots, source } = useStore.getState()
-  const own = slots.own
-  if (held?.ready && own && source === 'own') {
+  const { text, caption, sfx } = wordsOf('own')
+  const { own } = useStore.getState().slots
+  if (held?.ready && own) {
     writeKept(held.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions, flags: own.flags })
   }
 }
@@ -249,6 +249,7 @@ export function LetterStation() {
       // first picture was there); a page has words of its own.
       if (editor.source === 'page' && !editor.pending && !first) editor.setSource('own')
       first = false
+      editor.forgetOwn() // the steps taken on the last picture are not of this one
       setWords('own', { text: kept?.text ?? '', caption: kept?.caption ?? '', sfx: kept?.sfx ?? '' })
     }
     held = { picture: fixing, clean, ready: false }

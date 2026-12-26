@@ -990,6 +990,7 @@
  "The two checkpoints are the same: there is no difference to extract.",
  "The upscaler {0} is not here: {1} is used.",
  "The VAE {0} does not fit the model {1} (its latent has {2} channels, the model's {3}): choose another VAE, or the model's own.",
+ "The VAE {0} is not here: the checkpoint's own is used.",
  "The VAE {0} is not in ComfyUI's vae folder.",
  "The video has no frames.",
  "The video model {0} is not here any more.",

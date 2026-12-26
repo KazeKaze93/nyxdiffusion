@@ -1942,6 +1942,16 @@ class Works(object):
         # type: (Job, str, Dict[str, Any], Image.Image, Dict[str, Any], List[Dict[str, Any]]) -> None
         """One picture of a finish. Nothing is kept of one given up or left out (live.py)."""
         given = record["params"]
+        # Its checkpoint by the name it has here now. One that is gone: the one in use, and that is
+        # said, with the pictures' records telling what they were finished with.
+        wanted = str(given.get("model") or "")
+        found = self._host_checkpoint(wanted) if wanted else ""
+        if found is None and self.host.models() and not asked.get("enlarge_only"):
+            found = self.host.model()
+            job.notes["gone"] = recipes.model_file(wanted)
+        if found:
+            record = dict(record, params=dict(given, model=found))
+            given = record["params"]
         # What was not set by hand follows the picture's checkpoint's own defaults.
         how = self.finish_for(asked, given.get("model"))
         if how.get("pose"):
@@ -2451,7 +2461,7 @@ class Works(object):
         # type: (Dict[str, Any]) -> Dict[str, Any]
         """A cleaned request as a recipe holds it: the cards whole, and the checkpoint by its
         name also when it is simply the one that is loaded."""
-        kept = dict((key, request[key]) for key in ("prompt", "negative") + recipes.NUMBERS + recipes.NAMES if key in request)
+        kept = dict((key, request[key]) for key in ("prompt", "negative") + recipes.NUMBERS + recipes.NAMES + recipes.SET if key in request)
         kept["model"] = request.get("model") or self.host.model()
         kept["cards"] = [dict(card, **({"written": True} if pick.get("written") else {})) for pick, card in
                          ((pick, self.cards.get(pick["source"], pick["name"])) for pick in request.get("cards") or []) if card]
@@ -2675,6 +2685,8 @@ class Works(object):
         for key, label in (("sampler", "sampler"), ("scheduler", "schedule")):
             if given.get(key) and request[key] != given[key]:
                 notes.append("The %s %s is not here: %s is used." % (label, given[key], request[key] or "the host's own"))
+        if given.get("vae") and not request.get("vae"):
+            notes.append("The VAE %s is not here: the checkpoint's own is used." % given["vae"])
         notes.extend(self._recipe_extras_notes(given, request))
         if isinstance(recipe.get("look"), dict):
             # The look goes into Adjust's Looks; it is not put on anything by itself.

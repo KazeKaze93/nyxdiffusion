@@ -142,3 +142,56 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(page.locator('footer').getByText(/^Replaced /)).toBeVisible()
   expect(ids).toHaveLength(5)
 })
+
+test('[LETTER-005] Undo of a new comic page gives back the bubbles of the page before; between picture and page nothing is lost', async ({ page }) => {
+  await fivePicked(page)
+  await open(page)
+  const make = async () => {
+    await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Generate' }).click()
+    await page.locator('footer').getByRole('button', { name: 'With these' }).click()
+    await page.getByRole('menu', { name: 'With these' }).getByRole('menuitem', { name: 'Make a comic page…' }).click()
+    const pictures = dialog(page).getByRole('group', { name: 'Tray pictures' }).getByRole('checkbox')
+    await pictures.nth(0).click()
+    await pictures.nth(1).click()
+    await dialog(page).getByRole('button', { name: 'Open in Letter' }).click()
+    await expect(page.locator('footer').getByText(/^A page of 2 pictures. Write on it, then save it./)).toBeVisible({ timeout: 30_000 })
+  }
+  await make()
+  const objects = page.getByRole('list', { name: 'Objects' }).getByRole('listitem')
+  const picture = page.locator('[data-letter-canvas] img')
+  const bubble = async (text: string) => {
+    const box = (await picture.boundingBox())!
+    await page.keyboard.press('b')
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.1)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.15)
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.2)
+    await page.mouse.up()
+    const drawn = page.waitForResponse((answer) => answer.url().endsWith('/render') && answer.request().postData()!.includes(text))
+    await page.getByLabel('Text on the picture').fill(text)
+    await page.getByLabel('Text on the picture').press('Enter')
+    await drawn
+    await expect(objects.filter({ hasText: text })).toHaveCount(1)
+    await page.keyboard.press('Escape')
+  }
+  await bubble('First page')
+  await make()
+  await expect(objects.filter({ hasText: 'First page' })).toHaveCount(0)
+  await header(page).getByRole('button', { name: 'Undo' }).click()
+  await page.keyboard.press('v')
+  await expect(objects.filter({ hasText: 'First page' })).toHaveCount(1)
+
+  // A bubble on the picture, then Undo while the page is shown, and Redo: it is there again.
+  const plain = page.waitForResponse((answer) => answer.url().endsWith('/render') && !answer.request().postData()!.includes('First page'))
+  await page.getByRole('button', { name: 'Picture', exact: true }).first().click()
+  await plain
+  await bubble('On the picture')
+  await page.getByRole('button', { name: 'Comic page', exact: true }).first().click()
+  await page.keyboard.press('v')
+  await expect(objects.filter({ hasText: 'First page' })).toHaveCount(1)
+  await header(page).getByRole('button', { name: 'Undo' }).click()
+  await page.keyboard.press('v')
+  await expect(objects.filter({ hasText: 'On the picture' })).toHaveCount(0)
+  await header(page).getByRole('button', { name: 'Redo' }).click()
+  await expect(objects.filter({ hasText: 'On the picture' })).toHaveCount(1)
+})
