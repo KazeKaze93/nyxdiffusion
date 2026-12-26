@@ -92,7 +92,7 @@ mod tests {
         assert!(paths.iter().all(|path| !path.exists()));
         assert!(delete(&paths, false).is_empty(), "what is gone already is no failure");
         // A folder is no file: it stays and is named.
-        assert_eq!(delete(&[folder.clone()], false), vec![folder.clone()]);
+        assert_eq!(delete(std::slice::from_ref(&folder), false), vec![folder.clone()]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
