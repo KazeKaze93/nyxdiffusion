@@ -353,6 +353,25 @@ test('[UI-074] a piece of a collage has the shape of the picture, not of the set
   await expect(dialog).toContainText(/600\s*×\s*300/)
 })
 
+test('[EDIT-010] a collage whose pieces could not be cut out says so', async ({ page, request }) => {
+  await picked(request)
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await (await route.fetch()).json()
+    answer.repaint = { ...answer.repaint, mask: { sam: '', finds: [], ...answer.repaint?.mask, cutout: 'BiRefNet' } }
+    await route.fulfill({ json: answer })
+  })
+  // The engine went away between the preview and the making.
+  await page.route('**/nyxdiffusion/collage', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), cut: false } }))
+  await open(page)
+  await footer(page).getByRole('button', { name: 'With these' }).click()
+  await page.getByRole('menuitem', { name: 'Make a collage…' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: /^Lay seed/ }).first().click()
+  await expect(dialog.getByRole('switch', { name: 'Background taken away' })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Make it and redraw' }).click()
+  await expect(page.getByText('The pieces are in the collage with their backgrounds: they could not be cut out.')).toBeVisible()
+})
+
 test('[GEN-057] the weight of a LoRA goes into its note once, when the slider is let go; an emptied field shows what is used', async ({ page }) => {
   let notes = 0
   await page.route('**/nyxdiffusion/models/note', (route) => { notes += 1; return route.continue() })
