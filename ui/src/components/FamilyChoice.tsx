@@ -12,6 +12,11 @@ const OTHER = '\u0000other'
  * LoRAs do not fit each other. One whose base is not known may be SDXL. */
 export const hasFamily = (base: string | undefined) => !base || base === 'SDXL'
 
+/** What the family is for, said under its field: without one, all of the LoRAs are offered. */
+export function FamilyWhy({ set }: { set: boolean }) {
+  return <p data-family-why className="text-xs leading-snug text-muted-foreground">{set ? t('LoRAs are matched by it. Only SDXL models have one.') : t('Not set: LoRAs of every family are offered. Only SDXL models have one.')}</p>
+}
+
 /** The family of a checkpoint, which says what LoRAs fit it: what its files say, the families
  * known and those of the models here, or a name written in. */
 export function FamilyChoice({ name, value, fileLine, onChange }: { name: string; value: string; fileLine: string; onChange: (line: string) => void }) {

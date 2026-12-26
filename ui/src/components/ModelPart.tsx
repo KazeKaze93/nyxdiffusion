@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { useHintTarget, useInHintScope } from '@/components/Hint'
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
-import { FamilyChoice, hasFamily } from '@/components/FamilyChoice'
+import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { entryOfCheckpoint, finishingSentence, ownSettingsLine, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { goOnBlock, mixBlock, modelOf, useStore } from '@/store'
@@ -14,6 +14,19 @@ import { t } from '@/lib/i18n'
 /* The model part of the form panel: `Model` with the checkpoint's
  * own settings under it, keeping the form's settings as its own, and a second model. */
 
+
+/** Video, Audio and 3D name their models for the pill in the top bar while they are open. */
+export function useStationChoice(station: string, names: string[], pick: (name: string) => void) {
+  const latest = useRef(pick)
+  latest.current = pick
+  const key = names.join('\n')
+  useEffect(() => {
+    if (!key) return
+    const mine = { station, names: key.split('\n'), pick: (name: string) => latest.current(name) }
+    useStore.setState({ stationChoice: mine })
+    return () => useStore.setState((state) => (state.stationChoice === mine ? { stationChoice: null } : state))
+  }, [station, key])
+}
 
 /** The checkpoint to make the next sheet with: the one that is loaded, or another of the host's.
  * Picking one takes its own settings, or its family's, over the form's (`pickModel`). */
@@ -132,9 +145,12 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
             </label>
           ))}
           {hasFamily(base) && (
+            <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
               <span className="shrink-0">{t('Family')}</span>
               <FamilyChoice name={name} value={line} fileLine={fileLine} onChange={setLine} />
+            </div>
+            <FamilyWhy set={!!(line || fileLine)} />
             </div>
           )}
           <div className="flex items-center gap-2 pt-1">

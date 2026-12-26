@@ -23,7 +23,7 @@ import { STATIONS } from '@/components/Rail'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
-import { useStore } from '@/store'
+import { modelOf, useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { menuOf } from '@/components/PictureMenu'
@@ -121,6 +121,39 @@ function useOwnModel(station: string): { name: string; hint: string } | null {
   return { name, hint: !name ? t('This station needs a model of its own') : making ? t('Working now') : t('The model this station uses. It is loaded when the generation starts.') }
 }
 
+/** The model the next generation takes, in the top bar: pressed, it is a plain list of the
+ * models, as the list of checkpoints of WebUI. The dot says that it is loaded already. */
+function ModelPill({ other }: { other: { name: string; hint: string } | null }) {
+  const options = useStore((state) => state.options)
+  const model = useStore(modelOf)
+  const choice = useStore((state) => (state.stationChoice?.station === state.station ? state.stationChoice : null))
+  if (!options) return null
+  const names = other ? (choice?.names ?? []) : options.models
+  const name = other ? other.name : model
+  const loaded = !other && !!model && model === options.model
+  return (
+    <Select
+      label={t('Model')}
+      title={other ? other.hint : loaded ? t('The model is loaded') : model ? t('Loaded when the generation starts') : undefined}
+      className="h-7 w-auto max-w-72 justify-start gap-1.5 rounded-full border-border bg-raised px-2.5 text-xs font-medium shadow-elevation-1"
+      value={names.includes(name) ? name : ''}
+      placeholder={other ? t('no model here') : t('no model loaded')}
+      disabled={!names.length}
+      onValueChange={(picked) => (other ? choice?.pick(picked) : useStore.getState().pickModel(picked))}
+      items={[...(names.includes(name) ? [] : [{ value: '', label: name || (other ? t('no model here') : t('no model loaded')), disabled: true }]), ...names.map((one) => ({ value: one, label: one }))]}
+      before={<Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+      after={
+        <>
+          {options.processor && (
+            <span className="shrink-0 rounded-sm border border-warning/50 bg-warning/10 px-1 text-2xs font-semibold" title={t('Everything is made on the processor, without a graphics card. A picture takes minutes.')}>CPU</span>
+          )}
+          {loaded && <span aria-hidden data-loaded className="size-1.5 shrink-0 rounded-full bg-success" />}
+        </>
+      }
+    />
+  )
+}
+
 const ICON = cn(ICON_GHOST, 'size-[30px]')
 /** The bar above the work area: the station's name and what it does, and at the right its own
  * controls. In a tool: the picture's line, undo and redo, Keep, and Close last; elsewhere the
@@ -183,17 +216,7 @@ export function TopBar() {
               </>
             )
           ) : (
-            <span
-              className="flex h-7 max-w-72 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs shadow-elevation-1"
-              title={other ? other.hint : t('The checkpoint loaded on the engine')}
-            >
-              <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 truncate font-medium">{other ? other.name || t('no model here') : options.model || t('no model loaded')}</span>
-              {options.processor && (
-                <span className="shrink-0 rounded-sm border border-warning/50 bg-warning/10 px-1 text-2xs font-semibold" title={t('Everything is made on the processor, without a graphics card. A picture takes minutes.')}>CPU</span>
-              )}
-              {!other && options.model && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />}
-            </span>
+            <ModelPill other={other} />
           )}
         </span>
       )}

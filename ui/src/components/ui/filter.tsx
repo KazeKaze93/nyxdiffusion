@@ -133,6 +133,41 @@ export function FilterMenu({ name, said, onClear, children, className }: { name:
   )
 }
 
+/** A filter by one or several of the values there are: a FilterMenu of rows with a tick and how
+ * many each has. The values stay in `value` in the order of the rows. */
+export function FilterMany({ name, value, options, onChange, className }: { name: string; value: string[]; options: FilterOption[]; onChange: (value: string[]) => void; className?: string }) {
+  return (
+    <FilterMenu
+      name={name}
+      said={options.filter((option) => value.includes(option.value)).map((option) => option.label).join(', ')}
+      onClear={() => onChange([])}
+      className={className}
+    >
+      <div role="group" aria-label={name} className="scroll-thin -m-1.5 max-h-[min(380px,60vh)] overflow-y-auto">
+        {options.map((option) => {
+          const on = value.includes(option.value)
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              onClick={() => onChange(options.map((one) => one.value).filter((one) => (one === option.value ? !on : value.includes(one))))}
+              className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+            >
+              <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center rounded-[4px] border', on ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-input')}>
+                {on && <Check className="size-3" />}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {option.count !== undefined && <span className="shrink-0 text-xs tabular-nums text-faint">{option.count}</span>}
+            </button>
+          )
+        })}
+      </div>
+    </FilterMenu>
+  )
+}
+
 /** A day as the date fields write it, 'YYYY-MM-DD', of the day here. */
 export const dayKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`

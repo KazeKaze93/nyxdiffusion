@@ -218,6 +218,35 @@ export function madeFor(options: Options | null, model: string, checkpoints: Mod
   return { base: entry?.base ?? '', line: options?.checkpointLines?.[model] ?? '' }
 }
 
+/** The family (`base`) of a checkpoint by its file's name, for the places that know only the name
+ * a picture was made with; '' for one that is not on the disk any more or says nothing. */
+export function basesByFile(options: Options | null, checkpoints: ModelEntry[]): (name: string) => string {
+  const file = (name: string) => hostPath(name).replace(/^.*\//, '')
+  const bases = new Map(checkpoints.map((entry) => [file(entry.file), entry.base]))
+  for (const name of options?.models ?? []) {
+    const { base } = madeFor(options, name, checkpoints)
+    if (base) bases.set(file(name), base)
+  }
+  return (name) => bases.get(file(name)) ?? ''
+}
+
+/** A family nobody has named, as a filter keeps it. */
+export const NO_BASE = '\u0000none'
+
+/** The families of the checkpoints pictures were made with, for a filter, and what each asks for. */
+export function familiesOf(models: { name: string; count: number }[], baseOf: (name: string) => string) {
+  const found = new Map<string, { count: number; names: string[] }>()
+  for (const { name, count } of models) {
+    const base = baseOf(name) || NO_BASE
+    const row = found.get(base) ?? { count: 0, names: [] }
+    found.set(base, { count: row.count + count, names: [...row.names, name] })
+  }
+  const options = [...found]
+    .sort(([a, one], [b, two]) => Number(a === NO_BASE) - Number(b === NO_BASE) || two.count - one.count || a.localeCompare(b))
+    .map(([base, { count }]) => ({ value: base, label: base === NO_BASE ? t('not stated') : base, count }))
+  return { options, names: (base: string) => found.get(base)?.names ?? [] }
+}
+
 /** Checkpoints of these make sounds, models or videos in stations of their own, not pictures. */
 const NOT_PICTURES = ['Audio', '3D', 'Video']
 export const makesPictures = (entry: ModelEntry) => entry.kind !== 'checkpoints' || !NOT_PICTURES.includes(entry.base)

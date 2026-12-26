@@ -546,8 +546,8 @@ export const api = {
   importSetup: (file: Blob) =>
     fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response)),
   setupFileUrl: (id: string) => `${BASE}/setups/${id}/file`,
-  stats: (query: { since?: number | null; until?: number | null; model?: string; source?: string } = {}) => {
-    const asked = new URLSearchParams(Object.entries(query).filter(([, value]) => value).map(([key, value]) => [key, String(value)]))
+  stats: (query: { since?: number | null; until?: number | null; model?: string; models?: string[]; source?: string } = {}) => {
+    const asked = new URLSearchParams(Object.entries(query).filter(([, value]) => value).map(([key, value]) => [key, Array.isArray(value) ? value.join('\n') : String(value)]))
     return get<Stats>(`/stats${asked.size ? `?${asked}` : ''}`)
   },
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),

@@ -289,6 +289,8 @@ name`. */
   /** The model chosen in Video, Audio or 3D, by station: what the top bar names there. */
   stationModels: Record<string, string>
   setStationModel: (station: string, name: string) => void
+  /** The models of the station open and how it takes one: the list of the pill in the top bar. */
+  stationChoice: { station: string; names: string[]; pick: (name: string) => void } | null
   setVideoFirst: (id: string | null) => void
   /** The Video station, with a film to start on this picture. */
   openVideo: (id: string) => void
@@ -1451,6 +1453,7 @@ ${one.name}`, one])) } }))
     videoLast: null,
     setVideoLast: (id) => set({ videoLast: id }),
     stationModels: {},
+    stationChoice: null,
     setStationModel: (station, name) => set((state) => (state.stationModels[station] === name ? state : { stationModels: { ...state.stationModels, [station]: name } })),
     setVideoFirst: (id) => set({ videoFirst: id }),
     openVideo: (id) => set({ station: 'video', videoFirst: id, viewing: null, error: '', notice: '' }),
