@@ -570,7 +570,7 @@ impl ModelIndex {
                 made.push((cached.files[&key].get("entry").cloned().unwrap_or(Value::Null), path.clone()));
             }
             if changed {
-                let text = py::dumps_line(&json!({"version": 4, "files": cached.files}));
+                let text = py::dumps_line(&json!({"version": CACHE_VERSION as u64, "files": cached.files}));
                 if py::write_whole(&self.path, &text).is_ok() {
                     cached.stamp = stamp_of(&self.path);
                 }
@@ -1082,7 +1082,7 @@ mod tests {
         std::fs::write(data.join("models-index.json"), "{broken").unwrap();
         names(&index, &loras, "");
         assert_eq!(made(), 2);
-        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with("{\"version\": 4"));
+        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with(&format!("{{\"version\": {CACHE_VERSION}")));
         names(&index, &loras, "");
         assert_eq!(made(), 2);
         // A query picks from the kept list.
