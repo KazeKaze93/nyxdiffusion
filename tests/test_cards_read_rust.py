@@ -343,6 +343,7 @@ class CardsReadTest(Folders):
                  u"(glow:\u0661.\u0665)", "(glow:12345678.5)", "(glow:0.00001)", "cat\n, dog"]
         negatives = ["", "blur", "glow, cat", "a long sentence of words here. Then more", "storm, storm, (blur:1.4)"]
         picks = [[], [ink], [glow, ink], [ink, ink, glow], [forest], [hard, glow, weighted], [sea, {"source": "nope.csv", "name": "x"}],
+                 [dict(glow, written=True)], [dict(hard, written=True), glow], [ink, dict(forest, written=True), dict(glow, written=1)],
                  [weighted, glow], "x", None, [{"source": 5, "name": "Plain"}, "x", 5], [{"source": "pack.csv", "name": "Plain"}] * 50]
         for text in texts:
             for negative in negatives:
@@ -353,6 +354,11 @@ class CardsReadTest(Folders):
         for body in ({}, {"prompt": 5, "negative": None, "cards": [ink]}, {"prompt": "x" * 25000, "cards": [glow]}):
             found = post(self.port, "/cards/compose", json.dumps(body).encode("utf-8"))
             self.same_json(list(found), list(self.works.answer_compose(body)), "odd body")
+        # [GEN-018] Words the page has written into the text are not put there again; the style is still named.
+        put = post(self.port, "/cards/compose", json.dumps({"prompt": "a cat, GLOWS", "cards": [dict(glow, written=True), ink], "words": True}).encode("utf-8"))[1]
+        self.assertEqual([one["name"] for one in put["used"]], ["light_soft_glow", "STYLE_Ink_Wash"])
+        self.assertEqual(put["prompt"], self.works.cards.compose("a cat, GLOWS", "", [ink])["prompt"])
+        self.assertEqual([one["prompt"] for one in put["used"]], [self.works.cards.get("pack.csv", one["name"])["prompt"] for one in put["used"]])
         for raw in (b"", b"[]", b"nope"):
             self.same_json(list(post(self.port, "/cards/compose", raw)), list(self.works.answer_compose({})), raw)
 

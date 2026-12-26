@@ -27,7 +27,7 @@ MARK = "nyxdiffusion-recipe"
 OLD_MARK = "nyxxworks-recipe"
 MAX_FILE = 512 * 1024
 MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
-MAX_CARDS = 40
+MAX_CARDS = 200
 NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift")
 NAMES = ("sampler", "scheduler", "model", "prediction")
 # The rest of a request, kept as the request had it: regions of the frame, the sampling options,
@@ -79,6 +79,8 @@ def clean(given):
         if isinstance(card, dict) and isinstance(card.get("name"), str) and card["name"]:
             cards.append(dict((key, _text(card.get(key), MAX_TEXT if key in ("prompt", "negative") else MAX_FIELD))
                               for key in CARD_TEXT))
+            if card.get("written") is True:  # its words are in the prompt already
+                cards[-1]["written"] = True
         if len(cards) >= MAX_CARDS:
             break
     kept["cards"] = cards

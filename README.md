@@ -129,7 +129,9 @@ The middle shows the `Styles` to choose from or the `Results`; the prompt and se
 - `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported.
 - A preview is one you chose, one made for the style, or the thumbnail Style Grid already has. `Make previews…` on a pack, a category, the favourites or a search makes the missing ones in the background; a generation asked for meanwhile goes first.
 - A style is known by its pack and its name together: the same name in two packs is two styles.
-- The prompt comes first, then the styles in the order chosen; a style with `{prompt}` takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag the prompt asks for is left out. `Full prompt` shows the result.
+- A style writes its tags into the prompt and the negative prompt as plain text, after what is there; a style with `{prompt}` stands around it. A tag that is there already is not written twice. What you change or add by hand is yours: a style taken off takes back only what it wrote and you left as it was.
+- `Styles and LoRAs` shows everything the prompt is made of as chips in one row: styles, LoRAs, random styles. Point at a chip and its words are marked in both fields. Drag it to any place in the row, or press `Alt` with an arrow, and its words move in the prompt. `Ctrl+Z` in a field takes back the text and the chips together.
+- `Full prompt` shows what the model is given: a tag said twice is said once, with the higher weight; a negative tag the prompt asks for is left out.
 
 Packs are read from `Library/style_grid` (the copy made on the first start) and `Library/styles` (put yours there). They are never written to.
 

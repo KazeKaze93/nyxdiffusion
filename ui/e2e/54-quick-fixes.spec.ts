@@ -140,9 +140,9 @@ test('the favourites menu says what it makes, and is off with no favourite cards
 test('LoRAs in one line, its + leads to their shelf; one column of counts; Models is a heading', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  const loras = page.getByRole('region', { name: 'LoRAs' })
+  const loras = page.getByRole('region', { name: 'Styles and LoRAs' })
   await expect(loras.getByRole('button', { name: 'Browse' })).toHaveCount(0)
-  await expect(loras).toHaveText('LoRAs0')
+  await expect(loras).toHaveText('Styles and LoRAs0StylesLoRAs')
 
   await expect(nav(page).getByRole('heading', { name: 'Models' })).toBeVisible()
   // Every count of the list ends at the same x.

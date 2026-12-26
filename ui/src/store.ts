@@ -6,18 +6,19 @@ import {
   changesLine,
   chipsBlock,
   entryOfCheckpoint,
+  loraKey,
   loraNameOf,
   newChip,
   overSteps,
   ownFormValues,
   plainWhy,
   shortName,
-  takeChips,
   triggersOf,
-  wordsWithChips,
 } from './lib/loras'
 import { familyName, regionsBlock, regionsToSend } from './lib/regions'
 import { exampleRequest } from './lib/civitai'
+import { movedChip, unwritten, withoutRandom } from './lib/pieces'
+import { keeper, knownWords, ownNegative, ownWords } from './lib/requestWords'
 import { readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
@@ -397,8 +398,14 @@ name`. */
   addChip: (name: string) => void
   setChip: (index: number, changes: Partial<LoraChip>) => void
   removeChip: (index: number) => void
-  /** Move the LoRA tags of the own words into chips (when the field is left). */
+  /** The field is left: a LoRA whose tag was typed there gets its trigger words. */
   takeTags: () => void
+  /** A chip put before another, or after all of them (null): the words it wrote go with it. */
+  moveChip: (key: string, before: string | null) => void
+  removeRandom: (key: string) => void
+  /** The last change of the words and chips taken back, and made again; false when there is none. */
+  undoWords: () => boolean
+  redoWords: () => boolean
   /** Choose the checkpoint of the next sheet: its own settings, or its family's, are taken over the form's, with `Undo`. */
   pickModel: (model: string) => void
   /** Keep the form's settings as a checkpoint's own (null forgets them), then read the options again. */
@@ -656,11 +663,11 @@ export const cardTargetOf = (state: Pick<State, 'cardTarget' | 'request'>) =>
   state.cardTarget >= 0 && state.cardTarget < (state.request?.regions?.prompts.length ?? 0) ? state.cardTarget : -1
 
 /** The request as it is sent: a model of a family of its own takes no guides, and its regions
- * are not kept apart in the early steps. The LoRA chips go back into the words, at their end. */
+ * are not kept apart in the early steps. The words of its styles and LoRAs are in its texts already. */
 export const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
   const family = familyOf(state)
-  const { loras, ...rest } = request
-  let sent: SheetRequest = { ...rest, prompt: wordsWithChips(request.prompt, loras) }
+  const { loras: _loras, pieces: _pieces, ...rest } = request
+  let sent: SheetRequest = rest
   if (family && sent.controls?.length) sent = { ...sent, controls: [] }
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
@@ -814,7 +821,20 @@ function newerViewed(viewing: Viewing | null, before: Sheet[], now: Sheet[]): Vi
   return { ...viewing, ids: viewing.ids.map((id) => newer.get(id) ?? id) }
 }
 
-export const useStore = create<State>((set, get) => {
+export const useStore = create<State>((write, get, store) => {
+  /** The trigger words of a LoRA, by its name, from the index as far as it is read. */
+  const triggersByName = (name: string) => triggersOf(get().models?.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase()))
+  // Whoever sets the request, its words and its chips are of one piece (lib/requestWords.ts).
+  const words = keeper(() => get()?.request ?? null, (request) => write({ request }), { triggers: triggersByName, nameOf: (name) => loraNameOf(arriving ?? get().options)(name) })
+  let arriving: Options | null | undefined
+  const set: typeof write = (partial) => {
+    const change = typeof partial === 'function' ? partial(get()) : partial
+    arriving = change.options
+    write(change.request && change.request !== get().request ? { ...change, request: words.settled(change.request) } : change)
+    arriving = undefined
+    if (change.models?.loras) words.again()
+  }
+  store.setState = set as typeof store.setState
   /** The asking again of a page opened before the engine was ready; 0 when there is none. */
   let starting = 0
   const fail = (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) })
@@ -983,17 +1003,13 @@ export const useStore = create<State>((set, get) => {
     timer = window.setTimeout(() => void tick(), POLL_MS)
   }
 
-  /** The trigger words of a LoRA, by its name, from the index as far as it is read. */
-  const triggersByName = (name: string) => triggersOf(get().models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase()))
-
-  /** A request that came with LoRA tags in its words (a recipe, a picture taken in): the tags as chips. */
+  /** A request that came with LoRA tags in its words (a recipe, a picture taken in): their trigger words are read first. */
   const withChips = async (request: SheetRequest): Promise<SheetRequest> => {
     if (!/<lora:/i.test(request.prompt)) return request
     await get()
       .readModels('loras')
       .catch(() => [])
-    const { words, chips } = takeChips(request.prompt, [], triggersByName, loraNameOf(get().options))
-    return { ...request, prompt: words, loras: chips }
+    return request
   }
 
   /** A job was asked for: show it at once and start watching. */
@@ -1010,7 +1026,7 @@ export const useStore = create<State>((set, get) => {
     if (!options || !request || !sheet || !first) return null
     const { own, ...params } = first.params
     const words = own ?? { prompt: params.prompt, negative: params.negative }
-    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined }
+    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
     return putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
   }
@@ -1187,13 +1203,13 @@ ${one.name}`, one])) } }))
       }
       set({
         station: 'compose',
-        request: { ...request, ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [] },
+        request: { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined },
         error: '',
         notice,
         noticeUndo: { notice, run },
       })
-      // LoRA tags in the example's words become chips, as typed ones do.
-      get().takeTags()
+      // Its LoRA tags are chips: their trigger words are read for them.
+      void get().readModels('loras').catch(() => [])
     },
 
     setFixTool: (fixTool) => set({ fixTool, error: '', notice: '' }),
@@ -1309,14 +1325,9 @@ ${one.name}`, one])) } }))
     clearRequest: () => {
       const request = get().request
       if (!request || !clearable(request)) return
-      const cleared = {
-        cards: request.cards,
-        prompt: request.prompt,
-        refs: request.refs,
-        controls: request.controls ?? [],
-        regions: request.regions,
-        loras: request.loras ?? [],
-      }
+      const cleared = { refs: request.refs, controls: request.controls ?? [], regions: request.regions }
+      // Its styles take what they wrote into the negative prompt with them; the user's own words stay there.
+      const { negative } = unwritten(request)
       const notice = t('The prompt is cleared.')
       const run = () => {
         const now = get().request
@@ -1327,22 +1338,27 @@ ${one.name}`, one])) } }))
         set({
           request: {
             ...now,
-            cards: [...cleared.cards, ...now.cards.filter((card) => !cleared.cards.some((old) => old.source === card.source && old.name === card.name))],
-            prompt: joinWords([cleared.prompt, now.prompt]),
+            ...(now.prompt.trim() || now.cards.length
+              ? {
+                  cards: [...request.cards, ...now.cards.filter((card) => !request.cards.some((old) => old.source === card.source && old.name === card.name))],
+                  prompt: joinWords([request.prompt, now.prompt]),
+                  negative: now.negative === negative ? request.negative : now.negative,
+                  loras: undefined,
+                  pieces: undefined,
+                }
+              : { cards: request.cards, prompt: request.prompt, negative: now.negative === negative ? request.negative : now.negative, loras: request.loras, pieces: now.negative === negative ? request.pieces : undefined }),
             refs: refs.slice(0, 3),
             // The guides come back with their settings, before any put in since, as many as there is room for.
             controls: [...cleared.controls.filter((guide) => kept.has(guide.ref)), ...(now.controls ?? [])].slice(0, get().options?.controls?.max ?? 4),
             // The split comes back as it was, unless the frame was split anew since.
             regions: now.regions ?? cleared.regions,
-            // The chips come back before any put in since; a LoRA once.
-            loras: [...cleared.loras, ...(now.loras ?? []).filter((chip) => !cleared.loras.some((old) => old.name === chip.name))],
           },
           notice: '',
           noticeUndo: null,
         })
       }
       set({
-        request: { ...request, cards: [], prompt: '', refs: [], controls: [], regions: undefined, loras: [] },
+        request: { ...request, cards: [], prompt: '', negative, refs: [], controls: [], regions: undefined, loras: [], pieces: undefined },
         error: '',
         notice,
         noticeUndo: { notice, run },
@@ -1704,7 +1720,9 @@ ${one.name}`, one])) } }))
       const { request, finish, axisX, axisY, axisZ } = get()
       if (!request) return false
       try {
-        const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: parts.includes('axes') ? { x: axisX, y: axisY, z: axisZ } : null, parts, id })
+        // Its styles left out: the words without them. Its words left out: the styles write theirs anew.
+        const held = !parts.includes('styles') ? unwritten(request) : !parts.includes('prompt') ? { ...request, cards: request.cards.map(({ source, name }) => ({ source, name })) } : request
+        const { recipe, recipes } = await api.saveRecipe({ name, note, request: sendable(get(), held), finish, axes: parts.includes('axes') ? { x: axisX, y: axisY, z: axisZ } : null, parts, id })
         set({ recipes, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
         return true
       } catch (error) {
@@ -1749,9 +1767,16 @@ ${one.name}`, one])) } }))
         const now = get()
         const held = recipe.parts ?? RECIPE_PARTS
         const taken = held.filter((part) => !parts || parts.includes(part))
+        const all = taken.length === RECIPE_PARTS.length || !now.request
+        let some: Partial<SheetRequest> = partsOf(whole, taken)
+        if (!all && taken.includes('prompt')) {
+          // Without its styles its own words alone, and the styles of the form write theirs into them.
+          if (!taken.includes('styles')) some = { ...some, ...(await ownWords(whole)), cards: now.request!.cards.map(({ source, name }) => ({ source, name })) }
+          some = { ...some, loras: undefined, pieces: undefined }
+        }
         set({
           // All of it takes the place of the form's request; a part of it goes over what is there.
-          request: { ...(taken.length === RECIPE_PARTS.length || !now.request ? whole : { ...now.request, ...partsOf(whole, taken) }), recipe: id },
+          request: { ...(all ? whole : { ...now.request!, ...some }), recipe: id },
           finish: (taken.includes('finish') ? finish : null) ?? now.finish,
           ...(axes && taken.includes('axes') ? { axisX: axes.x ?? NO_AXIS, axisY: axes.y ?? NO_AXIS, axisZ: axes.z ?? NO_AXIS } : {}),
           station: 'compose',
@@ -1829,7 +1854,9 @@ ${one.name}`, one])) } }))
                     { kind: 'seed', values: form.values.replace(/^\s*-\d+\s*$/gm, () => String(Math.floor(Math.random() * 2 ** 31))) }
                 : { kind: form.kind, values: form.values }
       try {
-        const sent = { request: sendable(get(), request), x: axis(axisX), y: axis(axisY), z: axis(axisZ) }
+        // A style that changes from picture to picture is put in by the server, not written into the words of all.
+        const changing = [axisX, axisY, axisZ].some((form) => form.kind === 'without' || form.kind.startsWith('cards:'))
+        const sent = { request: sendable(get(), changing ? unwritten(request) : request), x: axis(axisX), y: axis(axisY), z: axis(axisZ) }
         const { job, sheet, seed } = await api.matrix(sent)
         // The seed the server drew, so that what is missing later is made with the same one.
         set({ matrixAsked: keepPlot(get().matrixAsked, sheet, { ...shape, sent: { ...sent, request: { ...sent.request, seed } } }) })
@@ -1866,8 +1893,6 @@ ${one.name}`, one])) } }))
       const { request: was, models } = get()
       const matrix = picture.params.matrix
       if (!was || !matrix?.set) return
-      // A LoRA written as a tag into the prompt becomes a chip first, so its weight is changed there.
-      get().takeTags()
       const request = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
       const notice = t('Applied: {0}.', placeWords(matrix))
       set({ request, error: '', notice, noticeUndo: { notice, run: () => set({ request: was, notice: '', noticeUndo: null }) } })
@@ -1890,6 +1915,7 @@ ${one.name}`, one])) } }))
       const cards = request.cards.some(same)
         ? request.cards.filter((entry) => !same(entry))
         : [...request.cards, { source: card.source, name: card.name }]
+      knownWords(card)
       set({ request: { ...request, cards } })
     },
 
@@ -1967,10 +1993,11 @@ ${one.name}`, one])) } }))
         // With a session kept, what stood in the panel then is put back over it.
         const kept = readSession()
         // What can be taken off is not taken from the last batch: it was taken off since, or never kept.
-        const fresh = withoutExtras({ ...options.settings, cards: [], prompt: '', refs: [], controls: [] })
+        const fresh = withoutExtras({ ...options.settings, negative: await ownNegative(options.settings), cards: [], prompt: '', refs: [], controls: [] })
         const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
         if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        words.forget()
         if (starting) set({ error: '' })
         starting = 0
         set({ jobs })
@@ -2366,17 +2393,26 @@ ${one.name}`, one])) } }))
 
     takeTags: () => {
       const request = get().request
-      if (!request || !/<lora:/i.test(request.prompt)) return
-      const { words, chips } = takeChips(request.prompt, request.loras ?? [], triggersByName, loraNameOf(get().options))
-      // A chip that came from a tag starts with the user's kept words, else the first trigger word.
-      const before = new Set((request.loras ?? []).map((chip) => chip.name.toLowerCase()))
-      const loras = chips.map((chip) => {
-        if (before.has(chip.name.toLowerCase()) || chip.triggers.length) return chip
+      const typed = words.typed()
+      if (!request?.loras || !typed.length) return
+      // A LoRA whose tag was typed starts with the user's kept words, else the first trigger word.
+      const loras = request.loras.map((chip) => {
+        if (chip.triggers.length || !typed.includes(loraKey(chip.name))) return chip
         const entry = get().models.loras?.find((one) => one.name.toLowerCase() === chip.name.toLowerCase())
         return { ...chip, triggers: entry?.mine.triggers ?? triggersOf(entry).slice(0, 1) }
       })
-      set({ request: { ...request, prompt: words, loras } })
+      if (loras.some((chip, index) => chip !== request.loras![index])) set({ request: { ...request, loras } })
     },
+    moveChip: (key, before) => {
+      const request = get().request
+      if (request) set({ request: movedChip(request, key, before) })
+    },
+    removeRandom: (key) => {
+      const request = get().request
+      if (request) set({ request: { ...request, ...withoutRandom(request, key) } })
+    },
+    undoWords: words.undo,
+    redoWords: words.redo,
 
     pickModel: (model) => {
       const { request, options } = get()

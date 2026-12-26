@@ -40,10 +40,15 @@ pub(crate) fn recipe_cards(here: &Here, prompt: String, negative: String, cards:
             other if !truthy(other) => Some(String::new()),
             _ => None,
         };
+        let written = card.get("written") == Some(&Value::Bool(true));
         if let Some(mine) = source.and_then(|source| here.cards.get(here.places, &source, name)) {
             let same = |field: &str| card.get(field).is_some_and(|value| py_eq(value, &mine[field]));
             if same("prompt") && same("negative") {
-                picks.push(json!({"source": card.get("source").cloned().unwrap_or(Value::Null), "name": name}));
+                let mut pick = json!({"source": card.get("source").cloned().unwrap_or(Value::Null), "name": name});
+                if written {
+                    pick["written"] = json!(true);
+                }
+                picks.push(pick);
                 continue;
             }
         }
@@ -51,6 +56,10 @@ pub(crate) fn recipe_cards(here: &Here, prompt: String, negative: String, cards:
             title if truthy(title) => title.map(py_str).unwrap_or_default(),
             _ => name.clone(),
         });
+        // Written into the texts by the page: they stay there, as the user's own.
+        if written {
+            continue;
+        }
         for field in ["prompt", "negative"] {
             let piece = text_of(card.get(field));
             let current = if field == "prompt" { &prompt } else { &negative };

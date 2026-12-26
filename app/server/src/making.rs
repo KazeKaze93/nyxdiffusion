@@ -46,7 +46,11 @@ impl Here<'_> {
                 .filter_map(|pick| {
                     let source = pick.get("source").and_then(Value::as_str)?;
                     let name = pick.get("name").and_then(Value::as_str)?;
-                    self.cards.get(self.places, source, name)
+                    let mut card = self.cards.get(self.places, source, name)?;
+                    if pick.get("written") == Some(&Value::Bool(true)) {
+                        card["written"] = json!(true);
+                    }
+                    Some(card)
                 })
                 .collect(),
         )

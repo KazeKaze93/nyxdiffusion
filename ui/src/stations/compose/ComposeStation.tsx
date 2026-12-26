@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Dices, GripVertical, ImagePlus, Loader2, MoreHorizontal, Settings2, Plus, Shuffle, Star, TriangleAlert, Upload, X } from 'lucide-react'
+import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
@@ -22,7 +22,7 @@ import { focusTile, moveInTiles } from '@/lib/tileKeys'
 import { cn } from '@/lib/utils'
 import { styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
-import { baseOfState, cardTargetOf, requestBlock, sendable, useStore } from '@/store'
+import { baseOfState, cardTargetOf, requestBlock, useStore } from '@/store'
 import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
@@ -31,15 +31,12 @@ import { addPacks, deleteOwn, OWN_PACK, StyleDialog, type StyleAsk } from './Own
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
 import { FinalPrompt } from './FinalPrompt'
 import { GuideEditor, GuidesBlock, newGuide, guideOfPose } from './Guides'
-import { BlockOpen } from './PanelBlock'
-import { LorasBlock } from './LoraChips'
+import { ChipsBlock } from './Chips'
 import { ChosenReferences, PickForGuide, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
 import { Starters, useStarting } from './Starters'
-import { reordered } from '@/lib/order'
-import { InsertLine, useOrdering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { arranged } from '@/lib/layout'
 
@@ -1088,9 +1085,8 @@ export function ComposeStation() {
       .catch((error: Error) => setFailed(error.message))
   }
 
-  // What the text and the cards give together, shown before a sheet is asked for: the LoRA
-  // chips are in the words as they will be sent.
-  const prompt = useStore((state) => (state.request ? sendable(state, state.request).prompt : ''))
+  // What the text and the cards give together, shown before a sheet is asked for.
+  const prompt = request?.prompt ?? ''
   const negative = request?.negative ?? ''
   const cards = request?.cards ?? []
   const cardsKey = cards.map(keyOf).join('\n\n')
@@ -1149,8 +1145,6 @@ export function ComposeStation() {
   // The chips' marks: the pictures of the chosen cards and of the cards in parts.
   const markOf = useCardMarks([...cards, ...(request?.regions?.cards?.flat() ?? [])])
 
-  // A chosen style put in the place of another: the order is that of the prompt.
-  const ordering = useOrdering({ axis: 'x', ready: cards.length > 1, onMove: (from, to) => setRequest({ cards: [...reordered(cards, from, to)] }) })
   const noModel = useStore((state) => !!state.options && !state.options.models.length)
   const tipo = useStore((state) => !!state.options?.tipo?.length)
   if (!request) return null
@@ -1210,6 +1204,12 @@ export function ComposeStation() {
   // And one for each variant, {a|b}, and wildcard list, __name__.
   for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
   const skipped = tokenLines.filter((line) => line.skipped)
+  /** What the chip of a random style says: its category, and in the tooltip what it draws from. */
+  const randomOf = (text: string) => {
+    const at = tokens.findIndex((token) => token.text.toLowerCase() === text)
+    const token = tokens[at] ?? tokensOf(text)[0]
+    return { label: token ? tokenName(token.category) : text, tip: tokenLines[at]?.text ?? text }
+  }
 
   // The grid: a heading for each category, then its cards. In a group the styles with a picture
   // come first; those without lie under them as low tiles.
@@ -1612,68 +1612,7 @@ export function ComposeStation() {
             const block: Record<string, ReactNode> = {
               cards: (
                 <>
-                <div className="flex flex-col gap-1.5">
-                  <BlockOpen label={t('Styles')} count={cards.length} action={t('Choose styles')} onClick={goStyles}>
-                    {cards.length > 0 && (
-                      <button type="button" aria-label={t('Remove all styles')} title={t('Remove all styles')} className={ICON_GHOST} onClick={() => setRequest({ cards: [] })}>
-                        <X aria-hidden />
-                      </button>
-                    )}
-                  </BlockOpen>
-                  {(cards.length > 0 || tokens.length > 0) && (
-                    <ul {...ordering.list} className="flex flex-wrap gap-1">
-                      {tokens.map((token) => (
-                        <li key={token.text} className="max-w-full">
-                          <button
-                            type="button"
-                            aria-label={t('Remove the random style {0}', token.text)}
-                            title={`${tokenLines.find((line) => line.text.includes(token.text))?.text ?? token.text}\n${t('Click to remove.')}`}
-                            onClick={() => toggleToken(token.text, -1)}
-                            className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-dashed border-chosen/55 px-2 text-xs outline-none hover:bg-chosen/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-                          >
-                            {token.kind === 'sgd' ? <Shuffle className="size-3.5 shrink-0" aria-hidden /> : <Dices className="size-3.5 shrink-0" aria-hidden />}
-                            <span className="truncate">{t('random: {0}', tokenName(token.category))}</span>
-                            <span aria-hidden className="text-muted-foreground">
-                              ×
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                      {cards.map((card, index) => {
-                        const known = title(card)
-                        return (
-                          <li
-                            key={keyOf(card)}
-                            className={cn('relative max-w-full rounded-[13px]', ordering.dragged === index && 'opacity-40')}
-                            {...ordering.item(index)}
-                          >
-                            <InsertLine side={ordering.side(index)} axis="x" gap={4} />
-                            <button
-                              type="button"
-                              data-style-chip
-                              {...ordering.handle(index, known?.title ?? card.name)}
-                              onKeyDown={ordering.keys(index, cards.length)}
-                              aria-label={t('Remove {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
-                              title={
-                                t('{0} · {1}. Click to remove.', categoryName(known?.category ?? ''), packName(card.source)) +
-                                (cards.length > 1 ? `\n${t('Drag to change the order in the prompt, or press Alt+← and Alt+→.')}` : '')
-                              }
-                              onClick={() => toggleCard(card)}
-                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-                            >
-                              {cards.length > 1 && <GripVertical className="-ml-0.5 -mr-1 size-3.5 shrink-0 cursor-grab text-muted-foreground" aria-hidden />}
-                              <Place place={index + 1} />
-                              <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? known?.category ?? ''} />
-                              <span className="truncate">{known?.title ?? card.name}</span>
-                              <span aria-hidden className="text-muted-foreground">
-                                ×
-                              </span>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
+                <ChipsBlock titleOf={title} randomOf={randomOf} onStyles={goStyles} onLoras={() => goShelf('loras')}>
                   {!!composed?.conflicts?.length && (
                     <ul aria-label={t('Styles that do not go together')} className="flex flex-col gap-0.5 text-xs leading-snug text-warning">
                       {composed.conflicts.slice(0, 3).map(([one, other]) => (
@@ -1685,7 +1624,7 @@ export function ComposeStation() {
                       {composed.conflicts.length > 3 && <li className="pl-5">{t('and {0} more {0|pair|pairs}', composed.conflicts.length - 3)}</li>}
                     </ul>
                   )}
-                </div>
+                </ChipsBlock>
                 {request.regions?.cards?.some((list) => list.length) && (
                   <div className="-mt-1 flex flex-col gap-1">
                     {request.regions.cards.map((list, index) =>
@@ -1722,11 +1661,6 @@ export function ComposeStation() {
                 )}
                 </>
               ),
-              loras: (
-                <>
-                <LorasBlock onAdd={() => goShelf('loras')} />
-                </>
-              ),
               references: (
                 <>
                 <ChosenReferences />
@@ -1757,7 +1691,7 @@ export function ComposeStation() {
               words: (
                 <>
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="compose-prompt" className="text-sm font-medium" title={t('Goes before the styles. You can write everything here without using styles.')}>
+                  <label htmlFor="compose-prompt" className="text-sm font-medium" title={t('The styles and LoRAs write their words here; the rest is yours.')}>
                     {t('Prompt')}
                   </label>
                     <TagDrop>
@@ -1766,6 +1700,7 @@ export function ComposeStation() {
                         rows={6}
                         className={AREA}
                         value={request.prompt}
+                        side="prompt"
                         cards
                         spellCheck={false}
                         placeholder={t('Tags or a sentence: who, how many, what is happening')}
@@ -1807,6 +1742,7 @@ export function ComposeStation() {
                     rows={3}
                     className={AREA}
                     value={request.negative}
+                    side="negative"
                     spellCheck={false}
                     onChange={(text) => setRequest({ negative: text })}
                   />
@@ -1821,7 +1757,6 @@ export function ComposeStation() {
               ),
             }
             const inUse: Record<string, boolean> = {
-              loras: !!request.loras?.length,
               references: request.refs.length > 0,
               guides: !!request.controls?.length,
               regions: !!request.regions,

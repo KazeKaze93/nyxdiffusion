@@ -2427,8 +2427,8 @@ class Works(object):
         name also when it is simply the one that is loaded."""
         kept = dict((key, request[key]) for key in ("prompt", "negative") + recipes.NUMBERS + recipes.NAMES if key in request)
         kept["model"] = request.get("model") or self.host.model()
-        kept["cards"] = [card for card in (self.cards.get(pick["source"], pick["name"]) for pick in request.get("cards") or [])
-                         if card]
+        kept["cards"] = [dict(card, **({"written": True} if pick.get("written") else {})) for pick, card in
+                         ((pick, self.cards.get(pick["source"], pick["name"])) for pick in request.get("cards") or []) if card]
         # The rest of the request; guides and references with the name of their card, which is
         # what is said of them where the card is not.
         names = dict((card["id"], card.get("name") or "") for card in self.references.list())
@@ -2576,9 +2576,11 @@ class Works(object):
                 continue
             mine = self.cards.get(card.get("source") or "", card["name"])
             if mine is not None and (mine["prompt"], mine["negative"]) == (card.get("prompt"), card.get("negative")):
-                picks.append({"source": card["source"], "name": card["name"]})
+                picks.append(dict({"source": card["source"], "name": card["name"]}, **({"written": True} if card.get("written") is True else {})))
                 continue
             loose.append(card.get("title") or card["name"])
+            if card.get("written") is True:  # its words are in the texts, and stay there as the user's own
+                continue
             for field in ("prompt", "negative"):
                 piece, current = str(card.get(field) or ""), (prompt if field == "prompt" else negative)
                 merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else join_words([current, piece])

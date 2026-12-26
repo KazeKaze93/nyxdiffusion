@@ -166,6 +166,9 @@ pub fn chunk_of(params: &Map<String, Value>, card_of: CardOf) -> Option<String> 
             kept.insert("prompt".into(), if truthy(found.get("prompt")) { found["prompt"].clone() } else { json!("") });
             kept.insert("negative".into(), if truthy(found.get("negative")) { found["negative"].clone() } else { json!("") });
         }
+        if card.get("written") == Some(&Value::Bool(true)) {
+            kept.insert("written".into(), json!(true));
+        }
         Value::Object(kept)
     };
     let named = |card: &&Value| card.as_object().is_some_and(|card| truthy(card.get("name")));

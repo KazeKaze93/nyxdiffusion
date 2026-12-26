@@ -94,8 +94,7 @@ test('[STYLE-006] a random style is drawn from the pack looked at, and says so',
   await random().click()
   await expect(prompt(page)).toHaveValue('a street, {sg:glow@styles_glow_one}')
   await expect(random()).toHaveAttribute('aria-pressed', 'true')
-  const chip = panel(page).getByRole('button', { name: 'Remove the random style {sg:glow@styles_glow_one}' })
-  await expect(chip).toContainText('random: Glow · Glow one')
+  const chip = panel(page).getByRole('button', { name: 'random: Glow · Glow one', exact: true })
   await expect(chip).toHaveAttribute('title', /one of 3 styles per picture/)
 
   // The menu of the category, with the pack open: the same pack, also for a choice of styles.

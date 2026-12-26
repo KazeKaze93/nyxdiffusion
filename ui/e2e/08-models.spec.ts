@@ -119,7 +119,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await tile(page, 'detail_slider').click()
   await page.getByRole('button', { name: 'Use it' }).click()
   await expect(tile(page, 'detail_slider')).toContainText('in use')
-  await expect(panel(page)).toContainText('LoRAs1')
+  await expect(panel(page)).toContainText('Styles and LoRAs1')
   await unfold(page, 'Full prompt')
   await expect(preview(page)).toHaveText('<lora:detail_slider:0.6>, detailed')
 
@@ -137,31 +137,34 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
 
   // A typed tag becomes a chip, its trigger word that follows it ticked.
   const words = panel(page).getByLabel('Prompt', { exact: true })
-  await words.fill('a girl in a field, <lora:knight_girl:0.7>, knight girl')
+  const kept = '<lora:detail_slider:0.8>, detailed, sharp focus'
+  await expect(words).toHaveValue(kept)
+  await words.fill(`${kept}, a girl in a field, <lora:knight_girl:0.7>, knight girl`)
   await words.blur()
-  await expect(words).toHaveValue('a girl in a field')
+  await expect(words).toHaveValue(`${kept}, a girl in a field, <lora:knight_girl:0.7>, knight girl`)
   await expect(panel(page).getByRole('button', { name: /^knight_girl 0\.70: its weight and trigger words/ })).toBeVisible()
   await expect(preview(page)).toContainText('<lora:knight_girl:0.7>, knight girl')
 
   // A tag under the LoRA's alias (as the host's own LoRA cards write it): the chip of its file.
-  await words.fill('a girl in a field, <lora:training_0042:0.5>')
+  await words.fill(`${kept}, a girl in a field, <lora:training_0042:0.5>`)
   await words.blur()
   const aliased = panel(page).getByRole('button', { name: /^knight_girl 0\.50: its weight and trigger words/ })
   await expect(aliased).toBeVisible()
-  await expect(aliased).not.toHaveAttribute('title', /.+/)
+  await expect(aliased).toHaveAttribute('title', /^Weight and trigger words/)
   await expect(panel(page).getByRole('button', { name: /^training_0042/ })).toHaveCount(0)
-  await expect(preview(page)).toContainText('<lora:knight_girl:0.5>, knight girl')
-  await words.fill('a girl in a field, <lora:knight_girl:0.7>')
+  await expect(preview(page)).toContainText(', knight girl')
+  await words.fill(`${kept}, a girl in a field, <lora:knight_girl:0.7>, knight girl`)
   await words.blur()
 
   // Over the steps: a bad schedule stops the sheet with the server's sentence.
-  await words.fill('a girl in a field, <lora:pony_look:0@0,x>')
+  const both = `${kept}, a girl in a field, <lora:knight_girl:0.7>, knight girl`
+  await words.fill(`${both}, <lora:pony_look:0@0,x>`)
   await words.blur()
   await expect(panel(page).getByRole('button', { name: /^pony_look over the steps/ })).toBeVisible()
   await expect(makeButton(page)).toBeDisabled()
   await expect(panel(page)).toContainText("Write LoRA weight changes as WEIGHT@WHEN")
   // Written right, the same chip changes and the sheet can be made; its tag goes as written.
-  await words.fill('a girl in a field, <lora:pony_look:0@0,1@0.5>')
+  await words.fill(`${both}, <lora:pony_look:0@0,1@0.5>`)
   await words.blur()
   await expect(makeButton(page)).toBeEnabled()
   await expect(preview(page)).toContainText('<lora:pony_look:0@0,1@0.5>')
@@ -169,9 +172,9 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await expect(makeButton(page)).toBeEnabled()
 
   // A LoRA the host does not have: red, with why.
-  await words.fill('a girl in a field, <lora:nothing_here:1>')
+  await words.fill(`${both}, <lora:nothing_here:1>`)
   await words.blur()
-  await expect(panel(page).getByRole('button', { name: /^nothing_here 1.00: its weight and trigger words/ })).toHaveAttribute('title', 'Not in the engine\'s LoRA folders.')
+  await expect(panel(page).getByRole('button', { name: /^nothing_here 1.00: its weight and trigger words/ })).toHaveAttribute('title', /^Not in the engine's LoRA folders\./)
   await panel(page).getByRole('button', { name: 'Remove nothing_here' }).click()
 
   // The sheet carries the chips as tags in the words.

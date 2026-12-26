@@ -83,6 +83,8 @@ class RecipeMaker(Maker):
         for key in recipes.CARD_TEXT[2:] + ("source", "extra"):
             if self.chance(0.5):
                 card[key] = self.text(recipes.MAX_TEXT if key in ("prompt", "negative") else recipes.MAX_FIELD)
+        if self.chance(0.4):
+            card["written"] = self.pick([True, True, False, 1, None])
         return card
 
     def recipe(self):
@@ -106,7 +108,7 @@ class RecipeMaker(Maker):
                 if self.chance(0.4):
                     request[key] = self.text(recipes.MAX_FIELD)
             if self.chance(0.6):
-                request["cards"] = [self.card() for _ in range(self.pick([0, 1, 3, 39, 40, 41, 45]))] if self.chance(0.9) else "cards"
+                request["cards"] = [self.card() for _ in range(self.pick([0, 1, 3, 7]))] if self.chance(0.9) else "cards"
             for key in recipes.EXTRAS:
                 if self.chance(0.3):
                     request[key] = self.extra(key)

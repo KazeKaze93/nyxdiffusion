@@ -617,6 +617,8 @@ export const api = {
   showPicture: (card: CardRef) => post<{ card: CardShows }>('/cards/picture/show', card),
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards, conflicts: true }),
+  /** The words of styles, to be written into the fields; those no pack has are left out. */
+  cardWords: (cards: CardRef[]) => post<{ used: (CardRef & { prompt: string; negative: string })[] }>('/cards/compose', { cards: cards.map(({ source, name }) => ({ source, name })), words: true }).then((answer) => answer.used),
   /** A style of the user's own: a new one, or with `name` the one changed. */
   saveOwnStyle: (style: { name?: string; title: string; category: string; prompt: string; negative: string; description: string }) => post<{ card: Card }>('/cards/own/save', style),
   /** Deleted; the answer puts it back. */

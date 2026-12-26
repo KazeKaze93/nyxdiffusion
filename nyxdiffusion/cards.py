@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .tools.stylegrid.prompt_ops import dedup_prompt, drop_shared_tags
 from .words import is_sentences, join as join_words
 
-MAX_CARDS = 40      # in one request
+MAX_CARDS = 200      # in one request
 PAGE = 200          # cards in one answer of find()
 PLACEHOLDER = "{prompt}"
 
@@ -203,9 +203,9 @@ class Cards(object):
                 "cards": [dict(card) for card in (found[offset:] if limit is None else found[offset:offset + limit])]}
 
     def clean(self, given):
-        # type: (Any) -> List[Dict[str, str]]
+        # type: (Any) -> List[Dict[str, Any]]
         """The cards of a request as [{"source", "name"}]: those that exist, each once, in the
-        order given."""
+        order given. "written": its words are in the texts already, the page put them there."""
         picks = []
         seen = set()
         for pick in given if isinstance(given, list) else []:
@@ -215,7 +215,7 @@ class Cards(object):
             if key in seen or self.get(*key) is None:
                 continue
             seen.add(key)
-            picks.append({"source": key[0], "name": key[1]})
+            picks.append(dict({"source": key[0], "name": key[1]}, **({"written": True} if pick.get("written") is True else {})))
             if len(picks) >= MAX_CARDS:
                 break
         return picks
@@ -228,12 +228,16 @@ class Cards(object):
         what is before it into that place. Tags said twice are said once, and a negative tag
         that is also in the prompt is left out: it would cancel it; words written as sentences
         are left as they are. With no cards the texts are returned as they came."""
-        used = [self.get(pick["source"], pick["name"]) for pick in self.clean(picks)]
+        picks = self.clean(picks)
+        written = set((pick["source"], pick["name"]) for pick in picks if pick.get("written"))
+        used = [self.get(pick["source"], pick["name"]) for pick in picks]
         used = [card for card in used if card]
         if not used:
             return {"prompt": text or "", "negative": negative or "", "dropped": [], "used": []}
         positive, against = text or "", negative or ""
         for card in used:
+            if (card["source"], card["name"]) in written:
+                continue
             for field in ("prompt", "negative"):
                 piece = card[field]
                 current = positive if field == "prompt" else against

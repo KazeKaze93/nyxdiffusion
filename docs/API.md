@@ -161,7 +161,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 |---|---|---|
 | `GET /cards` *server* | | `packs` with their categories, and `total` |
 | `GET /cards/find` *server* | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
-| `POST /cards/compose` *server* | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
+| `POST /cards/compose` *server* | `prompt`, `negative`, `cards`, `words` | What a text and cards give together, to show before a sheet is asked for. A card with `written: true` has its words in the texts already: they are not put in again, here and in a request. With `words`, each of `used` has its own `prompt` and `negative` |
 | `POST /cards/favourite` *server* | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
 | `GET /cards/picture` *server* | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
 | `POST /cards/pictures/about` *server* | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |

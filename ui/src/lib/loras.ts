@@ -43,7 +43,7 @@ export function newChip(name: string, entry: ModelEntry | undefined): LoraChip {
 }
 
 /** A chip of a tag as written; its blocks (`lbw=`) apart from its weight. */
-function chipOfTag(name: string, rest: string | undefined): LoraChip {
+export function chipOfTag(name: string, rest: string | undefined): LoraChip {
   const parts = (rest ?? '').split(':')
   const lbw = parts.find((part) => /^\s*lbw\s*=/i.test(part))
   const chip = plainChip(name, parts.filter((part) => part !== lbw).join(':'))
@@ -61,6 +61,9 @@ function plainChip(name: string, rest: string | undefined): LoraChip {
 
 /** The tag of a chip, as it goes into the words. */
 export const tagOf = (chip: LoraChip) => `<lora:${chip.name}:${chip.text || tagNumber(chip.weight ?? 1)}${chip.blocks ? `:lbw=${chip.blocks}` : ''}>`
+
+/** How a LoRA is named among the chips of the request (lib/pieces.ts). */
+export const loraKey = (name: string) => `lora:${name.toLowerCase()}`
 
 /** The first weight a tag of another form says, for the chip. */
 export function firstWeight(chip: LoraChip): number | null {
