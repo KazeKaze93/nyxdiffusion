@@ -16,6 +16,7 @@ import { useStore } from '@/store'
 import type { CardRef, LoraChip } from '@/types'
 
 import { LoraSettings, useLoraChip } from './LoraChips'
+import { PresetMenu } from './Presets'
 
 /* The styles, LoRAs and random styles of the prompt in one row that wraps, in the order they stand in it. A chip
  * pointed at marks its words in both fields; dragged, it takes them along (lib/chipDrag.ts, lib/pieces.ts). */
@@ -133,7 +134,7 @@ const LoraTile = memo(function LoraTile({ id, chip, index, tab }: { id: string; 
 
 /** The block `Styles and LoRAs`. `titleOf`: a style's title and category, once they are known; `randomOf`: what a
  * token is called and what it draws from. */
-export function ChipsBlock({ titleOf, randomOf, onStyles, onLoras, children }: { titleOf: TitleOf; randomOf: (token: string) => { label: string; tip: string }; onStyles: () => void; onLoras: () => void; children?: ReactNode }) {
+export function ChipsBlock({ titleOf, randomOf, onStyles, onLoras, onPresets, children }: { titleOf: TitleOf; randomOf: (token: string) => { label: string; tip: string }; onStyles: () => void; onLoras: () => void; onPresets: () => void; children?: ReactNode }) {
   const order = useStore((state) => state.request?.pieces?.order) ?? NO_KEYS
   const cards = useStore((state) => state.request?.cards)
   const loras = useStore((state) => state.request?.loras)
@@ -214,17 +215,18 @@ export function ChipsBlock({ titleOf, randomOf, onStyles, onLoras, children }: {
 
   return (
     <section aria-label={t('Styles and LoRAs')} className="flex flex-col gap-1.5">
-      <div className="flex min-h-7 items-center gap-1">
-        <h3 className="min-w-0 flex-1 truncate text-sm font-medium">
-          {t('Styles and LoRAs')}
-          <span className="ml-1.5 font-normal tabular-nums text-muted-foreground">{count}</span>
+      <div className="flex min-h-7 items-center">
+        <h3 className="flex min-w-0 flex-1 text-sm font-medium" title={t('Styles and LoRAs')}>
+          <span className="truncate">{t('Styles and LoRAs')}</span>
+          <span className="ml-1 shrink-0 font-normal tabular-nums text-muted-foreground">{count}</span>
         </h3>
         {([[t('Choose styles'), t('Styles'), onStyles], [t('Choose LoRAs'), t('LoRAs'), onLoras]] as const).map(([label, short, go]) => (
-          <button key={label} type="button" aria-label={label} title={label} onClick={go} className={cn('flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground active:bg-selected', RING)}>
-            <Plus className="size-3.5" aria-hidden />
+          <button key={label} type="button" aria-label={label} title={label} onClick={go} className={cn('flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground active:bg-selected', RING)}>
+            <Plus className="size-3" aria-hidden />
             {short}
           </button>
         ))}
+        <PresetMenu onAll={onPresets} />
         {count > 0 && (
           <button
             type="button"

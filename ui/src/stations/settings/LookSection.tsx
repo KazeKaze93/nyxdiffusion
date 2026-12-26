@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Popover } from 'radix-ui'
 import { Activity, Check, CircleHelp, Eye, FolderOpen, History, Images, Languages, Palette, Play, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
 
 import { api } from '@/api'
@@ -56,9 +57,16 @@ function Setting({ id, icon: Icon, title, hint, about, control, children }: { id
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-medium">{title}</h3>
             {hint && (
-              <button type="button" title={hint} aria-label={t('About: {0}', title)} className={cn('rounded text-faint hover:text-foreground', FOCUS)}>
-                <CircleHelp className="size-3.5" aria-hidden />
-              </button>
+              <Popover.Root>
+                <Popover.Trigger title={hint} aria-label={t('About: {0}', title)} className={cn('rounded text-faint hover:text-foreground data-[state=open]:text-foreground', FOCUS)}>
+                  <CircleHelp className="size-3.5" aria-hidden />
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content align="start" sideOffset={6} className="z-50 max-w-72 rounded-lg border bg-popover p-3 text-xs leading-snug shadow-lg outline-none">
+                    {hint}
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
             )}
           </div>
           {about && <p className="text-xs leading-snug text-muted-foreground">{about}</p>}

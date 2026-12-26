@@ -40,12 +40,15 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /civitai/search` *server* | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
+| `GET /civitai/enums` *server* | | Civitai's own lists of `types` and `bases` (base models), read from it and kept a few minutes |
 | `GET /civitai/model` *server* | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
-| `POST /civitai/download` *server* | the version and file | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten |
+| `POST /civitai/download` *server* | `version`, `file`, `folder`, `replace` (`kind` and `file` of a model here) | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten. A kind nothing here uses goes to the user's Downloads. With `replace` the old model goes to the bin once the new one is here and whole, and its note, favourite and weight pass to the new one |
 | `GET /civitai/downloads` *server* | | The download queue |
 | `POST /civitai/downloads/cancel` *server* | the download | |
-| `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version. Sends those sha256 to Civitai, only when asked |
-| `GET /civitai/key`, `POST /civitai/key` *server* | | Whether a key is set (its last four characters only), and setting it. It is sent only as a header, only to Civitai |
+| `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version; `baseModel` of the one here and, under `about`, the model's `versions` (each `id`, `name`, `baseModel`, `published`, `size`, `file`, `picture`, `level`, `early`). Sends those sha256 to Civitai, only when asked |
+| `POST /civitai/fill` *server* | `kind`, `files` (up to 20) | What Civitai knows of these models put beside them where it is missing: a preview, trigger words, the family. Nothing that is there is changed. `filled`, `unknown`, `failed` |
+| `GET /civitai/key`, `POST /civitai/key` *server* | | Whether a key is set (its last four characters only), and setting it: it is tried on Civitai first and not kept when refused. It is sent only as a header, only to Civitai |
+| `GET /civitai/account` *server* | | Whose the key is: `known`, `name` |
 | `POST /civitai/post/preview` *server* | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
 | `POST /civitai/post` *server* | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
 
@@ -56,8 +59,9 @@ Where `options.merge.can`. A recipe (`nyxdiffusion/merging.py`): `{a, b, c, meth
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /merge/blocks` *server* | `model` | `{blocks}`: the blocks of a checkpoint's UNet that take shares of their own; `[]` for one merged as a whole |
-| `POST /merge/save` | `merge`, `name` | A `merge_save` job: the checkpoint written to `NyxDiffusion/` of the checkpoints folder `a` is in, with `NAME.json` beside it and `sd_merge_recipe` in its header; `{job, file}`. 400 when a file of that name is there |
-| `POST /merge/extract` | `tuned`, `base`, `rank` (4 to 256, 32), `name` | A `lora_extract` job: the difference as a LoRA with kohya's names, written to `NyxDiffusion/` of the LoRA folder beside `tuned`'s |
+| `POST /merge/about` | `models`, `kind`, `name`, `folder` | What the file would be: each model's `size`, `precision` and, for a LoRA, its size by rank; the `folder` it goes to, the `folders` there are, the room (`free`) and whether the name is `taken` |
+| `POST /merge/save` | `merge`, `name`, `folder` (`NyxDiffusion`), `precision` (`fp16`, `bf16`, `fp32`; as the engine keeps it when not given) | A `merge_save` job: the checkpoint written to that folder of the checkpoints folder `a` is in, with `NAME.json` beside it and `sd_merge_recipe` in its header; `{job, file}`. 400 when a file of that name is there |
+| `POST /merge/extract` | `tuned`, `base`, `rank` (4 to 256, 32), `name`, `folder` (`NyxDiffusion`) | A `lora_extract` job: the difference as a LoRA with kohya's names, written to that folder of the LoRA folder beside `tuned`'s |
 
 A done job's `notes` say `{file, kind}`.
 
@@ -309,9 +313,11 @@ Asked only when the page asks; each needs no engine but `POST /hf/download` and 
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /hf/key`, `POST /hf/key` *server* | `key` (empty: taken away) | Whether a Hugging Face token is set (`set`, `from` `environment` or `file`, `end`: its last four characters), and setting it; 400 for one that does not start with `hf_`. It goes only to the Hub's own host |
-| `GET /hf/search` *server* | `q`, `filter` (`text-to-image`, `lora`, `gguf`), `sort` (`downloads`, `likes`, `trendingScore`, `lastModified`), `cursor` | Models on the Hugging Face Hub: `models` (each `id`, `downloads`, `likes`, `pipeline`, `tags`, `gated`, `updated`) and `next`, the next page's cursor |
-| `GET /hf/model` *server* | `id` (`owner/name`) | What the repository is (`rev`, `gated`, `pipeline`, `language`: it writes text, which nothing here runs, `tags`, `license`, `downloads`, `likes`, `token`) and its model files, each `path`, `size`, `sha256`, `kind` (where it likely goes) and `split` |
+| `GET /hf/key`, `POST /hf/key` *server* | `key` (empty: taken away) | Whether a Hugging Face token is set (`set`, `from` `environment` or `file`, `end`: its last four characters), and setting it; 400 for one that does not start with `hf_` or that the Hub refuses. It goes only to the Hub's own host |
+| `GET /hf/account` *server* | | Whose the token is: `known`, `name` |
+| `GET /hf/filters` *server* | | The Hub's own `purposes`, `libraries` and `licenses`, each `id` and `label` |
+| `GET /hf/search` *server* | `q`, `purpose`, `type`, `format`, `tags` (by commas), `all` (also what does not run here), `sort` (`downloads`, `likes`, `trendingScore`, `lastModified`), `cursor` | Models on the Hugging Face Hub: `models` (each `id`, `downloads`, `likes`, `pipeline`, `tags`, `gated`, `updated`, `baseModel`, `picture`, `adult`) and `next`, the next page's cursor |
+| `GET /hf/model` *server* | `id` (`owner/name`) | What the repository is (`rev`, `gated`, `pipeline`, `language`: it writes text, which nothing here runs, `tags`, `license`, `downloads`, `likes`, `updated`, `token`, `picture`, `memory`: the video card's) and its model files, each `path`, `size`, `sha256`, `kind` (where it likely goes), `split` and `here` (the file that is here already) |
 | `POST /hf/download` *server* | `id`, `path`, `kind` (`checkpoints`, `loras`, `embeddings`, `diffusion_models`, `text_encoders`, `vae`), `folder` (under the host's first folder of the kind) | The file into that folder, checked against its sha256 (else its size). 400 for a file that is not a model, one part of a split model, or a gated repository without a token; 404 for a file the listing has not |
 | `GET /kits` *server* | | The sets of models the optional tools need, and the ones offered to one who has no model yet: `anime`, `photo`, `edit`, `light` (`app/server/src/kits.json`): `kits`, each `id`, `name`, `license`, `size`, `missing` (bytes still to fetch), `ready` and `files` (each `name`, `size`, `here`, `folder` it goes to, `path` where it is, `page` on Hugging Face). A file is known by its name and size, a large one by its size under any name, or by the size of another precision of it (`also`) |
 | `POST /kits/install` *server* | `id` | The files of the set that are not here into the download line, at a fixed revision and checked against their sha256: `jobs` (of `kind` `kit`), without those already on their way. 400 where another file of that name stands or the host has no folder for one; then nothing is fetched. 404 for an unknown `id` |

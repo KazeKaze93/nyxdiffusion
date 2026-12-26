@@ -209,7 +209,7 @@ async fn download(downloads: &Arc<Downloads>, data: &Path, body: &Map<String, Va
     });
     let Value::Object(shown) = shown else { unreachable!("an object") };
     let target = folder.join(&file).to_string_lossy().into_owned();
-    downloads.enqueue(Wanted { shown, target, url: url.to_string(), sha: String::new(), size: Some(size), source: Source::Web(NAME) })
+    downloads.enqueue(Wanted { shown, target, url: url.to_string(), sha: String::new(), size: Some(size), source: Source::Web(NAME), replaces: None })
 }
 
 #[cfg(test)]

@@ -1,43 +1,42 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Popover } from 'radix-ui'
-import { Download, EyeOff, ImageOff, Star, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Download, X } from 'lucide-react'
 
 import { FamilyChoice } from '@/components/FamilyChoice'
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
-import { Input, Select, SwitchField } from '@/components/ui/controls'
+import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterMenu } from '@/components/ui/filter'
+import { MoreOnScroll } from '@/components/ui/more'
+import { SearchField } from '@/components/ui/search'
 import {
-  BASES,
-  KINDS,
+  FORMATS,
+  KNOWN,
   PERIODS,
+  RUNS,
   SORTS,
-  KIND_WORDS,
   defaultFilters,
+  fitting,
   forAdults,
   forAnother,
   keepFilters,
-  resultsLine,
   searchQuery,
   shortCount,
   storedFilters,
   tileTag,
-  sized,
-  TILE_WIDTH,
+  typeWord,
   type Filters,
-  type Kind,
 } from '@/lib/civitai'
+import { holding } from '@/lib/found'
+import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, madeFor, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiItem, ModelEntry } from '@/types'
 
 import type { Pick } from './CatalogStation'
-import { KeyRow } from './LeftParts'
+import { KeyButton } from './KeyButton'
 import { ModelPage } from './ModelPage'
-import { SearchField } from '@/components/ui/search'
-import { t } from '@/lib/i18n'
-import { useHoverClip } from './HoverClip'
+import { BADGE, BADGE_HERE, ModelTile, TILE_GRID, TilePlaces, columnsOf } from './ModelTile'
 
 /* The Civitai tab of the Catalog: the filters and the key in rows on top, the
  * results under them, the model page on the right once a model is chosen. */
@@ -49,6 +48,20 @@ export const QUIET_LINK =
   'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground'
 export const BORDERED =
   cn(SMALL_OUTLINE, 'w-full')
+
+/** Civitai's own types and base models; until they are read, or when they cannot be, those known here. */
+let sitesOwn: { types: string[]; bases: string[] } | null = null
+function useEnums() {
+  const [found, setFound] = useState(sitesOwn ?? KNOWN)
+  useEffect(() => {
+    if (sitesOwn) return
+    api
+      .civitaiEnums()
+      .then((said) => setFound((sitesOwn = said)))
+      .catch(() => undefined)
+  }, [])
+  return found
+}
 
 /** The models of the index, all three kinds, for the tags on the results. */
 export function useIndex(): ModelEntry[] {
@@ -99,6 +112,8 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const [next, setNext] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [problem, setProblem] = useState('')
+  const [going, setGoing] = useState(false) // the next part of the same search is on its way
+  const [stopped, setStopped] = useState('') // why the next part did not come; those shown stay
   const [nonce, setNonce] = useState(0)
   const selected = pick?.id ?? null
   const downloads = useStore((state) => state.downloads)
@@ -117,7 +132,9 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     const control = new AbortController()
     aborter.current = control
     setSearching(true)
+    setGoing(false)
     setProblem('')
+    setStopped('')
     api
       .civitaiSearch(searchQuery(shownFilters, asked), control.signal)
       .then((found) => {
@@ -140,6 +157,8 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     if (!next) return
     const mine = aborter.current
     setSearching(true)
+    setGoing(true)
+    setStopped('')
     try {
       const found = await api.civitaiSearch(searchQuery(shownFilters, asked, next))
       // Asked for something else meanwhile: this page belongs to the search before.
@@ -147,13 +166,16 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
       setItems((was) => [...was, ...found.items.filter((item) => !was.some((old) => old.id === item.id))])
       setNext(found.next)
     } catch (error) {
-      if (mine === aborter.current) setProblem((error as Error).message)
+      if (mine === aborter.current) setStopped((error as Error).message)
     } finally {
-      if (mine === aborter.current) setSearching(false)
+      if (mine === aborter.current) {
+        setSearching(false)
+        setGoing(false)
+      }
     }
   }
 
-  const open = useCallback((id: number) => onPick({ id, version: null }), [onPick])
+  const open = useCallback((id: string) => onPick({ id: Number(id), version: null }), [onPick])
   // Shown: without what is here already, when that is asked for.
   const tagged = useMemo(() => items.map((item) => ({ item, tag: tileTag(item, index) })), [items, index])
   const shown = shownFilters.hideInstalled ? tagged.filter((one) => !one.tag) : tagged
@@ -161,22 +183,28 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || !shown.length) return
     event.preventDefault()
-    const columns = Math.max(1, Math.floor(((grid.current?.clientWidth ?? 160) + 12) / 172))
+    const columns = columnsOf(grid.current)
     const at = Math.max(0, shown.findIndex((one) => one.item.id === selected))
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key] ?? 0
     const to = shown[Math.min(shown.length - 1, Math.max(0, at + step))].item
-    open(to.id)
+    open(String(to.id))
     grid.current?.querySelector<HTMLElement>(`[data-item="${to.id}"]`)?.scrollIntoView({ block: 'nearest' })
   }
 
+  const enums = useEnums()
+  const near = useMemo(() => fitting(own.base, enums.bases), [own.base, enums.bases])
   const basesNamed = shownFilters.bases.join(', ')
+  const basesSaid = shownFilters.bases.length > 1 ? `${shownFilters.bases[0]} +${shownFilters.bases.length - 1}` : basesNamed
+  // What of the folded filters is in force is named on their button.
+  const moreSaid = [FORMATS.find((one) => one.value === shownFilters.format)?.label, shownFilters.hideInstalled && t('hide installed'), !shownFilters.adult && t('nothing adult')].filter(Boolean).join(', ')
   const lineDefault = !ownBases || JSON.stringify(shownFilters.bases) === JSON.stringify(fromLine.bases)
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* What to look for, in a row over the results; the key at its end. */}
       <div role="search" aria-label={t('Search Civitai')} className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <SearchField
             wrapClass="w-64"
             aria-label={t('Search Civitai')}
@@ -189,80 +217,55 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
               if (/civitai\.(com|green|red)\/models\/\d+/.test(text)) window.setTimeout(() => setAsked(text.trim()), 0)
             }}
           />
-          <FilterMenu name={t('Kind')} said={shownFilters.kinds.map((kind) => KIND_WORDS[kind]).join(', ')} onClear={() => setFilters({ kinds: [] })}>
-            <div role="group" aria-label={t('Kind')} className="flex flex-wrap gap-1.5">
-              {KINDS.map((kind) => {
-                const on = shownFilters.kinds.includes(kind)
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setFilters({ kinds: on ? shownFilters.kinds.filter((one) => one !== kind) : [...shownFilters.kinds, kind] })}
-                    className={cn(CHIP, chipLook(on))}
-                  >
-                    {KIND_WORDS[kind]}
-                  </button>
-                )
-              })}
-            </div>
+          <FilterMenu wide name={t('Type')} said={shownFilters.types.map(typeWord).join(', ')} onClear={() => setFilters({ types: [] })} className="max-w-72">
+            <TypeChoice types={enums.types} chosen={shownFilters.types} onChange={(types) => setFilters({ types })} />
           </FilterMenu>
-          <FilterMenu name={t('Base model')} said={basesNamed} onClear={() => setFilters({ bases: [] })} className="max-w-80">
-            <div role="group" aria-label={t('Base model')} className="flex flex-wrap gap-1.5">
-              {[...BASES, ...shownFilters.bases.filter((base) => !BASES.includes(base))].map((base) => {
-                const on = shownFilters.bases.includes(base)
-                return (
-                  <button
-                    key={base}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setFilters({ bases: on ? shownFilters.bases.filter((one) => one !== base) : [...shownFilters.bases, base].slice(0, 10) })}
-                    className={cn(CHIP, chipLook(on))}
-                  >
-                    {base}
-                  </button>
-                )
-              })}
-              <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
-            </div>
+          <FilterMenu wide name={t('Base model')} said={basesSaid} full={basesNamed} onClear={() => setFilters({ bases: [] })} className="max-w-72">
+            <BaseChoice bases={enums.bases} near={near} chosen={shownFilters.bases} onChange={(bases) => setFilters({ bases })} />
           </FilterMenu>
           <Select label={t('Sort')} className="w-auto" value={shownFilters.sort} onValueChange={(sort) => setFilters({ sort })} items={SORTS} />
           <Select label={t('Period')} className="w-auto" value={shownFilters.period} onValueChange={(period) => setFilters({ period })} items={PERIODS} />
           <WordsFilter label={t('Author')} value={shownFilters.author} onChange={(author) => setFilters({ author })} />
           <WordsFilter label={t('Tag')} value={shownFilters.tag} onChange={(tag) => setFilters({ tag })} />
+          <FilterMenu name={t('More')} said={moreSaid} onClear={() => setFilters({ format: '', hideInstalled: false, adult: true })} className="max-w-72">
+            <div className="flex flex-col gap-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">{t('File format')}</span>
+                <Select label={t('File format')} className="w-36" value={shownFilters.format} onValueChange={(format) => setFilters({ format })} items={[{ value: '', label: t('Any') }, ...FORMATS]} />
+              </div>
+              <SwitchField label={t('Hide installed')} checked={shownFilters.hideInstalled} onChange={(hideInstalled) => setFilters({ hideInstalled })} />
+              <SwitchField label={t('Adult models')} checked={shownFilters.adult} onChange={(adult) => setFilters({ adult })} />
+              {fromLine.bases.length > 0 && (
+                <SwitchField
+                  label={t('Only what fits the loaded checkpoint')}
+                  checked={JSON.stringify(shownFilters.bases) === JSON.stringify(fromLine.bases)}
+                  onChange={(on) => setFilters({ bases: on ? fromLine.bases : [] })}
+                />
+              )}
+            </div>
+          </FilterMenu>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <SwitchField label={t('Hide installed')} checked={shownFilters.hideInstalled} onChange={(hideInstalled) => setFilters({ hideInstalled })} />
-          <SwitchField label={t('Adult models')} checked={shownFilters.adult} onChange={(adult) => setFilters({ adult })} />
-          <div role="note" aria-label={t('Base model')} className={cn('order-last flex min-w-0 basis-full items-center empty:hidden', !(unnamed && lineDefault) && 'xl:order-none xl:flex-1 xl:basis-60')}>
-            {lineDefault && shownFilters.bases.length > 0 && loaded ? (
-              unnamed ? (
-                // The files do not name the family: it is asked for, once, instead of guessed.
-                <div className="flex min-w-0 flex-1 items-center gap-3 text-2xs text-muted-foreground [&>:last-child]:w-52 [&>:last-child]:shrink-0">
-                  <span className="min-w-0">{t('The same architecture as {0}. Its family is not known, so what of these fits it best is not known either. Name it once:', shortName(loaded))}</span>
-                  <FamilyChoice name={shortName(loaded)} value="" fileLine="" onChange={(line) => void nameFamily(line)} />
-                </div>
-              ) : (
-                <span className="text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
-              )
+        <KeyButton site="civitai" trigger={keyRow} />
+        </div>
+        {lineDefault && shownFilters.bases.length > 0 && loaded && (
+          <div role="note" aria-label={t('Base model')} className="flex min-w-0 items-center">
+            {unnamed ? (
+              // The files do not name the family: it is asked for, once, instead of guessed.
+              <div className="flex min-w-0 flex-1 items-center gap-3 text-2xs text-muted-foreground [&>:last-child]:w-52 [&>:last-child]:shrink-0">
+                <span className="min-w-0">{t('The same architecture as {0}. Its family is not known, so what of these fits it best is not known either. Name it once:', shortName(loaded))}</span>
+                <FamilyChoice name={shortName(loaded)} value="" fileLine="" onChange={(line) => void nameFamily(line)} />
+              </div>
             ) : (
-              fromLine.bases.length > 0 && (
-                <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setFilters({ bases: fromLine.bases })}>
-                  {t('Only what fits the loaded checkpoint')}</button>
-              )
+              <span className="truncate text-2xs text-muted-foreground">{t('Fits the loaded checkpoint, {0}', shortName(loaded))}</span>
             )}
           </div>
-          <span className="ml-auto" />
-          <KeyRow trigger={keyRow} />
-          <button type="button" className={cn(BORDERED, 'w-auto')} onClick={() => useStore.getState().setDraftOpen(true)}>
-            {t('Post a draft to Civitai…')}</button>
-        </div>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1">
       {/* The results. */}
       <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
-            <p className="mb-2 text-xs text-muted-foreground">{resultsLine(shownFilters, shown.length, items.length > 0 && next === null)}{shown.length < items.length && ` · ${t('{0} installed hidden', items.length - shown.length)}`}</p>
+            <p className="mb-2 text-xs text-muted-foreground">{t('{0} shown', shown.length)}{items.length > 0 && next === null && ` · ${t('that is all')}`}{shown.length < items.length && ` · ${t('{0} installed hidden', items.length - shown.length)}`}</p>
             {problem ? (
               <div className="flex flex-col items-start gap-1.5 text-xs">
                 {/an API key/.test(problem) ? (
@@ -289,40 +292,37 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
                 )}
               </p>
             ) : null}
-            <div className="relative">
-              {searching && items.length === 0 && <p className="text-xs text-muted-foreground">{t('Searching Civitai…')}</p>}
-              {searching && items.length > 0 && (
-                <p className="absolute inset-x-0 top-0 z-10 text-center text-xs text-muted-foreground">{t('Searching Civitai…')}</p>
-              )}
-              <div
-                ref={grid}
-                role="listbox"
-                aria-label={t('Models on Civitai')}
-                tabIndex={shown.length ? 0 : -1}
-                onKeyDown={onGridKey}
-                className={cn(
-                  'grid grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-                  searching && 'opacity-50',
-                )}
-              >
-                {shown.map(({ item, tag }) => (
-                  <Tile
-                    key={item.id}
-                    item={item}
-                    tag={tag}
-                    busy={downloads.some((job) => job.model === item.id && !job.source && (job.state === 'waiting' || job.state === 'running'))}
-                    favourite={index.some((entry) => entry.civitai?.model === item.id && entry.mine.favourite)}
-                    other={forAnother(item, own)}
-                    hidden={!shownFilters.adult && forAdults(item.level)}
-                    selected={item.id === selected}
-                    onSelect={open}
-                  />
-                ))}
-              </div>
+            {searching && <p role="status" className="sr-only">{t('Searching Civitai…')}</p>}
+            <div
+              ref={grid}
+              role="listbox"
+              aria-label={t('Models on Civitai')}
+              aria-busy={searching}
+              tabIndex={shown.length ? 0 : -1}
+              onKeyDown={onGridKey}
+              // A new search dims what was found before; a next part of the same one leaves it as it is.
+              className={cn(TILE_GRID, 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', searching && !going && 'opacity-50')}
+            >
+              {shown.map(({ item, tag }) => (
+                <Found
+                  key={item.id}
+                  item={item}
+                  tag={tag}
+                  busy={downloads.some((job) => job.model === item.id && !job.source && (job.state === 'waiting' || job.state === 'running'))}
+                  favourite={index.some((entry) => entry.civitai?.model === item.id && entry.mine.favourite)}
+                  other={forAnother(item, own)}
+                  hidden={!shownFilters.adult && forAdults(item.level)}
+                  selected={item.id === selected}
+                  onSelect={open}
+                />
+              ))}
+              {searching && (going || !items.length) && <TilePlaces count={going ? 6 : 12} />}
             </div>
             {next && !problem && (
-              <button type="button" disabled={searching} onClick={() => void more()} className={cn(BORDERED, 'mt-4 w-auto px-3')}>
-                {t('Show 20 more')}</button>
+              <>
+                {stopped && <p role="alert" className="mt-3 text-center text-xs text-destructive">{stopped}</p>}
+                <MoreOnScroll onMore={() => void more()} loading={searching} failed={!!stopped} shown={shown.length} />
+              </>
             )}
       </section>
 
@@ -371,20 +371,12 @@ function WordsFilter({ label, value, onChange }: { label: string; value: string;
     return () => window.clearTimeout(timer)
   }, [text, value])
   return (
-    <Input
-      value={text}
-      aria-label={label}
-      placeholder={label}
-      onChange={(event) => setText(event.target.value)}
-      className={cn('w-28', text && 'border-chosen bg-chosen-soft')}
-    />
+    <SearchField value={text} aria-label={label} placeholder={label} onChange={setText} wrapClass="w-36" className={cn(text && 'border-chosen bg-chosen-soft')} />
   )
 }
 
 /** A result: its picture, name, type and base, creator and downloads; what is known of it here. */
-const Tile = memo(function Tile({
-  item, tag, busy, favourite, other, hidden, selected, onSelect,
-}: {
+function Found({ item, tag, busy, favourite, other, hidden, selected, onSelect }: {
   item: CivitaiItem
   tag: string
   busy: boolean
@@ -392,73 +384,19 @@ const Tile = memo(function Tile({
   other: string
   hidden: boolean
   selected: boolean
-  onSelect: (id: number) => void
+  onSelect: (id: string) => void
 }) {
-  const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading')
-  const [tries, setTries] = useState(0)
-  const picture = hidden ? '' : item.picture
-  const motion = useHoverClip(picture, TILE_WIDTH)
-  const empty = 'flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-2xs text-muted-foreground'
   return (
-    <div
-      role="option"
-      aria-selected={selected}
-      aria-label={item.name}
-      data-item={item.id}
-      onClick={() => onSelect(item.id)}
-      className="flex w-40 cursor-pointer flex-col gap-1"
-    >
-      <div className="relative h-[204px] w-40 overflow-hidden rounded-md bg-secondary" {...motion.handlers}>
-        {hidden ? (
-          <span className={empty}>
-            <EyeOff className="size-5" aria-hidden />
-            {t('Adult preview hidden')}
-          </span>
-        ) : !picture ? (
-          <span className={empty}>
-            <ImageOff className="size-5" aria-hidden />
-            {t('No preview')}
-          </span>
-        ) : state === 'failed' ? (
-          <span className={empty}>
-            <ImageOff className="size-5" aria-hidden />
-            {t('The preview did not load')}
-            <button
-              type="button"
-              className={QUIET_LINK}
-              onClick={(event) => {
-                event.stopPropagation()
-                setState('loading')
-                setTries(tries + 1)
-              }}
-            >
-              {t('Try again')}</button>
-          </span>
-        ) : (
-          <>
-            {state === 'loading' && <span aria-hidden data-loading className="absolute inset-0 animate-pulse bg-accent" />}
-            <img
-              key={tries}
-              src={sized(picture, TILE_WIDTH)}
-              alt=""
-              width={160}
-              height={204}
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setState('shown')}
-              onError={() => setState('failed')}
-              className="relative h-full w-full object-cover"
-            />
-            {motion.video}
-          </>
-        )}
-        {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-foreground" />}
-        {favourite && (
-          <span role="img" aria-label={t('Favourite')} title={t('Favourite')} className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded bg-[hsl(var(--canvas)/0.85)]">
-            <Star className="size-3 fill-current" aria-hidden />
-          </span>
-        )}
-        <span className="absolute inset-x-1.5 bottom-1.5 flex flex-col items-start gap-1">
+    <ModelTile
+      id={String(item.id)}
+      name={item.name}
+      picture={item.picture}
+      hidden={hidden ? t('Adult preview hidden') : ''}
+      favourite={favourite}
+      selected={selected}
+      onSelect={onSelect}
+      badges={
+        <>
           {other && <span className={BADGE} title={other}>{t('for {0}', item.baseModel ?? '')}</span>}
           {busy ? (
             <span className={cn(BADGE, 'flex items-center gap-1')}>
@@ -466,62 +404,78 @@ const Tile = memo(function Tile({
               {t('downloading')}
             </span>
           ) : (
-            tag && <span className={tag === 'installed' ? 'rounded bg-chosen px-1.5 py-0.5 text-2xs font-semibold text-canvas' : BADGE}>{tag === 'installed' ? t('installed') : t('newer version')}</span>
+            tag && <span className={tag === 'installed' ? BADGE_HERE : BADGE}>{tag === 'installed' ? t('installed') : t('newer version')}</span>
           )}
-        </span>
-      </div>
-      <span className="line-clamp-2 break-words text-xs font-semibold leading-tight" title={item.name}>{item.name}</span>
-      <span className="truncate text-2xs text-muted-foreground">
-        {[item.type, item.baseModel].filter(Boolean).join(' · ')}
-      </span>
-      <span className="truncate text-2xs text-muted-foreground">
-        {item.creator} · ↓ {shortCount(item.stats.downloadCount)}
-      </span>
-    </div>
-  )
-})
-const BADGE = 'max-w-full truncate rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-2xs font-semibold text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.6)]'
-
-/** `Other…`: any other Civitai base by its name. */
-function OtherBase({ bases, add }: { bases: string[]; add: (base: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
-  const full = bases.length >= 10
-  const take = () => {
-    const base = text.trim().slice(0, 60)
-    if (base && !bases.some((one) => one.toLowerCase() === base.toLowerCase())) add(base)
-    setText('')
-    setOpen(false)
-  }
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <button type="button" disabled={full} className={cn(CHIP, chipLook(false), 'disabled:text-disabled-foreground')}>
-          {t('Other…')}</button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content data-keeps-panels side="bottom" align="start" sideOffset={6} className="z-50 flex w-[240px] flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-lg outline-none">
-          <span className="text-xs text-muted-foreground">{t('Another base, as Civitai names it')}</span>
-          <div className="flex gap-1.5">
-            <input
-              autoFocus
-              aria-label={t('Another base')}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && take()}
-              placeholder={t('e.g. {0}', t('Flux.1 D'))}
-              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-            />
-            <button type="button" onClick={take} className={cn(BORDERED, 'h-7 w-auto')}>
-              {t('Add')}</button>
-          </div>
-          <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setOpen(false)}>
-            <X className="mr-1 inline size-3" aria-hidden />
-            {t('Close')}</button>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </>
+      }
+      lines={[[typeWord(item.type), item.baseModel].filter(Boolean).join(' · '), `${item.creator} · ↓ ${shortCount(item.stats.downloadCount)}`]}
+    />
   )
 }
 
-export type { Kind }
+const HEAD = 'text-2xs text-muted-foreground'
+
+/** One value of several, pressed or not; `quiet`: one that is only downloaded. */
+function Value({ on, onPress, disabled, quiet, children }: { on: boolean; onPress: () => void; disabled?: boolean; quiet?: boolean; children: string }) {
+  return (
+    <button type="button" aria-pressed={on} disabled={disabled && !on} onClick={onPress} className={cn(CHIP, chipLook(on), quiet && 'border-dashed', 'disabled:cursor-not-allowed disabled:text-disabled-foreground')}>
+      {children}
+    </button>
+  )
+}
+
+/** Civitai's types: those that run here, and those that are only downloaded. */
+function TypeChoice({ types, chosen, onChange }: { types: string[]; chosen: string[]; onChange: (types: string[]) => void }) {
+  const press = (type: string) => onChange(chosen.includes(type) ? chosen.filter((one) => one !== type) : [...chosen, type])
+  const group = (label: string, list: string[], quiet?: boolean) =>
+    list.length > 0 && (
+      <div role="group" aria-label={label} className="flex flex-col gap-1.5">
+        <span className={HEAD}>{label}</span>
+        <div className="flex flex-wrap gap-1.5">
+          {list.map((type) => (
+            <Value key={type} on={chosen.includes(type)} quiet={quiet} onPress={() => press(type)}>{typeWord(type)}</Value>
+          ))}
+        </div>
+      </div>
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      {group(t('Run in the program'), RUNS.filter((type) => types.includes(type)))}
+      {group(t('Only downloaded'), [...new Set([...types, ...chosen])].filter((type) => !RUNS.includes(type)), true)}
+    </div>
+  )
+}
+
+/** So many base models at a time, as the server asks Civitai for each by itself. */
+const MOST_BASES = 10
+
+/** Civitai's base models: those of the loaded checkpoint first, a search over all of them. */
+function BaseChoice({ bases, near, chosen, onChange }: { bases: string[]; near: string[]; chosen: string[]; onChange: (bases: string[]) => void }) {
+  const [find, setFind] = useState('')
+  const all = [...new Set([...near, ...bases, ...chosen])]
+  const found = holding(all, find, (base) => base)
+  const press = (base: string) => onChange(chosen.includes(base) ? chosen.filter((one) => one !== base) : [...chosen, base].slice(0, MOST_BASES))
+  const full = chosen.length >= MOST_BASES
+  const group = (label: string, list: string[]) =>
+    list.length > 0 && (
+      <div role="group" aria-label={label} className="flex flex-col gap-1.5">
+        <span className={HEAD}>{label}</span>
+        <div className="flex flex-wrap gap-1.5">
+          {list.map((base) => (
+            <Value key={base} on={chosen.includes(base)} disabled={full} onPress={() => press(base)}>{base}</Value>
+          ))}
+        </div>
+      </div>
+    )
+  return (
+    <div className="flex min-h-0 flex-col gap-3">
+      <SearchField autoFocus value={find} onChange={setFind} aria-label={t('Find in {0}', t('Base model'))} placeholder={t('Find among {0}', all.length)} />
+      <div className="scroll-thin -mr-2 flex max-h-[min(360px,50vh)] flex-col gap-3 overflow-y-auto pr-2">
+        {group(t('Fit your checkpoint'), found.filter((base) => near.includes(base)))}
+        {group(near.length ? t('The rest') : t('All of them'), found.filter((base) => !near.includes(base)))}
+        {!found.length && <p className="text-xs text-muted-foreground">{t('Nothing matches.')}</p>}
+      </div>
+      {full && <p className={HEAD}>{t('{0} at a time, no more.', MOST_BASES)}</p>}
+    </div>
+  )
+}

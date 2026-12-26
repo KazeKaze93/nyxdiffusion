@@ -475,7 +475,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
 - **Downloads** go one at a time into your model folders. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
-- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment, which win.
+- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first.
 - **Posting**: `Post a draft to Civitai…` in the tray's menu. Publishing stays on Civitai's site.
 
 ## Merge

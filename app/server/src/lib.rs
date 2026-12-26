@@ -417,6 +417,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/hdri/file"), get(hdri_file))
         .route(&format!("{PREFIX}/civitai/key"), get(civitai_key).post(civitai_key_set))
         .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
+        .route(&format!("{PREFIX}/civitai/enums"), get(civitai_enums))
+        .route(&format!("{PREFIX}/civitai/account"), get(civitai_account))
+        .route(&format!("{PREFIX}/civitai/fill"), axum::routing::post(civitai_fill))
+        .route(&format!("{PREFIX}/hf/filters"), get(hf_filters))
+        .route(&format!("{PREFIX}/hf/account"), get(hf_account))
         .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
         .route(&format!("{PREFIX}/civitai/installed"), axum::routing::post(civitai_installed))
         .route(&format!("{PREFIX}/civitai/download"), axum::routing::post(civitai_download))
@@ -1488,6 +1493,10 @@ async fn civitai_key(State(shared): State<Shared>) -> Response {
 
 async fn civitai_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
+    // Kept only once Civitai has taken it; while it cannot be asked, as it is.
+    if civitai::refused_key(&shared.config.data, &given).await {
+        return answered(400, json!({"error": "Civitai did not accept this key. Copy all of it, or make a new one."}));
+    }
     let (status, answer) = on_files(move || civitai::answer_key_set(&shared.config.data, &given)).await;
     answered(status, answer)
 }
@@ -1495,6 +1504,55 @@ async fn civitai_key_set(State(shared): State<Shared>, body: axum::body::Bytes) 
 /// Civitai's models by the page's filters, or the one a pasted link names.
 async fn civitai_search(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let (status, answer) = civitai::answer_search(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+/// What Civitai's own filters offer, and whose the key is.
+async fn civitai_enums(State(shared): State<Shared>) -> Response {
+    let (status, answer) = civitai::answer_enums(&shared.config.data).await;
+    answered(status, answer)
+}
+
+async fn civitai_account(State(shared): State<Shared>) -> Response {
+    let (status, answer) = civitai::answer_account(&shared.config.data).await;
+    answered(status, answer)
+}
+
+async fn hf_filters(State(shared): State<Shared>) -> Response {
+    let (status, answer) = hf::answer_filters(&shared.config.data).await;
+    answered(status, answer)
+}
+
+async fn hf_account(State(shared): State<Shared>) -> Response {
+    let (status, answer) = hf::answer_account(&shared.config.data).await;
+    answered(status, answer)
+}
+
+/// What Civitai knows of up to 20 models of a kind put beside them where it is missing.
+async fn civitai_fill(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    let kind = match civitai::installed_kind(&given) {
+        Ok(kind) => kind,
+        Err((status, answer)) => return answered(status, answer),
+    };
+    let wanted: Vec<String> = given.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(20).map(str::to_string).collect();
+    let (index, hashes) = (shared.model_index.clone(), shared.hashes.clone());
+    let models = on_files(move || {
+        models::shown_at(&index, &facts, &kind, "")
+            .into_iter()
+            .filter(|(entry, _)| entry["file"].as_str().is_some_and(|file| wanted.iter().any(|one| one == file)))
+            .filter_map(|(entry, path)| {
+                let sha = entry["sha256"].as_str().filter(|sha| !sha.is_empty()).map(str::to_string).or_else(|| hashes.sha_of(&path))?;
+                Some((entry["file"].as_str()?.to_string(), path, sha))
+            })
+            .collect::<Vec<_>>()
+    })
+    .await;
+    let (status, answer) = civitai::answer_fill(&shared.config.data, &models).await;
     answered(status, answer)
 }
 
@@ -1548,6 +1606,9 @@ async fn hf_key(State(shared): State<Shared>) -> Response {
 
 async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
+    if hf::refused_key(&shared.config.data, &given).await {
+        return answered(400, json!({"error": "Hugging Face did not accept this token. Copy all of it, or make a new one."}));
+    }
     let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
     answered(status, answer)
 }
@@ -1631,7 +1692,8 @@ async fn hf_search(State(shared): State<Shared>, Query(pairs): Query<Vec<(String
 }
 
 async fn hf_model(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
-    let (status, answer) = hf::answer_model(&shared.config.data, &card_answers::query_of(pairs)).await;
+    let facts = facts_of(&shared).await.ok();
+    let (status, answer) = hf::answer_model(&shared.config.data, facts.as_ref(), &card_answers::query_of(pairs)).await;
     answered(status, answer)
 }
 
@@ -1771,7 +1833,30 @@ async fn civitai_download(State(shared): State<Shared>, body: axum::body::Bytes)
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    let (status, answer) = match shared.downloads.add(&facts, &version, file.as_deref(), &folder).await {
+    // {"replace": {"kind", "file"}}: the model here that it takes the place of.
+    let mut replaces = None;
+    if let Some(old) = given.get("replace").and_then(Value::as_object) {
+        let (kind, name) = (civitai::text_or(old.get("kind")), civitai::text_or(old.get("file")));
+        let (index, facts, wanted, listed) = (shared.model_index.clone(), facts.clone(), name.clone(), kind.clone());
+        let found = on_files(move || models::shown_at(&index, &facts, &listed, "").into_iter().find(|(entry, _)| entry["file"] == json!(wanted))).await;
+        let Some((_, path)) = found.filter(|_| models::KINDS.contains(&kind.as_str())) else {
+            return answered(404, json!({"error": "There is no such model here."}));
+        };
+        let (index, data) = (shared.model_index.clone(), shared.config.data.clone());
+        replaces = Some(downloads::Replaces {
+            path,
+            said: json!({"kind": kind, "file": name}),
+            after: Arc::new(move |target, sha| {
+                let to = match (name.rsplit_once('/'), target.file_name()) {
+                    (Some((folder, _)), Some(file)) => format!("{folder}/{}", file.to_string_lossy()),
+                    (None, Some(file)) => file.to_string_lossy().into_owned(),
+                    _ => return,
+                };
+                let _ = models::move_note(&index, &data, &kind, &name, &to, sha);
+            }),
+        });
+    }
+    let (status, answer) = match shared.downloads.add(&facts, &version, file.as_deref(), &folder, replaces).await {
         Ok(job) => (200, job),
         Err(trouble) => trouble.answer(),
     };
@@ -2084,7 +2169,11 @@ async fn cards_favourite(State(shared): State<Shared>, body: axum::body::Bytes) 
 
 /// The presets of cards, each with its cards as the packs know them now.
 async fn cards_presets(State(shared): State<Shared>) -> Response {
-    let answer = on_files(move || card_presets::answer_list(&shared.library.cards, &shared.packs())).await;
+    let answer = on_files(move || {
+        let places = shared.packs();
+        card_presets::with_pictures(card_presets::answer_list(&shared.library.cards, &places), &shared.library, &shared.card_pictures, &places)
+    })
+    .await;
     answered(200, answer)
 }
 

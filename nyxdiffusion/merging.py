@@ -32,6 +32,9 @@ MOST_NAME = 80
 # A file's name: letters, digits and a few signs, no folder.
 NAME = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,80}$")
 SUBFOLDER = "NyxDiffusion"
+# The precisions a checkpoint is saved in: torch's name of each, and its bytes a number.
+PRECISIONS = {"fp16": ("float16", 2), "bf16": ("bfloat16", 2), "fp32": ("float32", 4)}
+MOST_FOLDERS = 200
 BLOCK = re.compile(r"^(?:model\.)?(?:diffusion_model\.)?(input_blocks|middle_block|output_blocks)\.(\d+)\.")
 
 
@@ -177,6 +180,71 @@ def clean_name(given):
     if not name or not NAME.match(name) or name.strip(". ") != name:
         raise Refused("Name the new file using letters, digits, spaces, - and _. No folder path.")
     return name
+
+
+def clean_precision(given):
+    # type: (Any) -> str
+    """The precision asked for, "" for that the merge was put together in."""
+    if given in (None, ""):
+        return ""
+    if not isinstance(given, str) or given not in PRECISIONS:
+        raise Refused("A checkpoint is saved as fp16, bf16 or fp32.")
+    return given
+
+
+def folders_in(root):
+    # type: (str) -> List[str]
+    """The folders a file may go to: NyxDiffusion, the root itself ("") and the folders in it,
+    three deep, each with `/` between its parts."""
+    found = []  # type: List[str]
+    for path, inside, _ in os.walk(root):
+        inside[:] = sorted((name for name in inside if not name.startswith(".")), key=str.lower)
+        below = os.path.relpath(path, root).replace(os.sep, "/")
+        if below == ".":
+            continue
+        if below.count("/") >= 2:
+            inside[:] = []
+        found.append(below)
+        if len(found) >= MOST_FOLDERS:
+            break
+    return [SUBFOLDER, ""] + sorted((one for one in found if one != SUBFOLDER), key=str.lower)
+
+
+def clean_folder(given, root):
+    # type: (Any, str) -> str
+    """A folder of `folders_in(root)`; NyxDiffusion when none is asked for."""
+    if given is None:
+        return SUBFOLDER
+    if not isinstance(given, str) or given not in folders_in(root):
+        raise Refused("There is no such folder among those of the models.")
+    return given
+
+
+def in_precision(tensors, precision):
+    # type: (Dict[str, Any], str) -> Dict[str, Any]
+    """The numbers of a checkpoint in another precision; its VAE stays as it is, for in half
+    precision that of SDXL gives black pictures. A weight ComfyUI mixes only as it is written (its
+    lazy ones) is mixed by the first .to(), whatever it was asked for, so the kind is asked after.
+    Those already of that kind are left to be mixed while the file is written."""
+    if not precision:
+        return tensors
+    import torch
+
+    kind = getattr(torch, PRECISIONS[precision][0])
+    wide = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+    return dict((key, value.to("cpu").to(kind) if value.dtype in wide and value.dtype != kind and value.numel() and not key.startswith("first_stage_model.") else value)
+                for key, value in tensors.items())
+
+
+def mixed_encoder(clip):
+    # type: (Any) -> Any
+    """The text encoder with its weights mixed before ComfyUI puts them under a checkpoint's names:
+    for SDXL it joins and turns some, which its lazy weights do not bear (an error, or the weight
+    from before the merge)."""
+    clip = clip.clone()
+    plain = clip.state_dict_for_saving
+    clip.state_dict_for_saving = lambda: dict((key, value.to("cpu") if hasattr(value, "to") else value) for key, value in plain().items())
+    return clip
 
 
 def clean_rank(given):

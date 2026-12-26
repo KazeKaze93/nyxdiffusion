@@ -44,6 +44,8 @@ qrcode = { version = "0.14", default-features = false }
 # Compressed text in PNGs, as zlib reads it (already under png).
 miniz_oxide = "0.8"
 crc32fast = "1"
+# Civitai's and the Hub's answers come gzipped when asked (already under zip).
+flate2 = "1"
 caseless = "0.2"
 tower-http = { version = "0.6", features = ["fs"] }
 tower = { version = "0.5", features = ["util"] }

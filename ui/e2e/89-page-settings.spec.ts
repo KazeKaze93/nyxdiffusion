@@ -65,3 +65,31 @@ test('[STORAGE-005] settings chosen in the app come back when the browser base w
   expect((await (await request.get(URL)).json()).values['nyxdiffusion.splash']).toBe('path')
   await tab.context().close()
 })
+
+test('[STORAGE-007] sounds switched on in Settings stay on when the page opens anew and when the browser base was lost', async ({ browser, request }) => {
+  const sounds = async (page: Awaited<ReturnType<typeof appWindow>>) => {
+    if (!(await page.getByRole('switch', { name: 'Play sounds' }).isVisible())) {
+      if (!(await page.getByRole('button', { name: 'Sounds', exact: true }).isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByRole('button', { name: 'Sounds', exact: true }).click()
+    }
+  }
+  const check = async (page: Awaited<ReturnType<typeof appWindow>>) => {
+    await sounds(page)
+    await expect(page.getByRole('switch', { name: 'Play sounds' })).toBeChecked()
+    await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-valuenow', '55')
+    await expect(page.getByRole('switch', { name: 'Sound: A picture picked' })).not.toBeChecked()
+  }
+  const first = await appWindow(browser)
+  await sounds(first)
+  await first.getByRole('switch', { name: 'Play sounds' }).click()
+  await first.getByRole('switch', { name: 'Sound: A picture picked' }).click()
+  await first.getByRole('slider', { name: 'Volume' }).focus()
+  await first.keyboard.press('ArrowRight')
+  await expect.poll(async () => JSON.parse((await (await request.get(URL)).json()).values['nyxdiffusion.sounds'] ?? '{}')).toEqual({ on: true, volume: 0.55, off: ['pick'], away: false })
+  await first.reload()
+  await check(first)
+  await first.context().close()
+  const lost = await appWindow(browser)
+  await check(lost)
+  await lost.context().close()
+})

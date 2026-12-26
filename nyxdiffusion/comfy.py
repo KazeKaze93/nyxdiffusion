@@ -3349,10 +3349,10 @@ class ComfyHost(Host):
 
         return (folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None) or ""
 
-    def merge_path(self, kind, name, near):
-        # type: (str, str, str) -> str
+    def merge_path(self, kind, name, near, folder=merging.SUBFOLDER):
+        # type: (str, str, str, str) -> str
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") of that name goes:
-        the NyxDiffusion folder of the checkpoints folder `near` is in, or the LoRA folder beside
+        that folder (NyxDiffusion) of the checkpoints folder `near` is in, or the LoRA folder beside
         it (Stability Matrix's StableDiffusion and Lora, ComfyUI's checkpoints and loras); else
         the first folder of that kind outside the engine's own."""
         import folder_paths
@@ -3374,7 +3374,7 @@ class ComfyHost(Host):
             chosen = next((folder for folder in folders if not (own and inside(folder, own))), folders[0] if folders else None)
         if chosen is None:
             raise RuntimeError("ComfyUI has no %s folder." % kind)
-        return os.path.join(chosen, merging.SUBFOLDER, name + ".safetensors")
+        return os.path.join(chosen, *(folder.split("/") if folder else []), name + ".safetensors")
 
     def _merge_part(self, name, clip):
         """(model, text encoder or None) of a checkpoint taken into a merge, loaded on its own
@@ -3445,13 +3445,14 @@ class ComfyHost(Host):
             merged, clip = self._with_loras(merged, clip, [(one["name"], one["weight"]) for one in recipe["loras"]])
         return merged, clip
 
-    def save_merge(self, recipe, name, stopped):
-        path = self.merge_path("checkpoints", name, recipe["a"])
+    def save_merge(self, recipe, name, stopped, folder=merging.SUBFOLDER, precision=""):
+        path = self.merge_path("checkpoints", name, recipe["a"], folder)
 
         def work():
             import comfy.model_base
             import comfy.model_sampling
             import comfy.sd
+            import comfy.utils
             import torch
 
             self._for_pass({"merge": recipe})
@@ -3475,10 +3476,15 @@ class ComfyHost(Host):
                 extra["edm_vpred.sigma_min"] = torch.tensor(sampling_of.sigma_min).float()
             os.makedirs(os.path.dirname(path), exist_ok=True)
             part = path + ".part"
+            # ComfyUI writes the numbers as they are in memory: turned into the precision asked for
+            # on the way to the file.
+            written = comfy.utils.save_torch_file
+            comfy.utils.save_torch_file = lambda tensors, *rest, **more: written(merging.in_precision(tensors, precision), *rest, **more)
             try:
-                comfy.sd.save_checkpoint(part, model, clip, vae, metadata=meta, extra_keys=extra)
+                comfy.sd.save_checkpoint(part, model, merging.mixed_encoder(clip) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
                 os.replace(part, path)
             finally:
+                comfy.utils.save_torch_file = written
                 if os.path.exists(part):
                     os.remove(part)
             return path
@@ -3488,8 +3494,8 @@ class ComfyHost(Host):
             raise RuntimeError("The merge was stopped before it was saved.")
         return made
 
-    def extract_lora(self, tuned, base, rank, name, stopped):
-        path = self.merge_path("loras", name, tuned)
+    def extract_lora(self, tuned, base, rank, name, stopped, folder=merging.SUBFOLDER):
+        path = self.merge_path("loras", name, tuned, folder)
 
         def work():
             import comfy.lora

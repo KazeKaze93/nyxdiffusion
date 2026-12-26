@@ -956,13 +956,26 @@ pub fn shown_at(index: &ModelIndex, facts: &Value, kind: &str, query: &str) -> V
 
 /// The folders a downloaded file of a kind may go to: the listed kinds' ("modelFolders"), or the
 /// folders of the parts a model loaded in parts is made of ("partFolders": diffusion models,
-/// text encoders, VAEs).
+/// text encoders, VAEs), or those of the tools' models ("kitFolders").
 pub fn download_folders_of(facts: &Value, kind: &str) -> Vec<String> {
-    let listed = said(facts, "modelFolders", kind);
-    if !listed.is_empty() {
-        return listed;
-    }
-    said(facts, "partFolders", kind)
+    ["modelFolders", "partFolders", "kitFolders"].iter().map(|facts_key| said(facts, facts_key, kind)).find(|listed| !listed.is_empty()).unwrap_or_default()
+}
+
+/// A model that takes the place of another keeps what the user noted of that one.
+pub fn move_note(index: &ModelIndex, data: &Path, kind: &str, from: &str, to: &str, sha256: &str) -> Result<(), String> {
+    let mut note = note_of(&notes(data), kind, from, "").as_object().cloned().unwrap_or_default();
+    // Its own trigger words are the new version's to say.
+    note.shift_remove("triggers");
+    if note.is_empty() { Ok(()) } else { index.change_note(data, kind, to, &note, sha256).map(|_| ()) }
+}
+
+/// A model's file and what is kept beside it: the sidecar and the preview.
+pub fn beside(path: &Path) -> Vec<PathBuf> {
+    let stem = stem_of(path);
+    let mut all = vec![path.to_path_buf(), PathBuf::from(format!("{stem}.json"))];
+    all.extend(picture_of(&stem));
+    all.retain(|one| one.is_file());
+    all
 }
 
 /// GET /models (Works.answer_models): query kind, q, sort, favourites.

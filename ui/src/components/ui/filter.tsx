@@ -118,20 +118,37 @@ export function FilterChip({
 }
 
 /** A filter that takes several values at once: the button says them, `children` choose them. */
-export function FilterMenu({ name, said, onClear, children, className }: { name: string; said: string; onClear: () => void; children: ReactNode; className?: string }) {
+export function FilterMenu({ name, said, full, onClear, children, className, wide }: {
+  name: string
+  said: string
+  /** All of it, where the button says only the beginning. */
+  full?: string
+  onClear: () => void
+  children: ReactNode
+  className?: string
+  /** For many values: a wider panel with its name and a reset on top. */
+  wide?: boolean
+}) {
   const on = !!said
   return (
     <div className={cn('flex min-w-0', className)}>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button type="button" aria-label={t('{0}: {1}', name, said || t('Any'))} title={said || undefined} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
+          <button type="button" aria-label={t('{0}: {1}', name, full || said || t('Any'))} title={full || said || undefined} className={cn(CHIP, chipLook(on), on && 'rounded-r-none')}>
             <span className="shrink-0">{name}</span>
             {on && <span className="min-w-0 truncate font-semibold text-foreground">{said}</span>}
             <ChevronDown className="size-3.5 shrink-0" aria-hidden />
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content data-keeps-panels align="start" sideOffset={4} aria-label={name} className={cn(POPOVER, 'w-[280px] p-3')}>
+          <Popover.Content data-keeps-panels align="start" sideOffset={4} aria-label={name} collisionPadding={8} className={cn(POPOVER, wide ? 'w-[420px] max-w-[calc(100vw-16px)] p-3' : 'w-[280px] p-3')}>
+            {wide && (
+              <div className="mb-2.5 flex items-center justify-between">
+                <h3 className="text-sm font-semibold">{name}</h3>
+                <button type="button" disabled={!on} onClick={onClear} className="rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground">
+                  {t('Reset')}</button>
+              </div>
+            )}
             {children}
           </Popover.Content>
         </Popover.Portal>

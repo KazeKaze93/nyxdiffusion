@@ -1,34 +1,27 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Popover } from 'radix-ui'
-import { ArrowDown, ArrowUp, KeyRound, Lock } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ChevronRight, ExternalLink, Lock } from 'lucide-react'
 
 import { api } from '@/api'
+import { Button, FOCUS } from '@/components/ui/button'
 import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterChip } from '@/components/ui/filter'
-import { shortCount, shortSize } from '@/lib/civitai'
+import { MoreOnScroll } from '@/components/ui/more'
 import { SearchField } from '@/components/ui/search'
-import { t } from '@/lib/i18n'
+import { FOLDER_WORDS, shortCount, shortSize, storedFilters } from '@/lib/civitai'
+import { advised, baseName, forgetAbout, forgetRefusals, heavy, held, needed, precision, readAbout, sorted, type FileGroup, type Held } from '@/lib/hub'
+import { storedLanguage, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { CivitaiKey, HubFile, HubItem, HubKind, HubModel } from '@/types'
+import type { HubFile, HubFilter, HubItem, HubKind, HubModel } from '@/types'
 
-import { BORDERED, ClosePage, QUIET_LINK } from './CivitaiStation'
+import { ClosePage, QUIET_LINK } from './CivitaiStation'
+import { KeyButton } from './KeyButton'
+import { ModelTile, TilePlaces, WIDE_GRID, columnsOf } from './ModelTile'
 
-/* The Hugging Face tab of the Catalog: only what
- * runs here unless all of the Hub is asked for, as a table; a repository's model files and where
- * each goes; the token. */
+/* The Hugging Face tab of the Catalog: repositories as tiles that say whether they fit this
+ * computer; a repository's page advises which of its files to take, and what goes with it. */
 
-const LINE = 'h-px shrink-0 bg-border'
-
-export const HUB_KINDS: HubKind[] = ['checkpoints', 'loras', 'embeddings', 'diffusion_models', 'text_encoders', 'vae']
-export const HUB_KIND_WORDS: Record<HubKind, string> = {
-  checkpoints: t('Checkpoints'),
-  loras: t('LoRAs'),
-  embeddings: t('Embeddings'),
-  diffusion_models: t('Diffusion models'),
-  text_encoders: t('Text encoders'),
-  vae: t('VAEs'),
-}
+const HUB_KINDS: HubKind[] = ['checkpoints', 'loras', 'embeddings', 'diffusion_models', 'text_encoders', 'vae', 'controlnet', 'upscale_models']
 /** What a model makes, by the Hub's own names: these are the ones that run here. */
 const PURPOSES: Record<string, string> = {
   'text-to-image': t('Text to image'),
@@ -37,6 +30,16 @@ const PURPOSES: Record<string, string> = {
   'image-to-video': t('Image to video'),
   'text-to-audio': t('Audio'),
   'image-to-3d': '3D',
+}
+/** The same as a line of a model's page. */
+const DOES: Record<string, string> = {
+  'text-to-image': t('Makes pictures from words.'),
+  'image-to-image': t('Changes a picture by what you ask.'),
+  'text-to-video': t('Makes videos from words.'),
+  'image-to-video': t('Makes a picture move.'),
+  'text-to-audio': t('Makes sound or music from words.'),
+  'text-to-speech': t('Reads a text aloud.'),
+  'image-to-3d': t('Makes a 3D model from a picture.'),
 }
 const TYPES = [
   { value: 'lora', label: 'LoRA' },
@@ -48,23 +51,50 @@ const FORMATS = [
   { value: 'safetensors', label: 'safetensors' },
   { value: 'gguf', label: 'GGUF' },
 ]
+/** Models others are often made from; those of the results on the page join them. */
+const MADE_FROM = [
+  'black-forest-labs/FLUX.1-dev', 'black-forest-labs/FLUX.2-dev', 'black-forest-labs/FLUX.2-klein-9B', 'stabilityai/stable-diffusion-xl-base-1.0',
+  'stable-diffusion-v1-5/stable-diffusion-v1-5', 'Qwen/Qwen-Image', 'Qwen/Qwen-Image-Edit', 'Tongyi-MAI/Z-Image-Turbo', 'circlestone-labs/Anima',
+  'Wan-AI/Wan2.2-T2V-A14B', 'Wan-AI/Wan2.2-I2V-A14B', 'Lightricks/LTX-2',
+]
 const SORTS = [
   { value: 'downloads', label: t('Most downloaded') },
-  { value: 'likes', label: t('Most liked') },
   { value: 'trendingScore', label: t('Trending') },
+  { value: 'likes', label: t('Most liked') },
   { value: 'lastModified', label: t('Newest') },
 ]
 
-type Column = 'id' | 'pipeline' | 'downloads' | 'likes' | 'updated'
-/** The columns the Hub itself sorts by, all of its models and not only the ones on the page. */
-const HUB_SORT: Partial<Record<Column, string>> = { downloads: 'downloads', likes: 'likes', updated: 'lastModified' }
-const COLUMNS: { id: Column; label: string; look: string }[] = [
-  { id: 'id', label: t('Model'), look: 'text-left' },
-  { id: 'pipeline', label: t('Purpose'), look: 'w-36 text-left' },
-  { id: 'downloads', label: t('Downloads'), look: 'w-28 text-right' },
-  { id: 'likes', label: t('Likes'), look: 'w-24 text-right' },
-  { id: 'updated', label: t('Updated'), look: 'w-28 text-right' },
-]
+/** The Hub's own purposes and licences; without them, the purposes that run here. */
+let hubsOwn: { purposes: HubFilter[]; licenses: HubFilter[] } | null = null
+function useHubFilters() {
+  const [found, setFound] = useState(hubsOwn)
+  useEffect(() => {
+    if (hubsOwn) return
+    api
+      .hfFilters()
+      .then((said) => setFound((hubsOwn = said)))
+      .catch(() => undefined)
+  }, [])
+  return useMemo(() => {
+    const here = Object.entries(PURPOSES).map(([value, label]) => ({ value, label }))
+    const others = (found?.purposes ?? []).filter((one) => !PURPOSES[one.id]).map((one) => ({ value: one.id, label: one.label || one.id }))
+    return {
+      purposes: [...here, ...others],
+      licenses: (found?.licenses ?? []).map((one) => ({ value: one.id, label: one.label || one.id.replace(/^license:/, '') })),
+    }
+  }, [found])
+}
+
+const ownerOf = (id: string) => (id.includes('/') ? id.slice(0, id.indexOf('/')) : '')
+const shortId = (id: string) => id.replace(/^.*\//, '')
+
+/** How long ago, in the page's language. */
+function ago(updated: string): string {
+  const days = Math.floor((Date.now() - new Date(updated).getTime()) / 86_400_000)
+  if (!updated || Number.isNaN(days)) return ''
+  const say = new Intl.RelativeTimeFormat(storedLanguage(), { numeric: 'auto' })
+  return days < 45 ? say.format(-Math.max(0, days), 'day') : days < 700 ? say.format(-Math.round(days / 30.4), 'month') : say.format(-Math.round(days / 365), 'year')
+}
 
 /** A link to a model's repository or to any page or file of it; those of datasets and spaces are not. */
 const LINK = /^(?:https?:\/\/)?(?:www\.)?(?:huggingface\.co|hf\.co)\/(?!(?:datasets|spaces|docs|blog|papers|collections|api)\/)([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95})(?:[/?#].*)?$/
@@ -82,15 +112,20 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   const [format, setFormat] = useState('')
   const [all, setAll] = useState(false)
   const [sort, setSort] = useState('downloads')
-  // The page's own order, by a name: the Hub has none for it.
-  const [byName, setByName] = useState<'' | 'id' | 'pipeline'>('')
+  const [madeFrom, setMadeFrom] = useState('') // the model it was made from
+  const [license, setLicense] = useState('')
+  const filters = useHubFilters()
+  const [adult] = useState(() => storedFilters()?.adult !== false)
   const [items, setItems] = useState<HubItem[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [problem, setProblem] = useState('')
+  const [going, setGoing] = useState(false) // the next part of the same search is on its way
+  const [stopped, setStopped] = useState('') // why the next part did not come; those shown stay
   const [nonce, setNonce] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const tokenRow = useRef<HTMLButtonElement>(null)
+  const grid = useRef<HTMLDivElement>(null)
   const newest = useRef(0)
 
   useEffect(() => {
@@ -106,13 +141,16 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
     if (linked) setSelected(linked)
   }, [linked])
 
-  const query = { q: linked || asked, purpose, type, format, sort, all: all ? '1' : '' }
+  const query = { q: linked || asked, purpose, type, format, sort, all: all ? '1' : '', tags: [license, madeFrom && `base_model:${madeFrom}`].filter(Boolean).join(',') }
   const key = JSON.stringify([query, nonce])
   useEffect(() => {
     const control = new AbortController()
     newest.current += 1
+    forgetRefusals()
     setSearching(true)
+    setGoing(false)
     setProblem('')
+    setStopped('')
     api
       .hfSearch(query, control.signal)
       .then((found) => {
@@ -137,6 +175,8 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
     if (!next) return
     const mine = newest.current
     setSearching(true)
+    setGoing(true)
+    setStopped('')
     try {
       const found = await api.hfSearch({ ...query, cursor: next })
       // Asked for something else meanwhile: this page belongs to the search before.
@@ -144,121 +184,99 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
       setItems((was) => [...was, ...found.models.filter((item) => !was.some((old) => old.id === item.id))])
       setNext(found.next)
     } catch (error) {
-      if (mine === newest.current) setProblem((error as Error).message)
+      if (mine === newest.current) setStopped((error as Error).message)
     } finally {
-      if (mine === newest.current) setSearching(false)
+      if (mine === newest.current) {
+        setSearching(false)
+        setGoing(false)
+      }
     }
   }
 
-  const rows = byName ? [...items].sort((a, b) => a[byName].localeCompare(b[byName]) || a.id.localeCompare(b.id)) : items
-  const order = byName || COLUMNS.find((one) => HUB_SORT[one.id] === sort)?.id
+  const open = useCallback((id: string) => setSelected(id), [])
+  // A file that came: the tiles and the page say so.
+  const arrived = useStore((state) => state.downloads.filter((job) => job.source === 'huggingface' && job.state === 'done').length)
+  const [reads, setReads] = useState(0)
+  useEffect(() => {
+    if (!arrived) return
+    forgetAbout()
+    setReads((count) => count + 1)
+  }, [arrived])
+  const madeFroms = useMemo(() => {
+    const all = [...MADE_FROM, ...items.map((item) => item.baseModel ?? ''), madeFrom].filter(Boolean)
+    return [...new Set(all)].map((id) => ({ value: id, label: id }))
+  }, [items, madeFrom])
+
+  const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || !items.length) return
+    event.preventDefault()
+    const columns = columnsOf(grid.current)
+    const at = Math.max(0, items.findIndex((item) => item.id === selected))
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key] ?? 0
+    const to = items[Math.min(items.length - 1, Math.max(0, at + step))]
+    open(to.id)
+    grid.current?.querySelector<HTMLElement>(`[data-item="${to.id}"]`)?.scrollIntoView({ block: 'nearest' })
+  }
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="search" aria-label={t('Search Hugging Face')} className="flex shrink-0 flex-col gap-2 border-b px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchField aria-label={t('Search Hugging Face')} placeholder={t('Words, or owner/name')} value={words} onChange={setWords} wrapClass="w-64" />
-          <FilterChip name={t('Purpose')} value={purpose} onChange={setPurpose} options={Object.entries(PURPOSES).map(([value, label]) => ({ value, label }))} />
-          <FilterChip name={t('Type')} value={type} onChange={setType} options={TYPES} />
-          <FilterChip name={t('Format')} value={format} onChange={setFormat} options={FORMATS} />
-          <Select
-            label={t('Sort')}
-            className="w-auto"
-            value={sort}
-            onValueChange={(value) => {
-              setByName('')
-              setSort(value)
-            }}
-            items={SORTS}
-          />
+      <div role="search" aria-label={t('Search Hugging Face')} className="flex shrink-0 items-start gap-2 border-b px-4 py-2.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <SearchField aria-label={t('Search Hugging Face')} placeholder={t('Words, owner/name or a link')} value={words} onChange={setWords} wrapClass="w-64" />
+        <FilterChip name={t('Purpose')} value={purpose} onChange={setPurpose} options={filters.purposes} />
+        <FilterChip name={t('Type')} value={type} onChange={setType} options={TYPES} />
+        <FilterChip name={t('Format')} value={format} onChange={setFormat} options={FORMATS} />
+        <FilterChip name={t('Made from')} value={madeFrom} onChange={setMadeFrom} options={madeFroms} className="max-w-72" />
+        {filters.licenses.length > 0 && <FilterChip name={t('Licence')} value={license} onChange={setLicense} options={filters.licenses} className="max-w-60" />}
+        <Select label={t('Sort')} className="w-auto" value={sort} onValueChange={setSort} items={SORTS} />
+        {/* With a purpose chosen, all of it is searched anyway. */}
+        {!purpose && <SwitchField label={t('Everything on Hugging Face')} hint={t('Also models NyxDiffusion does not run: language models, translation, speech recognition')} checked={all} onChange={setAll} />}
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <SwitchField label={t('Everything on Hugging Face')} hint={t('Also models NyxDiffusion does not run: language models, translation, speech recognition')} checked={all} onChange={setAll} />
-          <span className="flex-1" />
-          <TokenRow trigger={tokenRow} />
-        </div>
+        <KeyButton site="huggingface" trigger={tokenRow} />
       </div>
 
       <div className="flex min-h-0 flex-1">
-      <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 pb-3">
+      <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
         {problem ? (
-          <div className="flex flex-col items-start gap-1.5 pt-3 text-xs">
+          <div className="flex flex-col items-start gap-1.5 text-xs">
             <span className="text-destructive">{problem}</span>
             <button type="button" className={QUIET_LINK} onClick={() => setNonce((count) => count + 1)}>
               {t('Try again')}</button>
           </div>
         ) : !searching && !items.length ? (
-          <p className="pt-3 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t('Nothing on Hugging Face matches.')}{' '}
-            {!all && (
+            {!all && !purpose && (
               <button type="button" className={QUIET_LINK} onClick={() => setAll(true)}>
                 {t('Search everything on it')}</button>
             )}
           </p>
         ) : null}
-        {searching && items.length === 0 && <p className="pt-3 text-xs text-muted-foreground">{t('Searching Hugging Face…')}</p>}
-        {items.length > 0 && (
-          <table aria-label={t('Models on Hugging Face')} className={cn('w-full table-fixed border-collapse text-xs', searching && 'opacity-50')}>
-            <thead className="sticky top-0 z-10 bg-background">
-              <tr className="border-b">
-                {COLUMNS.map(({ id, label, look }) => {
-                  // Beside an open model a narrow window keeps the columns that say most.
-                  const spare = (id === 'likes' || id === 'updated') && selected !== null
-                  const Arrow = id === 'id' || id === 'pipeline' ? ArrowUp : ArrowDown
-                  return (
-                    <th key={id} scope="col" aria-sort={order === id ? (Arrow === ArrowUp ? 'ascending' : 'descending') : undefined} className={cn('px-2 py-2 font-normal', look, spare && 'hidden xl:table-cell')}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const own = HUB_SORT[id]
-                          setByName(own ? '' : (id as 'id' | 'pipeline'))
-                          if (own) setSort(own)
-                        }}
-                        className={cn('inline-flex items-center gap-1 outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', order === id ? 'font-semibold text-foreground' : 'text-muted-foreground')}
-                      >
-                        {label}
-                        {order === id && <Arrow className="size-3" aria-hidden />}
-                      </button>
-                    </th>
-                  )
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((item) => {
-                const spare = selected !== null && 'hidden xl:table-cell'
-                return (
-                  <tr
-                    key={item.id}
-                    aria-selected={item.id === selected}
-                    onClick={() => setSelected(item.id)}
-                    className={cn('cursor-pointer border-b border-divider hover:bg-accent', item.id === selected && 'bg-selected')}
-                  >
-                    <td className="px-2 py-2">
-                      <button type="button" title={item.id} className="flex max-w-full items-center gap-1.5 text-left font-semibold outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-                        <span className="truncate">{item.id}</span>
-                        {item.gated && <Lock aria-label={t('gated')} className="size-3 shrink-0 text-muted-foreground" />}
-                      </button>
-                    </td>
-                    <td className="truncate px-2 text-muted-foreground" title={item.pipeline}>{PURPOSES[item.pipeline] ?? (item.pipeline || '—')}</td>
-                    <td className="px-2 text-right tabular-nums">{shortCount(item.downloads)}</td>
-                    <td className={cn('px-2 text-right tabular-nums', spare)}>{shortCount(item.likes)}</td>
-                    <td className={cn('px-2 text-right tabular-nums text-muted-foreground', spare)}>{item.updated.slice(0, 10)}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        )}
+        {searching && <p role="status" className="sr-only">{t('Searching Hugging Face…')}</p>}
+        <div
+          ref={grid}
+          role="listbox"
+          aria-label={t('Models on Hugging Face')}
+          aria-busy={searching}
+          tabIndex={items.length ? 0 : -1}
+          onKeyDown={onGridKey}
+          className={cn(WIDE_GRID, FOCUS, searching && !going && 'opacity-50')}
+        >
+          {items.map((item) => <Found key={item.id} item={item} reads={reads} adult={adult} selected={item.id === selected} onSelect={open} />)}
+          {searching && (going || !items.length) && <TilePlaces wide count={going ? 4 : 8} />}
+        </div>
         {next && !problem && (
-          <button type="button" disabled={searching} onClick={() => void more()} className={cn(BORDERED, 'mt-4 w-auto px-3')}>
-            {t('Show more')}</button>
+          <>
+            {stopped && <p role="alert" className="mt-3 text-center text-xs text-destructive">{stopped}</p>}
+            <MoreOnScroll onMore={() => void more()} loading={searching} failed={!!stopped} shown={items.length} />
+          </>
         )}
       </section>
 
       {selected !== null && (
         <aside aria-label={t('The model on Hugging Face')} className="scroll-thin flex w-[clamp(320px,34vw,440px)] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
           <ClosePage onClose={() => setSelected(null)} />
-          <HubPage key={selected} id={selected} askToken={() => tokenRow.current?.click()} />
+          <HubPage key={selected} id={selected} reads={reads} askToken={() => tokenRow.current?.click()} />
         </aside>
       )}
       </div>
@@ -266,10 +284,87 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   )
 }
 
-/** A repository: what it is, and each model file with where it goes and a download. */
-function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
+/** A repository in the results. Its last line, what it means for this computer, is read once the
+ * tile is in sight. */
+function Found({ item, reads, adult, selected, onSelect }: { item: HubItem; reads: number; adult: boolean; selected: boolean; onSelect: (id: string) => void }) {
+  const [about, setAbout] = useState<HubModel | null | undefined>(undefined)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!box.current) return
+    let gone = false
+    const watch = new IntersectionObserver((seen) => {
+      if (!seen.some((one) => one.isIntersecting)) return
+      watch.disconnect()
+      void readAbout(item.id).then((found) => !gone && setAbout(found))
+    })
+    watch.observe(box.current)
+    return () => {
+      gone = true
+      watch.disconnect()
+    }
+  }, [item.id, reads])
+  return (
+    <div ref={box} className="grid min-w-0">
+      <ModelTile
+        id={item.id}
+        name={shortId(item.id)}
+        picture={item.picture || about?.picture || ''}
+        hidden={item.adult && !adult ? t('Adult preview hidden') : ''}
+        letter={shortId(item.id).charAt(0)}
+        wide
+        selected={selected}
+        onSelect={onSelect}
+        lines={[
+          [ownerOf(item.id), `↓ ${shortCount(item.downloads)}`].filter(Boolean).join(' · '),
+          about === undefined ? '' : <Means key="means" item={item} about={about} />,
+        ]}
+      />
+    </div>
+  )
+}
+
+/** What a repository means here, in a few words. */
+function Means({ item, about }: { item: HubItem; about: HubModel | null }): ReactNode {
+  const from = item.baseModel ? shortId(item.baseModel) : ''
+  if (!about) return item.gated ? t('Needs access') : from ? t('for {0}', from) : (PURPOSES[item.pipeline] ?? item.pipeline)
+  if (about.language) return t('A language model: it does not run here')
+  const { main, split } = sorted(about)
+  // The model itself: a VAE or a text encoder that many share says nothing of it.
+  if (main.some((group) => group.files.some((file) => file.here))) return <span className="text-chosen-text">{t('Already here')}</span>
+  if (item.gated && !about.token) return t('Needs access')
+  const big = main.find((group) => heavy(group.kind))
+  if (big) {
+    const file = advised(big, about.memory)
+    const size = file.size ? shortSize(file.size) : ''
+    const how = held(file.size, about.memory)
+    if (how === 'no') return <span className="text-warning">{t('Too big for your card, {0}', size)}</span>
+    if (how === 'part') return t('Slow on your card, {0}', size)
+    return how ? t('Fits, {0}', size) : size
+  }
+  if (main.length) {
+    const word = main[0].kind === 'loras' ? 'LoRA' : main[0].kind ? FOLDER_WORDS[main[0].kind] : ''
+    return [word && from ? t('{0} for {1}', word, from) : word, main[0].files[0].size ? shortSize(main[0].files[0].size) : ''].filter(Boolean).join(' · ')
+  }
+  return split ? t('Only in parts: cannot be taken') : t('No model files in it')
+}
+
+const HELD_WORDS: Record<Exclude<Held, ''>, (memory: number) => string> = {
+  whole: (memory) => t('Fits in the {0} GB of your card', memory),
+  part: () => t('Slower: a part of it stays in the computer’s memory'),
+  no: () => t('Does not fit in the video memory'),
+}
+
+/** Start a file's download; a kind the user chose goes before the one its name suggests. */
+const fetchFile = (id: string, file: HubFile, kind: HubKind) => api.hfDownload(id, file.path, kind)
+
+/** A repository: what it is, which of its files to take and what else it needs. */
+function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken: () => void }) {
   const [model, setModel] = useState<HubModel | null>(null)
   const [problem, setProblem] = useState('')
+  const [all, setAll] = useState(false)
+  /** What goes with the model: whether it is taken, and which of its files. */
+  const [chosen, setChosen] = useState<Record<string, boolean>>({})
+  const [other, setOther] = useState<Record<string, string>>({})
   useEffect(() => {
     const control = new AbortController()
     api
@@ -277,19 +372,40 @@ function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
       .then(setModel)
       .catch((error: Error) => !control.signal.aborted && setProblem(error.message))
     return () => control.abort()
-  }, [id])
+  }, [id, reads])
   if (problem) return <p className="text-xs text-destructive">{problem}</p>
   if (!model) return <p className="text-xs text-muted-foreground">{t('Reading its files…')}</p>
-  const link = `https://huggingface.co/${model.id}`
+  const { main, beside, split } = sorted(model)
+  const count = main.reduce((sum, group) => sum + group.files.length, 0)
+  // The first models whole; a repository of a hundred files is not laid out at once.
+  const few: FileGroup[] = []
+  for (const group of main) if (all || few.reduce((sum, one) => sum + one.files.length, 0) < MOST_FILES) few.push(all ? group : { ...group, files: group.files.slice(0, MOST_FILES) })
+  const fileOf = (group: FileGroup) => group.files.find((file) => file.path === other[group.name]) ?? advised(group, model.memory)
+  const comes = (group: FileGroup) => chosen[group.name] ?? needed(group)
+  const lacking = beside.filter((group) => !group.files.some((file) => file.here) && comes(group))
+  const take = async (file: HubFile, kind: HubKind) => {
+    await fetchFile(model.id, file, kind)
+    // A diffusion model makes nothing without its text encoder and VAE.
+    if (kind === 'diffusion_models') for (const group of lacking) await fetchFile(model.id, fileOf(group), group.kind as HubKind)
+  }
   return (
     <>
-      <h2 className="break-all text-sm font-semibold">{model.id}</h2>
-      <p className="text-2xs text-muted-foreground">
-        {[model.pipeline, model.license && t('licence {0}', model.license), `↓ ${shortCount(model.downloads)}`, `♥ ${shortCount(model.likes)}`].filter(Boolean).join(' · ')}
+      <div className="flex items-start gap-2">
+        <h2 className="min-w-0 flex-1 break-words text-base font-bold leading-snug">{shortId(model.id)}</h2>
+        <a href={`https://huggingface.co/${model.id}`} target="_blank" rel="noreferrer" className={cn(QUIET_LINK, 'flex shrink-0 items-center gap-1 pt-1')}>
+          {t('On Hugging Face')}<ExternalLink className="size-3" aria-hidden />
+        </a>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {[ownerOf(model.id), model.updated && ago(model.updated) && t('updated {0}', ago(model.updated)), model.license && t('licence {0}', model.license), `↓ ${shortCount(model.downloads)}`, `♥ ${shortCount(model.likes)}`].filter(Boolean).join(' · ')}
       </p>
-      {model.tags.length > 0 && <p className="text-2xs text-muted-foreground">{model.tags.join(', ')}</p>}
-      <a href={link} target="_blank" rel="noreferrer" className={cn(QUIET_LINK, 'self-start')}>
-        {t('Its page on Hugging Face')}</a>
+      {model.language ? (
+        <p role="note" className="text-xs leading-snug">
+          {t('This is a language model: it writes text, not pictures, and NyxDiffusion does not run it. Download a file only if an image model names it as its text encoder.')}
+        </p>
+      ) : (
+        DOES[model.pipeline] && <p className="text-sm">{DOES[model.pipeline]}</p>
+      )}
       {model.gated && (
         <p className="text-xs leading-snug">
           <Lock className="mr-1 inline size-3" aria-hidden />
@@ -300,133 +416,147 @@ function HubPage({ id, askToken }: { id: string; askToken: () => void }) {
           )}
         </p>
       )}
-      {model.language && (
-        <p role="note" className="text-xs leading-snug">
-          {t('This is a language model: it writes text, not pictures, and NyxDiffusion does not run it. Download a file only if an image model names it as its text encoder.')}
-        </p>
-      )}
-      <div className={LINE} />
-      {model.files.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('No model files in it.')}</p>
+      {!main.length && !beside.length ? (
+        <p className="text-xs text-muted-foreground">{split ? t('The model here is split in parts, and those are not taken. Look for one in a single file: “Comfy-Org” often has it.') : t('No model files in it.')}</p>
       ) : (
-        <ul aria-label={t('Model files')} className="flex flex-col gap-2">
-          {model.files.map((file) => (
-            <FileRow key={file.path} id={model.id} file={file} />
-          ))}
-        </ul>
+        <section aria-label={t('Model files')} className="flex flex-col gap-2">
+          <h3 className="mt-1 text-sm font-semibold">{count > 1 ? t('Which file to take') : t('The file')}</h3>
+          {few.map((group) => {
+            const best = heavy(group.kind) && group.files.length + main.length > 2 ? advised(group, model.memory) : null
+            return <Files key={`${group.kind} ${group.name}`} id={model.id} group={group} memory={model.memory} best={best} take={take} />
+          })}
+          {!all && count > few.reduce((sum, group) => sum + group.files.length, 0) && (
+            <button type="button" className={cn(QUIET_LINK, 'flex items-center gap-1 self-start')} onClick={() => setAll(true)}>
+              <ChevronRight className="size-3" aria-hidden />
+              {t('All files ({0})', count)}
+            </button>
+          )}
+          {split > 0 && <p className="text-2xs text-muted-foreground">{t('{0} {0|file is a part|files are parts} of a model split in several: those are not taken.', split)}</p>}
+        </section>
+      )}
+      {beside.length > 0 && (
+        <section aria-label={t('It also needs')} className="flex flex-col gap-1.5">
+          <h3 className="mt-1 text-sm font-semibold">{t('It also needs')}</h3>
+          <ul className="flex flex-col gap-1.5">
+            {beside.map((group) => {
+              const here = group.files.find((file) => file.here)
+              const file = here ?? fileOf(group)
+              const word = group.kind === 'vae' ? 'VAE' : t('Text encoder')
+              const on = comes(group)
+              return (
+                <li key={`${group.kind} ${group.name}`} className="flex min-h-8 items-center gap-2 text-xs">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span>{[word, file.size ? shortSize(file.size) : ''].filter(Boolean).join(' · ')}</span>
+                    <span className="truncate text-2xs text-muted-foreground" title={file.path}>{group.name}</span>
+                  </span>
+                  {here ? (
+                    <span className="shrink-0 text-chosen-text">{t('already here')}</span>
+                  ) : (
+                    <>
+                      {on && group.files.length > 1 && (
+                        <Select
+                          label={t('Which {0}', word)}
+                          className="h-7 w-28 text-xs"
+                          value={file.path}
+                          onValueChange={(path) => setOther((was) => ({ ...was, [group.name]: path }))}
+                          items={group.files.map((one) => ({ value: one.path, label: precision(one.path) || baseName(one.path) }))}
+                        />
+                      )}
+                      <SwitchField label={on ? t('comes with it') : t('not taken')} checked={on} onChange={(next) => setChosen((was) => ({ ...was, [group.name]: next }))} />
+                    </>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
       <p className="text-2xs text-muted-foreground">{t('Check the licence on its page before you use a model.')}</p>
     </>
   )
 }
 
-function FileRow({ id, file }: { id: string; file: HubFile }) {
-  const jobs = useStore((state) => state.downloads)
-  const [kind, setKind] = useState<HubKind | ''>(file.kind)
-  const [problem, setProblem] = useState('')
-  const busy = jobs.some((job) => job.source === 'huggingface' && job.model === id && job.remote === file.path && (job.state === 'waiting' || job.state === 'running'))
-  const download = async () => {
-    if (!kind) return
-    setProblem('')
-    try {
-      await api.hfDownload(id, file.path, kind)
-    } catch (error) {
-      setProblem((error as Error).message)
-    }
-    await useStore.getState().readDownloads()
-  }
+/** So many files of a repository are shown before `All files`. */
+const MOST_FILES = 8
+
+/** One model of a repository in its precisions, and the folder they go to. */
+function Files({ id, group, memory, best, take }: { id: string; group: FileGroup; memory: number | undefined; best: HubFile | null; take: (file: HubFile, kind: HubKind) => Promise<void> }) {
+  const [kind, setKind] = useState<HubKind | ''>(group.kind)
+  const [placing, setPlacing] = useState(!group.kind)
+  const alone = group.files.length < 2
   return (
-    <li className="flex flex-col gap-1">
-      <span className="break-all text-xs">{file.path}</span>
-      <span className="text-2xs text-muted-foreground">
-        {[file.size !== null ? shortSize(file.size) : '', file.sha256 ? 'sha256' : t('checked by size')].filter(Boolean).join(' · ')}
-      </span>
-      {file.split ? (
-        <span className="text-2xs text-muted-foreground">{t('One part of a model split in several: not taken.')}</span>
-      ) : (
-        <div className="flex items-center gap-2">
-          <Select
-            label={t('Where it goes')}
-            className="h-7 w-[170px] text-xs"
-            value={kind || 'none'}
-            onValueChange={(value) => setKind(value === 'none' ? '' : (value as HubKind))}
-            options={['none', ...HUB_KINDS]}
-            renderOption={(value) => (value === 'none' ? t('Where it goes…') : HUB_KIND_WORDS[value as HubKind])}
-          />
-          <button type="button" disabled={!kind || busy} onClick={() => void download()} className={cn(BORDERED, 'h-7 w-auto px-3')}>
-            {busy ? t('Queued') : t('Download')}</button>
-        </div>
+    <div role="group" aria-label={group.name} className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        {!alone && <h4 className="min-w-0 break-all text-xs text-muted-foreground">{group.name}</h4>}
+        {kind && !placing && group.files.some((file) => !file.here) && (
+          <button type="button" title={t('Choose another folder')} onClick={() => setPlacing(true)} className={cn('shrink-0 text-2xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline', FOCUS)}>
+            {t('goes to: {0}', FOLDER_WORDS[kind])}</button>
+        )}
+      </div>
+      {placing && (
+        <Select
+          label={t('Where it goes')}
+          className="h-7 w-full text-xs"
+          value={kind || 'none'}
+          onValueChange={(value) => setKind(value === 'none' ? '' : (value as HubKind))}
+          options={['none', ...HUB_KINDS]}
+          renderOption={(value) => (value === 'none' ? t('Where it goes…') : FOLDER_WORDS[value as HubKind])}
+        />
       )}
-      {problem && <span className="text-2xs text-destructive">{problem}</span>}
-    </li>
+      <ul className="flex flex-col gap-1.5">
+        {group.files.map((file) => <FileRow key={file.path} id={id} file={file} kind={kind} alone={alone} memory={memory} best={best === file} take={take} />)}
+      </ul>
+    </div>
   )
 }
 
-/** The token: optional, needed for gated models and for more requests. */
-function TokenRow({ trigger }: { trigger: RefObject<HTMLButtonElement | null> }) {
-  const [key, setKey] = useState<CivitaiKey | null>(null)
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
+/** One file: its precision and size, how it goes with this computer, and `Download`. */
+function FileRow({ id, file, kind, alone, memory, best, take }: {
+  id: string
+  file: HubFile
+  kind: HubKind | ''
+  /** The only one of its model: called by its name, for a precision tells nothing alone. */
+  alone: boolean
+  memory: number | undefined
+  best: boolean
+  take: (file: HubFile, kind: HubKind) => Promise<void>
+}) {
+  const jobs = useStore((state) => state.downloads)
   const [problem, setProblem] = useState('')
-  useEffect(() => {
-    api
-      .hfKey()
-      .then(setKey)
-      .catch(() => setKey({ set: false, from: '', end: '' }))
-  }, [])
-  const keep = async (value: string) => {
+  const [asking, setAsking] = useState(false)
+  const busy = jobs.some((job) => job.source === 'huggingface' && job.model === id && job.remote === file.path && (job.state === 'waiting' || job.state === 'running'))
+  const how = heavy(kind) ? held(file.size, memory) : ''
+  const gigabytes = Math.round((memory ?? 0) / 1024 ** 3)
+  const download = async () => {
+    if (!kind) return
     setProblem('')
+    setAsking(true)
     try {
-      setKey(await api.setHfKey(value))
-      setText('')
-      setOpen(false)
+      await take(file, kind)
     } catch (error) {
       setProblem((error as Error).message)
     }
+    setAsking(false)
+    await useStore.getState().readDownloads()
   }
-  const from = key?.from ?? ''
+  const name = (!alone && precision(file.path)) || baseName(file.path)
   return (
-    <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), next || (setText(''), setProblem('')))}>
-      <Popover.Trigger asChild>
-        <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
-          <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">
-            {from ? t('Token set') : t('No token')}
+    <li className={cn('flex flex-col gap-1.5 rounded-md border px-3 py-2', best ? 'border-chosen' : 'border-border')}>
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-xs" title={file.path}>
+            <b className="font-semibold">{name}</b>
+            {file.size !== null && <span className="ml-1.5 tabular-nums text-muted-foreground">{shortSize(file.size)}</span>}
           </span>
-          <span className="shrink-0 text-muted-foreground underline-offset-2 hover:underline">{from === 'environment' ? t('Details') : from ? t('Change') : t('Set')}</span>
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content data-keeps-panels side="bottom" align="start" sideOffset={8} className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none">
-          {from === 'environment' ? (
-            <p className="leading-snug text-muted-foreground">{t('The token ends in {0}.', key?.end)}{' '}{t('HF_TOKEN is set in the engine\'s environment and overrides a saved token. Change it there.')}</p>
-          ) : (
-            <>
-              <p className="leading-snug text-muted-foreground">{from === 'file' && `${t('The token ends in {0}.', key?.end)} `}{t('Search and most downloads work without one. Gated models need it; a read token is enough.')}</p>
-              <input
-                autoFocus
-                type="password"
-                autoComplete="off"
-                aria-label={t('Paste a token')}
-                placeholder="hf_…"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => event.key === 'Enter' && text.trim() && void keep(text)}
-                className="h-[30px] rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-              />
-              {problem && <p className="text-destructive">{problem}</p>}
-              <div className="flex items-center gap-3">
-                <button type="button" disabled={!text.trim()} className={cn(BORDERED, 'w-auto')} onClick={() => void keep(text)}>
-                  {t('Keep')}</button>
-                {from === 'file' && (
-                  <button type="button" className={QUIET_LINK} onClick={() => void keep('')}>
-                    {t('Remove token')}</button>
-                )}
-              </div>
-            </>
-          )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+          {how && <span className={cn('text-2xs', how === 'no' ? 'text-warning' : 'text-muted-foreground')}>{best && how === 'whole' ? t('Take this one: it fits in the {0} GB of your card', gigabytes) : HELD_WORDS[how](gigabytes)}</span>}
+        </div>
+        {file.here ? (
+          <span className="shrink-0 text-xs text-chosen-text" title={file.here}>{t('already here')}</span>
+        ) : (
+          <Button variant="outline" size="sm" busy={asking} disabled={!kind || busy} onClick={() => void download()}>{busy ? t('Queued') : t('Download')}</Button>
+        )}
+      </div>
+      {problem && <span role="alert" className="text-2xs text-destructive">{problem}</span>}
+    </li>
   )
 }

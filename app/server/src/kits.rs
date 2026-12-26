@@ -267,7 +267,7 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
                            "file": file.name(), "kind": "kit", "kit": kit.id, "folder": folder.to_string_lossy(), "size": file.size, "done": 0,
                            "path": "", "source": site, "remote": file.path});
         let Value::Object(shown) = shown else { unreachable!("a JSON object") };
-        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source };
+        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source, replaces: None };
         match downloads.enqueue(wanted) {
             Ok(job) => jobs.push(job),
             Err(Trouble::Bad(_)) => continue, // fetched or asked for in this very moment

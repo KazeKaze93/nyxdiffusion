@@ -20,8 +20,9 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::io::Read;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::http::{header, Method, Request, StatusCode, Uri};
@@ -44,12 +45,29 @@ pub(crate) const AGENT: &str = "NyxDiffusion";
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 const MOST_PAGE: i64 = 100;
 const MOST_BATCH: usize = 100;
+/// Requests on their way to Civitai at once.
+const TOGETHER: usize = 8;
+/// How long an answer is given again without asking (another number of seconds in the tests).
+const KEPT: Duration = Duration::from_secs(300);
+pub const KEPT_ENV: &str = "NYXD_KEPT";
+const MOST_KEPT: usize = 200;
+/// The largest JSON answer read, once unpacked.
+const MOST_JSON: u64 = 64 << 20;
 /// Redirects followed at most, as urllib's.
 const MOST_REDIRECTS: usize = 10;
 pub const UNREADABLE: &str = "Civitai's answer could not be read.";
-const KINDS: [(&str, &str); 5] =
-    [("Checkpoint", "checkpoints"), ("LORA", "loras"), ("LoCon", "loras"), ("DoRA", "loras"), ("TextualInversion", "embeddings")];
-const SORTS: [&str; 3] = ["Highest Rated", "Most Downloaded", "Newest"];
+/// Civitai's types and the host's folders for them; any other goes to the user's Downloads (OTHER).
+const KINDS: [(&str, &str); 13] = [
+    ("Checkpoint", "checkpoints"), ("LORA", "loras"), ("LoCon", "loras"), ("DoRA", "loras"), ("TextualInversion", "embeddings"),
+    ("Controlnet", "controlnet"), ("Upscaler", "upscale_models"), ("Detection", "ultralytics_bbox"), ("VAE", "vae"),
+    ("TextEncoder", "text_encoders"), ("CLIP", "text_encoders"), ("UNet", "diffusion_models"), ("CLIPVision", "clip_vision"),
+];
+/// The file formats Civitai filters by that say something to a user.
+const FORMATS: [&str; 5] = ["SafeTensor", "GGUF", "Diffusers", "PickleTensor", "ONNX"];
+/// The kind of a file nothing here reads.
+pub(crate) const OTHER: &str = "other";
+const SORTS: [&str; 10] = ["Hot", "Highest Rated", "Most Downloaded", "Most Liked", "Most Discussed", "Most Collected", "Most Images", "Newest",
+                           "Oldest", "Recently Added"];
 const PERIODS: [&str; 5] = ["AllTime", "Year", "Month", "Week", "Day"];
 /// The kinds of installed models (model_index.KINDS).
 const INSTALLED: [&str; 3] = ["checkpoints", "loras", "embeddings"];
@@ -150,13 +168,13 @@ pub(crate) fn text_or(value: Option<&Value>) -> String {
     }
 }
 
-/// `KINDS.get(value or "")`: a list or a dict cannot be looked up.
+/// The kind of one of Civitai's types (_kind): a list or a dict cannot be looked up.
 fn kind_of(value: Option<&Value>) -> Done<Value> {
     if !truthy(value) {
         return Ok(Value::Null);
     }
     match value {
-        Some(Value::String(name)) => Ok(KINDS.iter().find(|(given, _)| given == name).map_or(Value::Null, |(_, kind)| json!(kind))),
+        Some(Value::String(name)) => Ok(json!(KINDS.iter().find(|(given, _)| given == name).map_or(OTHER, |(_, kind)| kind))),
         Some(Value::Array(_) | Value::Object(_)) => Err(shape()),
         _ => Ok(Value::Null),
     }
@@ -236,7 +254,7 @@ fn environment() -> Option<String> {
     std::env::var(KEY_ENV).ok()
 }
 
-/// The API key: from the environment, else from the data folder's file (Key.get).
+/// The API key: the one given to the program, else the environment's (Key.get).
 pub fn key_of(data: &Path) -> String {
     key_with(environment(), data)
 }
@@ -245,14 +263,13 @@ fn key_with(environment: Option<String>, data: &Path) -> String {
     kept_key(environment, &data.join(KEY_FILE))
 }
 
-/// A key from the environment's value, else from a `{"key": ...}` file: "" when neither has one.
+/// The key of a `{"key": ...}` file, else the environment's value: "" when neither has one.
 pub(crate) fn kept_key(environment: Option<String>, file: &Path) -> String {
-    if let Some(found) = environment {
-        let found = py::strip(&found);
-        if !found.is_empty() {
-            return found.to_string();
-        }
-    }
+    let own = own_key(file);
+    if own.is_empty() { py::strip(&environment.unwrap_or_default()).to_string() } else { own }
+}
+
+fn own_key(file: &Path) -> String {
     let Ok(text) = std::fs::read_to_string(file) else { return String::new() };
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => py::strip(&text_or(map.get("key"))).to_string(),
@@ -271,10 +288,10 @@ fn shown_with(environment: Option<String>, data: &Path) -> Value {
 
 /// What may be shown of a key: whether there is one, where it is from, its last four characters.
 pub(crate) fn shown_key(environment: Option<String>, file: &Path) -> Value {
-    let from_environment = environment.as_deref().is_some_and(|given| !py::strip(given).is_empty());
+    let from_file = !own_key(file).is_empty();
     let found = kept_key(environment, file);
     let count = found.chars().count();
-    json!({"set": !found.is_empty(), "from": if from_environment { "environment" } else if found.is_empty() { "" } else { "file" },
+    json!({"set": !found.is_empty(), "from": if from_file { "file" } else if found.is_empty() { "" } else { "environment" },
            "end": if count > 8 { found.chars().skip(count - 4).collect::<String>() } else { String::new() }})
 }
 
@@ -284,9 +301,12 @@ pub fn answer_key_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
 }
 
 fn key_set_with(environment: Option<String>, data: &Path, body: &Map<String, Value>) -> (u16, Value) {
+    set_key(environment, data, &data.join(KEY_FILE), body, key_form(), "That does not look like a Civitai API key.")
+}
+
+fn key_form() -> &'static Regex {
     static FORM: OnceLock<Regex> = OnceLock::new();
-    let form = FORM.get_or_init(|| Regex::new(r"^[A-Za-z0-9_\-]{8,200}$").expect("a valid pattern"));
-    set_key(environment, data, &data.join(KEY_FILE), body, form, "That does not look like a Civitai API key.")
+    FORM.get_or_init(|| Regex::new(r"^[A-Za-z0-9_\-]{8,200}$").expect("a valid pattern"))
 }
 
 /// Keep the body's "key" in `file` when it has the form, or take the file away for an empty one.
@@ -350,10 +370,6 @@ fn joined(url: &Uri, location: &str) -> String {
     }
 }
 
-pub(crate) fn unreachable(why: impl std::fmt::Display) -> Trouble {
-    unreachable_at("Civitai", why)
-}
-
 pub(crate) fn unreachable_at(name: &str, why: impl std::fmt::Display) -> Trouble {
     Trouble::Remote(format!("{name} cannot be reached: {why}."))
 }
@@ -370,18 +386,20 @@ pub(crate) struct Site {
     pub agent: &'static str,
     pub locked: String,
     pub locked_403: bool,
+    /// Whether the answer may come gzipped: only where it is read by `unpacked`.
+    pub gzip: bool,
 }
 
 impl Site {
     /// A public site asked for with no key, as NyxDiffusion.
     pub(crate) fn web(name: &str) -> Site {
-        Site { name: name.into(), host: String::new(), key: String::new(), json: false, agent: crate::hf::AGENT, locked: format!("{name} refused."), locked_403: true }
+        Site { name: name.into(), host: String::new(), key: String::new(), json: false, agent: crate::hf::AGENT, locked: format!("{name} refused."), locked_403: true, gzip: false }
     }
 
     /// Civitai as it was asked before there were other sites: its key and JSON only for its API.
     pub(crate) fn civitai(key: &str, host: &str, api: bool) -> Site {
         Site { name: "Civitai".into(), host: host.into(), key: if api { key.into() } else { String::new() }, json: api, agent: AGENT,
-               locked: "Civitai asks for an API key for this.".into(), locked_403: false }
+               locked: "Civitai asks for an API key for this.".into(), locked_403: false, gzip: false }
     }
 }
 
@@ -396,10 +414,59 @@ impl Trouble {
 
 /// The JSON at `url` (the body, when there is one, posted as JSON), as Client._json reads it.
 async fn fetch(url: String, body: Option<Vec<u8>>, key: &str, host: &str) -> Done<Value> {
-    let answer = open(url, body, key, host, true, TIMEOUT).await?;
-    let data = tokio::time::timeout(TIMEOUT, answer.into_body().collect()).await.map_err(|_| unreachable("timed out"))?.map_err(unreachable)?;
-    let text = String::from_utf8(data.to_bytes().to_vec()).map_err(|_| shape())?;
+    let site = Site { gzip: true, ..Site::civitai(key, host, true) };
+    let answer = open_at(url, body, &site, TIMEOUT, 0).await?;
+    let text = String::from_utf8(unpacked(answer, &site.name).await?.ok_or_else(shape)?).map_err(|_| shape())?;
     serde_json::from_str(&text).map_err(|_| shape())
+}
+
+/// An answer's bytes, taken out of gzip when the site sent them so; None where they are broken.
+pub(crate) async fn unpacked(answer: hyper::Response<hyper::body::Incoming>, name: &str) -> Done<Option<Vec<u8>>> {
+    let zipped = answer.headers().get(header::CONTENT_ENCODING).is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"gzip"));
+    let data = tokio::time::timeout(TIMEOUT, answer.into_body().collect())
+        .await
+        .map_err(|_| unreachable_at(name, "timed out"))?
+        .map_err(|error| unreachable_at(name, error))?
+        .to_bytes();
+    if !zipped {
+        return Ok(Some(data.to_vec()));
+    }
+    let mut made = Vec::new();
+    let read = flate2::read::MultiGzDecoder::new(&data[..]).take(MOST_JSON + 1).read_to_end(&mut made);
+    Ok(read.is_ok().then_some(made).filter(|made| made.len() as u64 <= MOST_JSON))
+}
+
+/// The answers of the last minutes, by their address and the key they were asked with.
+type Kept = Mutex<HashMap<(String, String), (Instant, Value)>>;
+
+fn kept() -> &'static Kept {
+    static KEPT_ANSWERS: OnceLock<Kept> = OnceLock::new();
+    KEPT_ANSWERS.get_or_init(Default::default)
+}
+
+/// The answer kept for an address asked with a key, while it is young enough.
+pub(crate) fn remembered(name: &(String, String)) -> Option<Value> {
+    let most = kept_for();
+    kept().lock().unwrap_or_else(|error| error.into_inner()).get(name).filter(|(at, _)| at.elapsed() < most).map(|(_, found)| found.clone())
+}
+
+pub(crate) fn remember(name: (String, String), found: &Value) {
+    let most = kept_for();
+    if most.is_zero() {
+        return;
+    }
+    let mut all = kept().lock().unwrap_or_else(|error| error.into_inner());
+    all.retain(|_, (at, _)| at.elapsed() < most);
+    if all.len() >= MOST_KEPT {
+        if let Some(oldest) = all.iter().min_by_key(|(_, (at, _))| *at).map(|(name, _)| name.clone()) {
+            all.remove(&oldest);
+        }
+    }
+    all.insert(name, (Instant::now(), found.clone()));
+}
+
+fn kept_for() -> Duration {
+    std::env::var(KEPT_ENV).ok().and_then(|given| given.parse().ok()).map_or(KEPT, Duration::from_secs)
 }
 
 /// The answer at `url`, its redirects followed as urllib follows them, to be read as it comes;
@@ -427,6 +494,9 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
         let mut request = Request::builder().method(if posting { Method::POST } else { Method::GET }).uri(uri.clone()).header(header::USER_AGENT, site.agent);
         if site.json {
             request = request.header(header::ACCEPT, "application/json");
+        }
+        if site.gzip {
+            request = request.header(header::ACCEPT_ENCODING, "gzip");
         }
         if posting {
             request = request.header(header::CONTENT_TYPE, "application/json");
@@ -474,6 +544,7 @@ fn refused(site: &Site, status: StatusCode) -> Trouble {
 }
 
 /// Civitai's API, with the key of this moment.
+#[derive(Clone)]
 pub struct Civitai {
     pub(crate) base: String,
     pub(crate) host: String,
@@ -489,6 +560,42 @@ impl Civitai {
 
     /// GET a path with its query: values None, "" or [] left out, lists given as one pair each.
     async fn get(&self, path: &str, params: &[(&str, Param)]) -> Done<Value> {
+        fetch(self.address(path, params), None, &self.key, &self.host).await
+    }
+
+    /// `get`, or the same answer again when it was asked for in the last minutes: going back to a
+    /// search or to a model's page does not wait. A refusal is not kept.
+    async fn get_kept(&self, path: &str, params: &[(&str, Param)]) -> Done<Value> {
+        let name = (self.address(path, params), self.key.clone());
+        if let Some(found) = remembered(&name) {
+            return Ok(found);
+        }
+        let found = self.get(path, params).await?;
+        remember(name, &found);
+        Ok(found)
+    }
+
+    /// Several paths at once, no more than TOGETHER on their way; the answers in the paths' order.
+    async fn get_each(&self, paths: Vec<String>, again: bool) -> Vec<Done<Value>> {
+        let room = Arc::new(tokio::sync::Semaphore::new(TOGETHER));
+        let mut asked = tokio::task::JoinSet::new();
+        let mut made: Vec<Done<Value>> = paths.iter().map(|_| Err(shape())).collect();
+        for (at, path) in paths.into_iter().enumerate() {
+            let (own, room) = (self.clone(), room.clone());
+            asked.spawn(async move {
+                let _place = room.acquire_owned().await;
+                (at, if again { own.get_kept(&path, &[]).await } else { own.get(&path, &[]).await })
+            });
+        }
+        while let Some(done) = asked.join_next().await {
+            if let Ok((at, found)) = done {
+                made[at] = found;
+            }
+        }
+        made
+    }
+
+    fn address(&self, path: &str, params: &[(&str, Param)]) -> String {
         let mut pairs = Vec::new();
         for (name, value) in params {
             match value {
@@ -499,19 +606,24 @@ impl Civitai {
             }
         }
         let query = if pairs.is_empty() { String::new() } else { format!("?{}", pairs.join("&")) };
-        fetch(format!("{}{path}{query}", self.base), None, &self.key, &self.host).await
+        format!("{}{path}{query}", self.base)
     }
 
     async fn post(&self, path: &str, body: &Value) -> Done<Value> {
         fetch(format!("{}{path}", self.base), Some(serde_json::to_vec(body).unwrap_or_default()), &self.key, &self.host).await
     }
 
-    /// Models by the page's filters (Client.search); "next" is null on the last page.
+    /// Models by the page's filters (Client.search); "next" is null on the last page. Several
+    /// base models are asked for one by one at the same time: together in one request Civitai
+    /// takes ten seconds for what it gives in half a second each. Their results are laid in turn,
+    /// the first of each, then the second, for Civitai's own order within a sort cannot be
+    /// worked out from what it shows; "next" is then a JSON object, a cursor for each base that
+    /// has more.
     pub async fn search(&self, given: &HashMap<String, String>) -> Done<Value> {
         let text = |name: &str| given.get(name).map(String::as_str).unwrap_or("");
         let cut = |name: &str, most: usize| Some(py::strip(text(name)).chars().take(most).collect::<String>()).filter(|one| !one.is_empty());
         let list = |name: &str| text(name).split(',').filter(|part| !py::strip(part).is_empty()).map(str::to_string).collect::<Vec<_>>();
-        let types: Vec<String> = list("types").into_iter().filter(|kind| KINDS.iter().any(|(given, _)| given == kind)).collect();
+        let types: Vec<String> = list("types").into_iter().filter(|kind| kind.len() <= 40 && kind.bytes().all(|byte| byte.is_ascii_alphabetic())).collect();
         let bases: Vec<String> = list("baseModels").into_iter().take(10).map(|base| base.chars().take(60).collect()).collect();
         let chosen = |name: &str, among: &[&str]| Some(text(name).to_string()).filter(|one| among.contains(&one.as_str()));
         let word = py::strip(text("nsfw")).to_lowercase();
@@ -525,44 +637,79 @@ impl Civitai {
         } else {
             decimal(text("limit")).map_or(20, |digits| digits.parse::<i64>().unwrap_or(i64::MAX).clamp(1, MOST_PAGE))
         };
-        let cursor = cut("cursor", 200);
-        let params = [
+        let params = |bases: Vec<String>, limit: i64, cursor: Option<String>| [
             ("query", Param::Text(cut("query", 200))),
-            ("types", Param::List(Some(types).filter(|one| !one.is_empty()))),
+            ("types", Param::List(Some(types.clone()).filter(|one| !one.is_empty()))),
             ("baseModels", Param::List(Some(bases).filter(|one| !one.is_empty()))),
             ("sort", Param::Text(chosen("sort", &SORTS))),
             ("period", Param::Text(chosen("period", &PERIODS))),
             ("tag", Param::Text(cut("tag", 80))),
             ("username", Param::Text(cut("username", 80))),
-            ("nsfw", Param::Text(nsfw)),
+            ("nsfw", Param::Text(nsfw.clone())),
+            // Twice, for Civitai refuses a list of one.
+            ("fileFormats", Param::List(chosen("format", &FORMATS).map(|format| vec![format.clone(), format]))),
             ("limit", Param::Whole(limit)),
-            ("cursor", Param::Text(cursor.clone())),
+            ("cursor", Param::Text(cursor)),
         ];
-        let found = self.get("/models", &params).await?;
-        let mut made = Vec::new();
-        for model in items(get(&found, "items")?)? {
-            if model.is_object() {
-                made.push(summary(&model)?);
+        let mut once = std::collections::HashSet::new();
+        let bases: Vec<String> = bases.into_iter().filter(|base| once.insert(base.clone())).collect();
+        if bases.len() < 2 {
+            let cursor = cut("cursor", 200);
+            let (made, next) = page_of(&self.get_kept("/models", &params(bases, limit, cursor.clone())).await?, cursor.as_deref())?;
+            return Ok(json!({"items": made, "next": next}));
+        }
+        // Where each base goes on from: all of them from their beginning on the first page.
+        let from: Option<Map<String, Value>> = serde_json::from_str(text("cursor")).ok();
+        let each = (limit + bases.len() as i64 - 1) / bases.len() as i64;
+        let mut asked = tokio::task::JoinSet::new();
+        for (at, base) in bases.iter().enumerate() {
+            let cursor = match &from {
+                None => None,
+                Some(from) => match from.get(base).and_then(Value::as_str) {
+                    Some(cursor) => Some(cursor.chars().take(200).collect::<String>()),
+                    None => continue,   // this base has ended
+                },
+            };
+            let (own, wanted) = (self.clone(), params(vec![base.clone()], each, cursor.clone()));
+            asked.spawn(async move { (at, own.get_kept("/models", &wanted).await.and_then(|found| page_of(&found, cursor.as_deref()))) });
+        }
+        let mut pages: Vec<(Vec<Value>, Option<String>)> = vec![Default::default(); bases.len()];
+        while let Some(done) = asked.join_next().await {
+            let (at, page) = done.map_err(|_| shape())?;
+            pages[at] = page?;
+        }
+        let mut next = Map::new();
+        for (base, (_, cursor)) in bases.iter().zip(&pages) {
+            if let Some(cursor) = cursor {
+                next.insert(base.clone(), json!(cursor));
             }
         }
-        let next = text_or(get(&or_dict(get(&found, "metadata")?)?, "nextCursor")?);
-        let next = if !made.is_empty() && !next.is_empty() && Some(&next) != cursor.as_ref() { json!(next) } else { Value::Null };
+        let mut made: Vec<Value> = Vec::new();
+        for place in 0..pages.iter().map(|(models, _)| models.len()).max().unwrap_or(0) {
+            for model in pages.iter().filter_map(|(models, _)| models.get(place)) {
+                // A model with a version for each of two bases comes in both.
+                if !made.iter().any(|one| one["id"] == model["id"]) {
+                    made.push(model.clone());
+                }
+            }
+        }
+        let next = if next.is_empty() { Value::Null } else { json!(Value::Object(next).to_string()) };
         Ok(json!({"items": made, "next": next}))
     }
 
     /// A model with its versions, each version's pictures with their settings (Client.model).
     pub async fn model(&self, id: &str) -> Done<Value> {
-        let found = self.get(&format!("/models/{id}"), &[]).await?;
+        let found = self.get_kept(&format!("/models/{id}"), &[]).await?;
         let mut made = summary(&found)?;
         let description = text_of_html(get(&found, "description")?);
         let mut versions = Vec::new();
-        for version in items(get(&found, "modelVersions")?)? {
-            // The model's own answer has pictures without their settings; the version's has them.
-            let asked = match version.as_object().and_then(|one| one.get("id")).and_then(int_of) {
-                Some(number) => self.get(&format!("/model-versions/{number}"), &[]).await.ok(),
-                None => None,
-            };
-            versions.push(version_of(asked.as_ref().unwrap_or(&version), &found)?);
+        let listed = items(get(&found, "modelVersions")?)?;
+        // The model's own answer has pictures without their settings; the version's has them.
+        let numbers: Vec<Option<_>> = listed.iter().map(|version| version.as_object().and_then(|one| one.get("id")).and_then(int_of)).collect();
+        let mut asked = self.get_each(numbers.iter().flatten().map(|number| format!("/model-versions/{number}")).collect(), true).await.into_iter();
+        for (version, number) in listed.iter().zip(&numbers) {
+            let full = if number.is_some() { asked.next().and_then(Result::ok) } else { None };
+            versions.push(version_of(full.as_ref().unwrap_or(version), &found)?);
         }
         if let Value::Object(map) = &mut made {
             map.insert("description".into(), json!(description));
@@ -609,12 +756,11 @@ impl Civitai {
                 }
             }
             if !any {
-                // An answer without files says only which versions: one by one for those.
-                for sha in batch {
-                    if found.contains_key(sha) {
-                        continue;
-                    }
-                    match self.get(&format!("/model-versions/by-hash/{sha}"), &[]).await {
+                // An answer without files says only which versions: each of those by itself.
+                let left: Vec<&String> = batch.iter().filter(|sha| !found.contains_key(*sha)).collect();
+                let answers = self.get_each(left.iter().map(|sha| format!("/model-versions/by-hash/{sha}")).collect(), false).await;
+                for (sha, answer) in left.into_iter().zip(answers) {
+                    match answer {
                         Ok(version) => {
                             found.insert(sha.clone(), said(&version)?);
                         }
@@ -625,6 +771,34 @@ impl Civitai {
             }
         }
         Ok(found)
+    }
+
+    /// Models by their ids: a hundred in a request, and by itself each that did not come so.
+    async fn models_of(&self, ids: &[i128]) -> HashMap<i128, Value> {
+        let mut found = HashMap::new();
+        for part in ids.chunks(MOST_BATCH) {
+            let params = [("ids", Param::List(Some(part.iter().map(i128::to_string).collect()))), ("limit", Param::Whole(MOST_PAGE)),
+                          ("nsfw", Param::Text(Some("true".into())))];
+            let Ok(answer) = self.get("/models", &params).await else { continue };
+            for model in answer.get("items").and_then(Value::as_array).into_iter().flatten() {
+                if let Some(id) = model.get("id").and_then(int_of) {
+                    found.insert(id, model.clone());
+                }
+            }
+        }
+        let left: Vec<i128> = ids.iter().copied().filter(|id| !found.contains_key(id)).collect();
+        for (id, answer) in left.iter().zip(self.get_each(left.iter().map(|id| format!("/models/{id}")).collect(), false).await) {
+            if let Ok(answer) = answer {
+                found.insert(*id, answer);
+            }
+        }
+        found
+    }
+
+    /// Whose key it is: the account's name, or none for a key Civitai does not take.
+    async fn account(&self) -> Done<Option<String>> {
+        let site = Site::civitai(&self.key, &self.host, true);
+        whose(format!("{}/me", self.base), &site, "username").await
     }
 
     /// The index's models Civitai knows, with the newest version of each (lookup_installed).
@@ -643,32 +817,96 @@ impl Civitai {
             rows.push((sha, known, file));
         }
         rows.sort_by_key(|(_, _, file)| py::py_str(file));
-        let mut latest: Vec<(Value, Value)> = Vec::new();
-        let mut made = Vec::new();
-        for (sha, known, file) in rows {
+        let mut latest: Vec<(Value, Value, Value)> = Vec::new();
+        for (_, known, _) in &rows {
             let model = known.get("model").cloned().unwrap_or(Value::Null);
             if matches!(model, Value::Array(_) | Value::Object(_)) {
                 return Err(shape());
             }
-            if !model.is_null() && !latest.iter().any(|(id, _)| same(id, &model)) {
-                let newest = match int_of(&model) {
-                    Some(number) => match self.get(&format!("/models/{number}"), &[]).await {
-                        Ok(answer) => newest_of(&answer),
-                        Err(_) => Value::Null,
-                    },
-                    None => Value::Null,
-                };
-                latest.push((model.clone(), newest));
+            if !model.is_null() && !latest.iter().any(|(id, _, _)| same(id, &model)) {
+                latest.push((model, Value::Null, Value::Null));
             }
-            let newest = latest.iter().find(|(id, _)| same(id, &model)).map_or(Value::Null, |(_, newest)| newest.clone());
+        }
+        let numbers: Vec<Option<i128>> = latest.iter().map(|(model, _, _)| int_of(model)).collect();
+        let found = self.models_of(&numbers.iter().flatten().copied().collect::<Vec<_>>()).await;
+        for ((_, newest, about), number) in latest.iter_mut().zip(&numbers) {
+            if let Some(answer) = number.and_then(|number| found.get(&number)) {
+                *newest = newest_of(answer);
+                *about = versions_of(answer);
+            }
+        }
+        let mut made = Vec::new();
+        for (sha, known, file) in rows {
+            let model = known.get("model").cloned().unwrap_or(Value::Null);
+            let (newest, about) = latest.iter().find(|(id, _, _)| same(id, &model)).map_or((Value::Null, Value::Null), |(_, newest, about)| (newest.clone(), about.clone()));
             let version = known.get("version").cloned().unwrap_or(Value::Null);
             let update = truthy(Some(&newest)) && !same(&newest, &version);
             let entry = &by_hash[&sha];
             made.push(json!({"file": file, "kind": entry.get("kind").cloned().ok_or_else(shape)?, "model": model, "version": version,
-                             "name": known.get("name").cloned().unwrap_or(Value::Null), "latest": newest, "update": update}));
+                             "name": known.get("name").cloned().unwrap_or(Value::Null), "latest": newest, "update": update,
+                             "baseModel": known.get("baseModel").cloned().unwrap_or(Value::Null), "about": about}));
         }
         Ok(made)
     }
+}
+
+/// The models of a search's answer and the cursor of its next page: none without models, or when
+/// the cursor does not move, so paging always ends.
+fn page_of(found: &Value, cursor: Option<&str>) -> Done<(Vec<Value>, Option<String>)> {
+    let mut made = Vec::new();
+    for model in items(get(found, "items")?)? {
+        if model.is_object() {
+            made.push(summary(&model)?);
+        }
+    }
+    let next = text_or(get(&or_dict(get(found, "metadata")?)?, "nextCursor")?);
+    let next = Some(next).filter(|next| !made.is_empty() && !next.is_empty() && Some(next.as_str()) != cursor);
+    Ok((made, next))
+}
+
+/// What a site says of who a key belongs to: the name under `field`, None for a key it refuses.
+pub(crate) async fn whose(url: String, site: &Site, field: &str) -> Done<Option<String>> {
+    // A 401 and nothing else is a refusal of the key.
+    let site = Site { locked: String::new(), locked_403: false, gzip: true, ..site.clone() };
+    let answer = match open_at(url, None, &site, TIMEOUT, 0).await {
+        Ok(answer) => answer,
+        Err(Trouble::Remote(why)) if why.is_empty() => return Ok(None),
+        Err(trouble) => return Err(trouble),
+    };
+    let said = unpacked(answer, &site.name).await?.and_then(|data| serde_json::from_slice::<Value>(&data).ok()).unwrap_or(Value::Null);
+    Ok(Some(text_or(said.get(field))))
+}
+
+/// The words of an account's answer: `known` false for a key that is refused.
+pub(crate) fn account_said(found: Done<Option<String>>) -> (u16, Value) {
+    match found {
+        Ok(name) => (200, json!({"known": name.is_some(), "name": name.unwrap_or_default()})),
+        Err(trouble) => trouble.answer(),
+    }
+}
+
+/// A model of the updates: its name, type and picture, and its versions, the newest first.
+fn versions_of(answer: &Value) -> Value {
+    let list = |value: &Value, key: &str| value.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let versions: Vec<Value> = list(answer, "modelVersions")
+        .iter()
+        .filter(|version| version.get("id").and_then(int_of).is_some())
+        .map(|version| {
+            let files = list(version, "files");
+            let file = files.iter().find(|file| truthy(file.get("primary"))).or(files.first());
+            let images = list(version, "images");
+            let image = images.iter().find(|image| truthy(image.get("url")));
+            json!({"id": version["id"], "name": text_or(version.get("name")), "baseModel": text_or(version.get("baseModel")),
+                   "published": text_or(version.get("publishedAt")),
+                   "size": file.and_then(|file| file.get("sizeKB")).and_then(Value::as_f64).map(|size| (size * 1024.0) as u64),
+                   "file": file.map(|file| text_or(file.get("name"))).unwrap_or_default(),
+                   "picture": image.map(|image| text_or(image.get("url"))).unwrap_or_default(),
+                   "level": image.and_then(|image| image.get("nsfwLevel")).cloned().unwrap_or(Value::Null),
+                   // Not given to everyone yet: Civitai refuses its file to who has not paid.
+                   "early": text_or(version.get("availability")) == "EarlyAccess"})
+        })
+        .collect();
+    json!({"name": text_or(answer.get("name")), "type": text_or(answer.get("type")), "versions": versions})
 }
 
 /// The newest version's id of a model's answer, null where it cannot be read.
@@ -857,6 +1095,63 @@ pub async fn answer_model(data: &Path, query: &HashMap<String, String>) -> (u16,
     }))
 }
 
+/// GET /civitai/enums: the types and base models Civitai's own filters have.
+pub async fn answer_enums(data: &Path) -> (u16, Value) {
+    let names = |found: &Value, key: &str| -> Vec<String> {
+        found.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|one| !one.is_empty() && one.len() <= 60).map(str::to_string).collect()
+    };
+    match Civitai::new(data).get_kept("/enums", &[]).await {
+        Ok(found) => {
+            let (types, bases) = (names(&found, "ModelType"), names(&found, "ActiveBaseModel"));
+            if types.is_empty() || bases.is_empty() { shape().answer() } else { (200, json!({"types": types, "bases": bases})) }
+        }
+        Err(trouble) => trouble.answer(),
+    }
+}
+
+/// GET /civitai/account: whose the key in use is.
+pub async fn answer_account(data: &Path) -> (u16, Value) {
+    account_said(Civitai::new(data).account().await)
+}
+
+/// Whether Civitai refuses this key; one it cannot be asked about is not refused. One that is no
+/// key by its form is not sent: `answer_key_set` says so of it.
+pub async fn refused_key(data: &Path, body: &Map<String, Value>) -> bool {
+    let key = py::strip(&text_or(body.get("key"))).to_string();
+    if !key_form().is_match(&key) {
+        return false;
+    }
+    let civitai = Civitai { key, ..Civitai::new(data) };
+    matches!(civitai.account().await, Ok(None))
+}
+
+/// POST /civitai/fill: what Civitai knows of models already here put beside them where it is
+/// missing: the preview, the trigger words, the description, which version it is. Nothing that is
+/// there is changed. `models` are their files with their sha256.
+pub async fn answer_fill(data: &Path, models: &[(String, std::path::PathBuf, String)]) -> (u16, Value) {
+    let civitai = Civitai::new(data);
+    let done = async {
+        let found = civitai.by_hashes(&models.iter().map(|(_, _, sha)| sha.clone()).collect::<Vec<_>>()).await?;
+        let known: Vec<_> = models.iter().filter_map(|(file, path, sha)| Some((file, path, sha, found.get(&sha.to_lowercase())?.get("version").and_then(int_of)?))).collect();
+        let versions = civitai.get_each(known.iter().map(|(_, _, _, version)| format!("/model-versions/{version}")).collect(), true).await;
+        let (mut filled, mut failed) = (Vec::new(), Vec::new());
+        for ((file, path, sha, _), version) in known.into_iter().zip(versions) {
+            let version = version.and_then(|found| version_of(&found, &or_dict(get(&found, "model")?)?));
+            let made = match version {
+                Ok(version) => crate::downloads::fill(path, &version, sha).await,
+                Err(trouble) => Err(trouble.said()),
+            };
+            match made {
+                Ok(true) => filled.push(json!(file)),
+                Ok(false) => {}
+                Err(why) => failed.push(json!({"file": file, "error": why})),
+            }
+        }
+        Ok(json!({"filled": filled, "failed": failed, "unknown": models.len() - found.len().min(models.len())}))
+    };
+    answered(done.await)
+}
+
 /// The kind POST /civitai/installed asks for, or its refusal (Works.answer_civitai_installed).
 pub fn installed_kind(body: &Map<String, Value>) -> Result<String, (u16, Value)> {
     let kind = if truthy(body.get("kind")) { text_or(body.get("kind")) } else { "loras".into() };
@@ -982,16 +1277,19 @@ mod tests {
         assert_eq!(set(json!(null)), (200, json!({"set": false, "from": "", "end": ""})));
         assert!(!data.join(KEY_FILE).exists());
         assert_eq!(set(json!("")).0, 200);
-        // The environment's key first, without its spaces; one of spaces only is none.
-        std::fs::write(data.join(KEY_FILE), "{\"key\": \"filekey0123456\"}").unwrap();
+        // The environment's key where the program has none of its own, without its spaces; one of spaces only is none.
         assert_eq!(shown_with(Some(" envKey0123456789 ".into()), &data), json!({"set": true, "from": "environment", "end": "6789"}));
         assert_eq!(key_with(Some(" envKey0123456789 ".into()), &data), "envKey0123456789");
-        assert_eq!(shown_with(Some("  ".into()), &data), json!({"set": true, "from": "file", "end": "3456"}));
+        assert_eq!(shown_with(Some("  ".into()), &data)["set"], json!(false));
+        std::fs::write(data.join(KEY_FILE), "{\"key\": \"filekey0123456\"}").unwrap();
+        assert_eq!(key_with(Some("envKey0123456789".into()), &data), "filekey0123456");
+        assert_eq!(shown_with(Some("envKey0123456789".into()), &data), json!({"set": true, "from": "file", "end": "3456"}));
         assert_eq!(shown_with(None, &data)["end"], json!("3456"));
         std::fs::write(data.join(KEY_FILE), "{\"key\": \"12345678\"}").unwrap();
         assert_eq!(shown_with(None, &data)["end"], json!(""), "eight characters show no end");
         assert_eq!(key_set_with(Some("envKey0123456789".into()), &data, json!({"key": "abcdefgh1"}).as_object().unwrap()).1["from"],
-                   json!("environment"));
+                   json!("file"));
+        assert_eq!(key_set_with(Some("envKey0123456789".into()), &data, json!({"key": ""}).as_object().unwrap()).1["from"], json!("environment"));
         let _ = std::fs::remove_dir_all(&data);
     }
 }

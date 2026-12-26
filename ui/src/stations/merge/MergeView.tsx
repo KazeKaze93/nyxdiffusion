@@ -1,25 +1,29 @@
-import { TriangleAlert, X } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Popover } from 'radix-ui'
+import { ChevronRight, ImageOff, TriangleAlert, X } from 'lucide-react'
 import { create } from 'zustand'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, Switch, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
+import { WordsField } from '@/components/WordsField'
+import { Button, FOCUS } from '@/components/ui/button'
+import { Field, Input, Select, Slider, SliderField, Switch, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
+import { SearchField } from '@/components/ui/search'
 import { shortSize } from '@/lib/civitai'
+import { holding } from '@/lib/found'
+import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { MergeAbout, MergeRecipe } from '@/types'
-import { WordsField } from '@/components/WordsField'
-import { t } from '@/lib/i18n'
 
 /* The Merge station (nyxdiffusion/merging.py): checkpoints mixed into one by a share for the whole
- * model or for each block, LoRAs baked into one, a LoRA taken out of the difference of two; each on
- * a tab, its results on one seed beside it before anything is saved.
- * ComfyUI and the app only (options.merge.can). */
+ * model or for each block, LoRAs baked into one, a LoRA taken out of the difference of two. First
+ * the task, then the models as tiles with the share between them, then pictures of what comes out
+ * on one seed; at the right the file that is saved. ComfyUI and the app only (options.merge.can). */
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const percent = (value: number) => `${value}%`
+const shareOf = (value: number) => Math.round(value * 100)
 
 const GROUPS: [string, string, (block: string) => boolean][] = [
   [t('Base'), t('The time and class embeddings and the last layers'), (block) => block === 'BASE'],
@@ -29,10 +33,10 @@ const GROUPS: [string, string, (block: string) => boolean][] = [
 ]
 
 type Tab = 'mix' | 'bake' | 'extract'
-/** Results on one seed: what each is, and the batch it is in. */
+/** Results on one seed: what each is, the share it was made at, and the batch it is in. */
 interface Trial {
   tab: Tab
-  items: { label: string; sheet: string }[]
+  items: { label: string; sheet: string; ratio?: number }[]
 }
 
 interface MergeState {
@@ -42,14 +46,21 @@ interface MergeState {
   off: string[]
   trials: Trial[]
   name: string
+  /** Where the file goes in the models folder, and in what precision ('' the usual one). */
+  folder: string
+  precision: string
   tuned: string
   base: string
   rank: number
   loraName: string
+  loraFolder: string
+  /** The folded parts of the form that are open. */
+  opened: string[]
   set: (changes: Partial<Omit<MergeState, 'set' | 'change'>>) => void
   change: (changes: Partial<MergeRecipe>) => void
 }
 
+const OWN_FOLDER = 'NyxDiffusion'
 /** Kept while the page is open, so going to the results and back loses nothing. */
 const useMerge = create<MergeState>((set, get) => ({
   tab: 'mix',
@@ -57,10 +68,14 @@ const useMerge = create<MergeState>((set, get) => ({
   trials: [],
   recipe: { a: '', b: '', c: '', method: 'sum', ratio: 0.5, blocks: {}, clip: 0, loras: [] },
   name: '',
+  folder: OWN_FOLDER,
+  precision: '',
   tuned: '',
   base: '',
   rank: 0,
   loraName: '',
+  loraFolder: OWN_FOLDER,
+  opened: [],
   set: (changes) => set(changes),
   change: (changes) => set({ recipe: { ...get().recipe, ...changes } }),
 }))
@@ -81,23 +96,6 @@ function preset(blocks: string[], ratio: number, kind: 'even' | 'look' | 'layout
   return Object.fromEntries(blocks.map((block) => [block, of(block)]))
 }
 
-function ModelChoice({ label, value, choices, onChange, hint }: { label: string; value: string; choices: string[]; onChange: (value: string) => void; hint?: string }) {
-  return (
-    <Field label={label} hint={hint}>
-      <Select
-        label={label}
-        value={value}
-        onValueChange={onChange}
-        items={[
-          { value: '', label: t('Choose…') },
-          ...(!!value && !choices.includes(value) ? [{ value, label: `${value} ${t('(not here)')}` }] : []),
-          ...choices.map((name) => ({ value: name, label: name })),
-        ]}
-      />
-    </Field>
-  )
-}
-
 /** What is really merged: without the LoRAs that are off, on the baking tab of one checkpoint alone. */
 const asked = (recipe: MergeRecipe, off: string[], baking: boolean): MergeRecipe => ({
   ...recipe,
@@ -105,12 +103,18 @@ const asked = (recipe: MergeRecipe, off: string[], baking: boolean): MergeRecipe
   loras: recipe.loras.filter((one) => !off.includes(one.name)),
 })
 
-const PRECISIONS: Record<string, string> = { f16: 'fp16', bf16: 'bf16', f32: 'fp32', f64: 'fp64' }
+/** The precisions a file is saved in, and the bytes a number takes in each. */
+const PRECISIONS = [
+  { value: 'fp16', label: 'fp16', hint: t('The usual one: half the size, the same pictures') },
+  { value: 'bf16', label: 'bf16', hint: t('As large as fp16; the newer models are trained in it') },
+  { value: 'fp32', label: 'fp32', hint: t('Twice the size, and no better pictures; for further training') },
+]
+const BYTES: Record<string, number> = { f16: 2, bf16: 2, f32: 4, f64: 8, fp16: 2, fp32: 4 }
 
 /** The engine's word on the checkpoints chosen and the name, asked a moment after the last change. */
-function useAbout(models: string[], kind: 'checkpoints' | 'loras', name: string): MergeAbout | null {
+function useAbout(models: string[], kind: 'checkpoints' | 'loras', name: string, folder: string): MergeAbout | null {
   const [about, setAbout] = useState<MergeAbout | null>(null)
-  const key = JSON.stringify([models.filter(Boolean), kind, name])
+  const key = JSON.stringify([models.filter(Boolean), kind, name, folder])
   // A file written since changes the answer: whether the name is taken, and the room.
   const saved = useStore((state) => state.jobs.filter((job) => (job.kind === 'merge_save' || job.kind === 'lora_extract') && job.state === 'done').length)
   useEffect(() => {
@@ -118,7 +122,7 @@ function useAbout(models: string[], kind: 'checkpoints' | 'loras', name: string)
     const [asked] = JSON.parse(key) as [string[]]
     const timer = window.setTimeout(() => {
       api
-        .mergeAbout(asked, kind, name)
+        .mergeAbout(asked, kind, name, folder)
         .then((answer) => !gone && setAbout(answer))
         .catch(() => !gone && setAbout(null))
     }, 250)
@@ -126,156 +130,281 @@ function useAbout(models: string[], kind: 'checkpoints' | 'loras', name: string)
       gone = true
       window.clearTimeout(timer)
     }
-  }, [key, kind, name, saved])
+  }, [key, kind, name, folder, saved])
   return about
 }
 
-/** What the file will be, before it is written: rows of a name and a value, and what is wrong with it. */
-function Summary({ rows, warnings }: { rows: [string, string][]; warnings: string[] }) {
+/** The picture of a checkpoint, or a sign that it has none. */
+function Preview({ name, small }: { name: string; small?: boolean }) {
+  const entry = useStore((state) => (name ? entryOfCheckpoint(name, state.models.checkpoints ?? []) : undefined))
+  if (entry?.picture) return <img src={api.modelPictureUrl('checkpoints', entry.file)} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border bg-background p-3 text-xs">
-      <dl aria-label={t('The file')} className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        {rows.filter(([, value]) => value).map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <span className="flex size-full items-center justify-center text-faint">
+      <ImageOff className={small ? 'size-4' : 'size-6'} aria-hidden />
+    </span>
+  )
+}
+
+/** A checkpoint of the merge as a tile: its picture, name, family and size. Pressed, it opens the
+ * list to choose from. `sign`: A, B or C. */
+function ModelTile({ label, sign, value, choices, onChange, hint }: { label: string; sign?: string; value: string; choices: string[]; onChange: (value: string) => void; hint?: string }) {
+  const entries = useStore((state) => state.models.checkpoints)
+  const [open, setOpen] = useState(false)
+  const [find, setFind] = useState('')
+  const factsOf = (name: string) => {
+    const entry = entryOfCheckpoint(name, entries ?? [])
+    return [entry?.base, entry?.size ? shortSize(entry.size) : ''].filter(Boolean).join(' · ')
+  }
+  const missing = !!value && !choices.includes(value)
+  const shown = holding(choices, find, (name) => `${name} ${factsOf(name)}`)
+  return (
+    <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), next && setFind(''))}>
+      <Popover.Trigger
+        aria-label={`${label}: ${value ? shortName(value) : t('Choose…')}`}
+        title={hint ?? (value || undefined)}
+        className={cn('relative flex w-full min-w-0 flex-col overflow-hidden rounded-panel border bg-raised text-left shadow-elevation-1 hover:border-foreground/40 hover:bg-accent', !value && 'border-dashed', FOCUS)}
+      >
+        <span className="relative block aspect-[16/10] w-full overflow-hidden bg-secondary">
+          {value ? <Preview name={value} /> : <span className="flex size-full items-center justify-center px-3 text-center text-sm font-semibold">{t('Choose a checkpoint')}</span>}
+          {sign && <span aria-hidden className="absolute left-1.5 top-1.5 flex size-6 items-center justify-center rounded bg-[hsl(var(--canvas)/0.85)] text-xs font-semibold">{sign}</span>}
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
+          <span className={cn('text-sm', value ? 'truncate font-semibold' : 'line-clamp-2 text-muted-foreground')}>{value ? shortName(value) : label}</span>
+          <span className={cn('min-h-[1lh] text-2xs', value ? 'truncate' : 'line-clamp-3', missing ? 'text-warning' : 'text-muted-foreground')}>
+            {missing ? t('(not here)') : [value && factsOf(value), value && t('change')].filter(Boolean).join(' · ') || hint}
+          </span>
+        </span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={4} aria-label={label} className="z-50 flex w-80 flex-col gap-1.5 rounded-lg border bg-popover p-2 text-popover-foreground shadow-elevation-3 outline-none">
+          <SearchField autoFocus value={find} onChange={setFind} aria-label={t('Find a checkpoint')} placeholder={t('Find a checkpoint')} />
+          {!shown.length && <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('Nothing matches.')}</p>}
+          <ul aria-label={label} className="scroll-thin flex max-h-[min(400px,50vh)] flex-col overflow-y-auto">
+            {shown.map((name) => (
+              <li key={name}>
+                <button
+                  type="button"
+                  aria-label={name}
+                  aria-pressed={name === value}
+                  title={name}
+                  onClick={() => {
+                    onChange(name)
+                    setOpen(false)
+                  }}
+                  className={cn('flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left hover:bg-accent', name === value && 'bg-chosen-soft', FOCUS)}
+                >
+                  <span className="size-10 shrink-0 overflow-hidden rounded bg-secondary"><Preview name={name} small /></span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm">{shortName(name)}</span>
+                    <span className="truncate text-2xs text-muted-foreground">{factsOf(name)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/** A part of the form that is folded until it is wanted; its state is said beside its name. */
+function Part({ id, title, state, children }: { id: string; title: string; state: string; children: ReactNode }) {
+  const opened = useMerge((all) => all.opened)
+  const open = opened.includes(id)
+  return (
+    <section aria-label={title}>
+      <button type="button" aria-expanded={open} onClick={() => useMerge.getState().set({ opened: open ? opened.filter((one) => one !== id) : [...opened, id] })} className={cn('-mx-1.5 flex min-h-8 w-[calc(100%+12px)] items-center gap-2 rounded px-1.5 text-left text-sm hover:bg-accent', FOCUS)}>
+        <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} aria-hidden />
+        <span className="min-w-0 flex-1">{title}</span>
+        <span className="truncate text-xs text-muted-foreground">{state}</span>
+      </button>
+      {open && <div className="flex flex-col gap-2.5 pb-2 pt-1.5">{children}</div>}
+    </section>
+  )
+}
+
+/** A line of the file: its name at the left, its value or a choice at the right. */
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex min-h-8 items-center justify-between gap-3 text-sm">
+    <span className="shrink-0 text-muted-foreground">{label}</span>
+    <span className="min-w-0 text-right">{children}</span>
+  </div>
+)
+
+function FolderChoice({ folders, value, where, onChange }: { folders: string[]; value: string; where: string; onChange: (value: string) => void }) {
+  return (
+    <Row label={t('Folder')}>
+      <span title={where}>
+        <Select label={t('Folder')} small className="max-w-52" value={value || '/'} onValueChange={(next) => onChange(next === '/' ? '' : next)} items={[...new Set([...folders, value])].map((one) => ({ value: one || '/', label: one || t('The models folder itself') }))} />
+      </span>
+    </Row>
+  )
+}
+
+/** What the file takes on the disk and what is wrong with it, over its button. */
+function Room({ size, free, warnings }: { size: number; free: number | null; warnings: string[] }) {
+  return (
+    <>
+      <Row label={t('Takes')}>
+        <span className="tabular-nums">{[size > 0 && t('about {0}', shortSize(size)), free != null && t('{0} free', shortSize(free))].filter(Boolean).join(', ') || '—'}</span>
+      </Row>
       {warnings.map((text) => (
-        <p key={text} role="note" className="flex items-start gap-1.5 text-warning">
+        <p key={text} role="note" className="flex items-start gap-1.5 text-xs text-warning">
           <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
           {text}
         </p>
       ))}
-    </div>
+    </>
   )
 }
 
-/** The two sides of a merge as one bar in two colours, each with its name and its share. */
-function ShareBar({ first, second, share }: { first: string; second: string; share: number }) {
+const useKind = () => {
+  const checkpoints = useStore((state) => state.models.checkpoints)
+  return (model: string) => (model && entryOfCheckpoint(model, checkpoints ?? [])?.base) || ''
+}
+const mixed = (kinds: string[]) => t('These checkpoints are of different kinds ({0}): their weights do not fit each other.', kinds.join(', '))
+
+/** The two models and the share between them. */
+function MixModels({ choices }: { choices: string[] }) {
+  const { recipe, change } = useMerge()
+  const difference = recipe.method === 'difference'
+  const byBlocks = Object.keys(recipe.blocks).length > 0
+  const share = shareOf(recipe.ratio)
+  const without = (...others: string[]) => choices.filter((one) => !others.includes(one))
   return (
-    <div aria-hidden className="flex flex-col gap-1 text-xs">
-      <div className="flex justify-between gap-3">
-        <span className="min-w-0 truncate" title={first}>{shortName(first)} <b className="tabular-nums">{100 - share}%</b></span>
-        <span className="min-w-0 truncate text-right" title={second}>{shortName(second)} <b className="tabular-nums">{share}%</b></span>
+    <section aria-label={t('The models')} className="grid shrink-0 grid-cols-[minmax(150px,220px)_minmax(200px,1fr)_minmax(150px,220px)] items-center gap-5 rounded-panel border bg-card p-4">
+      <ModelTile label="A" sign="A" value={recipe.a} choices={without(recipe.b, recipe.c)} onChange={(a) => change({ a, blocks: {} })} hint={t('The first model')} />
+      <div className="flex min-w-0 flex-col items-center gap-3 text-center">
+        {byBlocks ? (
+          <p className="text-sm">{t('Each block has a share of its own: see “By blocks”.')}</p>
+        ) : (
+          <>
+            <p data-share className="text-lg font-semibold tabular-nums">
+              {difference ? (
+                <>A + {share}% <span className="text-sm text-muted-foreground">(B − C)</span></>
+              ) : (
+                <>{100 - share}% <span className="text-sm text-muted-foreground">A</span> · {share}% <span className="text-sm text-muted-foreground">B</span></>
+              )}
+            </p>
+            <Slider label={difference ? t('How much of the difference') : t('Share of B')} min={0} max={100} step={1} value={[share]} onValueChange={([value]) => change({ ratio: value / 100 })} />
+            <div role="group" aria-label={t('Shares')} className="flex gap-1.5">
+              {[25, 50, 75].map((value) => (
+                <Button key={value} variant="outline" size="sm" aria-pressed={share === value} onClick={() => change({ ratio: value / 100 })}>{percent(value)}</Button>
+              ))}
+            </div>
+            {!difference && <p className="text-xs text-muted-foreground">{share === 50 ? t('Of each alike') : share < 50 ? t('The new model is nearer to A') : t('The new model is nearer to B')}</p>}
+          </>
+        )}
+        {difference && (
+          <div className="mt-1 w-full max-w-60">
+            <ModelTile label={t('C: what B was trained from')} sign="C" value={recipe.c} choices={without(recipe.a, recipe.b)} onChange={(c) => change({ c })} hint={t('Taken away from B, so that only what B learned is added')} />
+          </div>
+        )}
+        {difference && recipe.a && recipe.b && recipe.c && (
+          <p data-formula className="w-full break-words rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs">
+            {shortName(recipe.a)} + ({shortName(recipe.b)} − {shortName(recipe.c)}) × {share}%
+          </p>
+        )}
       </div>
-      <div className="flex h-2 overflow-hidden rounded-full">
-        <span className="bg-chosen" style={{ width: `${100 - share}%` }} />
-        <span className="flex-1 bg-muted-foreground" />
-      </div>
-    </div>
+      <ModelTile label="B" sign="B" value={recipe.b} choices={without(recipe.a, recipe.c)} onChange={(b) => change({ b })} hint={difference ? t('The model to borrow training from') : t('The second model')} />
+    </section>
   )
 }
 
-function MixForm({ choices, baking }: { choices: string[]; baking: boolean }) {
-  const { recipe: kept, off, name, change, set } = useMerge()
-  // On the baking tab the rest of the recipe waits untouched for the other tab.
-  const recipe = baking ? { ...kept, b: '', c: '', method: 'sum' as const, blocks: {} } : kept
+/** The LoRAs that are baked in, each with its weight. */
+function Loras() {
+  const { recipe, off, change, set } = useMerge()
   const options = useStore((state) => state.options)
-  const busy = useStore((state) => state.jobs.some((job) => job.kind === 'merge_save' && (job.state === 'waiting' || job.state === 'running')))
-  const [blocks, setBlocks] = useState<string[]>([])
-  const [each, setEach] = useState(false)
   const loras = options?.loras ?? []
   const most = options?.merge?.mostLoras ?? 8
   const [low, high] = options?.merge?.loraWeights ?? [-2, 2]
-  const byBlocks = Object.keys(recipe.blocks).length > 0
-  const difference = recipe.method === 'difference'
-
-  useEffect(() => {
-    if (!recipe.a) return setBlocks([])
-    let gone = false
-    api
-      .mergeBlocks(recipe.a)
-      .then((answer) => !gone && setBlocks(answer.blocks))
-      .catch(() => !gone && setBlocks([]))
-    return () => {
-      gone = true
-    }
-  }, [recipe.a])
-
-  // A LoRA may be baked into the first checkpoint alone.
-  const sent = asked(kept, off, baking)
-  const ready = !!recipe.a && (baking ? sent.loras.length > 0 : difference ? !!recipe.b && !!recipe.c : !!recipe.b)
-  const checkpoints = useStore((state) => state.models.checkpoints)
-  const suggested = recipe.a ? [recipe.a, recipe.b].filter(Boolean).map(shortName).join('-') + (baking ? '-baked' : '') : ''
-  const about = useAbout([recipe.a, recipe.b, recipe.c], 'checkpoints', name.trim() || suggested)
-  const kindOf = (model: string) => (model && entryOfCheckpoint(model, checkpoints ?? [])?.base) || ''
-  const kinds = [...new Set([recipe.a, recipe.b, difference ? recipe.c : ''].map(kindOf).filter(Boolean))]
-  const file = about?.files[recipe.a]
-  const warnings = [
-    kinds.length > 1 && t('These checkpoints are of different kinds ({0}): their weights do not fit each other.', kinds.join(', ')),
-    !!about?.taken && t('A file with this name is there already: give another name.'),
-    !!file && about?.free != null && about.free < file.size && t('Not enough room on the disk for this file.'),
-  ].filter((one): one is string => !!one)
-  const shareOf = (value: number) => Math.round(value * 100)
-  const setGroup = (test: (block: string) => boolean, value: number) =>
-    change({ blocks: { ...recipe.blocks, ...Object.fromEntries(blocks.filter(test).map((block) => [block, value / 100])) } })
-
-  const save = async (called: string) => {
-    try {
-      const answer = await api.mergeSave(sent, called)
-      useStore.setState({ error: '', notice: t('Saving {0}: it takes a minute or two.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
-      void useStore.getState().reloadOptions()
-    } catch (error) {
-      useStore.setState({ error: said(error), notice: '' })
-    }
-  }
-
   return (
-    <section aria-label={baking ? t('Bake LoRA') : t('Checkpoint merge')} className="flex flex-col gap-3">
-      {!baking && (
-        <ToggleGroup
-          value={recipe.method}
-          onValueChange={(method) => change({ method })}
+    <div className="flex flex-col gap-2">
+      {recipe.loras.map((one, index) => (
+        <div key={one.name} role="group" aria-label={one.name} className="flex items-center gap-2">
+          <LoraPicture name={one.name} />
+          <div className={cn('min-w-0 flex-1', off.includes(one.name) && 'opacity-50')}>
+            <SliderField
+              label={one.name}
+              value={one.weight}
+              min={low}
+              max={high}
+              step={0.05}
+              format={(value) => value.toFixed(2)}
+              onChange={(weight) => change({ loras: recipe.loras.map((entry, at) => (at === index ? { ...entry, weight } : entry)) })}
+            />
+          </div>
+          <Switch
+            aria-label={t('Use {0}', one.name)}
+            checked={!off.includes(one.name)}
+            onCheckedChange={(on) => set({ off: on ? off.filter((entry) => entry !== one.name) : [...off, one.name] })}
+          />
+          <button
+            type="button"
+            aria-label={t('Remove {0}', one.name)}
+            className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+            onClick={() => {
+              change({ loras: recipe.loras.filter((_, at) => at !== index) })
+              set({ off: off.filter((entry) => entry !== one.name) })
+            }}
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      ))}
+      {recipe.loras.length < most && (
+        <Select
+          label={t('Bake in a LoRA')}
+          // A choice is an action: the field goes back to "Add a LoRA…".
+          value=""
+          onValueChange={(name) => name && change({ loras: [...recipe.loras, { name, weight: 1 }] })}
           items={[
-            { value: 'sum', label: t('Weighted sum'), hint: t('Some of the first and some of the second') },
-            { value: 'difference', label: t('Add difference'), hint: t('What the second model learned beyond the third, added to the first') },
+            { value: '', label: t('Add a LoRA…') },
+            ...loras.filter((lora) => !recipe.loras.some((one) => one.name === lora)).map((lora) => ({ value: lora, label: lora })),
           ]}
         />
       )}
-      <ModelChoice label={baking ? t('Checkpoint') : 'A'} value={recipe.a} choices={choices.filter((one) => one !== recipe.b && one !== recipe.c)} onChange={(a) => change({ a, blocks: {} })} />
-      {!baking && <ModelChoice
-        label={difference ? t('B: the model to borrow training from') : 'B'}
-        value={recipe.b}
-        choices={choices.filter((one) => one !== recipe.a && one !== recipe.c)}
-        onChange={(b) => change({ b })}
-      />}
-      {difference && (
-        <ModelChoice
-          label={t('C: what B was trained from')}
-          hint={t('Subtracts its weights from the second model\'s, adding only the second model\'s learned difference')}
-          value={recipe.c}
-          choices={choices.filter((one) => one !== recipe.a && one !== recipe.b)}
-          onChange={(c) => change({ c })}
-        />
-      )}
-      {difference && recipe.a && recipe.b && recipe.c && (
-        <p data-formula className="break-words rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs">
-          {shortName(recipe.a)} + ({shortName(recipe.b)} − {shortName(recipe.c)}) × {shareOf(recipe.ratio)}%
-        </p>
-      )}
-      {!baking && !difference && !byBlocks && recipe.a && recipe.b && <ShareBar first={recipe.a} second={recipe.b} share={shareOf(recipe.ratio)} />}
-      {!baking && !byBlocks && (
-        <SliderField
-          label={difference ? t('How much of the difference') : t('Share of B')}
-          value={shareOf(recipe.ratio)}
-          min={0}
-          max={100}
-          step={1}
-          format={percent}
-          onChange={(value) => change({ ratio: value / 100 })}
-        />
-      )}
-      {baking ? null : blocks.length > 0 ? (
-        <div className="flex flex-col gap-2.5 rounded-md border bg-background p-3">
+    </div>
+  )
+}
+
+/** The blocks of the first checkpoint's UNet that take shares of their own; null while they are read. */
+function useBlocks(model: string) {
+  const [found, setFound] = useState<{ model: string; blocks: string[] } | null>(null)
+  useEffect(() => {
+    if (!model) return
+    let gone = false
+    api
+      .mergeBlocks(model)
+      .then((answer) => !gone && setFound({ model, blocks: answer.blocks }))
+      .catch(() => !gone && setFound({ model, blocks: [] }))
+    return () => {
+      gone = true
+    }
+  }, [model])
+  return found?.model === model ? found.blocks : null
+}
+
+function Blocks() {
+  const { recipe, change } = useMerge()
+  const [each, setEach] = useState(false)
+  const read = useBlocks(recipe.a)
+  const blocks = read ?? []
+  const byBlocks = Object.keys(recipe.blocks).length > 0
+  const setGroup = (test: (block: string) => boolean, value: number) =>
+    change({ blocks: { ...recipe.blocks, ...Object.fromEntries(blocks.filter(test).map((block) => [block, value / 100])) } })
+  return (
+    <Part id="blocks" title={t('By blocks')} state={byBlocks ? t('each its own') : t('all alike')}>
+      {!recipe.a ? (
+        <p className="text-xs text-muted-foreground">{t('Choose A first.')}</p>
+      ) : read && !read.length ? (
+        <p className="text-xs text-muted-foreground">{t('This checkpoint is mixed as a whole: its blocks cannot be told apart.')}</p>
+      ) : (
+        <>
           <label className="flex items-center justify-between gap-2 text-xs">
-            <span title={t('A share of its own for each part of the model')}>{t('By blocks')}</span>
-            <Switch
-              aria-label={t('By blocks')}
-              checked={byBlocks}
-              onCheckedChange={(on) => change({ blocks: on ? preset(blocks, recipe.ratio, 'even') : {} })}
-            />
+            <span>{t('A share of its own for each part of the model')}</span>
+            <Switch aria-label={t('By blocks')} disabled={!read} checked={byBlocks} onCheckedChange={(on) => change({ blocks: on ? preset(blocks, recipe.ratio, 'even') : {} })} />
           </label>
           {byBlocks && (
             <>
@@ -287,7 +416,7 @@ function MixForm({ choices, baking }: { choices: string[]; baking: boolean }) {
                     ['even', t('Every block the same')],
                   ] as const
                 ).map(([kind, label]) => (
-                  <Button key={kind} variant="outline" className="h-7 px-2 text-xs" onClick={() => change({ blocks: preset(blocks, recipe.ratio, kind) })}>
+                  <Button key={kind} variant="outline" className="h-auto min-h-7 whitespace-normal px-2 py-1 text-left text-xs" onClick={() => change({ blocks: preset(blocks, recipe.ratio, kind) })}>
                     {label}
                   </Button>
                 ))}
@@ -328,151 +457,145 @@ function MixForm({ choices, baking }: { choices: string[]; baking: boolean }) {
               )}
             </>
           )}
-        </div>
-      ) : (
-        recipe.a && <p className="text-xs text-muted-foreground">{t('This checkpoint is mixed as a whole: its blocks cannot be told apart.')}</p>
+        </>
       )}
-      {!baking && <SliderField
-        label={difference ? t('The text encoder\'s difference') : t('Text encoder: share of B')}
-        hint={t('How the prompt is read. 0 keeps the text encoder of A as it is')}
-        value={shareOf(recipe.clip)}
-        min={0}
-        max={100}
-        step={1}
-        format={percent}
-        onChange={(value) => change({ clip: value / 100 })}
-      />}
-      <Field label={baking ? t('LoRAs') : t('LoRAs baked in')} hint={t('Put into the merged checkpoint for good, at these weights')}>
-        <div className="flex flex-col gap-2">
-          {recipe.loras.map((one, index) => (
-            <div key={one.name} role="group" aria-label={one.name} className="flex items-center gap-2">
-              <LoraPicture name={one.name} />
-              <div className={cn('min-w-0 flex-1', off.includes(one.name) && 'opacity-50')}>
-                <SliderField
-                  label={one.name}
-                  value={one.weight}
-                  min={low}
-                  max={high}
-                  step={0.05}
-                  format={(value) => value.toFixed(2)}
-                  onChange={(weight) => change({ loras: recipe.loras.map((entry, at) => (at === index ? { ...entry, weight } : entry)) })}
-                />
-              </div>
-              <Switch
-                aria-label={t('Use {0}', one.name)}
-                checked={!off.includes(one.name)}
-                onCheckedChange={(on) => set({ off: on ? off.filter((entry) => entry !== one.name) : [...off, one.name] })}
-              />
-              <button
-                type="button"
-                aria-label={t('Remove {0}', one.name)}
-                className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-                onClick={() => {
-                  change({ loras: recipe.loras.filter((_, at) => at !== index) })
-                  set({ off: off.filter((entry) => entry !== one.name) })
-                }}
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-          ))}
-          {recipe.loras.length < most && (
-            <Select
-              label={t('Bake in a LoRA')}
-              // A choice is an action: the field goes back to "Add a LoRA…".
-              value=""
-              onValueChange={(name) => name && change({ loras: [...recipe.loras, { name, weight: 1 }] })}
+    </Part>
+  )
+}
+
+/** The file that is saved, and what is changed more seldom. */
+function SaveModel({ baking }: { baking: boolean }) {
+  const { recipe: kept, off, name, folder, precision, change, set } = useMerge()
+  const busy = useStore((state) => state.jobs.some((job) => job.kind === 'merge_save' && (job.state === 'waiting' || job.state === 'running')))
+  const kindOf = useKind()
+  const recipe = asked(kept, off, baking)
+  const difference = recipe.method === 'difference'
+  const ready = !!recipe.a && (baking ? recipe.loras.length > 0 : !!recipe.b && (!difference || !!recipe.c))
+  const share = shareOf(recipe.ratio)
+  const suggested = !recipe.a ? '' : baking ? `${shortName(recipe.a)}-baked` : [recipe.a, recipe.b].filter(Boolean).map(shortName).join('-') + (recipe.b && !Object.keys(recipe.blocks).length ? `-${share}` : '')
+  const about = useAbout([recipe.a, recipe.b, recipe.c], 'checkpoints', name.trim() || suggested, folder)
+  const kinds = [...new Set([recipe.a, recipe.b, difference ? recipe.c : ''].map(kindOf).filter(Boolean))]
+  const file = about?.files[recipe.a]
+  const chosen = precision || (file?.precision === 'bf16' ? 'bf16' : 'fp16')
+  const size = file ? Math.round((file.size * BYTES[chosen]) / (BYTES[file.precision] ?? BYTES[chosen])) : 0
+  const warnings = [
+    kinds.length > 1 && mixed(kinds),
+    !!about?.taken && t('A file with this name is there already: give another name.'),
+    !!size && about?.free != null && about.free < size && t('Not enough room on the disk for this file.'),
+  ].filter((one): one is string => !!one)
+  const save = async () => {
+    try {
+      const answer = await api.mergeSave(recipe, name.trim() || suggested, folder, chosen)
+      useStore.setState({ error: '', notice: t('Saving {0}: it takes a minute or two.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
+      void useStore.getState().reloadOptions()
+    } catch (error) {
+      useStore.setState({ error: said(error), notice: '' })
+    }
+  }
+  const inside = kept.loras.filter((one) => !off.includes(one.name)).length
+  return (
+    <section aria-label={t('Save the model')} className="flex flex-col gap-1.5">
+      <h2 className="text-base font-semibold">{t('Save the model')}</h2>
+      <Field label={t('Name')}>
+        <Input aria-label={t('The new checkpoint\'s name')} placeholder={suggested || t('Its name')} value={name} onChange={(event) => set({ name: event.target.value })} className="h-9" />
+      </Field>
+      <FolderChoice folders={about?.folders ?? []} value={folder} where={about?.folder ?? ''} onChange={(next) => set({ folder: next })} />
+      <Row label={t('Precision')}>
+        <Select label={t('Precision')} small value={chosen} onValueChange={(next) => set({ precision: next })} items={PRECISIONS} />
+      </Row>
+      <Room size={size} free={about?.free ?? null} warnings={warnings} />
+      <Button className="mt-1 h-10" busy={busy} disabled={!ready || busy || warnings.length > 0} title={ready ? undefined : baking ? t('Choose a checkpoint and a LoRA first') : t('Choose the models first')} onClick={() => void save()}>
+        {busy ? t('Saving…') : t('Save the checkpoint')}
+      </Button>
+      {!baking && (
+        <div className="mt-3 flex flex-col border-t pt-2">
+          <Blocks />
+          <Part id="clip" title={t('Text encoder')} state={kept.clip ? (difference ? percent(shareOf(kept.clip)) : t('{0}% B', shareOf(kept.clip))) : t('from A')}>
+            <SliderField
+              label={difference ? t('The text encoder\'s difference') : t('Text encoder: share of B')}
+              hint={t('How the prompt is read. 0 keeps the text encoder of A as it is')}
+              value={shareOf(kept.clip)}
+              min={0}
+              max={100}
+              step={1}
+              format={percent}
+              onChange={(value) => change({ clip: value / 100 })}
+            />
+          </Part>
+          <Part id="loras" title={t('LoRAs baked in')} state={inside ? String(inside) : t('none')}>
+            <Loras />
+          </Part>
+          <Part id="method" title={t('Method')} state={difference ? t('Add difference') : t('Weighted sum')}>
+            <ToggleGroup
+              label={t('Method')}
+              value={kept.method}
+              onValueChange={(method) => change({ method })}
               items={[
-                { value: '', label: t('Add a LoRA…') },
-                ...loras.filter((lora) => !recipe.loras.some((one) => one.name === lora)).map((lora) => ({ value: lora, label: lora })),
+                { value: 'sum', label: t('Weighted sum'), hint: t('Some of the first and some of the second') },
+                { value: 'difference', label: t('Add difference'), hint: t('What the second model learned beyond the third, added to the first') },
               ]}
             />
-          )}
+            <p className="text-xs text-muted-foreground">{difference ? t('What the second model learned beyond the third, added to the first') : t('Some of the first and some of the second')}</p>
+          </Part>
         </div>
-      </Field>
-      <div className="flex flex-col gap-2.5 border-t pt-3">
-        <Field label={t('Save as a checkpoint')}>
-          <div className="flex gap-2">
-            <Input
-              aria-label={t('The new checkpoint\'s name')}
-              placeholder={suggested || t('Its name')}
-              value={name}
-              onChange={(event) => set({ name: event.target.value })}
-              className="h-9"
-            />
-            <Button
-              className="h-9 shrink-0"
-              disabled={!ready || busy || warnings.length > 0}
-              onClick={() => {
-                void save(name.trim() || suggested)
-              }}
-            >
-              {busy ? t('Saving…') : t('Save')}
-            </Button>
-          </div>
-        </Field>
-        {recipe.a && (
-          <Summary
-            rows={[
-              [t('Architecture'), kindOf(recipe.a)],
-              [t('Precision'), file?.precision ? PRECISIONS[file.precision] ?? file.precision : ''],
-              [t('Size'), file?.size ? t('about {0}', shortSize(file.size)) : ''],
-              [t('Free on the disk'), about?.free != null ? shortSize(about.free) : ''],
-              [t('Folder'), about?.folder ?? ''],
-            ]}
-            warnings={warnings}
-          />
-        )}
-      </div>
+      )}
     </section>
   )
 }
 
-function ExtractForm({ choices }: { choices: string[] }) {
-  const { tuned, base, rank, loraName, set } = useMerge()
+/** The two checkpoints a LoRA is taken out of. */
+function ExtractModels({ choices }: { choices: string[] }) {
+  const { tuned, base, set } = useMerge()
+  return (
+    <section aria-label={t('The models')} className="grid shrink-0 grid-cols-[minmax(150px,220px)_minmax(120px,1fr)_minmax(150px,220px)] items-center gap-5 rounded-panel border bg-card p-4">
+      <ModelTile label={t('The checkpoint that was trained')} value={tuned} choices={choices.filter((one) => one !== base)} onChange={(value) => set({ tuned: value })} />
+      <p className="text-center text-sm text-muted-foreground">{t('What the trained model can do and the one it began from cannot becomes a small LoRA.')}</p>
+      <ModelTile label={t('The checkpoint it was trained from')} value={base} choices={choices.filter((one) => one !== tuned)} onChange={(value) => set({ base: value })} />
+    </section>
+  )
+}
+
+function SaveLora() {
+  const { tuned, base, rank, loraName, loraFolder, set } = useMerge()
   const options = useStore((state) => state.options)
   const busy = useStore((state) => state.jobs.some((job) => job.kind === 'lora_extract' && (job.state === 'waiting' || job.state === 'running')))
+  const kindOf = useKind()
   const [low, high] = options?.merge?.ranks ?? [4, 256]
   const chosenRank = rank || options?.merge?.rank || 32
   const ranks = [4, 8, 16, 32, 64, 128, 256].filter((value) => value >= low && value <= high)
   const fallback = tuned ? `${shortName(tuned)}-extracted` : ''
-  const about = useAbout([tuned, base], 'loras', loraName.trim() || fallback)
-  const size = about?.files[tuned]?.loraSizes[String(chosenRank)]
-  const checkpoints = useStore((state) => state.models.checkpoints)
-  const kindOf = (model: string) => (model && entryOfCheckpoint(model, checkpoints ?? [])?.base) || ''
+  const about = useAbout([tuned, base], 'loras', loraName.trim() || fallback, loraFolder)
+  const size = about?.files[tuned]?.loraSizes[String(chosenRank)] ?? 0
+  const kinds = [...new Set([tuned, base].map(kindOf).filter(Boolean))]
   const warnings = [
-    !!kindOf(tuned) && !!kindOf(base) && kindOf(tuned) !== kindOf(base) && t('These checkpoints are of different kinds ({0}): their weights do not fit each other.', [kindOf(tuned), kindOf(base)].join(', ')),
+    kinds.length > 1 && mixed(kinds),
     !!about?.taken && t('A file with this name is there already: give another name.'),
     !!size && about?.free != null && about.free < size && t('Not enough room on the disk for this file.'),
   ].filter((one): one is string => !!one)
-
   const take = async () => {
     try {
-      const answer = await api.mergeExtract(tuned, base, chosenRank, loraName.trim() || fallback)
+      const answer = await api.mergeExtract(tuned, base, chosenRank, loraName.trim() || fallback, loraFolder)
       useStore.setState({ error: '', notice: t('Extracting {0}: it takes a few minutes.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
       void useStore.getState().reloadOptions()
     } catch (error) {
       useStore.setState({ error: said(error), notice: '' })
     }
   }
-
   return (
-    <section aria-label={t('Extract LoRA')} className="flex flex-col gap-3">
-      <ModelChoice label={t('The checkpoint that was trained')} value={tuned} choices={choices.filter((one) => one !== base)} onChange={(value) => set({ tuned: value })} />
-      <ModelChoice label={t('The checkpoint it was trained from')} value={base} choices={choices.filter((one) => one !== tuned)} onChange={(value) => set({ base: value })} />
-      <Field label={t('Rank')} value={size ? t('about {0}', shortSize(size)) : undefined}>
-        <ToggleGroup value={String(chosenRank)} onValueChange={(value) => set({ rank: Number(value) })} items={ranks.map((value) => ({ value: String(value), label: String(value) }))} />
+    <section aria-label={t('Save the LoRA')} className="flex flex-col gap-1.5">
+      <h2 className="text-base font-semibold">{t('Save the LoRA')}</h2>
+      <Field label={t('Name')}>
+        <Input aria-label={t('The LoRA\'s name')} placeholder={fallback || t('Its name')} value={loraName} onChange={(event) => set({ loraName: event.target.value })} className="h-9" />
+      </Field>
+      <Field label={t('Rank')}>
+        <Select label={t('Rank')} value={String(chosenRank)} onValueChange={(value) => set({ rank: Number(value) })} items={ranks.map((value) => ({ value: String(value), label: String(value) }))} />
         <p className="text-xs text-muted-foreground">{t('16–32 suits a style or a character; 64 and more only when details get lost.')}</p>
       </Field>
-      <Field label={t('Its name')}>
-        <div className="flex gap-2">
-          <Input aria-label={t('The LoRA\'s name')} placeholder={fallback || t('Its name')} value={loraName} onChange={(event) => set({ loraName: event.target.value })} className="h-9" />
-          <Button className="h-9 shrink-0" disabled={!tuned || !base || busy || warnings.length > 0} onClick={() => void take()}>
-            {busy ? t('Extracting…') : t('Extract')}
-          </Button>
-        </div>
-      </Field>
-      {tuned && <Summary rows={[[t('Size'), size ? t('about {0}', shortSize(size)) : ''], [t('Free on the disk'), about?.free != null ? shortSize(about.free) : ''], [t('Folder'), about?.folder ?? '']]} warnings={warnings} />}
+      <FolderChoice folders={about?.folders ?? []} value={loraFolder} where={about?.folder ?? ''} onChange={(next) => set({ loraFolder: next })} />
+      <Room size={size} free={about?.free ?? null} warnings={warnings} />
+      <Button className="mt-1 h-10" busy={busy} disabled={!tuned || !base || busy || warnings.length > 0} title={tuned && base ? undefined : t('Choose the models first')} onClick={() => void take()}>
+        {busy ? t('Extracting…') : t('Extract the LoRA')}
+      </Button>
     </section>
   )
 }
@@ -487,53 +610,54 @@ function LoraPicture({ name }: { name: string }) {
   )
 }
 
-/** The results of a tab: rows of pictures on one seed, the newest row first. */
+/** What comes out: rows of pictures on one seed, the newest row first. */
 function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
   const trials = useMerge((state) => state.trials)
+  const ratio = useMerge((state) => state.recipe.ratio)
   const sheets = useStore((state) => state.sheets)
   const jobs = useStore((state) => state.jobs)
   const prompt = useStore((state) => state.request?.prompt ?? '')
   const styles = useStore((state) => state.request?.cards.length ?? 0)
   const rows = trials.filter((one) => one.tab === tab)
   return (
-    <section aria-label={t('Comparison on one seed')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+    <section aria-label={t('What comes out')} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-semibold">{t('What comes out')}</h2>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t('One prompt, one seed, the settings of Generate; no file is saved yet')}</span>
         {children}
-        <span className="text-xs text-muted-foreground">{t('With the prompt and settings of Generate; nothing is saved.')}</span>
       </div>
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">
-          {t('Prompt')}
-          {styles > 0 && ` · ${t('and {0} {0|style|styles} chosen in Generate', styles)}`}
-        </span>
-        <WordsField rows={2} className={TEXTAREA} value={prompt} placeholder={t('What the comparison pictures show, e.g. {0}', '1girl, city street')} onChange={(text) => useStore.getState().setRequest({ prompt: text })} />
-      </label>
-      {rows.length === 0 && <p className="m-auto max-w-sm text-center text-sm text-muted-foreground">{t('The results stand here side by side, on one seed.')}</p>}
+      <WordsField rows={2} aria-label={t('Prompt')} className={TEXTAREA} value={prompt} placeholder={t('What the comparison pictures show, e.g. {0}', '1girl, city street')} onChange={(text) => useStore.getState().setRequest({ prompt: text })} />
+      {styles > 0 && <p className="-mt-1.5 text-2xs text-muted-foreground">{t('and {0} {0|style|styles} chosen in Generate', styles)}</p>}
       {rows.map((row) => {
         const ids = row.items.map((item) => sheets.find((sheet) => sheet.id === item.sheet)?.pictures[0]?.id)
         const made = ids.filter((id): id is string => !!id)
         return (
-          <div key={row.items[0].sheet} role="group" aria-label={row.items.map((item) => item.label).join(' · ')} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${row.items.length}, minmax(0, 1fr))` }}>
+          <div key={row.items[0].sheet} role="group" aria-label={row.items.map((item) => item.label).join(' · ')} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.max(3, row.items.length)}, minmax(0, 1fr))` }}>
             {row.items.map((item, at) => {
               const id = ids[at]
               const job = jobs.find((one) => one.sheet === item.sheet)
+              const now = item.ratio !== undefined && shareOf(item.ratio) === shareOf(ratio)
               return (
-                <figure key={item.sheet} className="flex min-w-0 flex-col gap-1.5">
+                <figure key={item.sheet} className={cn('flex min-w-0 flex-col overflow-hidden rounded-panel border bg-raised', now && 'border-chosen shadow-[inset_0_0_0_1px_hsl(var(--chosen))]')}>
                   {id ? (
-                    <button
-                      type="button"
-                      aria-label={t('Open {0}', item.label)}
-                      className="overflow-hidden rounded-lg bg-secondary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
-                      onClick={() => useStore.getState().view({ ids: made, index: made.indexOf(id), beside: null })}
-                    >
+                    <button type="button" aria-label={t('Open {0}', item.label)} className={cn('relative z-[1] bg-secondary', FOCUS)} onClick={() => useStore.getState().view({ ids: made, index: made.indexOf(id), beside: null })}>
                       <img src={api.imageUrl(id, 'full')} alt="" className="block h-auto w-full" />
                     </button>
                   ) : (
-                    <div className="flex aspect-square items-center justify-center rounded-lg bg-secondary text-xs text-muted-foreground">
+                    <div className="flex aspect-square items-center justify-center bg-secondary text-xs text-muted-foreground">
                       {job?.state === 'failed' ? t('Failed') : job?.state === 'running' ? `${Math.round(job.progress * 100)}%` : job?.state === 'cancelled' ? t('cancelled') : t('waiting')}
                     </div>
                   )}
-                  <figcaption className="truncate text-center text-xs font-semibold" title={item.label}>{item.label}</figcaption>
+                  <figcaption className="flex min-h-9 items-center gap-2 px-2.5 text-xs" title={item.label}>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {now ? (
+                      <span className="shrink-0 text-chosen-text">{t('chosen')}</span>
+                    ) : (
+                      item.ratio !== undefined && (
+                        <button type="button" aria-label={t('Take {0}', item.label)} title={t('Set this share')} className={cn('shrink-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline', FOCUS)} onClick={() => useMerge.getState().change({ ratio: item.ratio! })}>{t('Take')}</button>
+                      )
+                    )}
+                  </figcaption>
                 </figure>
               )
             })}
@@ -545,19 +669,29 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
 }
 
 /** Ask for the pictures of a row, and put it first among the results. */
-async function tryRow(tab: Tab, asked: { label: string; of: MergeRecipe | string }[]) {
+async function tryRow(tab: Tab, asked: { label: string; of: MergeRecipe | string; ratio?: number }[]) {
   const sheets = await useStore.getState().tryBeside(asked.map((one) => one.of))
   if (!sheets.length) return
   const { trials, set } = useMerge.getState()
-  set({ trials: [{ tab, items: sheets.map((sheet, at) => ({ label: asked[at].label, sheet })) }, ...trials].slice(0, 12) })
+  set({ trials: [{ tab, items: sheets.map((sheet, at) => ({ label: asked[at].label, sheet, ratio: asked[at].ratio })) }, ...trials].slice(0, 12) })
 }
 
-const RATIOS = [0.25, 0.5, 0.75]
+/** What a mix is compared at: A alone, two shares of the usual ones with the chosen one among them, B alone. */
+function rowOf(mix: MergeRecipe): { label: string; of: MergeRecipe | string; ratio?: number }[] {
+  const ends = (inside: { label: string; of: MergeRecipe | string; ratio?: number }[]) => [{ label: t('A alone'), of: mix.a }, ...inside, { label: t('B alone'), of: mix.b }]
+  // By blocks there is no one share to vary.
+  if (Object.keys(mix.blocks).length) return ends([{ label: t('Merge'), of: mix }])
+  const now = shareOf(mix.ratio)
+  const usual = [25, 50, 75].filter((one) => one !== now)
+  // At 0 or 100 the chosen one is an end, or nearly: the three usual ones stand between them.
+  const shares = now <= 0 || now >= 100 ? [25, 50, 75] : [now, ...usual.slice(0, 2)].sort((a, b) => a - b)
+  return ends(shares.map((share) => ({ label: mix.method === 'sum' ? t('{0}% B', share) : `A + ${share}%`, of: { ...mix, ratio: share / 100 }, ratio: share / 100 })))
+}
 
 export function MergeView() {
   const options = useStore((state) => state.options)
   const jobs = useStore((state) => state.jobs)
-  const { tab, recipe, off, tuned, base, set } = useMerge()
+  const { tab, recipe, off, tuned, base, set, change } = useMerge()
   useEffect(() => {
     const { readModels } = useStore.getState()
     for (const kind of ['checkpoints', 'loras'] as const) void readModels(kind).catch(() => undefined)
@@ -567,92 +701,91 @@ export function MergeView() {
   if (!options?.merge?.can) {
     return <p className="m-auto max-w-md text-center text-sm text-muted-foreground">{t('Checkpoints are merged in ComfyUI and in the app.')}</p>
   }
-  const alone = choices.length < 2
+  const alone = choices.length < 2 && tab !== 'bake'
   const mix = asked(recipe, off, tab === 'bake')
-  const mixReady = tab === 'bake' ? !!mix.a && mix.loras.length > 0 : !!mix.a && !!mix.b && (mix.method === 'sum' || !!mix.c)
+  const ready = tab === 'bake' ? !!mix.a && mix.loras.length > 0 : !!mix.a && !!mix.b && (mix.method === 'sum' || !!mix.c)
   // The LoRA taken out last of these two, tried on what it was taken out against.
   const taken = jobs.filter((job) => job.kind === 'lora_extract' && job.state === 'done' && job.notes?.file).at(-1)?.notes?.file
   const lora = taken && (options.loras ?? []).find((name) => name.replace(/\\/g, '/').split('/').pop() === taken.replace(/\\/g, '/').split('/').pop()?.replace(/\.safetensors$/i, ''))
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'mix', label: t('Checkpoint merge') },
-    { id: 'bake', label: t('Bake LoRA') },
-    { id: 'extract', label: t('Extract LoRA') },
+  const tabs: { id: Tab; label: string; about: string }[] = [
+    { id: 'mix', label: t('Mix two models'), about: t('The new model takes something from each') },
+    { id: 'bake', label: t('Bake a LoRA into a checkpoint'), about: t('The LoRA becomes a part of the model and need not be added') },
+    { id: 'extract', label: t('Extract a LoRA'), about: t('The difference of two models as a small file') },
   ]
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="tablist" aria-label={t('Merge')} className="flex h-10 shrink-0 items-end gap-1 border-b px-3">
-        {tabs.map(({ id, label }) => (
+    <div className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div role="tablist" aria-label={t('Merge')} className="grid shrink-0 grid-cols-3 gap-3">
+        {tabs.map(({ id, label, about }) => (
           <button
             key={id}
             type="button"
             role="tab"
+            aria-label={label}
             aria-selected={tab === id}
             onClick={() => set({ tab: id })}
-            className={cn(
-              '-mb-px flex h-9 items-center border-b-2 px-3 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-              tab === id ? 'border-chosen font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
+            className={cn('flex flex-col gap-0.5 rounded-panel border px-4 py-3 text-left', tab === id ? 'border-chosen bg-chosen-soft' : 'hover:bg-accent', FOCUS)}
           >
-            {label}
+            <span className="text-sm font-semibold">{label}</span>
+            <span className="text-xs text-muted-foreground">{about}</span>
           </button>
         ))}
       </div>
-      <div className="flex min-h-0 flex-1">
-        <aside className="scroll-thin w-[400px] shrink-0 overflow-y-auto border-r p-4">
-          {alone && tab !== 'bake' ? (
-            <div className="flex flex-col items-start gap-3 text-sm">
-              <p>{choices.length ? t('Only one checkpoint is here: two are needed.') : t('No checkpoint that can be merged is here.')}</p>
-              <Button variant="outline" onClick={() => useStore.getState().goTo('civitai')}>{t('Open the Catalog')}</Button>
-              {choices.length > 0 && <p className="text-xs text-muted-foreground">{t('Baking a LoRA into one checkpoint works already.')}</p>}
-            </div>
-          ) : tab === 'extract' ? (
-            <ExtractForm choices={choices} />
-          ) : (
-            <MixForm key={tab} choices={choices} baking={tab === 'bake'} />
-          )}
-        </aside>
-        <Trials tab={tab}>
-          {tab === 'extract' ? (
-            <Button
-              disabled={!lora || !tuned || !base}
-              title={t('The starting checkpoint, the same with the extracted LoRA, and the trained one')}
-              onClick={() =>
-                void tryRow('extract', [
-                  { label: shortName(base), of: base },
-                  { label: `+ ${lora}`, of: { a: base, b: '', c: '', method: 'sum', ratio: 0.5, blocks: {}, clip: 0, loras: [{ name: lora!, weight: 1 }] } },
-                  { label: shortName(tuned), of: tuned },
-                ])
-              }
-            >
-              {t('Compare the extracted LoRA')}</Button>
-          ) : (
-            <>
-              <Button
-                disabled={!mixReady}
-                onClick={() =>
-                  void tryRow(tab, [
-                    { label: shortName(mix.a), of: mix.a },
-                    { label: tab === 'bake' ? t('With the LoRAs') : t('Merge'), of: mix },
-                    ...(mix.b ? [{ label: shortName(mix.b), of: mix.b }] : []),
-                  ])
-                }
-              >
-                {tab === 'bake' ? t('Compare before and after') : t('Compare A · merge · B')}</Button>
-              {tab === 'mix' && (
+      {alone ? (
+        <div className="flex flex-col items-start gap-3 text-sm">
+          <p>{choices.length ? t('Only one checkpoint is here: two are needed.') : t('No checkpoint that can be merged is here.')}</p>
+          <Button variant="outline" onClick={() => useStore.getState().goTo('civitai')}>{t('Open the Catalog')}</Button>
+          {choices.length > 0 && <p className="text-xs text-muted-foreground">{t('Baking a LoRA into one checkpoint works already.')}</p>}
+        </div>
+      ) : (
+        <div className="flex min-w-0 items-start gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-4">
+            {tab === 'mix' ? (
+              <MixModels choices={choices} />
+            ) : tab === 'extract' ? (
+              <ExtractModels choices={choices} />
+            ) : (
+              <section aria-label={t('The models')} className="grid shrink-0 grid-cols-[minmax(150px,220px)_minmax(220px,1fr)] items-start gap-5 rounded-panel border bg-card p-4">
+                <ModelTile label={t('Checkpoint')} value={recipe.a} choices={choices} onChange={(a) => change({ a, blocks: {}, ...(a === recipe.b && { b: '' }), ...(a === recipe.c && { c: '' }) })} />
+                <div className="flex min-w-0 flex-col gap-2">
+                  <h2 className="text-sm font-semibold">{t('LoRAs')}</h2>
+                  <p className="text-xs text-muted-foreground">{t('Put into the merged checkpoint for good, at these weights')}</p>
+                  <Loras />
+                </div>
+              </section>
+            )}
+            <Trials tab={tab}>
+              {tab === 'extract' ? (
                 <Button
                   variant="outline"
-                  disabled={!mixReady || Object.keys(mix.blocks).length > 0}
-                  title={Object.keys(mix.blocks).length > 0 ? t('Not by blocks: each has a share of its own') : undefined}
-                  onClick={() => void tryRow('mix', RATIOS.map((ratio) => ({ label: `${ratio * 100}%`, of: { ...mix, ratio } })))}
+                  disabled={!lora || !tuned || !base}
+                  title={lora ? t('The starting checkpoint, the same with the extracted LoRA, and the trained one') : t('Extract the LoRA first')}
+                  onClick={() =>
+                    void tryRow('extract', [
+                      { label: shortName(base), of: base },
+                      { label: `+ ${lora}`, of: { a: base, b: '', c: '', method: 'sum', ratio: 0.5, blocks: {}, clip: 0, loras: [{ name: lora!, weight: 1 }] } },
+                      { label: shortName(tuned), of: tuned },
+                    ])
+                  }
                 >
-                  {t('Compare 25 · 50 · 75%')}</Button>
+                  {t('Compare')}</Button>
+              ) : (
+                <>
+                  <Button variant="ghost" disabled={!ready} title={t('Hires fix of these pictures uses the same merge.')} onClick={() => void useStore.getState().trySheet(mix)}>
+                    {t('Generate with it')}</Button>
+                  <Button
+                    variant="outline"
+                    disabled={!ready}
+                    title={ready ? undefined : tab === 'bake' ? t('Choose a checkpoint and a LoRA first') : t('Choose the models first')}
+                    onClick={() => void tryRow(tab, tab === 'bake' ? [{ label: shortName(mix.a), of: mix.a }, { label: t('With the LoRAs'), of: mix }] : rowOf(mix))}
+                  >
+                    {t('Compare')}</Button>
+                </>
               )}
-              <Button variant="outline" disabled={!mixReady} title={t('Hires fix of these pictures uses the same merge.')} onClick={() => void useStore.getState().trySheet(mix)}>
-                {t('Generate with it')}</Button>
-            </>
-          )}
-        </Trials>
-      </div>
+            </Trials>
+          </div>
+          <aside className="w-[clamp(270px,26vw,340px)] shrink-0 rounded-panel border bg-card p-4">{tab === 'extract' ? <SaveLora /> : <SaveModel key={tab} baking={tab === 'bake'} />}</aside>
+        </div>
+      )}
     </div>
   )
 }

@@ -38,15 +38,26 @@ MOST_BATCH = 100
 UNREADABLE = "Civitai's answer could not be read."
 UNREACHABLE = "Civitai cannot be reached: %s."
 UNWRITTEN = "The file could not be written: %s."
-KINDS = {"Checkpoint": "checkpoints", "LORA": "loras", "LoCon": "loras", "DoRA": "loras", "TextualInversion": "embeddings"}
-SORTS = ("Highest Rated", "Most Downloaded", "Newest")
+KINDS = {"Checkpoint": "checkpoints", "LORA": "loras", "LoCon": "loras", "DoRA": "loras", "TextualInversion": "embeddings",
+         "Controlnet": "controlnet", "Upscaler": "upscale_models", "Detection": "ultralytics_bbox", "VAE": "vae",
+         "TextEncoder": "text_encoders", "CLIP": "text_encoders", "UNet": "diffusion_models", "CLIPVision": "clip_vision"}
+SORTS = ("Hot", "Highest Rated", "Most Downloaded", "Most Liked", "Most Discussed", "Most Collected", "Most Images", "Newest", "Oldest",
+         "Recently Added")
+FORMATS = ("SafeTensor", "GGUF", "Diffusers", "PickleTensor", "ONNX")
 PERIODS = ("AllTime", "Year", "Month", "Week", "Day")
+
+
+def _kind(named):
+    # type: (Any) -> Optional[str]
+    """The host's folder for one of Civitai's types; "other" for one nothing here reads."""
+    found = KINDS.get(named or "")
+    return "other" if found is None and named and isinstance(named, str) else found
 
 
 # ------------------------------------------------------------ the key
 
 class Key(object):
-    """The API key: from the environment, else from a file in the data folder."""
+    """The API key: from a file in the data folder, else from the environment."""
 
     def __init__(self, path):
         # type: (str) -> None
@@ -54,9 +65,10 @@ class Key(object):
 
     def get(self):
         # type: () -> str
-        found = os.environ.get(KEY_ENV, "").strip()
-        if found:
-            return found
+        return self.own() or os.environ.get(KEY_ENV, "").strip()
+
+    def own(self):
+        # type: () -> str
         try:
             with open(self.path, encoding="utf-8") as source:
                 return str(json.load(source).get("key") or "").strip()
@@ -67,7 +79,7 @@ class Key(object):
         # type: () -> Dict[str, Any]
         """What may be shown of it: whether there is one, where from, its last four characters."""
         found = self.get()
-        return {"set": bool(found), "from": "environment" if os.environ.get(KEY_ENV, "").strip() else ("file" if found else ""),
+        return {"set": bool(found), "from": "file" if self.own() else ("environment" if found else ""),
                 "end": found[-4:] if len(found) > 8 else ""}
 
     def set(self, key):
@@ -144,9 +156,11 @@ class Client(object):
     def search(self, given):
         # type: (Dict[str, Any]) -> Dict[str, Any]
         """Models by the page's filters: query, types, baseModels, sort, period, tag, username,
-        nsfw, limit, cursor. The answer's "next" is None on the last page."""
+        nsfw, limit, cursor. The answer's "next" is None on the last page. Several base models are
+        asked for one by one (together Civitai takes ten seconds over them) and laid in turn;
+        "next" is then a JSON object, a cursor for each base that has more."""
         given = given if isinstance(given, dict) else {}
-        types = [kind for kind in _list(given.get("types")) if kind in KINDS] or None
+        types = [kind for kind in _list(given.get("types")) if re.match(r"[A-Za-z]{1,40}\Z", kind)] or None
         params = {
             "query": str(given.get("query") or "").strip()[:200] or None,
             "types": types,
@@ -156,15 +170,44 @@ class Client(object):
             "tag": str(given.get("tag") or "").strip()[:80] or None,
             "username": str(given.get("username") or "").strip()[:80] or None,
             "nsfw": _yes_no(given.get("nsfw")),
+            "fileFormats": [given["format"]] * 2 if given.get("format") in FORMATS else None,
             "limit": max(1, min(MOST_PAGE, int(given.get("limit") or 20))) if str(given.get("limit") or "20").isdecimal() else 20,
             "cursor": str(given.get("cursor") or "").strip()[:200] or None,
         }
+        bases = list(dict.fromkeys(params["baseModels"] or []))
+        if len(bases) < 2:
+            items, nxt = self._page(dict(params, baseModels=bases or None))
+            return {"items": items, "next": nxt}
+        try:
+            start = json.loads(str(given.get("cursor") or ""))
+        except ValueError:
+            start = None
+        start = start if isinstance(start, dict) else None
+        each = -(-params["limit"] // len(bases))
+        pages, following = [], {}
+        for base in bases:
+            if start is not None and not isinstance(start.get(base), str):
+                continue   # this base has ended
+            items, nxt = self._page(dict(params, baseModels=[base], limit=each, cursor=start[base][:200] if start else None))
+            pages.append(items)
+            if nxt is not None:
+                following[base] = nxt
+        made, seen = [], []
+        for place in range(max([len(page) for page in pages] or [0])):
+            for page in pages:
+                if place < len(page) and page[place]["id"] not in seen:
+                    seen.append(page[place]["id"])
+                    made.append(page[place])
+        return {"items": made, "next": json.dumps(following, ensure_ascii=False, separators=(",", ":")) if following else None}
+
+    def _page(self, params):
+        # type: (Dict[str, Any]) -> Any
         found = self.get("/models", params)
         items = [summary(model) for model in (found.get("items") or []) if isinstance(model, dict)]
         cursor = str((found.get("metadata") or {}).get("nextCursor") or "")
         # Paging that always ends: no next page without items, or when the cursor does not move.
         nxt = cursor if items and cursor and cursor != params["cursor"] else None
-        return {"items": items, "next": nxt}
+        return items, nxt
 
     def model(self, model_id):
         # type: (int) -> Dict[str, Any]
@@ -303,7 +346,7 @@ def summary(model):
     first = versions[0] if versions else {}
     shown = next((image for image in first.get("images") or [] if image.get("url")), {})
     return {"id": model.get("id"), "name": str(model.get("name") or ""), "type": model.get("type"),
-            "kind": KINDS.get(model.get("type") or ""), "nsfw": bool(model.get("nsfw")),
+            "kind": _kind(model.get("type")), "nsfw": bool(model.get("nsfw")),
             "creator": str((model.get("creator") or {}).get("username") or ""), "tags": list(model.get("tags") or [])[:20],
             "baseModel": first.get("baseModel"), "picture": shown.get("url") or "", "level": shown.get("nsfwLevel"),
             "stats": model.get("stats") or {},
@@ -328,7 +371,7 @@ def version_of(version, model):
     return {"id": version.get("id"), "model": version.get("modelId") or model.get("id"), "name": str(version.get("name") or ""),
             "baseModel": version.get("baseModel"), "triggers": [str(word) for word in version.get("trainedWords") or []],
             "description": _text(version.get("description")), "files": files, "pictures": pictures,
-            "kind": KINDS.get(model.get("type") or ""), "modelName": str(model.get("name") or ""),
+            "kind": _kind(model.get("type")), "modelName": str(model.get("name") or ""),
             "modelDescription": _text(model.get("description"))}
 
 
@@ -396,7 +439,7 @@ class Downloads(object):
         version = self.client.version(int(version_id))
         kind = version.get("kind")
         if kind is None:
-            raise ValueError("NyxDiffusion downloads checkpoints, LoRAs and embeddings; this is another kind of model.")
+            raise ValueError("Civitai does not say what kind of model this is, so where it goes is not known.")
         files = [one for one in version["files"] if one.get("type") == "Model"] or version["files"]
         file = next((one for one in files if file_id is not None and one["id"] == int(file_id)), None) or \
             next((one for one in files if one["primary"]), None) or (files[0] if files else None)

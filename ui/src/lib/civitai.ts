@@ -1,30 +1,87 @@
-import type { CivitaiItem, CivitaiPicture, ModelEntry, ModelKind, Options, SheetRequest } from '@/types'
+import type { CivitaiItem, CivitaiPicture, FileKind, ModelEntry, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 import { FIT_WORDS, sameLine } from '@/lib/loras'
 
 /* The Civitai station's own reckoning: the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
 
-export type Kind = 'Checkpoints' | 'LoRAs' | 'Embeddings'
-export const KINDS: Kind[] = ['Checkpoints', 'LoRAs', 'Embeddings']
-/** The kinds as the page names them. */
-export const KIND_WORDS: Record<Kind, string> = { Checkpoints: t('Checkpoints'), LoRAs: t('LoRAs'), Embeddings: t('Embeddings') }
-/** Civitai's model types for each kind of the station (civitai.KINDS). */
-export const TYPES: Record<Kind, string[]> = {
-  Checkpoints: ['Checkpoint'],
-  LoRAs: ['LORA', 'LoCon', 'DoRA'],
-  Embeddings: ['TextualInversion'],
+/** The folders files go to, as the page names them. */
+export const FOLDER_WORDS: Record<FileKind, string> = {
+  checkpoints: t('Checkpoints'),
+  loras: t('LoRAs'),
+  embeddings: t('Embeddings'),
+  diffusion_models: t('Diffusion models'),
+  text_encoders: t('Text encoders'),
+  vae: t('VAEs'),
+  controlnet: 'ControlNet',
+  upscale_models: t('Upscalers'),
+  ultralytics_bbox: t('Detectors'),
+  clip_vision: 'CLIP Vision',
+  other: t('Downloads'),
 }
-/** The host's folder kind of each. */
-export const FOLDER_KIND: Record<Kind, ModelKind> = { Checkpoints: 'checkpoints', LoRAs: 'loras', Embeddings: 'embeddings' }
-export const KIND_OF: Record<ModelKind, Kind> = { checkpoints: 'Checkpoints', loras: 'LoRAs', embeddings: 'Embeddings' }
 
-/** The bases offered as chips, by Civitai's own spelling of them. */
+/** Civitai's model types as the page names them; one it adds later is shown by its own name. */
+const TYPE_WORDS: Record<string, string> = {
+  Checkpoint: t('Checkpoint'),
+  LORA: 'LoRA',
+  LoCon: 'LoCon',
+  DoRA: 'DoRA',
+  TextualInversion: t('Embedding'),
+  Controlnet: 'ControlNet',
+  Upscaler: t('Upscaler'),
+  VAE: 'VAE',
+  TextEncoder: t('Text encoder'),
+  Detection: t('Detector'),
+  UNet: 'UNet',
+  CLIP: 'CLIP',
+  CLIPVision: 'CLIP Vision',
+  Hypernetwork: t('Hypernetwork'),
+  AestheticGradient: t('Aesthetic gradient'),
+  MotionModule: t('Motion module'),
+  Poses: t('Poses'),
+  Wildcards: t('Wildcards'),
+  Workflows: t('Workflows'),
+  ComfyWorkflows: t('ComfyUI workflows'),
+  VisionLanguage: t('Vision and language'),
+  LLM: 'LLM',
+  Other: t('Other'),
+}
+export const typeWord = (type: string) => TYPE_WORDS[type] ?? type
+/** The types that run here; the rest are only downloaded. */
+export const RUNS = ['Checkpoint', 'LORA', 'LoCon', 'DoRA', 'TextualInversion', 'Controlnet', 'Upscaler', 'VAE', 'TextEncoder', 'Detection', 'UNet', 'CLIP']
+
+/** The bases of the SDXL architecture, by Civitai's own spelling of them. */
 export const BASES = ['Illustrious', 'NoobAI', 'SDXL 1.0', 'Pony']
+/** What Civitai filters by, for when its own list cannot be read. */
+export const KNOWN = {
+  types: Object.keys(TYPE_WORDS),
+  bases: ['Anima', 'Chroma', 'Flux.1 D', 'Flux.1 S', 'Flux.1 Kontext', 'Flux.2 D', 'Flux.2 Klein 9B', 'Flux.2 Klein 4B', 'HiDream', 'Hunyuan Video', 'Illustrious', 'Krea 2', 'LTXV2', 'Lumina', 'MiniMax H3', 'NoobAI', 'Pony', 'Pony V7', 'Qwen', 'SD 1.5', 'SD 2.1', 'SDXL 1.0', 'SDXL Hyper', 'SDXL Lightning', 'Wan Video 2.2 I2V-A14B', 'Wan Video 2.2 T2V-A14B', 'ZImageBase', 'ZImageTurbo'],
+}
+const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
+/** Of Civitai's bases, those of the loaded checkpoint's architecture. */
+export function fitting(base: string, names: string[]): string[] {
+  if (base === 'SDXL') return [...BASES, ...names.filter((name) => /^SDXL/.test(name) && !BASES.includes(name))]
+  const own = bare(base)
+  return own.length < 4 ? [] : names.filter((name) => bare(name).startsWith(own))
+}
+export const FORMATS = [
+  { value: 'SafeTensor', label: 'safetensors' },
+  { value: 'GGUF', label: 'GGUF' },
+  { value: 'Diffusers', label: 'Diffusers' },
+  { value: 'PickleTensor', label: t('Pickle (.ckpt, .pt)') },
+  { value: 'ONNX', label: 'ONNX' },
+]
 export const SORTS = [
   { value: 'Highest Rated', label: t('Highest rated') },
   { value: 'Most Downloaded', label: t('Most downloaded') },
+  { value: 'Hot', label: t('Trending') },
   { value: 'Newest', label: t('Newest') },
+  { value: 'Oldest', label: t('Oldest') },
+  { value: 'Most Liked', label: t('Most liked') },
+  { value: 'Most Discussed', label: t('Most discussed') },
+  { value: 'Most Collected', label: t('Most collected') },
+  { value: 'Most Images', label: t('Most pictures') },
+  { value: 'Recently Added', label: t('Recently added') },
 ]
 export const PERIODS = [
   { value: 'AllTime', label: t('All time') },
@@ -35,8 +92,11 @@ export const PERIODS = [
 ]
 
 export interface Filters {
-  kinds: Kind[]
+  /** Civitai's model types; none is every type. */
+  types: string[]
   bases: string[]
+  /** One of FORMATS, or '' for any. */
+  format: string
   sort: string
   period: string
   adult: boolean
@@ -50,19 +110,23 @@ export interface Filters {
 /** What the station's filters start from: the loaded checkpoint's line chooses the bases. */
 export function defaultFilters(line: string, base: string): Filters {
   // A family nobody has named: all of the architecture, for which of them fits is not known.
-  const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : line === 'SDXL' ? ['SDXL 1.0'] : !line && base === 'SDXL' ? [...BASES] : base === 'SD 1.5' ? ['SD 1.5'] : []
-  return { kinds: ['LoRAs'], bases, sort: 'Highest Rated', period: 'AllTime', adult: true, author: '', tag: '', hideInstalled: false }
+  const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : line === 'SDXL' ? ['SDXL 1.0'] : !line && base === 'SDXL' ? [...BASES] : base && base !== 'SDXL' ? fitting(base, KNOWN.bases).slice(0, 10) : []
+  return { types: ['LORA', 'LoCon', 'DoRA'], bases, format: '', sort: 'Highest Rated', period: 'AllTime', adult: true, author: '', tag: '', hideInstalled: false }
 }
 
 const FILTERS_KEY = 'nyxdiffusion.civitai'
+const OLD_KINDS: Record<string, string[]> = { Checkpoints: ['Checkpoint'], LoRAs: ['LORA', 'LoCon', 'DoRA'], Embeddings: ['TextualInversion'] }
 
 /** The filters kept from the last opening, or null. */
 export function storedFilters(): Filters | null {
   try {
-    const kept = JSON.parse(window.localStorage.getItem(FILTERS_KEY) ?? 'null') as Partial<Filters> | null
-    if (!kept || !Array.isArray(kept.kinds) || !Array.isArray(kept.bases)) return null
+    const kept = JSON.parse(window.localStorage.getItem(FILTERS_KEY) ?? 'null') as (Partial<Filters> & { kinds?: string[] }) | null
+    // Kept before there were all of Civitai's types: the three kinds there were.
+    const types = Array.isArray(kept?.types) ? kept.types : Array.isArray(kept?.kinds) ? kept.kinds.flatMap((kind) => OLD_KINDS[kind] ?? []) : null
+    if (!kept || !types || !Array.isArray(kept.bases)) return null
     return {
-      kinds: kept.kinds.filter((kind): kind is Kind => KINDS.includes(kind as Kind)),
+      types: types.filter((one): one is string => typeof one === 'string' && /^[A-Za-z]{1,40}$/.test(one)),
+      format: FORMATS.some((one) => one.value === kept.format) ? String(kept.format) : '',
       bases: kept.bases.filter((one): one is string => typeof one === 'string').slice(0, 10),
       sort: SORTS.some((one) => one.value === kept.sort) ? String(kept.sort) : 'Highest Rated',
       period: PERIODS.some((one) => one.value === kept.period) ? String(kept.period) : 'AllTime',
@@ -87,28 +151,21 @@ export function keepFilters(filters: Filters) {
 /** The search's query as the server takes it (all strings, lists at commas). */
 export function searchQuery(filters: Filters, words: string, cursor = ''): Record<string, string> {
   const query: Record<string, string> = {
-    types: filters.kinds.flatMap((kind) => TYPES[kind]).join(','),
+    types: filters.types.join(','),
     baseModels: filters.bases.join(','),
     sort: filters.sort,
     period: filters.period,
     nsfw: filters.adult ? 'true' : 'false',
-    limit: '20',
+    limit: '40',
   }
   if (words.trim()) query.query = words.trim()
   if (filters.author.trim()) query.username = filters.author.trim()
+  if (filters.format) query.format = filters.format
   if (filters.tag.trim()) query.tag = filters.tag.trim()
   if (cursor) query.cursor = cursor
   if (!query.types) delete query.types
   if (!query.baseModels) delete query.baseModels
   return query
-}
-
-/** The line over the results: `LoRAs · made for Illustrious, NoobAI · highest rated · 20 shown`. */
-export function resultsLine(filters: Filters, shown: number, all: boolean): string {
-  const kinds = filters.kinds.length ? filters.kinds.join(', ') : t('Every kind')
-  const bases = filters.bases.length ? t(' · made for {0}', filters.bases.join(', ')) : ''
-  const sort = SORTS.find((one) => one.value === filters.sort)?.label.toLowerCase() ?? ''
-  return t('{0}{1} · {2} · {3} shown{4}', kinds, bases, sort, shown, all ? ' · that is all' : '')
 }
 
 /** A count as a few characters: 41.2k, 1.3M. */
@@ -141,6 +198,19 @@ function baseHere(name: string): { base: string; line: string } | null {
   if (/^sdxl/i.test(name)) return { base: 'SDXL', line: '' }
   if (/^sd 1/i.test(name)) return { base: 'SD 1.5', line: '' }
   return null
+}
+
+/** Whether two of Civitai's bases are one family: what is made for one goes with the other. */
+export function sameFamily(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b || bare(a) === bare(b)) return true // one that is not named is not said to differ
+  const [one, other] = [baseHere(a), baseHere(b)]
+  if (!one || !other || one.base !== other.base) return false
+  return one.line && other.line ? sameLine(one.line, other.line) : one.line === other.line
+}
+/** Whether two bases are at least of one architecture: a model for one loads with the other. */
+export function sameArchitecture(a: string, b: string): boolean {
+  const [one, other] = [baseHere(a), baseHere(b)]
+  return !!one && !!other && one.base === other.base
 }
 
 /** Why a LoRA or an embedding is for another base than the loaded checkpoint, as far as both are known; '' when it is not. */

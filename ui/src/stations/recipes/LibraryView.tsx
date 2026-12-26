@@ -5,6 +5,7 @@ import { Popover } from 'radix-ui'
 import { Check, ChevronDown, Layers, Library, SlidersHorizontal, X } from 'lucide-react'
 
 import { api } from '@/api'
+import { MoreOnScroll } from '@/components/ui/more'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { ExportDialog } from '@/components/ExportDialog'
@@ -133,6 +134,7 @@ export function LibraryView() {
   const [look, setLook] = useLibraryLook()
   const [found, setFound] = useState<LibraryFound | null>(null)
   const [more, setMore] = useState(false)
+  const [stopped, setStopped] = useState(false) // the next part did not come
   // Folded in a small window until asked for; in a wide one as it was left.
   const wide = useWide()
   const [narrow, setNarrow] = useState(false)
@@ -174,6 +176,7 @@ export function LibraryView() {
   useEffect(() => {
     const number = ++asking.current
     setFailed('')
+    setStopped(false)
     setSelected(new Set())
     api
       .searchLibrary(query(0))
@@ -186,11 +189,16 @@ export function LibraryView() {
     if (!found) return
     const number = asking.current
     setMore(true)
+    setStopped(false)
     api
       .searchLibrary(query(found.pictures.length))
       .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(now?.pictures ?? [], answer.pictures) })))
       // Those shown stay, and the button asks again.
-      .catch((error: Error) => number === asking.current && useStore.setState({ error: error.message }))
+      .catch((error: Error) => {
+        if (number !== asking.current) return
+        setStopped(true)
+        useStore.setState({ error: error.message })
+      })
       .finally(() => setMore(false))
   }
 
@@ -410,11 +418,7 @@ export function LibraryView() {
               </section>
             ))}
             {pictures.length < found.total && (
-              <div className="mt-4 flex justify-center">
-                <Button variant="outline" size="sm" onClick={showMore} disabled={more}>
-                  {more ? t('Looking…') : t('Show more ({0} left)', found.total - pictures.length)}
-                </Button>
-              </div>
+              <MoreOnScroll onMore={showMore} loading={more} failed={stopped} shown={pictures.length} left={found.total - pictures.length} />
             )}
           </>
         )}

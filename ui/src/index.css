@@ -57,8 +57,8 @@
     /* ---- States ---- */
     --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
-    --warning: 32 95% 32%;
-    --warning-foreground: 224 45% 7%;     /* NEW */
+    --warning: 32 95% 30%;
+    --warning-foreground: 0 0% 100%;
     --success: 152 60% 32%;               /* NEW: done, ready, on disk (small marks only) */
     --found: 45 100% 50%;
     --disabled: 220 12% 91%;              /* NEW: the fill of every disabled button, primary included */

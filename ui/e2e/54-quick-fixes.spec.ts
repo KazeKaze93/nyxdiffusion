@@ -142,7 +142,7 @@ test('LoRAs in one line, its + leads to their shelf; one column of counts; Model
   await goTo(page, 'Generate')
   const loras = page.getByRole('region', { name: 'Styles and LoRAs' })
   await expect(loras.getByRole('button', { name: 'Browse' })).toHaveCount(0)
-  await expect(loras).toHaveText('Styles and LoRAs0StylesLoRAs')
+  await expect(loras).toHaveText('Styles and LoRAs0StylesLoRAsPresets')
 
   await expect(nav(page).getByRole('heading', { name: 'Models' })).toBeVisible()
   // Every count of the list ends at the same x.
