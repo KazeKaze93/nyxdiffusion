@@ -71,6 +71,8 @@ interface State {
   picturesFrom: 'tray' | 'recent' | 'library' | 'files'
   /** Every saved page, by comic and number; null until it is read. */
   comics: ComicPageEntry[] | null
+  /** The last reading of them failed. */
+  comicsFailed: boolean
   /** A page was deleted from this comic a moment ago and can be brought back. */
   deletedFrom: string | null
   /** What each saved page held when it was saved or opened, to tell a page that was changed since. */
@@ -837,6 +839,7 @@ export const useStore = create<State>((set, get) => {
     panel: null,
     picturesFrom: 'tray',
     comics: null,
+    comicsFailed: false,
     deletedFrom: null,
     signs: {},
     savedAs: leftSavedAs,
@@ -1845,8 +1848,9 @@ export const useStore = create<State>((set, get) => {
     loadComics: async () => {
       try {
         const { pages } = await api.savedPages()
-        set({ comics: [...pages].sort((a, b) => (a.project === b.project ? a.number - b.number : a.project < b.project ? -1 : 1)) })
+        set({ comicsFailed: false, comics: [...pages].sort((a, b) => (a.project === b.project ? a.number - b.number : a.project < b.project ? -1 : 1)) })
       } catch (error) {
+        set({ comicsFailed: true })
         fail(error)
       }
     },

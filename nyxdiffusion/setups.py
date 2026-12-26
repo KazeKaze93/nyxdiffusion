@@ -23,6 +23,8 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .shared import settled
+
 VERSION = 1
 MARK = "nyxdiffusion-setup"
 MAX_FILE = 64 * 1024
@@ -130,6 +132,7 @@ def _write(path, setup):
     temp = path + ".tmp"
     with io.open(temp, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(setup, ensure_ascii=False, indent=2))
+        settled(handle)
     os.replace(temp, path)
 
 

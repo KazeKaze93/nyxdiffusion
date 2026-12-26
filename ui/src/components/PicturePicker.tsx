@@ -197,7 +197,7 @@ export function useLibrarySearch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [words])
   const pictures = found?.pictures ?? []
-  return { words, typed, setWords, pictures, read: !!found, failed, loading, more: !!found && pictures.length < found.total ? () => ask(pictures.length, pictures) : null }
+  return { again: () => ask(0, []), words, typed, setWords, pictures, read: !!found, failed, loading, more: !!found && pictures.length < found.total ? () => ask(pictures.length, pictures) : null }
 }
 
 /** The pictures of the batches made last, newest first. */
@@ -232,13 +232,13 @@ function PictureTiles({ pictures, wide, disabled, onPick, more, loading, failed 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground">{children}</p>
 
 function FromLibrary({ wide, disabled, onPick }: { wide?: boolean; disabled: boolean; onPick: (id: string) => void }) {
-  const { words, typed, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
+  const { again, words, typed, setWords, pictures, read, failed, loading, more } = useLibrarySearch()
   return (
     <>
       <SearchField aria-label={t('Search the library')} placeholder={t('Words of the prompt')} value={typed} onChange={setWords} wrapClass={wide ? 'w-full max-w-sm shrink-0' : undefined} />
       {/* A next part that did not come leaves those shown, with the way to ask again. */}
       {failed && <p role="alert" className="text-xs text-destructive">{failed}</p>}
-      {failed && !pictures.length ? null
+      {failed && !pictures.length ? <Button size="sm" variant="outline" className="self-start" disabled={loading} onClick={again}>{t('Try again')}</Button>
         : read && !pictures.length ? <Nothing>{words ? t('Nothing in the library has these words.') : t('The library is empty.')}</Nothing>
         : <PictureTiles pictures={pictures} wide={wide} disabled={disabled} onPick={onPick} more={more} loading={loading} failed={!!failed} />}
     </>

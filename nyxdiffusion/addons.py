@@ -46,7 +46,7 @@ import uuid
 import zipfile
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .shared import read_kept
+from .shared import read_kept, settled
 
 MANIFEST = "nyxdiffusion-addon.json"
 PYCACHE = "__pycache__"  # never part of an add-on: not unpacked, not looked into
@@ -710,6 +710,7 @@ class Addons(object):
         temp = self._state_path + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(state, ensure_ascii=False, indent=2))
+            settled(handle)
         os.replace(temp, self._state_path)
 
     def _tell(self):

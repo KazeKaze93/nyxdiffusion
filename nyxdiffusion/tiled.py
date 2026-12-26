@@ -61,8 +61,8 @@ def _sliced(value, top, left, height, width, full):
         import torch
     except ImportError:
         return value
-    if isinstance(value, torch.Tensor) and value.ndim == 4 and tuple(value.shape[-2:]) == full:
-        return value[:, :, top:top + height, left:left + width]
+    if isinstance(value, torch.Tensor) and value.ndim >= 4 and tuple(value.shape[-2:]) == full:
+        return value[..., top:top + height, left:left + width]
     return value
 
 
@@ -112,13 +112,13 @@ class Tiles(object):
         for top, left, tile_h, tile_w in found:
             if self.on_tile is not None:
                 self.on_tile(left, top, tile_w, tile_h, width, height)
-            piece = x[:, :, top:top + tile_h, left:left + tile_w]
+            piece = x[..., top:top + tile_h, left:left + tile_w]
             given = dict((key, _sliced(value, top, left, tile_h, tile_w, (height, width))) for key, value in c.items())
             made = model(piece, timestep, **given)
             weight = weights(tile_h, tile_w, x.device)[None, None]
             if out is None:
-                out = torch.zeros((made.shape[0], made.shape[1], height, width), device=x.device, dtype=torch.float32)
-            out[:, :, top:top + tile_h, left:left + tile_w] += made.float() * weight
+                out = torch.zeros(tuple(made.shape[:-2]) + (height, width), device=x.device, dtype=torch.float32)
+            out[..., top:top + tile_h, left:left + tile_w] += made.float() * weight
             total[:, :, top:top + tile_h, left:left + tile_w] += weight
             self.calls["tiles"] += 1
         return (out / total).to(x.dtype)
@@ -143,6 +143,6 @@ def conflict(params):
         return "Tiled Hires fix cannot go with regions: they are placed on the whole frame."
     if "hypertile" in (params.get("sampling") or {}):
         return "Tiled Hires fix cannot use HyperTile, which divides attention into tiles itself."
-    if params.get("_references"):
+    if params.get("_references") or params.get("_controls"):
         return "Tiled Hires fix cannot go with Keep the pose: turn one of them off."
     return None

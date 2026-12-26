@@ -49,10 +49,10 @@ export const active = (jobs: Job[]) => {
 
 /** A time in seconds, said roughly: `40 s`, `12 min`, `1 h 43 min`. */
 export const roughly = (seconds: number) => {
-  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`
+  if (seconds < 90) return t('{0} s', Math.max(1, Math.round(seconds)))
   const minutes = Math.round(seconds / 60)
   if (minutes < 90) return t('{0} min', minutes)
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+  return t('{0} h {1} min', Math.floor(minutes / 60), minutes % 60)
 }
 
 /** A category as a word in a line: `STYLE` → `Style`. */
@@ -461,7 +461,7 @@ function Finishing({ waiting }: { waiting: number }) {
             </p>
           )}
           {!becomes && going.length > 0 && <p className="text-xs text-muted-foreground">{t('The picked pictures are of several sizes: each is enlarged by this much.')}</p>}
-          <Hinted hint={{ name: t('Enlarge only'), value: only ? 'on' : 'off', entry: { summary: ENLARGE_ONLY, source: 'named' } }}>
+          <Hinted hint={{ name: t('Enlarge only'), value: only ? t('on') : t('off'), entry: { summary: ENLARGE_ONLY, source: 'named' } }}>
             <div className="flex items-start justify-between gap-3">
               <label htmlFor="finish-enlarge-only" className="min-w-0 text-sm">
                 <span className="font-medium">{t('Enlarge only')}</span>
@@ -470,7 +470,7 @@ function Finishing({ waiting }: { waiting: number }) {
               <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
             </div>
           </Hinted>
-          <Hinted hint={{ name: t('Tiled Hires fix'), value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
+          <Hinted hint={{ name: t('Tiled Hires fix'), value: finish.tiles ? t('on') : t('off'), entry: { summary: IN_TILES, source: 'named' } }}>
             <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
               <label htmlFor="finish-tiles" className="min-w-0 text-sm">
                 <span className="font-medium">{t('Tiled Hires fix')}</span>
@@ -496,7 +496,7 @@ function Finishing({ waiting }: { waiting: number }) {
           {detail.length > 0 && (
             <>
               <hr className="border-border" />
-              <Hinted className="flex items-center justify-between gap-3" hint={{ name: t('Details'), value: finish.detail ? 'on' : 'off', entry: fields?.details }}>
+              <Hinted className="flex items-center justify-between gap-3" hint={{ name: t('Details'), value: finish.detail ? t('on') : t('off'), entry: fields?.details }}>
                 <label htmlFor="finish-details" className="min-w-0 text-sm">
                   <span className="font-medium">{t('Details')}</span>
                   <span className="ml-2 text-xs text-muted-foreground">{t('repair parts, face and hands after enlarging')}</span>

@@ -45,9 +45,9 @@ export function valuesOf(option: SamplingOption, sampling: SamplingRequest | und
 
 /** A setting's value as a field shows it. */
 export function shownValue(setting: SamplingSetting, value: number | boolean | string, short = false): string {
-  if (setting.kind === 'bool') return value ? 'on' : 'off'
+  if (setting.kind === 'bool') return value ? t('on') : t('off')
   if (setting.kind === 'choice') return String(value)
-  if (setting.key === 'block' && value === -1) return short ? 'own' : OWN_BLOCK
+  if (setting.key === 'block' && value === -1) return short ? t('own') : OWN_BLOCK
   return String(value)
 }
 
@@ -92,9 +92,10 @@ export function clashLine(option: SamplingOption, request: SheetRequest | null):
  * (bound or any regions, not a LoRA typed into a part: typing turns nothing off). */
 export function clashingOn(options: Options | null, request: SheetRequest): SamplingOption[] {
   const on = request.sampling ?? {}
-  return (options?.sampling ?? NO_OPTIONS).filter(
-    (option) => option.name in on && option.clash && clashLine(option, request) && clashLine(option, request) !== 'Not with a LoRA in a region.',
-  )
+  return (options?.sampling ?? NO_OPTIONS).filter((option) => {
+    const line = option.name in on && option.clash ? clashLine(option, request) : ''
+    return line && line !== t('Not with a LoRA in a region.')
+  })
 }
 
 /** What the notice says of an option turned off by a regions action. */

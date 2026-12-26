@@ -55,7 +55,7 @@ function EarlyField() {
   if (!samplers.length) return null
   const can = samplers.includes(sampler) && !deepCache
   return (
-    <Labeled label={t('Show pictures at halfway')} describe={{ name: t('Show pictures at halfway'), value: early ? 'on' : 'off', entry }}>
+    <Labeled label={t('Show pictures at halfway')} describe={{ name: t('Show pictures at halfway'), value: early ? t('on') : t('off'), entry }}>
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
           <Switch id={id} checked={early} onCheckedChange={setEarly} />

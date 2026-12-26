@@ -367,12 +367,15 @@ name`. */
   readFiles: (files: File[]) => Promise<void>
   readAt: (at: number) => void
   closeReading: () => void
+  /** A file of the window was put to use: it leaves the window, which closes after the last one. */
+  readDone: (file: File) => void
   /** Take one line of the file read now into the request, or every line that differs ('all'), with Undo. */
   takeRead: (key: ReadKey | 'all') => Promise<void>
   /** The file read now into the library as a sheet of one, or every file of the drop as one sheet; the request stays. */
   addReadToLibrary: (all: boolean) => Promise<void>
   /** Pictures from outside into the library and straight into the tray, to be worked on. */
-  openPictures: (files: File[]) => Promise<void>
+  /** Whether all of them were taken in. */
+  openPictures: (files: File[]) => Promise<boolean>
   /** Pictures are being taken in. */
   opening: boolean
   /** A file is being dragged over the page. */
@@ -988,8 +991,12 @@ export const useStore = create<State>((write, get, store) => {
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
           const was = before.find((entry) => entry.id === job.id)
-          if (job.kind === 'finish' && job.notes?.gone && was && was.state !== job.state && job.state === 'done') {
-            set({ notice: t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone), noticeUndo: null })
+          const otherwise = [
+            job.notes?.gone && (job.kind === 'finish' ? t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone) : t('The checkpoint {0} is not here: the one that is loaded was used.', job.notes.gone)),
+            job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
+          ].filter(Boolean)
+          if (otherwise.length && was && was.state !== job.state && job.state === 'done') {
+            set({ notice: otherwise.join(' '), noticeUndo: null })
             continue
           }
           // A finish in tiles that took some the plain way says which and why; else nothing more.
@@ -2291,6 +2298,14 @@ ${one.name}`, one])) } }))
       if (reading && at >= 0 && at < reading.files.length) set({ reading: { ...reading, at } })
     },
     closeReading: () => set({ reading: null }),
+    readDone: (file) => {
+      const { reading } = get()
+      const at = reading?.files.indexOf(file) ?? -1
+      if (!reading || at < 0) return
+      const without = <T,>(list: T[]) => list.filter((_, index) => index !== at)
+      const files = without(reading.files)
+      set({ reading: files.length ? { files, at: Math.min(reading.at, files.length - 1), reads: without(reading.reads) } : null })
+    },
 
     takeRead: async (key) => {
       const { reading, request, options } = get()
@@ -2329,8 +2344,9 @@ ${one.name}`, one])) } }))
       const added = files.length - left.length
       const notice = !added ? '' : all ? t('Added {0} pictures to the library as one batch.', added) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)
       // Those left out stay in the window, so that trying again does not add the others twice.
-      const still = !all && left.length ? reading : { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]) }
-      set({ ...(get().reading?.files === reading.files ? { reading: left.length ? still : null } : {}), error: wrong, notice, noticeUndo: null })
+      if (all && get().reading?.files === reading.files) set({ reading: left.length ? { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]) } : null })
+      else if (!left.length) get().readDone(files[0])
+      set({ error: wrong, notice, noticeUndo: null })
       try {
         if (added) await loadLibrary()
       } catch (error) {
@@ -2343,9 +2359,9 @@ ${one.name}`, one])) } }))
       const files = given.filter((file) => file.type.startsWith('image/'))
       if (!files.length) {
         if (given.length) set({ error: t('There is no picture among these files.') })
-        return
+        return false
       }
-      if (get().opening) return
+      if (get().opening) return false
       set({ opening: true, error: '' })
       const taken: { id: string; name: string }[] = []
       let sheet = ''
@@ -2370,9 +2386,11 @@ ${one.name}`, one])) } }))
       const ids = taken.filter(({ id }) => there.has(id)).map(({ id }) => id)
       set({ opening: false })
       if (wrong) set({ error: wrong })
-      if (!ids.length) return
+      const all = taken.length === files.length
+      if (!ids.length) return all
       const notice = ids.length > 1 ? t('Opened {0} {0|picture|pictures}: they are in the tray.', ids.length) : t('Opened {0}: it is in the tray.', taken.find(({ id }) => id === ids[0])!.name)
       set({ notice, noticeUndo: { notice, run: () => void get().clearTray(ids) } })
+      return all
     },
 
     cancel: async (job) => {

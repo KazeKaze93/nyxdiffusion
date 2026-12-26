@@ -18,6 +18,7 @@ import {
   fitting,
   forAdults,
   forAnother,
+  basesChosen,
   keepFilters,
   searchQuery,
   shortCount,
@@ -86,9 +87,8 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     return defaultFilters(own.line, own.base)
   }, [own])
   const [filters, setFiltersNow] = useState<Filters>(() => storedFilters() ?? fromLine)
-  const [kept] = useState(() => storedFilters() !== null)
   // Bases from the line, until the user or a kept choice says otherwise (the index comes a moment later).
-  const [ownBases, setOwnBases] = useState(kept)
+  const [ownBases, setOwnBases] = useState(() => storedFilters() !== null && basesChosen())
   const shownFilters = ownBases ? filters : { ...filters, bases: fromLine.bases }
   // The latest, for two changes that come before the page is drawn again (the author and the tag).
   const latest = useRef(shownFilters)
@@ -98,7 +98,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     latest.current = next
     if (changes.bases) setOwnBases(true)
     setFiltersNow(next)
-    keepFilters(next)
+    keepFilters(next, ownBases || !!changes.bases)
   }
   const unnamed = own.base === 'SDXL' && !own.line
   const nameFamily = async (line: string) => {

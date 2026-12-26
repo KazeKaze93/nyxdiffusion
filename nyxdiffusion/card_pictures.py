@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from .shared import Guard, read_kept
+from .shared import Guard, read_kept, settled
 
 KINDS = ("chosen", "made")
 MODEL_FIELDS = ("checkpoint", "sampler", "scheduler", "steps", "cfg")
@@ -236,6 +236,7 @@ class CardPictures(object):
         temp = self.index_file + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(self._data, ensure_ascii=False))
+            settled(handle)
         os.replace(temp, self.index_file)
         self._lock.saved()
 

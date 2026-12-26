@@ -9,7 +9,7 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
 - deepshrink: Kohya's deep shrink, the UNet's insides drawn smaller in the early steps, so a
   picture above the model's size gets one body, not two;
 - hypertile: self-attention in the larger layers runs over tiles of the picture, faster at
-  large sizes (finishing);
+  large sizes (finishing); NyxDiffusion's own, as ComfyUI's node draws bands;
 - freeu: FreeU v2, the UNet's backbone and skip features weighted anew;
 - fresca: FreSca, the guidance's low and high frequencies scaled apart;
 - sag: self-attention guidance;
@@ -373,6 +373,61 @@ def perp_neg_patch(model, empty_conditioning, neg_scale, helpers):
     return patched
 
 
+def _tiles_along(side, least, choices):
+    # type: (int, int, int) -> int
+    """Into how many equal tiles of at least `least` a side is cut, drawn among the first
+    `choices` ways as the node draws it (the last of them is never drawn there)."""
+    from torch import randint
+
+    least = min(least, side)
+    ways = [side // one for one in range(least, side + 1) if side % one == 0][:choices]
+    return ways[randint(low=0, high=len(ways) - 1, size=(1,)).item()] if len(ways) > 1 else ways[0]
+
+
+def hyper_tile_patch(model, options):
+    # type: (Any, Dict[str, Any]) -> Any
+    """HyperTile on a clone of a UNet model: each tile of a layer attends to itself. ComfyUI's
+    own node cuts the asking side alone, so each tile attends to a band of rows from elsewhere,
+    and takes the width for the height besides: both draw bands over the picture. Here all three
+    are cut alike, by the latent's own sides, halved and rounded up as the UNet halves them."""
+    patched = model.clone()
+    least = max(32, int(options["tile_size"])) // 8
+    cut = []  # type: List[Tuple[int, int, int, int]]
+
+    def tiles_in(q, k, v, extra_options):
+        del cut[:]
+        height, width = extra_options["original_shape"][-2:]
+        for depth in range(int(options["max_depth"]) + 1):
+            if height * width == q.shape[1]:
+                size = least * (2 ** depth if options["scale_depth"] else 1)
+                down, across = _tiles_along(height, size, int(options["swap_size"])), _tiles_along(width, size, int(options["swap_size"]))
+                if down * across > 1:
+                    cut.append((down, across, height // down, width // across))
+                    whole = q.shape[1]
+
+                    def tiled(one):
+                        if one.shape[1] != whole:  # words, say: every tile takes them all
+                            return one.repeat_interleave(down * across, dim=0)
+                        parts = one.reshape(one.shape[0], down, height // down, across, width // across, one.shape[-1])
+                        return parts.transpose(2, 3).reshape(one.shape[0] * down * across, -1, one.shape[-1])
+
+                    return tiled(q), tiled(k), tiled(v)
+                break
+            height, width = (height + 1) // 2, (width + 1) // 2
+        return q, k, v
+
+    def tiles_out(out, extra_options):
+        if not cut:
+            return out
+        down, across, height, width = cut.pop()
+        out = out.reshape(-1, down, across, height, width, out.shape[-1]).transpose(2, 3)
+        return out.reshape(out.shape[0], down * height * across * width, -1)
+
+    patched.set_model_attn1_patch(tiles_in)
+    patched.set_model_attn1_output_patch(tiles_out)
+    return patched
+
+
 def skip_step(sigma, sigmas, share):
     # type: (float, Any, float) -> bool
     """Whether the step at `sigma` is in the first `share` of the steps of the schedule `sigmas`,
@@ -667,6 +722,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if name == "latecfg":
             model = late_cfg_patch(model, options[name]["share"], helpers["calc_cond_batch"])
+            continue
+        if name == "hypertile":
+            model = hyper_tile_patch(model, options[name])
             continue
         if name == "deepcache":
             model = deep_cache_patch(model, options[name]["every"], options[name]["depth"], helpers)

@@ -204,8 +204,8 @@ function LineSize({ bubble, size }: { bubble: number; size: number }) {
   return (
     <Slider
       label={t('Largest font')} hint={t('Largest font size tried in this bubble')} unit="height" value={draft ?? size} min={1} max={30} step={0.5} onChange={setDraft}
-      onCommit={() => {
-        if (draft !== null) useStore.getState().setLineSize(bubble, draft)
+      onCommit={(value) => {
+        if (value !== size) useStore.getState().setLineSize(bubble, value)
         setDraft(null)
       }}
     />

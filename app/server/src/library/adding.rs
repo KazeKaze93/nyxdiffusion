@@ -474,7 +474,10 @@ impl Library {
             Ok(Some(record))
         })?;
         if done.is_some() {
-            let _ = std::fs::remove_file(self.folder.join("images").join(format!("{id}.early")));
+            // Its depth map too, if it was worked out from the half-way picture.
+            for of in ["early", "depth.png"] {
+                let _ = std::fs::remove_file(self.folder.join("images").join(format!("{id}.{of}")));
+            }
         }
         Ok(done)
     }
@@ -607,12 +610,44 @@ impl Library {
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
                     record.shift_remove("early");
+                    record.insert("binned".into(), serde_json::json!({"picked": rec.picked}));
                     record.insert("picked".into(), Value::Bool(false));
                     record.insert("gone".into(), Value::Bool(true));
                     (id.clone(), rec.seq, record)
                 })
                 .collect();
             if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
+        })
+    }
+
+    /// What `forget` marked gone and the user has put back from the Recycle Bin: of the library again,
+    /// picked as it was. Drafts deleted by themselves are not in the bin and stay gone.
+    pub fn come_back(&self) -> Result<(), Trouble> {
+        type Row = (String, i64, Map<String, Value>);
+        let found = |state: &State| -> Result<Vec<Row>, Trouble> {
+            let mut asked = state.db().prepare("SELECT id, seq, body FROM records WHERE gone = 1 AND body LIKE '%\"binned\"%'")?;
+            let rows = asked.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
+            Ok(rows.into_iter().filter_map(|(id, seq, body)| {
+                let Ok(Value::Object(mut record)) = serde_json::from_str::<Value>(&body) else { return None };
+                let was = record.shift_remove("binned").filter(Value::is_object)?;
+                // A film, a sound or a 3D model is there with its own file, not with its cover alone.
+                let beside = ["video", "audio", "mesh"].into_iter().filter(|key| record.get(*key).is_some_and(Value::is_object)).filter_map(beside_ending);
+                let mut files = beside.map(|ending| picture_file(&self.folder, &id, false).with_extension(ending)).chain([picture_file(&self.folder, &id, false)]);
+                if !files.all(|file| file.is_file()) {
+                    return None;
+                }
+                record.insert("picked".into(), was["picked"].clone());
+                record.shift_remove("gone");
+                Some((id, seq, record))
+            }).collect())
+        };
+        if self.with(|state| Ok(found(state)?.is_empty()))? {
+            return Ok(());
+        }
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let rows = found(state)?;
+            save(state, rows, &[])
         })
     }
 

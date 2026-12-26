@@ -38,12 +38,13 @@ export function DownloadsPart() {
   const finished = jobs.filter((job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')
   const again = async (job: CivitaiDownload) => {
     try {
-      clear([job.id])
       if (job.kind === 'kit') await api.installKit(job.kit!)
       else if (job.kind === 'fonts') await api.fetchFont(String(job.model))
       else if (job.kind === 'hdris') await api.fetchHdri(String(job.model), job.remote ?? '1k')
       else if (job.source === 'huggingface') await api.hfDownload(String(job.model), job.remote ?? '', job.kind as HubKind)
       else await api.civitaiDownload(job.version ?? 0, job.again?.file ?? 0, job.again?.folder ?? '', job.replaces)
+      // Only now: one that could not be asked for again stays, with its button.
+      clear([job.id])
     } catch (error) {
       useStore.setState({ error: (error as Error).message })
     }

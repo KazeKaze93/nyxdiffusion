@@ -81,13 +81,56 @@ class SamplingTest(unittest.TestCase):
 
         self.assertEqual(sampling.apply("model", None, node=node), "model")
         self.assertEqual(calls, [])
-        options = sampling.clean({"tcfg": True, "hypertile": {"tile_size": 512}, "apg": True, "freeu": True})
-        self.assertEqual(sampling.apply("model", options, node=node), "model+HyperTile+FreeU_V2+APG+TCFG")
-        self.assertEqual(calls[0], ("nodes_hypertile", "HyperTile", "model", {"tile_size": 512, "swap_size": 2, "max_depth": 1, "scale_depth": False}))
-        self.assertEqual([one[0] for one in calls], ["nodes_hypertile", "nodes_freelunch", "nodes_apg", "nodes_tcfg"])
-        self.assertEqual([label for label, _ in sampling.applied(options)], ["HyperTile", "FreeU", "APG", "TCFG"])
+        options = sampling.clean({"tcfg": True, "sag": {"scale": 0.7}, "apg": True, "freeu": True})
+        self.assertEqual(sampling.apply("model", options, node=node), "model+FreeU_V2+SelfAttentionGuidance+APG+TCFG")
+        self.assertEqual(calls[1], ("nodes_sag", "SelfAttentionGuidance", "model+FreeU_V2", {"scale": 0.7, "blur_sigma": 2.0}))
+        self.assertEqual([one[0] for one in calls], ["nodes_freelunch", "nodes_sag", "nodes_apg", "nodes_tcfg"])
+        self.assertEqual([label for label, _ in sampling.applied(options)], ["FreeU", "SAG", "APG", "TCFG"])
         with self.assertRaises(RuntimeError):
             sampling.apply("model", options)
+
+    def test_hypertile_keeps_every_tile_to_its_own_place(self):
+        """[GEN-060] Each tile attended to a band of rows from elsewhere, and a picture that is not
+        square was cut by its width taken for its height: bands lay over the finished picture."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+
+        class Model:
+            def clone(self):
+                return self
+
+            def set_model_attn1_patch(self, patch):
+                self.tiles_in = patch
+
+            def set_model_attn1_output_patch(self, patch):
+                self.tiles_out = patch
+
+        def node(module, kind, model, settings):
+            self.fail("ComfyUI's own node cuts the asking side alone.")
+
+        # The latent of a Hires fix of 1248 x 1824, a wide one, a square, and one whose half is rounded up.
+        for height, width in ((228, 156), (156, 228), (128, 128), (255, 192)):
+            model = sampling.apply(Model(), sampling.clean({"hypertile": True}), node=node)
+            place = {"original_shape": [2, 4, height, width]}
+            rows, columns = (height + 1) // 2, (width + 1) // 2
+            down, across = torch.meshgrid(torch.arange(rows), torch.arange(columns), indexing="ij")
+            whole = torch.stack([down, across], -1).reshape(1, -1, 2).repeat(2, 1, 1)
+            q, k, v = model.tiles_in(whole, whole, whole, place)
+            self.assertGreater(q.shape[0], 2, (height, width))
+            self.assertTrue(torch.equal(q, k) and torch.equal(q, v))
+            for tile in q:
+                spans = [int(tile[:, side].max() - tile[:, side].min()) + 1 for side in (0, 1)]
+                self.assertEqual(spans[0] * spans[1], tile.shape[0], "a tile is one whole rectangle")
+            self.assertTrue(torch.equal(model.tiles_out(q, place), whole))
+            # The words of a cross layer go whole to every tile; a layer too deep is left as it is.
+            words = torch.zeros(2, 77, 2)
+            self.assertEqual(tuple(model.tiles_in(whole, words, words, place)[1].shape), (q.shape[0], 77, 2))
+            model.tiles_out(q, place)
+            deep = torch.zeros(2, 35, 2)
+            self.assertIs(model.tiles_in(deep, deep, deep, place)[0], deep)
+            self.assertIs(model.tiles_out(deep, place), deep)
 
     def test_perp_neg_takes_out_the_negatives_part_along_the_prompt(self):
         try:

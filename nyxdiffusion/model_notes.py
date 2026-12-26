@@ -19,7 +19,7 @@ import json
 import os
 from typing import Any, Dict, Optional
 
-from .shared import Guard, read_kept
+from .shared import Guard, read_kept, settled
 
 KINDS = ("checkpoints", "loras", "embeddings")
 WEIGHT = (-2.0, 2.0)
@@ -124,6 +124,7 @@ class ModelNotes(object):
         temporary = self.path + ".tmp"
         with open(temporary, "w", encoding="utf-8") as target:
             json.dump({"notes": self._notes}, target, ensure_ascii=False, indent=1)
+            settled(target)
         os.replace(temporary, self.path)
         self._lock.saved()
 

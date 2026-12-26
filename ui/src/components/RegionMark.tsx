@@ -90,7 +90,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
                   <span className="font-bold">{names[index] ?? t('Region {0}', index + 1)}</span>
                   {part.share !== null && (
                     <span className={cn('ml-auto text-xs tabular-nums', part.holds ? 'text-muted-foreground' : 'text-destructive')}>
-                      {part.holds ? 'holds' : t('does not hold')} · {part.found.length} {' '}{t('of')}{' '}{part.own.length}
+                      {part.holds ? t('holds') : t('does not hold')} · {part.found.length} {' '}{t('of')}{' '}{part.own.length}
                     </span>
                   )}
                 </div>

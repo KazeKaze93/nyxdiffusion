@@ -97,7 +97,8 @@ export function StyleDialog({ ask, categories, onClose, onSaved }: { ask: StyleA
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
         <Dialog.Content
           aria-describedby={undefined}
-          // Words written and not saved are not lost by a click beside the window.
+          // Words written and not saved are not lost by a click beside the window or by Escape.
+          onEscapeKeyDown={(event) => changed && event.preventDefault()}
           onInteractOutside={(event) => changed && event.preventDefault()}
           onOpenAutoFocus={(event) => {
             if (!first.current) return

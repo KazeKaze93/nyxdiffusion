@@ -125,7 +125,12 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     let head = "# NyxDiffusion's settings. The app writes this file; it can be edited while the app is closed.\n";
     // Whole beside it first: a write that stops half way leaves the old file.
     let fresh = beside(path, "tmp");
-    std::fs::write(&fresh, format!("{head}{text}")).and_then(|()| std::fs::rename(&fresh, path)).map_err(|error| {
+    // On the disk before it takes the old one's place, or a power cut leaves an empty file.
+    let written = std::fs::File::create(&fresh).and_then(|mut file| {
+        std::io::Write::write_all(&mut file, format!("{head}{text}").as_bytes())?;
+        file.sync_all()
+    });
+    written.and_then(|()| std::fs::rename(&fresh, path)).map_err(|error| {
         let _ = std::fs::remove_file(&fresh);
         error.to_string()
     })

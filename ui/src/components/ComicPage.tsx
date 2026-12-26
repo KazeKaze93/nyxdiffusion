@@ -116,7 +116,7 @@ export function ComicPage() {
                       type="button"
                       role="checkbox"
                       aria-checked={place >= 0}
-                      aria-label={t('Seed {0}{1}', String(picture.params.seed ?? ''), place >= 0 ? `, panel ${place + 1}` : '')}
+                      aria-label={place >= 0 ? t('Seed {0}, panel {1}', String(picture.params.seed ?? ''), place + 1) : t('Seed {0}', String(picture.params.seed ?? ''))}
                       onClick={() => tick(picture.id)}
                       className={cn(
                         'relative h-[132px] w-[104px] overflow-hidden rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
@@ -138,7 +138,7 @@ export function ComicPage() {
               </p>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{t('Panels · for')}{' '}{count === 1 ? '1 picture' : t('{0} {0|picture|pictures}', count)}</span>
+              <span className="text-xs text-muted-foreground">{t('Panels · for')}{' '}{t('{0} {0|picture|pictures}', count)}</span>
               {!count || !layout ? (
                 <p className="text-2xs text-muted-foreground">{t('Choose pictures first.')}</p>
               ) : (

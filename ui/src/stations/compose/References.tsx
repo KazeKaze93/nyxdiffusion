@@ -31,14 +31,18 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
 /** A QR code made into a reference card: the text it says is asked for. */
 function QrForm({ onMade, onClose }: { onMade: (id: string) => void; onClose: () => void }) {
   const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
   const make = async () => {
-    if (!text.trim()) return
+    if (!text.trim() || busy) return
+    setBusy(true)
     try {
       const { card, cards } = await api.referenceQr(text)
       useStore.setState({ refCards: cards, error: '' })
       onMade(card.id)
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setBusy(false)
     }
   }
   return (
@@ -60,7 +64,7 @@ function QrForm({ onMade, onClose }: { onMade: (id: string) => void; onClose: ()
         className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       />
       <div className="flex gap-1.5">
-        <button type="submit" disabled={!text.trim()} className={cn(SMALL_OUTLINE, 'flex-1')}>
+        <button type="submit" disabled={!text.trim() || busy} className={cn(SMALL_OUTLINE, 'flex-1')}>
           {t('Make the QR code')}</button>
         <button type="button" onClick={onClose} className={SMALL_OUTLINE}>
           {t('Cancel')}</button>

@@ -139,9 +139,10 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
   }
   const typed = () => {
     if (typing === null) return
-    const number = Number(typing.replace('−', '-').replace(/[^0-9.+-]/g, ''))
+    const digits = typing.replace(',', '.').replace('−', '-').replace(/[^0-9.+-]/g, '')
+    const number = Number(digits)
     setTyping(null)
-    if (typing.trim() !== '' && Number.isFinite(number)) onChange(snap(number), false)
+    if (digits && Number.isFinite(number)) onChange(snap(number), false)
   }
 
   return (

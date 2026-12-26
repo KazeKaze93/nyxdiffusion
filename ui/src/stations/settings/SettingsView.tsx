@@ -402,6 +402,7 @@ function SetupsSection() {
   const saved = useStore((state) => state.savedSetups)
   const { saveSetup, importSetup, setSetup } = useStore.getState()
   const [saving, setSaving] = useState(false)
+  const [keeping, setKeeping] = useState(false)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
   const file = useRef<HTMLInputElement>(null)
@@ -442,10 +443,11 @@ function SetupsSection() {
             <Button
               variant="outline"
               className={cn('h-8 w-fit', DISABLED)}
-              disabled={!name.trim()}
+              disabled={!name.trim() || keeping}
               onClick={() => {
                 const given = name.trim()
-                void saveSetup(given, note.trim()).then((saved) => {
+                setKeeping(true)
+                void saveSetup(given, note.trim()).finally(() => setKeeping(false)).then((saved) => {
                   if (!saved) return // what was written stays, to be saved again
                   rememberLayout(given)
                   setName('')

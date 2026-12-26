@@ -72,5 +72,55 @@ class DamagedTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.folder), ["x.json"])
 
 
+class SafeWritesTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-safe-")
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def test_a_file_is_on_the_disk_before_it_takes_the_old_ones_place(self):
+        """[STORAGE-015] The new file took the old one's place before it was on the disk: a power cut then left
+        an empty one."""
+        from unittest import mock
+
+        from nyxdiffusion import setups, shared
+
+        order = []
+        fsync, replace = os.fsync, os.replace
+        path = os.path.join(self.folder, "setup.json")
+        with mock.patch.object(shared.os, "fsync", lambda number: (order.append("disk"), fsync(number))), \
+                mock.patch.object(setups.os, "replace", lambda one, other: (order.append("place"), replace(one, other))):
+            setups._write(path, {"a": 1})
+        self.assertEqual(order, ["disk", "place"])
+
+    def test_a_lock_held_long_is_not_taken_from_a_program_that_lives(self):
+        """[STORAGE-013] After 15 seconds the lock was taken from the program that held it, and that one then took
+        away the lock of the next."""
+        import threading
+
+        from nyxdiffusion.shared import Guard
+
+        path = os.path.join(self.folder, "library.db")
+        one, other = Guard(path, lambda: None), Guard(path, lambda: None)
+        lock = path + ".lock"
+        one.__enter__()
+        os.utime(lock, (1, 1))
+        entered = threading.Event()
+
+        def second():
+            with other:
+                entered.set()
+
+        thread = threading.Thread(target=second)
+        thread.start()
+        if os.name == "nt":
+            self.assertFalse(entered.wait(0.4), "waited for")
+        one.__exit__()
+        self.assertTrue(entered.wait(5))
+        thread.join()
+        self.assertFalse(os.path.exists(lock))
+
+
 if __name__ == "__main__":
     unittest.main()

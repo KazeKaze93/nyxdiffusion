@@ -30,8 +30,9 @@ interface Piece {
 }
 
 const sizeOf = (picture: Picture | undefined) => ({
-  width: Number(picture?.params.width) || 1024,
-  height: Number(picture?.params.height) || 1024,
+  // Its own size: a picture enlarged or cut has other ones in its settings.
+  width: picture?.width || 1024,
+  height: picture?.height || 1024,
 })
 
 export function Collage() {

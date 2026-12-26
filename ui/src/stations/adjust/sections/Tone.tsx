@@ -30,6 +30,7 @@ export function Tone() {
     try {
       const { channels } = await api.adjustAutoLevels(source)
       const state = useAdjust.getState()
+      if (state.source !== source) return // another picture is open by now
       const was = (state.stack.steps.find((step) => step.op === 'levels')?.channels as Record<string, Level> | undefined) ?? {}
       const next: Record<string, Level> = { ...was, all: { ...LEVEL_NEUTRAL, ...(was.all ?? {}), black: 0, gamma: 1, white: 255 } }
       for (const name of ['r', 'g', 'b']) next[name] = { ...LEVEL_NEUTRAL, ...(was[name] ?? {}), ...channels[name] } as Level

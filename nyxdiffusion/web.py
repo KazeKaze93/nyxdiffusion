@@ -36,7 +36,7 @@ from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
-from .shared import Guard, read_kept
+from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, LETTERED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -284,7 +284,7 @@ MAX_TEXT = 20000
 MAX_LISTED = 2000  # wildcard lists named in the options
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
-MAX_FINISH = 64           # pictures finished by one job
+MAX_FINISH = 64           # pictures taken from a folder by one job
 MAX_IMPORT = 64 * 1024 * 1024
 FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
 CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name], ...]
@@ -1405,6 +1405,7 @@ class Works(object):
                 temp = self._settings_file + ".tmp"
                 with io.open(temp, "w", encoding="utf-8") as handle:
                     handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
+                    settled(handle)
                 os.replace(temp, self._settings_file)
             except (IOError, OSError):
                 pass
@@ -1540,17 +1541,29 @@ class Works(object):
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
+        if request.get("gone"):
+            job.notes["gone"] = request["gone"]
+            request = dict((key, value) for key, value in request.items() if key != "gone")
 
         if request.get("cells") is not None:
             # X/Y plot, or one whose words draw cards, variants or wildcard lists: one
             # picture for each cell, each with a request of its own. The server drew what each
             # draws when the job was asked for (app/server/src/wildcards.rs).
+            failed = []  # type: List[Exception]
             for cell in request["cells"]:
                 if job.stop:
                     return
-                self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
+                try:
+                    self.host.generate(self._with_references(cell, job), 1, on_image, lambda: job.stop)
+                except Exception as error:  # one that fails leaves the others to be made
+                    if job.stop:
+                        return
+                    traceback.print_exc()
+                    failed.append(error)
+            if failed:
+                raise failed[0]
             return
-        self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
+        self.host.generate(self._with_references(request, job), job.total, on_image, lambda: job.stop)
 
     # ------------------------------------------------------------ pictures shown half-way
 
@@ -1577,7 +1590,13 @@ class Works(object):
         if not self.host.can_stop_early():
             raise RuntimeError("This picture is still halfway through generation; open it where it was made "
                                "(NyxDiffusion's engine or ComfyUI) to resume.")
-        image = self.host.go_on(self._with_references(dict(record["params"])), state, stopped)
+        given = dict(record["params"])
+        wanted = str(given.get("model") or "")
+        found = self._host_checkpoint(wanted) if wanted else ""
+        if found is None and self.host.models():
+            # Another model would not go on from there: it stays half-way until its own is back.
+            raise RuntimeError("The checkpoint %s of this half-way picture is not here any more: put it back to finish the picture." % recipes.model_file(wanted))
+        image = self.host.go_on(self._with_references(dict(given, model=found) if found else given), state, stopped)
         if image is None:
             return False
         self.library.carried_on(picture_id, image)
@@ -1734,14 +1753,17 @@ class Works(object):
         made["prompts"], made["negatives"] = prompts, negatives
         request["regions"] = made
 
-    def _with_references(self, request):
-        # type: (Dict[str, Any]) -> Dict[str, Any]
+    def _with_references(self, request, job=None):
+        # type: (Dict[str, Any], Optional[Job]) -> Dict[str, Any]
         """The request with the pictures of its reference cards opened for the host, in
-        "_references". A card deleted since the request was made is simply not followed."""
+        "_references". A card deleted since the request was made is not followed, which the job's
+        notes say ("lost")."""
         opened = []
+        lost = False
         for pick in request.get("refs") or []:
             image = self.references.open(pick["id"])
             if image is None:
+                lost = True
                 continue
             one = {"kind": pick["kind"], "weight": pick["weight"], "image": image}
             # A pose set by hand: its figures fitted to the frame, and its skeleton drawn at the
@@ -1759,7 +1781,12 @@ class Works(object):
             if image is not None:
                 # A mask card (white where the unit acts) goes along as a picture of its own.
                 mask = self.references.open(unit["mask"]) if unit.get("mask") else None
+                lost = lost or (mask is None and bool(unit.get("mask")))
                 units.append(dict(unit, image=image, mask_image=mask) if mask is not None else dict(unit, image=image))
+            else:
+                lost = True
+        if lost and job is not None:
+            job.notes["lost"] = True
         if units:
             request = dict(request, _controls=units)
         return dict(request, _references=opened) if opened else request
@@ -1941,16 +1968,12 @@ class Works(object):
     def _finish_one(self, job, picture_id, record, image, asked, finished):
         # type: (Job, str, Dict[str, Any], Image.Image, Dict[str, Any], List[Dict[str, Any]]) -> None
         """One picture of a finish. Nothing is kept of one given up or left out (live.py)."""
+        if not asked.get("enlarge_only"):
+            record = self._with_checkpoint(job, record)
         given = record["params"]
-        # Its checkpoint by the name it has here now. One that is gone: the one in use, and that is
-        # said, with the pictures' records telling what they were finished with.
-        wanted = str(given.get("model") or "")
-        found = self._host_checkpoint(wanted) if wanted else ""
-        if found is None and self.host.models() and not asked.get("enlarge_only"):
-            found = self.host.model()
-            job.notes["gone"] = recipes.model_file(wanted)
-        if found:
-            record = dict(record, params=dict(given, model=found))
+        if not isinstance(given.get("seed"), int) or given["seed"] < 0:
+            # A picture from outside that says none: settled here, so its record tells it.
+            record = dict(record, params=dict(given, seed=random.randrange(0, 2 ** 31)))
             given = record["params"]
         # What was not set by hand follows the picture's checkpoint's own defaults.
         how = self.finish_for(asked, given.get("model"))
@@ -1960,7 +1983,9 @@ class Works(object):
             # weight, steps, mode, settings and mask. Guides of other kinds are not used
             # again, as character and style references are not.
             guides = [unit for unit in given.get("controls") or [] if unit.get("type") == "pose"]
-            given = self._with_references(dict(given, refs=poses, controls=guides))
+            given = self._with_references(dict(given, refs=poses, controls=guides), job)
+            if (poses or guides) and not given.get("_references") and not given.get("_controls"):
+                how = dict(how, pose=False)  # their cards are gone: the record does not say it was kept
         if how.get("enlarge_only"):
             out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
         else:
@@ -2006,13 +2031,29 @@ class Works(object):
         job.pictures.append(final["id"])
         job.done += 1
 
-    def _as_clear(self, out, picture_id):
-        # type: (Image.Image, str) -> Image.Image
-        """A finished picture, as clear as the one it was made from: a picture made with a
-        transparent background stays so, its alpha enlarged."""
+    def _with_checkpoint(self, job, record):
+        # type: (Job, Dict[str, Any]) -> Dict[str, Any]
+        """The record of a picture gone over again, with its checkpoint by the name it has here now.
+        One that is gone: the one in use, which the job's notes say ("gone") and the new version's
+        record tells."""
+        wanted = str(record["params"].get("model") or "")
+        found = self._host_checkpoint(wanted) if wanted else ""
+        if found is None and self.host.models():
+            found = self.host.model()
+            job.notes["gone"] = recipes.model_file(wanted)
+        return dict(record, params=dict(record["params"], model=found)) if found else record
+
+    def _as_clear(self, out, picture_id, sides=None):
+        # type: (Image.Image, str, Optional[Dict[str, int]]) -> Image.Image
+        """A picture made from another, as clear as that one: a picture made with a transparent
+        background stays so, its alpha enlarged. With `sides` (Extend) what was added is opaque."""
         alpha = self.library.alpha(picture_id)
         if alpha is not None:
             out = out.convert("RGB")
+            if sides:
+                larger = Image.new("L", out.size, 255)
+                larger.paste(alpha, (sides["left"], sides["top"]))
+                alpha = larger
             out.putalpha(alpha.resize(out.size, Image.LANCZOS))
         return out
 
@@ -2116,8 +2157,10 @@ class Works(object):
             base = self.library.get(str(like.get("id") or ""))
             if base is None:
                 return 404, {"error": "That picture is not in the library."}
+            wanted = str(base["params"].get("model") or "")
+            here = self._host_checkpoint(wanted) if wanted else ""
             # Batch size as the form has them now, not as the picture was made.
-            request = self.clean(dict(base["params"], count=like.get("count", 1), batch=like.get("batch", 1)))
+            request = self.clean(dict(base["params"], model=here or "", count=like.get("count", 1), batch=like.get("batch", 1)))
             if request["seed"] < 0:
                 return 400, {"error": "That picture does not say what seed it was made with."}
             strength = like.get("strength")
@@ -2126,6 +2169,8 @@ class Works(object):
             request["variation"] = round(max(VARIATION[0], min(VARIATION[1], float(strength))), 3)
             request["subseed"] = random.randrange(0, 2 ** 31)
             request["parent"] = base["id"]
+            if here is None and self.host.models():
+                request["gone"] = recipes.model_file(wanted)  # made with the one in use, which the job's notes say
         else:
             # Regions that cannot be used are refused with the reason, not left out unsaid.
             why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
@@ -2268,6 +2313,9 @@ class Works(object):
         image = self.library.open(record["id"]) if record is not None else None
         if image is None:
             return 404, {"error": "That picture is not in the library."}
+        alpha = self.library.alpha(record["id"])
+        if alpha is not None:
+            image.putalpha(alpha)
         seed = record["params"].get("subseed", record["params"].get("seed", ""))
         card = self.references.add(image, "Seed %s" % seed if seed != "" else "")
         return 200, {"card": card, "cards": self.references.list()}
@@ -3233,12 +3281,12 @@ class Works(object):
             return 400, {"error": "Pick the pictures for Hires fix first."}
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
-        asked = {"ids": ids[:MAX_FINISH], "how": how}  # type: Dict[str, Any]
+        asked = {"ids": ids, "how": how}  # type: Dict[str, Any]
         # Turbo (nyxdiffusion.turbo) for the finish's size: used when built, built after it when not.
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             asked["turbo"] = True
-        return 200, {"job": self.queue.submit("finish", asked, len(ids[:MAX_FINISH]))}
+        return 200, {"job": self.queue.submit("finish", asked, len(ids))}
 
     def answer_finish_settings(self, body):
         """Keep how pictures are finished, as the finishing panel has it now: body["how"],
@@ -3264,11 +3312,14 @@ class Works(object):
         sheet, ids, skipped = uuid.uuid4().hex, [], []  # type: str, List[str], List[str]
         for name in names[:MAX_FINISH]:
             path = os.path.join(folder, name)
-            if os.path.getsize(path) > MAX_IMPORT:
-                skipped.append(name)
-                continue
-            with open(path, "rb") as handle:
-                status, made = self.answer_import(handle.read(), name, sheet=sheet, words=words)
+            try:
+                data = b""
+                if os.path.getsize(path) <= MAX_IMPORT:
+                    with open(path, "rb") as handle:
+                        data = handle.read()
+            except OSError:  # held by another program, or gone meanwhile
+                data = b""
+            status, made = self.answer_import(data, name, sheet=sheet, words=words)
             if status == 200:
                 ids.append(made["picture"]["id"])
             else:
@@ -3304,9 +3355,10 @@ class Works(object):
         try:
             image = Image.open(io.BytesIO(data))
             image.load()
+            text = image.info.get("parameters") if isinstance(image.info, dict) else None
+            image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
         except Exception:
             return 400, {"error": "That file is not a picture."}
-        text = image.info.get("parameters") if isinstance(image.info, dict) else None
         found = read_parameters(text) if isinstance(text, str) and text.strip() else {}
         found.setdefault("width", image.width)
         found.setdefault("height", image.height)
@@ -3683,11 +3735,13 @@ class Works(object):
         request = video.clean(asked, models[params["model"]], seed=int(params.get("seed") or 0))
         if isinstance(params.get("keys"), dict):
             request["keys"] = params["keys"]  # a stretch of a film through keyframes stays one
+        # Another film would come of it without them, after a long render.
         for key in ("first", "last"):
             if request[key] and self.library.path(request[key]) is None:
-                request[key] = ""
+                return 400, {"error": "The picture to start on is not in the library any more." if key == "first"
+                             else "The picture to end on is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
-            request["after"] = ""
+            return 400, {"error": "The video to continue is no longer in the library."}
         wrong = self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
@@ -4228,6 +4282,7 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
+        record = self._with_checkpoint(job, record)
         colours = request.get("colours") or []
         prepared = canvas.prepared_repaint(request.get("prepared"), image)
         if prepared is not None:
@@ -4247,7 +4302,7 @@ class Works(object):
                 if job.stop:
                     return
                 done = {"take": took, "strength": 0}
-                variant = self.library.add(image, dict(carried(record["params"]), repaint=done), record["sheet"], "",
+                variant = self.library.add(self._as_clear(image, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], "",
                                            parent=request["picture"], kind="variant", made_from=request["source"])
                 job.pictures.append(variant["id"])
                 job.done += 1
@@ -4288,7 +4343,7 @@ class Works(object):
             done = dict(how, colours=len(colours)) if colours else dict(how, take=took) if took else how
             if looks:
                 done = dict(done, face=request["face"])
-            variant = self.library.add(out, dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
+            variant = self.library.add(self._as_clear(out, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
             job.done += 1
@@ -4337,6 +4392,7 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
+        record = self._with_checkpoint(job, record)
         # The picture's settings with the new words. Its regions are left out: their words are
         # of the old picture. What else it was made with (sampling options, a mix) goes on.
         given = dict((key, value) for key, value in carried(record["params"]).items() if key not in ("regions", "refs", "controls"))
@@ -4352,7 +4408,7 @@ class Works(object):
                 return  # given up half-way: not kept
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
-            variant = self.library.add(out, dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
+            variant = self.library.add(self._as_clear(out, request["source"]), dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
                                                                  "seed": params["seed"]}),
                                        record["sheet"], infotext, parent=request["picture"], kind="variant",
                                        made_from=request["source"])
@@ -4628,6 +4684,7 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
+        record = self._with_checkpoint(job, record)
         # Made by the app's server when the job was asked for (fix_prep.rs), else here.
         larger, spots = canvas.prepared_extend(request.get("prepared"), image, request["sides"]) or canvas.extended(image, request["sides"])
         # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
@@ -4649,7 +4706,7 @@ class Works(object):
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
-            variant = self.library.add(out, dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"])),
+            variant = self.library.add(self._as_clear(out, request["source"], request["sides"]), dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"])),
                                        record["sheet"], infotext,
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
@@ -5002,6 +5059,7 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
+        record = self._with_checkpoint(job, record)
         tool = getattr(self, "_fix_addons", {}).get(request["tool"])
         if tool is None:
             raise RuntimeError("That tool of an add-on is not here any more: switch the add-on on again.")
@@ -5055,7 +5113,7 @@ class Works(object):
             done = {"tool": request["tool"], "label": label, "settings": request["settings"], "seed": seed}
             if request["words"]:
                 done["words"] = request["words"]
-            variant = self.library.add(out, dict(carried(record["params"]), addon_tool=done), record["sheet"], "",
+            variant = self.library.add(self._as_clear(out, request["source"]), dict(carried(record["params"]), addon_tool=done), record["sheet"], "",
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
             job.done += 1
@@ -5311,28 +5369,44 @@ class Works(object):
 
     def _run_adjust(self, job):
         # type: (Job) -> None
+        failed = []  # type: List[Exception]
         for picture_id, source in job.request["pictures"]:
-            if job.stop or not self._carry_on(source, lambda: job.stop):
-                return
-            if isinstance(self.queue, jobs_module.ServerQueue):
-                # The app's server grades the picture (POST /worker/adjust/grade) and marks it.
-                answer = self.queue.ask("POST", "/worker/adjust/grade", {
-                    "id": picture_id, "source": source, "stack": job.request["stack"],
-                    "look": job.request.get("look") or ""}, timeout=3600.0)
-                if answer.get("error"):  # a step of an add-on that failed: the job says why
-                    raise RuntimeError(answer["error"])
-                final = answer.get("picture")
-            else:
-                record = self.library.get(picture_id)
-                try:
-                    final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
-                except adjust.Refused as error:
-                    raise RuntimeError(str(error))
-                if final is not None:
-                    self.library.mark(picture_id, {"station": "letter"})
+            try:
+                if not self._adjust_one(job, picture_id, source):
+                    return
+            except Exception as error:  # one that fails leaves the others to be graded
+                if job.stop:
+                    return
+                traceback.print_exc()
+                failed.append(error)
+        if failed:
+            raise failed[0]
+
+    def _adjust_one(self, job, picture_id, source):
+        # type: (Job, str, str) -> bool
+        """One picture of _run_adjust; False when the job was stopped."""
+        if job.stop or not self._carry_on(source, lambda: job.stop):
+            return False
+        if isinstance(self.queue, jobs_module.ServerQueue):
+            # The app's server grades the picture (POST /worker/adjust/grade) and marks it.
+            answer = self.queue.ask("POST", "/worker/adjust/grade", {
+                "id": picture_id, "source": source, "stack": job.request["stack"],
+                "look": job.request.get("look") or ""}, timeout=3600.0)
+            if answer.get("error"):  # a step of an add-on that failed: the job says why
+                raise RuntimeError(answer["error"])
+            final = answer.get("picture")
+        else:
+            record = self.library.get(picture_id)
+            try:
+                final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+            except adjust.Refused as error:
+                raise RuntimeError(str(error))
             if final is not None:
-                job.pictures.append(final["id"])
-            job.done += 1
+                self.library.mark(picture_id, {"station": "letter"})
+        if final is not None:
+            job.pictures.append(final["id"])
+        job.done += 1
+        return True
 
     def answer_adjust_take_back(self, body):
         """Take back what a job of putting a look on every picture made: each version only while
@@ -5543,6 +5617,9 @@ def add_aiohttp(table, found):
             if kind in ("json", "made"):
                 given = query
                 if method == "POST":
+                    if kind == "json" and request.path.endswith("/worker/adjust/addon"):
+                        # A whole picture in floats, from the app's server alone: 16 bytes a pixel.
+                        request = request.clone(client_max_size=16 * 8192 * 8192 + 1024 * 1024)
                     try:
                         given = await request.json()
                     except Exception:

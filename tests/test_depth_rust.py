@@ -400,9 +400,10 @@ class DepthTest(unittest.TestCase):
             self.assertTrue(os.path.exists(self.map_file(name)), name)
         self.assertEqual(len(self.depth_asks()), 2)
         self.host.depth_readers = lambda: []
-        with self.assertRaises(urllib.error.HTTPError) as refused:
-            queue.ask("POST", "/worker/adjust/grade", {"id": BASE["ids"]["tall"], "source": BASE["ids"]["tall"], "stack": dof(), "look": "Lens"})
-        self.assertEqual(refused.exception.code, 400)
+        # [GEN-055] Said as an answer: as a refusal the job failed with "HTTP Error 400" and no reason.
+        said = queue.ask("POST", "/worker/adjust/grade", {"id": BASE["ids"]["tall"], "source": BASE["ids"]["tall"], "stack": dof(), "look": "Lens"})
+        self.assertIsNone(said["picture"])
+        self.assertIn("depth", said["error"].lower())
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ A family:
 import json
 import os
 import random
+from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 # All the numbers are those of ComfyUI's own workflow for the model (its templates).
@@ -436,6 +437,13 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
             "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS)}
 
 
+def rate_of(fps):
+    # type: (float) -> Fraction
+    """The rate a film is written at: its own, 23.976 as 24000/1001. Rounded to a whole number the
+    pictures would run away from the sound."""
+    return max(Fraction(1), Fraction(fps).limit_denominator(1001))
+
+
 def taken_in(source, path, most_seconds):
     # type: (str, str, float) -> Dict[str, Any]
     """A film from outside (a phone's, a camera's: any file PyAV reads) written again as H.264
@@ -464,7 +472,7 @@ def taken_in(source, path, most_seconds):
                 picture = frame.to_image().convert("RGB")
                 if made is None:
                     width, height = picture.width - picture.width % 2, picture.height - picture.height % 2
-                    made = out.add_stream("libx264", rate=max(1, int(round(fps))))
+                    made = out.add_stream("libx264", rate=rate_of(fps))
                     made.width, made.height, made.pix_fmt = width, height, "yuv420p"
                     cover = picture
                 picture = picture.crop((0, 0, made.width, made.height))

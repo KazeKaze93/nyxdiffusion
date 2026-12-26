@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .shared import read_kept
+from .shared import read_kept, settled
 
 SYSTEM = "system"   # the program PNG files open with
 WATCH_EVERY = 2.0   # seconds between two looks at the folder
@@ -195,6 +195,7 @@ class Edits(object):
         temporary = self._state_path() + ".tmp"
         with open(temporary, "w", encoding="utf-8") as handle:
             json.dump(self._state, handle, indent=1)
+            settled(handle)
         os.replace(temporary, self._state_path())
 
     @property
