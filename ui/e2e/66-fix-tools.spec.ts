@@ -24,7 +24,7 @@ const at = (page: Page, name: string) => expect(slider(page, name))
 
 async function opened(page: Page, request: APIRequestContext, seed: number, name: string, size = { width: 512, height: 768 }) {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
-  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a stone bridge', count: 1, ...size, seed, cards: [], refs: [] } } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a stone bridge', count: 1, ...size, seed, cards: [], refs: [], controls: [] } } })).ok()).toBe(true)
   await settled(request)
   const picture = (await sheets(request))[0].pictures[0]
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)

@@ -128,6 +128,17 @@ class TransferTest(CivitaiRig):
         self.assertEqual(self.ask("GET", "/transfer")[1]["connected"], [self.webui])
         self.assertEqual(tree(self.webui), before)
 
+    def test_ui_057_a_preset_whose_pack_is_away_comes_back_by_undo(self):
+        """[UI-057] A preset with a style no pack holds now, deleted, could not be had back."""
+        put(os.path.join(self.server_folder, "card-presets.json"), json.dumps([{"name": "Old", "note": "n", "cards": [["gone.csv", "BASE_Gone"]], "created": "2026-01-01T00:00:00", "used": ""}]))
+        status, gone = self.ask("POST", "/cards/presets/delete", {"name": "Old"})
+        self.assertEqual(status, 200)
+        body = dict(gone, replace=False)
+        self.assertEqual(self.ask("POST", "/cards/presets/save", body)[0], 400, "a new one is of styles that are here")
+        self.assertEqual(self.ask("POST", "/cards/presets/save", dict(body, back=True))[0], 200)
+        kept = self.ask("GET", "/cards/presets")[1]["presets"]
+        self.assertEqual([(one["name"], one["note"], [(card["name"], card["missing"]) for card in one["cards"]]) for one in kept], [("Old", "n", [("BASE_Gone", True)])])
+
     def test_presets_only_the_backups_hold_are_offered_apart(self):
         """[MOVE-002] Style Grid deletes a preset at one click; its copies still hold it."""
         data = os.path.join(self.ext, "data")

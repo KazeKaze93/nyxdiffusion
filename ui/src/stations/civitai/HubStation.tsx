@@ -268,7 +268,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
         {next && !problem && (
           <>
             {stopped && <p role="alert" className="mt-3 text-center text-xs text-destructive">{stopped}</p>}
-            <MoreOnScroll onMore={() => void more()} loading={searching} failed={!!stopped} shown={items.length} />
+            <MoreOnScroll key={key} onMore={() => void more()} loading={searching} failed={!!stopped} shown={items.length} />
           </>
         )}
       </section>
@@ -365,11 +365,17 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
   /** What goes with the model: whether it is taken, and which of its files. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({})
   const [other, setOther] = useState<Record<string, string>>({})
+  const downloads = useStore((state) => state.downloads)
+  const coming = downloads.filter((job) => job.source === 'huggingface' && job.model === id && (job.state === 'waiting' || job.state === 'running')).map((job) => job.remote)
+  const [besideWrong, setBesideWrong] = useState('')
   useEffect(() => {
     const control = new AbortController()
     api
       .hfModel(id, control.signal)
-      .then(setModel)
+      .then((found) => {
+        setModel(found)
+        setProblem('')
+      })
       .catch((error: Error) => !control.signal.aborted && setProblem(error.message))
     return () => control.abort()
   }, [id, reads])
@@ -380,14 +386,22 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
   // The first models whole; a repository of a hundred files is not laid out at once.
   const few: FileGroup[] = []
   for (const group of main) if (all || few.reduce((sum, one) => sum + one.files.length, 0) < MOST_FILES) few.push(all ? group : { ...group, files: group.files.slice(0, MOST_FILES) })
-  const fileOf = (group: FileGroup) => group.files.find((file) => file.path === other[group.name]) ?? advised(group, model.memory)
-  const comes = (group: FileGroup) => chosen[group.name] ?? needed(group)
-  const lacking = beside.filter((group) => !group.files.some((file) => file.here) && comes(group))
+  const fileOf = (group: FileGroup) => group.files.find((file) => file.path === other[`${group.kind} ${group.name}`]) ?? advised(group, model.memory)
+  const comes = (group: FileGroup) => chosen[`${group.kind} ${group.name}`] ?? needed(group)
+  const lacking = beside.filter((group) => !group.files.some((file) => file.here || coming.includes(file.path)) && comes(group))
+  const takeBeside = async () => {
+    // One that cannot come does not keep the others from coming.
+    const wrong: string[] = []
+    for (const group of lacking) await fetchFile(model.id, fileOf(group), group.kind as HubKind).catch((error: Error) => wrong.push(error.message))
+    if (wrong.length) throw new Error(wrong.join(' '))
+  }
   const take = async (file: HubFile, kind: HubKind) => {
     await fetchFile(model.id, file, kind)
     // A diffusion model makes nothing without its text encoder and VAE.
-    if (kind === 'diffusion_models') for (const group of lacking) await fetchFile(model.id, fileOf(group), group.kind as HubKind)
+    if (kind === 'diffusion_models') await takeBeside()
   }
+  // The model is here already and something it needs is not: that is taken by itself.
+  const mainHere = main.some((group) => group.kind === 'diffusion_models' && group.files.some((file) => file.here))
   return (
     <>
       <div className="flex items-start gap-2">
@@ -458,17 +472,31 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
                           label={t('Which {0}', word)}
                           className="h-7 w-28 text-xs"
                           value={file.path}
-                          onValueChange={(path) => setOther((was) => ({ ...was, [group.name]: path }))}
+                          onValueChange={(path) => setOther((was) => ({ ...was, [`${group.kind} ${group.name}`]: path }))}
                           items={group.files.map((one) => ({ value: one.path, label: precision(one.path) || baseName(one.path) }))}
                         />
                       )}
-                      <SwitchField label={on ? t('comes with it') : t('not taken')} checked={on} onChange={(next) => setChosen((was) => ({ ...was, [group.name]: next }))} />
+                      <SwitchField label={on ? t('comes with it') : t('not taken')} checked={on} onChange={(next) => setChosen((was) => ({ ...was, [`${group.kind} ${group.name}`]: next }))} />
                     </>
                   )}
                 </li>
               )
             })}
           </ul>
+          {mainHere && lacking.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => {
+                setBesideWrong('')
+                void takeBeside().catch((error: Error) => setBesideWrong(error.message)).then(() => useStore.getState().readDownloads())
+              }}
+            >
+              {t('Download what is missing')}
+            </Button>
+          )}
+          {besideWrong && <p role="alert" className="text-2xs text-destructive">{besideWrong}</p>}
         </section>
       )}
       <p className="text-2xs text-muted-foreground">{t('Check the licence on its page before you use a model.')}</p>

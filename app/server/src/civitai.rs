@@ -1132,7 +1132,9 @@ pub async fn answer_fill(data: &Path, models: &[(String, std::path::PathBuf, Str
     let civitai = Civitai::new(data);
     let done = async {
         let found = civitai.by_hashes(&models.iter().map(|(_, _, sha)| sha.clone()).collect::<Vec<_>>()).await?;
+        // Two files of one model are each known.
         let known: Vec<_> = models.iter().filter_map(|(file, path, sha)| Some((file, path, sha, found.get(&sha.to_lowercase())?.get("version").and_then(int_of)?))).collect();
+        let unknown = models.len() - known.len();
         let versions = civitai.get_each(known.iter().map(|(_, _, _, version)| format!("/model-versions/{version}")).collect(), true).await;
         let (mut filled, mut failed) = (Vec::new(), Vec::new());
         for ((file, path, sha, _), version) in known.into_iter().zip(versions) {
@@ -1147,7 +1149,7 @@ pub async fn answer_fill(data: &Path, models: &[(String, std::path::PathBuf, Str
                 Err(why) => failed.push(json!({"file": file, "error": why})),
             }
         }
-        Ok(json!({"filled": filled, "failed": failed, "unknown": models.len() - found.len().min(models.len())}))
+        Ok(json!({"filled": filled, "failed": failed, "unknown": unknown}))
     };
     answered(done.await)
 }

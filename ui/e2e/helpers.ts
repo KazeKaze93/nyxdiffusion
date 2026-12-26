@@ -83,7 +83,7 @@ export async function settled(request: APIRequestContext) {
 /** Make a sheet through the server, behind the page's back, and wait for it. */
 export async function makeSheet(request: APIRequestContext, prompt: string, count = 2) {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
-  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count, cards: [], refs: [] } } })
+  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count, cards: [], refs: [], controls: [] } } })
   expect(answer.ok()).toBe(true)
   await settled(request)
 }

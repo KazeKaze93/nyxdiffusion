@@ -205,6 +205,8 @@ enum Ended {
     Failed(String),
     /// Failed while the file came: what came may be kept to go on from.
     Broke(String),
+    /// All of it came, and its place could not be taken: kept for the next try.
+    Kept(String),
 }
 
 /// Where a "bytes start-end/size" Content-Range begins, and the whole size when it is given.
@@ -326,6 +328,10 @@ impl Downloads {
                 folder.push(safe_name(part));
             }
         }
+        // Whatever its folder, it would be no model of the kind the user has there.
+        if replaces.as_ref().is_some_and(|old| old.said["kind"] != json!(kind)) {
+            return refuse("This is another kind of model: it cannot take the place of the one that is here.".into());
+        }
         let name = safe_name(file["name"].as_str().unwrap_or(""));
         let target = folder.join(&name).to_string_lossy().into_owned();
         let sha = text_or(file.get("sha256"));
@@ -333,6 +339,8 @@ impl Downloads {
                            "name": if truthy(version.get("modelName")) { version["modelName"].clone() } else { version["name"].clone() },
                            "file": name, "kind": kind, "folder": folder.to_string_lossy(), "size": file["size"], "done": 0, "path": ""});
         let Value::Object(mut shown) = shown else { unreachable!("a JSON object") };
+        // How `Try again` asks for the same.
+        shown.insert("again".into(), json!({"file": file["id"], "folder": subfolder}));
         if let Some(old) = &replaces {
             shown.insert("replaces".into(), old.said.clone());
         }
@@ -341,7 +349,7 @@ impl Downloads {
 
     /// Whether a job for this file waits or runs.
     pub fn fetching(&self, target: &str) -> bool {
-        self.state().jobs.iter().any(|one| one.target == target && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")))
+        self.state().jobs.iter().any(|one| same_place(&one.target, target) && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")))
     }
 
     /// A file put in the line, unless it is there already or a job is fetching it.
@@ -349,8 +357,8 @@ impl Downloads {
         let Wanted { shown, target, url, sha, size, source, replaces } = wanted;
         let start = {
             let mut state = self.state();
-            let busy = state.jobs.iter().any(|one| one.target == target && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")));
-            let own = replaces.as_ref().is_some_and(|old| old.path == Path::new(&target));
+            let busy = state.jobs.iter().any(|one| same_place(&one.target, &target) && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")));
+            let own = replaces.as_ref().is_some_and(|old| same_place(&old.path.to_string_lossy(), &target));
             if (Path::new(&target).exists() && !own) || busy {
                 let name = shown.get("file").and_then(Value::as_str).unwrap_or("The file");
                 return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
@@ -395,7 +403,7 @@ impl Downloads {
                 Err(Ended::Stopped) => {
                     job.insert("state".into(), json!("cancelled"));
                 }
-                Err(Ended::Failed(why) | Ended::Broke(why)) => {
+                Err(Ended::Failed(why) | Ended::Broke(why) | Ended::Kept(why)) => {
                     job.insert("state".into(), json!("failed"));
                     job.insert("error".into(), json!(why));
                 }
@@ -442,6 +450,13 @@ impl Downloads {
             };
             if written > 0 {
                 set_done(written);
+                // All of it came before, and only its place could not be taken.
+                if hex(&digest.clone().finalize()) == sha {
+                    self.set(id, |job| {
+                        job.insert("size".into(), json!(written));
+                    });
+                    return Ok((sha.to_string(), written));
+                }
             }
             let mut breaks = 0;
             loop {
@@ -527,13 +542,18 @@ impl Downloads {
             if sha.is_empty() && size.is_some_and(|size| size != written) {
                 return Err(Ended::Failed(format!("The download is not the size {said} lists; it was not saved.")));
             }
-            if replaces.as_ref().is_some_and(|old| old.path == target) {
-                put_away(&target).map_err(Ended::Failed)?;
+            if replaces.as_ref().is_some_and(|old| same_place(&old.path.to_string_lossy(), &target.to_string_lossy())) {
+                put_away(&target).map_err(|held| {
+                    if sha.is_empty() {
+                        return Ended::Failed(in_use(&held));
+                    }
+                    Ended::Kept(format!("Another program holds the old version: {}. The new one is kept: close that program and try again.", held.display()))
+                })?;
             }
             if target.exists() {
                 return Err(Ended::Failed(format!("{name} appeared while it was downloading; NyxDiffusion does not write over a file.")));
             }
-            std::fs::rename(&part, &target).map_err(|error| Ended::Failed(unwritten(error)))?;
+            std::fs::rename(&part, &target).map_err(|error| Ended::Kept(unwritten(error)))?;
             Ok(found)
         };
         let found = match kept.await {
@@ -541,6 +561,7 @@ impl Downloads {
             Err(Ended::Broke(why)) if !sha.is_empty() && part.is_file() => {
                 return Err(Ended::Broke(format!("{why} What came is kept: asking for it again goes on from there.")));
             }
+            Err(Ended::Kept(why)) if !sha.is_empty() => return Err(Ended::Kept(why)),
             Err(ended) => {
                 if part.exists() {
                     let _ = std::fs::remove_file(&part);
@@ -555,6 +576,15 @@ impl Downloads {
         if !shown["kind"].as_str().is_some_and(|kind| models::KINDS.contains(&kind)) {
             return Ok(());
         }
+        // The old one goes with its words and picture before the new one's come: theirs may be the
+        // same names. One that is held is said once the new one is whole.
+        let mut held = Ok(());
+        if let Some(old) = replaces {
+            (old.after)(&target, &found);
+            if !same_place(&old.path.to_string_lossy(), &target.to_string_lossy()) {
+                held = put_away(&old.path);
+            }
+        }
         let stem = folder.join(split_ending(name).0).to_string_lossy().into_owned();
         let side = PathBuf::from(format!("{stem}.json"));
         if !side.exists() {
@@ -562,23 +592,31 @@ impl Downloads {
             std::fs::write(&side, text).map_err(|error| Ended::Failed(unwritten(error)))?;
         }
         preview(version, &stem).await;
-        if let Some(old) = replaces {
-            (old.after)(&target, &found);
-            if old.path != target {
-                put_away(&old.path).map_err(Ended::Failed)?;
-            }
-        }
-        Ok(())
+        held.map_err(|held| Ended::Failed(in_use(&held)))
     }
 }
 
+/// Whether two paths are one file: on Windows the case of the letters does not matter.
+fn same_place(one: &str, other: &str) -> bool {
+    one == other || (cfg!(windows) && one.to_lowercase() == other.to_lowercase())
+}
+
+fn in_use(held: &Path) -> String {
+    format!("The old version could not be removed, another program holds it: {}.", held.display())
+}
+
 /// A model that was replaced, with its sidecar and preview, into the Recycle Bin where there is one.
-fn put_away(path: &Path) -> Result<(), String> {
-    let left = tokio::task::block_in_place(|| crate::recycle::delete(&models::beside(path), crate::recycle::there()));
-    match left.first() {
-        None => Ok(()),
-        Some(held) => Err(format!("The old version could not be removed, another program holds it: {}.", held.display())),
-    }
+/// The model first: while a program holds it, what lies beside it stays too, and it is given back.
+fn put_away(path: &Path) -> Result<(), PathBuf> {
+    tokio::task::block_in_place(|| {
+        let (all, bin) = (models::beside(path), crate::recycle::there());
+        let (model, rest): (Vec<PathBuf>, Vec<PathBuf>) = all.into_iter().partition(|one| one == path);
+        if let Some(held) = crate::recycle::delete(&model, bin).pop() {
+            return Err(held);
+        }
+        crate::recycle::delete(&rest, bin);
+        Ok(())
+    })
 }
 
 /// The user's Downloads, where Windows has them; for files nothing here reads.

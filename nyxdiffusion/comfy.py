@@ -3482,7 +3482,7 @@ class ComfyHost(Host):
             comfy.utils.save_torch_file = lambda tensors, *rest, **more: written(merging.in_precision(tensors, precision), *rest, **more)
             try:
                 comfy.sd.save_checkpoint(part, model, merging.mixed_encoder(clip) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
-                os.replace(part, path)
+                merging.put(part, path)
             finally:
                 comfy.utils.save_torch_file = written
                 if os.path.exists(part):
@@ -3550,7 +3550,7 @@ class ComfyHost(Host):
             part = path + ".part"
             try:
                 comfy.utils.save_torch_file(made, part, metadata=meta)
-                os.replace(part, path)
+                merging.put(part, path)
             finally:
                 if os.path.exists(part):
                     os.remove(part)

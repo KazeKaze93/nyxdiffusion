@@ -100,10 +100,15 @@ export class Answered extends Error {
   constructor(
     message: string,
     readonly body: Record<string, unknown>,
+    /** The message as the server said it, in English whatever the language: to tell one from another. */
+    readonly said: string,
   ) {
     super(message)
   }
 }
+
+/** Whether the server answered with a sentence that holds these words of its own. */
+export const says = (error: unknown, words: RegExp) => error instanceof Answered && words.test(error.said)
 
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null
@@ -112,10 +117,12 @@ async function unwrap<T>(response: Response): Promise<T> {
   } catch {
     // not JSON: the status text has to do
   }
+  const errorOf = (one: unknown) => (one && typeof one === 'object' && 'error' in one ? String((one as { error: unknown }).error) : '')
+  const said = errorOf(body)
   body = translateAnswer(body)
   if (!response.ok) {
-    const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
-    throw new Answered(message || `${response.status} ${response.statusText}`, body && typeof body === 'object' ? (body as Record<string, unknown>) : {})
+    const message = errorOf(body)
+    throw new Answered(message || `${response.status} ${response.statusText}`, body && typeof body === 'object' ? (body as Record<string, unknown>) : {}, said)
   }
   return body as T
 }
@@ -260,7 +267,8 @@ export const api = {
   characterSheet: (ids: string[], palette: boolean) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids, palette }),
   /** Mark a card a favourite, or take the mark off. */
   presets: () => get<{ presets: CardPreset[] }>('/cards/presets'),
-  savePreset: (body: { name: string; note: string; cards: CardRef[]; replace: boolean }) => post<{ name: string; count: number }>('/cards/presets/save', body),
+  /** `back`: Undo, as it was, with the styles whose pack is away. */
+  savePreset: (body: { name: string; note: string; cards: CardRef[]; replace: boolean; back?: boolean }) => post<{ name: string; count: number }>('/cards/presets/save', body),
   renamePreset: (name: string, to: string) => post<{ name: string }>('/cards/presets/rename', { name, to }),
   deletePreset: (name: string) => post<{ name: string; note: string; cards: CardRef[] }>('/cards/presets/delete', { name }),
   usePreset: (name: string) => post<{ name: string }>('/cards/presets/used', { name }),
@@ -709,7 +717,7 @@ export const api = {
   civitaiAccount: () => get<SiteAccount>('/civitai/account'),
   /** Put what Civitai knows beside up to 20 models, only where it is missing. */
   civitaiFill: (kind: ModelKind, files: string[]) =>
-    post<{ filled: string[]; failed: { file: string; error: string }[]; unknown: number }>('/civitai/fill', { kind, files }),
+    post<{ filled: string[]; failed: { file: string; error: string }[]; unknown: number; reading?: number }>('/civitai/fill', { kind, files }),
   civitaiDownloads: () => get<{ jobs: CivitaiDownload[] }>('/civitai/downloads'),
   civitaiCancel: (id: string) => post<{ cancelled: boolean }>('/civitai/downloads/cancel', { id }),
   civitaiKey: () => get<CivitaiKey>('/civitai/key'),

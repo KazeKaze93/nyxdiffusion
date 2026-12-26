@@ -203,7 +203,7 @@ export function PresetList() {
       {all.length > 0 && !shown.length && <p className="text-sm text-muted-foreground">{t('Nothing matches.')}</p>}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3" aria-label={t('Presets')}>
         {shown.map((preset) => (
-          <PresetTile key={preset.name} preset={preset} taken={names} chosen={chosen} />
+          <PresetTile key={preset.name} preset={preset} chosen={chosen} />
         ))}
       </ul>
     </div>
@@ -308,7 +308,7 @@ function SaveForm({ cards, taken, onDone }: { cards: CardRef[]; taken: string[];
   )
 }
 
-function PresetTile({ preset, taken, chosen }: { preset: CardPreset; taken: string[]; chosen: CardRef[] }) {
+function PresetTile({ preset, chosen }: { preset: CardPreset; chosen: CardRef[] }) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const found = here(preset)
   const lost = preset.cards.filter((card) => card.missing)
@@ -319,7 +319,7 @@ function PresetTile({ preset, taken, chosen }: { preset: CardPreset; taken: stri
       const gone = await api.deletePreset(preset.name)
       void changed()
       const notice = t('Deleted the preset {0}.', preset.name)
-      useStore.setState({ notice, noticeUndo: { notice, run: () => void api.savePreset({ name: gone.name, note: gone.note, cards: gone.cards, replace: false }).then(changed, fail) } })
+      useStore.setState({ notice, noticeUndo: { notice, run: () => void api.savePreset({ name: gone.name, note: gone.note, cards: gone.cards, replace: false, back: true }).then(changed, fail) } })
     } catch (error) {
       fail(error as Error)
     }
@@ -330,8 +330,7 @@ function PresetTile({ preset, taken, chosen }: { preset: CardPreset; taken: stri
       await api.savePreset({ name: preset.name, note: preset.note, cards: chosen, replace: true })
       void changed()
       const notice = t('{0} now holds the chosen styles.', preset.name)
-      // One with a style no pack holds cannot be saved again as it was.
-      useStore.setState({ notice, noticeUndo: lost.length ? null : { notice, run: () => void api.savePreset({ name: preset.name, note: preset.note, cards, replace: true }).then(changed, fail) } })
+      useStore.setState({ notice, noticeUndo: { notice, run: () => void api.savePreset({ name: preset.name, note: preset.note, cards, replace: true, back: true }).then(changed, fail) } })
     } catch (error) {
       fail(error as Error)
     }
@@ -370,7 +369,8 @@ function PresetTile({ preset, taken, chosen }: { preset: CardPreset; taken: stri
               onSubmit={(event) => {
                 event.preventDefault()
                 const to = renaming.trim()
-                if (to && to !== preset.name && !taken.some((one) => one !== preset.name && one.toLowerCase() === to.toLowerCase())) void rename(to)
+                if (to === preset.name) setRenaming(null)
+                else if (to) void rename(to)
               }}
             >
               <Input autoFocus aria-label={t('New name of {0}', preset.name)} maxLength={80} value={renaming} onChange={(event) => setRenaming(event.target.value)} onKeyDown={(event) => event.key === 'Escape' && setRenaming(null)} className="h-7" />

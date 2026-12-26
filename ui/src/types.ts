@@ -1325,6 +1325,8 @@ export interface CivitaiDownload {
   kind: FileKind | 'fonts' | 'hdris' | 'kit'
   /** The model here it takes the place of. */
   replaces?: { kind: ModelKind; file: string }
+  /** What was asked for of a Civitai version: its file and the folder inside that of the kind. */
+  again?: { file: number; folder: string }
   /** The set of models this file is fetched for (kind 'kit'). */
   kit?: KitId
   folder: string

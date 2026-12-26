@@ -28,6 +28,7 @@ FORMAT = re.compile(r"\{[a-z_0-9]*(?:![rs])?(?::[^{}]*)?\}")
 # Texts that are data, not said to a person: markers read from a picture's settings, the keys
 # of another program's settings, what is asked of a model. Translated, they would break.
 DATA = {
+    "Made with NyxDiffusion.",
     "Negative prompt:",
     "Mask erosion (-) / dilation (+)",
     "Mask only the top k (0 to disable)",
@@ -72,8 +73,11 @@ def placeholders(text):
     return text
 
 
-# An error the app's server answers with: `"error": "…"`, `"error": format!("…")`, `no(400, "…")`.
-RUST_ERROR = re.compile(r'(?:"error":\s*(?:format!\()?|\bno\(\d+,\s*)"((?:[^"\\]|\\.)*)"')
+# What the app's server says: any sentence given as a value there (`"error": "…"`, `format!("…")`,
+# `refuse("…".into())`), whatever carries it to the page.
+RUST_SENTENCE = re.compile(r'(?:\(|,|=>|:|\{|return)\s*"((?:[^"\\\n]|\\.)*)"')
+# Words of the server told to a model, not to a person.
+RUST_TOLD = ("character_sheet.rs",)
 
 
 def rust_errors():
@@ -85,10 +89,13 @@ def rust_errors():
         if name.endswith(".rs"):
             with io.open(os.path.join(folder, name), encoding="utf-8") as handle:
                 source = handle.read().split("#[cfg(test)]")[0]
-            for text in RUST_ERROR.findall(source):
-                if SENTENCE.match(text) and "\\" not in text:
+            for text in RUST_SENTENCE.findall(source):
+                text = text.replace('\\"', '"')
+                if name in RUST_TOLD and not text.startswith("A character sheet"):
+                    continue
+                if 12 <= len(text) <= 1200 and SENTENCE.match(text) and "\\" not in text and text not in DATA and not CODE.search(text) and not SQL.match(text):
                     # Rust may name the value inside the braces.
-                    found.add(placeholders(re.sub(r"\{\w*\}", "%s", text)))
+                    found.add(placeholders(re.sub(r"\{[\w:.]*\}", "%s", text)))
     return found
 
 

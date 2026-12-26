@@ -1541,18 +1541,25 @@ async fn civitai_fill(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     };
     let wanted: Vec<String> = given.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(20).map(str::to_string).collect();
     let (index, hashes) = (shared.model_index.clone(), shared.hashes.clone());
-    let models = on_files(move || {
-        models::shown_at(&index, &facts, &kind, "")
+    // "reading": those whose sha256 is still being worked out, for a later try.
+    let (models, reading) = on_files(move || {
+        let mut reading = 0;
+        let models: Vec<_> = models::shown_at(&index, &facts, &kind, "")
             .into_iter()
             .filter(|(entry, _)| entry["file"].as_str().is_some_and(|file| wanted.iter().any(|one| one == file)))
             .filter_map(|(entry, path)| {
-                let sha = entry["sha256"].as_str().filter(|sha| !sha.is_empty()).map(str::to_string).or_else(|| hashes.sha_of(&path))?;
-                Some((entry["file"].as_str()?.to_string(), path, sha))
+                let sha = entry["sha256"].as_str().filter(|sha| !sha.is_empty()).map(str::to_string).or_else(|| hashes.sha_of(&path));
+                reading += i32::from(sha.is_none());
+                Some((entry["file"].as_str()?.to_string(), path, sha?))
             })
-            .collect::<Vec<_>>()
+            .collect();
+        (models, reading)
     })
     .await;
-    let (status, answer) = civitai::answer_fill(&shared.config.data, &models).await;
+    let (status, mut answer) = civitai::answer_fill(&shared.config.data, &models).await;
+    if status == 200 {
+        answer["reading"] = json!(reading);
+    }
     answered(status, answer)
 }
 

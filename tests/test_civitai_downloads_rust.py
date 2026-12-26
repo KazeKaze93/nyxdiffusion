@@ -133,11 +133,13 @@ class DownloadsTest(CivitaiRig):
             for status, answer in answers:
                 answer = dict(answer)
                 answer.pop("id", None)
+                answer.pop("again", None)  # the server's own: how it is asked for again
                 out.append((status, answer))
             listed = []
             for job in jobs:
                 job = dict(job)
                 job.pop("id")
+                job.pop("again", None)
                 if not keep_progress:
                     job.pop("done")
                 if job["error"].startswith((civitai.UNREACHABLE.split("%s")[0], civitai.UNWRITTEN.split("%s")[0])):
@@ -196,6 +198,124 @@ class DownloadsTest(CivitaiRig):
             self.assertEqual(handle.read(), b"newer")
         self.assertEqual(self.ask("GET", "/models?kind=loras")[1]["models"][0]["mine"].get("note"), "with film grain")
         self.assertEqual(self.ask("POST", "/civitai/download", {"version": 12, "replace": dict(note, file="gone.safetensors")}), (404, {"error": "There is no such model here."}))
+
+    def here(self, name, data=b"old", kind=None, words='{"activation text": "old"}'):
+        """A model with its sidecar and preview, as an earlier download left them; the body that replaces it."""
+        path = os.path.join(kind or self.loras, name)
+        stem = os.path.splitext(path)[0]
+        for file, content in ((path, data), (stem + ".json", words.encode("utf-8")), (stem + ".preview.png", b"old picture")):
+            with open(file, "wb") as handle:
+                handle.write(content)
+        return {"kind": "loras", "file": name}
+
+    def replaced(self, old, number=12, port=None):
+        _answers, jobs = self.server_round([{"version": number, "replace": old}], port=port)
+        return jobs[0]
+
+    def named(self, name, number=12, **more):
+        self.script(number, files=[dict(self.version(number)["files"][0], name=name, **more)])
+
+    def side(self, stem):
+        with open(os.path.join(self.loras, stem + ".json"), encoding="utf-8") as handle:
+            words = json.load(handle)["activation text"]
+        with open(os.path.join(self.loras, stem + ".preview.png"), "rb") as handle:
+            return words, handle.read()
+
+    def test_model_025_the_new_one_has_its_own_words_and_picture_whatever_it_is_called(self):
+        """[MODEL-025] One of the same name with another ending took over the old words and picture,
+        and they went to the bin with the old file."""
+        old = self.here("Look.ckpt")
+        self.named("Look.safetensors")
+        job = self.replaced(old)
+        self.assertEqual((job["state"], job["error"]), ("done", ""))
+        self.assertEqual(sorted(os.listdir(self.loras)), ["Look.json", "Look.preview.png", "Look.safetensors"])
+        self.assertEqual(self.side("Look"), ("look style, soft", PNG))
+        # Of the same name altogether.
+        job = self.replaced(self.here("Look.safetensors"))
+        self.assertEqual((job["state"], self.side("Look")), ("done", ("look style, soft", PNG)))
+
+    @unittest.skipUnless(os.name == "nt", "names differ by their letters' case elsewhere")
+    def test_model_025_a_name_in_other_letters_is_the_same_file(self):
+        """[MODEL-025] `look` against `Look`: it was refused as being there already."""
+        self.named("LOOK.safetensors")
+        job = self.replaced(self.here("look.safetensors"))
+        self.assertEqual((job["state"], job["error"]), ("done", ""))
+        self.assertEqual(sorted(os.listdir(self.loras)), ["LOOK.json", "LOOK.preview.png", "LOOK.safetensors"])
+        # By itself it still does not write over one.
+        self.named("look.safetensors")
+        self.assertEqual(self.ask("POST", "/civitai/download", {"version": 12})[0], 400)
+
+    @unittest.skipUnless(os.name == "nt", "a file in use can be deleted elsewhere")
+    def test_model_025_one_that_is_in_use_stays_whole_and_the_download_is_not_lost(self):
+        """[MODEL-025] A program holds the old file: its words and picture stay with it, and what
+        came is kept: the next try does not download it again."""
+        old = self.here("Look.safetensors")
+        self.named("Look.safetensors")
+        with open(os.path.join(self.loras, "Look.safetensors"), "rb"):
+            job = self.replaced(old)
+            self.assertEqual(job["state"], "failed")
+            self.assertIn("Another program holds the old version", job["error"])
+            self.assertIn("kept", job["error"])
+            self.assertEqual(sorted(os.listdir(self.loras)), ["Look.json", "Look.preview.png", "Look.safetensors", "Look.safetensors.part"])
+            self.assertEqual(self.side("Look"), ("old", b"old picture"))
+        Stand.seen[:] = []
+        self.assertEqual(self.replaced(old)["state"], "done")
+        self.assertFalse(any("/files/" in one[1] for one in Stand.seen), "the file is not asked for again")
+        self.assertEqual((sorted(os.listdir(self.loras)), self.side("Look")), (["Look.json", "Look.preview.png", "Look.safetensors"], ("look style, soft", PNG)))
+        # Under another name the new one is here at once, and what could not go is said.
+        old = self.here("Held.safetensors")
+        self.named("Newer.safetensors")
+        with open(os.path.join(self.loras, "Held.safetensors"), "rb"):
+            job = self.replaced(old)
+        self.assertIn("another program holds it", job["error"])
+        self.assertEqual((self.side("Newer"), self.side("Held")), (("look style, soft", PNG), ("old", b"old picture")))
+
+    def test_model_025_one_of_another_kind_does_not_take_its_place(self):
+        """[MODEL-025] A checkpoint among the LoRAs, and the LoRA gone."""
+        old = self.here("Look.safetensors")
+        self.script(12, model={"type": "Checkpoint", "name": "n"})
+        status, answer = self.ask("POST", "/civitai/download", {"version": 12, "replace": old})
+        self.assertEqual((status, answer), (400, {"error": "This is another kind of model: it cannot take the place of the one that is here."}))
+        self.assertEqual(sorted(os.listdir(self.loras)), ["Look.json", "Look.preview.png", "Look.safetensors"])
+
+    def test_model_025_a_replacement_cancelled_or_whose_old_one_is_gone(self):
+        old = self.here("Look.safetensors")
+        self.script(12, file_answer=self.slow(pieces=40, content=CONTENT * 10), files=[dict(self.version(12)["files"][0], hashes={})])
+
+        def during(cancel, listed):
+            end = time.time() + 10
+            while not listed()[0]["done"]:
+                self.assertLess(time.time(), end)
+                time.sleep(0.01)
+            cancel(listed()[0]["id"])
+
+        _answers, jobs = self.server_round([{"version": 12, "replace": old}], during)
+        self.assertEqual((jobs[0]["state"], sorted(os.listdir(self.loras))), ("cancelled", ["Look.json", "Look.preview.png", "Look.safetensors"]))
+        self.assertEqual(self.side("Look"), ("old", b"old picture"))
+
+        def gone(cancel, listed):
+            for name in os.listdir(self.loras):
+                if not name.endswith(".part"):
+                    os.remove(os.path.join(self.loras, name))
+
+        _answers, jobs = self.server_round([{"version": 12, "replace": old}], gone)
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("done", ""))
+        self.assertEqual(self.side("Watercolor Look v12")[0], "look style, soft")
+
+    def test_model_025_old_words_do_not_stay_with_a_new_file_of_the_same_name(self):
+        """[MODEL-025] The trigger words the user kept were the old version's."""
+        old = self.here("Look.safetensors")
+        self.assertEqual(self.ask("POST", "/models/note", dict(old, favourite=True, triggers=["old"]))[0], 200)
+        self.named("Look.safetensors")
+        self.assertEqual(self.replaced(old)["state"], "done")
+        self.assertEqual(self.ask("GET", "/models?kind=loras")[1]["models"][0]["mine"], {"favourite": True})
+
+    def test_model_025_a_job_says_how_to_ask_for_it_again(self):
+        """[MODEL-025] `Try again` took the version's first file into the folder itself."""
+        base = self.version(12)["files"][0]
+        self.script(12, files=[base, dict(base, id=5, name="small.safetensors", primary=False)], file_answer=(500, {}, b""))
+        _answers, jobs = self.server_round([{"version": 12, "file": 5, "folder": "style/new"}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["file"], jobs[0]["again"]), ("failed", "small.safetensors", {"file": 5, "folder": "style/new"}))
 
     def test_the_other_kinds_go_to_folders_of_their_own(self):
         """[MODEL-022] A ControlNet or an upscaler to the folder it is read from, made when it is
@@ -514,11 +634,11 @@ class DownloadsTest(CivitaiRig):
         self.assertEqual((jobs[0]["state"], asked), ("done", ["bytes=7000-"]))
         self.assertEqual(files[self.MODEL], CONTENT)
         self.clear({})
-        # The whole file already: Civitai answers 416, and it starts over once.
+        # [MODEL-025] The whole file already: its sha256 says so, and nothing is asked for.
         asked[:] = []
         self.leftover(CONTENT)
         jobs, files = self.alone([{"version": 12}])
-        self.assertEqual((jobs[0]["state"], asked), ("done", ["bytes=%d-" % len(CONTENT), None]))
+        self.assertEqual((jobs[0]["state"], jobs[0]["size"], jobs[0]["done"], asked), ("done", len(CONTENT), len(CONTENT), []))
         self.assertEqual(files[self.MODEL], CONTENT)
         self.clear({})
         # Of another file: the sha256 tells, and nothing is kept.

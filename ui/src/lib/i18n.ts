@@ -110,6 +110,7 @@ const said = new Map<string, string>()
 const patterns = new Map<string, Pattern[]>()
 const loose: Pattern[] = []
 const OPENING = 6
+const KEPT = ' What came is kept: asking for it again goes on from there.'
 
 function learn(server: string[]) {
   for (const english of server) {
@@ -132,6 +133,8 @@ function learn(server: string[]) {
 
 /** One sentence of the server in the language chosen; anything else as it came. */
 export function fromServer(text: string): string {
+  // Said after whatever broke a download: a sentence of its own.
+  if (text.endsWith(KEPT)) return `${fromServer(text.slice(0, -KEPT.length))} ${t('What came is kept: asking for it again goes on from there.')}`
   const exact = said.get(text)
   if (exact) return exact
   if (text.length < 12 || !text.includes(' ')) return text
