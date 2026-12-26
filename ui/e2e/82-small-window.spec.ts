@@ -95,3 +95,45 @@ test('[UI-011] the narrowest window: a tray of three groups folds into one, a lo
   }
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('[UI-035] in a window of 960 × 600 the results and the tools of Fix do not slide sideways', async ({ playwright, request, baseURL }) => {
+  // Scroll bars take their room in the program's window; the browser of the tests hides them.
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  const page = await browser.newPage({ baseURL })
+  // What a window kept as 1440 × 900 is at 150 % in Windows. A batch with a long prompt, its pictures large.
+  await makeSheet(request, 'a girl in a red scarf with a black cat under a street lamp, snow falling at night, long shot', 2)
+  for (const seed of ['one', 'another', 'a third']) await makeSheet(request, seed, 1)
+  await makeSheet(request, 'the newest one', 2)
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: (await sheets(request))[0].pictures[0].id, picked: true } })).ok()).toBe(true)
+  await page.setViewportSize({ width: 960, height: 600 })
+  // Batches of days ago: the heading of a row of single pictures has two dates then.
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { sheets: { created: number }[] }
+    body.sheets.forEach((one, place) => (one.created -= 86400 * 3 + place * 60))
+    await route.fulfill({ response: answer, json: body })
+  })
+  await page.addInitScript(() => (globalThis as unknown as { localStorage: Storage }).localStorage.setItem('nyxdiffusion.language', 'ru'))
+  await page.goto('/nyxdiffusion/ui')
+  const sideways = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('body *')]
+        .filter((one) => /auto|scroll/.test(getComputedStyle(one).overflowX) && one.clientWidth > 0 && one.scrollWidth > one.clientWidth)
+        .map((one) => `${one.tagName} ${one.getAttribute('aria-label') ?? one.className}: ${one.scrollWidth} in ${one.clientWidth}`),
+    )
+  const stations = page.locator('nav').first().locator('[data-group] button:not([aria-haspopup]):not(:disabled)')
+  await stations.first().click()
+  await page.locator('[data-middle] [role=radio]').last().click()
+  await expect(page.locator('main [data-tile]').first()).toBeVisible()
+  for (const size of ['Авто', 'S', 'M', 'L']) {
+    await page.getByRole('group', { name: 'Размер плиток' }).getByText(size, { exact: true }).click()
+    await page.waitForTimeout(200)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/s_${size.replace('Авто', 'auto')}.png` })
+    expect.soft(await sideways(), size).toEqual([])
+  }
+  await stations.nth(1).click()
+  await expect(page.locator('header').first()).toContainText('Анатомия')
+  await page.waitForTimeout(300)
+  expect.soft(await sideways(), 'Fix').toEqual([])
+  await browser.close()
+})

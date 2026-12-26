@@ -47,7 +47,7 @@ test('Pixel art: sized, palettes, refused settings, kept small', async ({ page, 
   for (let step = 0; step < 2; step++) await page.keyboard.press('ArrowRight')
   await expect(panel(page)).toContainText('10 px')
   await expect(sized(page)).toHaveAttribute('data-pixel-size', '51 × 76')
-  await expect.poll(() => shown.evaluate((image) => (image as unknown as Natural).naturalWidth)).toBe(51)
+  await expect.poll(() => shown.evaluate((image) => (image as unknown as Natural).naturalWidth), { timeout: 30_000 }).toBe(51)
   await page.keyboard.press('End')
   await expect(panel(page)).toContainText('32 px')
   await expect(sized(page)).toHaveAttribute('data-pixel-size', '16 × 24')

@@ -1161,7 +1161,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
       <div
         className="grid"
         data-fit={fit ? fit.columns : undefined}
-        style={{ gap: GAP, justifyContent: fit ? 'center' : undefined, gridTemplateColumns: across ? `repeat(${across}, minmax(0, ${Math.max(size, room ? Math.min(room.width / across, (room.height / 2) * ratio) : size)}px))` : fit ? `repeat(${fit.columns}, ${fit.width}px)` : `repeat(auto-fill, minmax(${size}px, 1fr))` }}
+        style={{ gap: GAP, justifyContent: fit ? 'center' : undefined, gridTemplateColumns: across ? `repeat(${across}, minmax(0, ${Math.max(size, room ? Math.min(room.width / across, (room.height / 2) * ratio) : size)}px))` : fit ? `repeat(${fit.columns}, ${fit.width}px)` : `repeat(auto-fill, minmax(min(100%, ${size}px), 1fr))` }}
       >
         {(across ? inPlaces(sheet.pictures) : sheet.pictures).map((picture) =>
           picture.params.matrix ? (
@@ -1218,10 +1218,10 @@ function Singles({ sheets }: { sheets: SheetData[] }) {
     <section className="flex flex-col gap-1">
       <header className="flex h-7 items-center gap-3">
         <span className="shrink-0 text-sm font-semibold tabular-nums">{from === to ? to : `${from} – ${to}`}</span>
-        <h2 className="min-w-0 truncate text-sm">{t('Single pictures')}</h2>
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{t('{0} {0|picture|pictures}', sheets.length)}</span>
+        <h2 className="min-w-0 shrink-[99] truncate text-sm">{t('Single pictures')}</h2>
+        <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">{t('{0} {0|picture|pictures}', sheets.length)}</span>
       </header>
-      <div className="grid" style={{ gap: GAP, gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
+      <div className="grid" style={{ gap: GAP, gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${size}px), 1fr))` }}>
         {sheets.map((sheet) => (
           <figure key={sheet.id} data-sheet={sheet.id} className="flex min-w-0 flex-col gap-1">
             <Tile picture={sheet.pictures[0]} sheet={sheet} />
