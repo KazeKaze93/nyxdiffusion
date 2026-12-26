@@ -271,10 +271,13 @@ function MixModels({ choices }: { choices: string[] }) {
   const difference = recipe.method === 'difference'
   const byBlocks = Object.keys(recipe.blocks).length > 0
   const share = shareOf(recipe.ratio)
+  // C is no part of a weighted sum: it hides nothing there, and is let go of when A or B takes it.
+  const third = difference ? recipe.c : ''
+  const free = (name: string) => (name === recipe.c ? { c: '' } : {})
   const without = (...others: string[]) => choices.filter((one) => !others.includes(one))
   return (
     <section aria-label={t('The models')} className="grid shrink-0 grid-cols-[minmax(150px,220px)_minmax(200px,1fr)_minmax(150px,220px)] items-center gap-5 rounded-panel border bg-card p-4">
-      <ModelTile label="A" sign="A" value={recipe.a} choices={without(recipe.b, recipe.c)} onChange={(a) => change({ a, blocks: {} })} hint={t('The first model')} />
+      <ModelTile label="A" sign="A" value={recipe.a} choices={without(recipe.b, third)} onChange={(a) => change({ a, blocks: {}, ...free(a) })} hint={t('The first model')} />
       <div className="flex min-w-0 flex-col items-center gap-3 text-center">
         {byBlocks ? (
           <p className="text-sm">{t('Each block has a share of its own: see “By blocks”.')}</p>
@@ -307,7 +310,7 @@ function MixModels({ choices }: { choices: string[] }) {
           </p>
         )}
       </div>
-      <ModelTile label="B" sign="B" value={recipe.b} choices={without(recipe.a, recipe.c)} onChange={(b) => change({ b })} hint={difference ? t('The model to borrow training from') : t('The second model')} />
+      <ModelTile label="B" sign="B" value={recipe.b} choices={without(recipe.a, third)} onChange={(b) => change({ b, ...free(b) })} hint={difference ? t('The model to borrow training from') : t('The second model')} />
     </section>
   )
 }

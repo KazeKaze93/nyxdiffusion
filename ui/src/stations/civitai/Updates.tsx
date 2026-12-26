@@ -122,15 +122,15 @@ export function UpdatesView({ index, open }: { index: ModelEntry[]; open: (id: n
   const same = newer.filter((row) => row.same)
   const shown = holding(show === 'all' ? newer : newer.filter((row) => row.same === (show === 'same')), find, (row) => `${row.name} ${row.file}`)
   const unknown = index.filter((entry) => !(rows ?? []).some((one) => one.kind === entry.kind && one.file === entry.file)).length
-  const jobOf = (row: CivitaiInstalled) => downloads.find((job) => job.state !== 'failed' && job.state !== 'cancelled' && !job.source && (row.about?.versions ?? []).some((version) => version.id === job.version && version.id !== row.version))
+  const jobOf = (row: CivitaiInstalled) => downloads.find((job) => job.state !== 'failed' && job.state !== 'cancelled' && !job.source && (!job.replaces || (job.replaces.kind === row.kind && job.replaces.file === row.file)) && (row.about?.versions ?? []).some((version) => version.id === job.version && version.id !== row.version))
   const left = same.filter((row) => !jobOf(row))
   const start = async (some: { row: CivitaiInstalled; version: CivitaiRelease; way: Way }[]) => {
     setProblem('')
-    try {
-      for (const { row, version, way } of some) await take(row, version, way, index)
-    } catch (error) {
-      setProblem((error as Error).message)
-    }
+    // One that cannot be had does not keep the others from coming.
+    const wrong: string[] = []
+    for (const { row, version, way } of some)
+      await take(row, version, way, index).catch((error: Error) => wrong.push(some.length > 1 ? `${nameOf(row.file)}: ${error.message}` : error.message))
+    setProblem(wrong.slice(0, 3).join(' ') + (wrong.length > 3 ? ` ${t('And {0} more.', wrong.length - 3)}` : ''))
     await useStore.getState().readDownloads()
   }
   const checked = at ? new Date(at).toLocaleString(storedLanguage(), { hour: '2-digit', minute: '2-digit', ...(new Date(at).toDateString() !== new Date().toDateString() && { day: 'numeric', month: 'long' }) }) : ''
@@ -362,40 +362,42 @@ function Several({ rows, onClose, onGo }: { rows: Row[]; onClose: () => void; on
 /** So many models are asked about in one request. */
 const PART = 20
 
+/** How the filling in goes: kept while the program is open, for it goes on when the tab is left. */
+const useFilling = create<{ done: { now: number; all: number } | null; said: { text: string; wrong?: boolean } | null; stop: boolean }>(() => ({ done: null, said: null, stop: false }))
+
 /** What the models here lack, and `Fill in from Civitai`, which changes nothing that is there. */
 function Missing({ index }: { index: ModelEntry[] }) {
-  const [done, setDone] = useState<{ now: number; all: number } | null>(null)
-  const [said, setSaid] = useState<{ text: string; wrong?: boolean } | null>(null)
-  const stop = useRef(false)
+  const { done, said } = useFilling()
   const bare = index.filter((entry) => !entry.picture)
   const wordless = index.filter((entry) => (entry.kind === 'loras' && !entry.triggers) || !entry.base)
   const wanted = index.filter((entry) => bare.includes(entry) || wordless.includes(entry))
   const fill = async () => {
-    stop.current = false
-    setSaid(null)
-    let [filled, unknown, now] = [0, 0, 0]
+    if (useFilling.getState().done) return
+    let [filled, unknown, reading, now] = [0, 0, 0, 0]
     const failed: string[] = []
-    setDone({ now, all: wanted.length })
+    useFilling.setState({ done: { now, all: wanted.length }, said: null, stop: false })
     try {
       for (const kind of ALL_KINDS) {
         const files = wanted.filter((entry) => entry.kind === kind).map((entry) => entry.file)
-        for (let at = 0; at < files.length && !stop.current; at += PART) {
+        for (let at = 0; at < files.length && !useFilling.getState().stop; at += PART) {
           const part = files.slice(at, at + PART)
           const answer = await api.civitaiFill(kind, part)
           filled += answer.filled.length
           unknown += answer.unknown
+          reading += answer.reading ?? 0
           failed.push(...answer.failed.map((one) => `${nameOf(one.file)}: ${one.error}`))
-          setDone({ now: (now += part.length), all: wanted.length })
+          useFilling.setState({ done: { now: (now += part.length), all: wanted.length } })
         }
       }
-      setSaid({
-        text: [t('Filled in: {0}.', filled), unknown > 0 && t('Not known to Civitai: {0}.', unknown), failed.length > 0 && t('Did not work: {0}.', failed.slice(0, 3).join('; '))].filter(Boolean).join(' '),
+      const said = {
+        text: [t('Filled in: {0}.', filled), unknown > 0 && t('Not known to Civitai: {0}.', unknown), failed.length > 0 && t('Did not work: {0}.', failed.slice(0, 3).join('; ')), reading > 0 && t('{0} model files are still being checked for hashes. Try again shortly to include them.', reading)].filter(Boolean).join(' '),
         wrong: failed.length > 0,
-      })
+      }
+      useFilling.setState({ said })
     } catch (error) {
-      setSaid({ text: `${t('Filled in: {0}.', filled)} ${(error as Error).message}`, wrong: true })
+      useFilling.setState({ said: { text: `${t('Filled in: {0}.', filled)} ${(error as Error).message}`, wrong: true } })
     }
-    setDone(null)
+    useFilling.setState({ done: null })
     for (const kind of ALL_KINDS) void useStore.getState().readModels(kind, true).catch(() => undefined)
   }
   if (!index.length) return null
@@ -416,7 +418,7 @@ function Missing({ index }: { index: ModelEntry[] }) {
             <div className="nx-fill h-full bg-progress" style={{ transform: `scaleX(${done.all ? done.now / done.all : 0})` }} />
           </div>
           <span className="text-xs tabular-nums text-muted-foreground">{t('{0} of {1}', done.now, done.all)}</span>
-          <Button variant="ghost" onClick={() => (stop.current = true)}>{t('Stop')}</Button>
+          <Button variant="ghost" onClick={() => useFilling.setState({ stop: true })}>{t('Stop')}</Button>
         </>
       ) : (
         wanted.length > 0 && (

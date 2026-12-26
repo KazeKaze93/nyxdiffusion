@@ -328,7 +328,7 @@ fn tags_of(meta: &Map<String, Value>) -> Vec<String> {
 /// The sidecar .json beside a model, or nothing (_sidecar).
 fn sidecar(stem: &str) -> Map<String, Value> {
     let Ok(raw) = std::fs::read(format!("{stem}.json")) else { return Map::new() };
-    match std::str::from_utf8(&raw).ok().and_then(|text| serde_json::from_str::<Value>(text).ok()) {
+    match std::str::from_utf8(&raw).ok().and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()) {
         Some(Value::Object(found)) => found,
         _ => Map::new(),
     }
@@ -964,9 +964,12 @@ pub fn download_folders_of(facts: &Value, kind: &str) -> Vec<String> {
 /// A model that takes the place of another keeps what the user noted of that one.
 pub fn move_note(index: &ModelIndex, data: &Path, kind: &str, from: &str, to: &str, sha256: &str) -> Result<(), String> {
     let mut note = note_of(&notes(data), kind, from, "").as_object().cloned().unwrap_or_default();
-    // Its own trigger words are the new version's to say.
-    note.shift_remove("triggers");
-    if note.is_empty() { Ok(()) } else { index.change_note(data, kind, to, &note, sha256).map(|_| ()) }
+    if note.is_empty() {
+        return Ok(());
+    }
+    // Its own trigger words are the new version's to say: none, also where the name stays.
+    note.insert("triggers".into(), Value::Null);
+    index.change_note(data, kind, to, &note, sha256).map(|_| ())
 }
 
 /// A model's file and what is kept beside it: the sidecar and the preview.

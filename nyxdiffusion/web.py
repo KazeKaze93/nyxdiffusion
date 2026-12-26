@@ -1087,9 +1087,17 @@ class Works(object):
             raise merging.Refused("This engine cannot merge checkpoints: merge them in ComfyUI or the app.")
         folder = merging.clean_folder(asked, root)
         path = self.host.merge_path(kind, name, near, folder)
-        if os.path.exists(path):
+        listed = os.sep.join((folder.split("/") if folder else []) + [name + ".safetensors"])
+        if merging.taken(path) or self._merging(kind, listed):
             raise merging.Refused("There is a file named %s.safetensors in that folder already: give another name." % name)
-        return os.sep.join((folder.split("/") if folder else []) + [name + ".safetensors"]), folder
+        return listed, folder
+
+    def _merging(self, kind, listed):
+        # type: (str, str) -> bool
+        """Whether a merge or an extraction that waits or runs is to write that file."""
+        kinds = {"checkpoints": "merge_save", "loras": "lora_extract"}
+        going = [self.queue.get(one["id"]) for one in self.queue.state() if one["kind"] == kinds[kind] and one["state"] in ("waiting", "running")]
+        return any(job is not None and job.request["file"].lower() == listed.lower() for job in going)
 
     def answer_merge_about(self, body):
         """What is known before a merge or an extraction is written: {"models": [names], "kind":
@@ -1111,7 +1119,7 @@ class Works(object):
             name = merging.clean_name(body.get("name"))
         except merging.Refused:
             name = ""
-        folder, folders, free = "", [], None
+        folder, folders, free, asked = "", [], None, ""
         try:
             root = os.path.dirname(self.host.merge_path(kind, name or "x", models[0] if models else "", ""))
             folders = merging.folders_in(root)
@@ -1125,7 +1133,8 @@ class Works(object):
         except (OSError, RuntimeError):
             pass
         return 200, {"files": files, "folder": folder, "folders": folders, "free": free,
-                     "taken": bool(name and folder and os.path.exists(os.path.join(folder, name + ".safetensors")))}
+                     "taken": bool(name and folder and (merging.taken(os.path.join(folder, name + ".safetensors")) or
+                                                   self._merging(kind, os.sep.join((asked.split("/") if asked else []) + [name + ".safetensors"]))))}
 
     def answer_merge_save(self, body):
         """Save a merge as a checkpoint: {"merge": recipe, "name", "folder" (of the models folder;

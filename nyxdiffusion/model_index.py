@@ -210,7 +210,7 @@ def tags_of(meta, most=MOST_TAGS):
 def _sidecar(stem):
     # type: (str) -> Dict[str, Any]
     try:
-        with open(stem + ".json", encoding="utf-8") as source:
+        with open(stem + ".json", encoding="utf-8-sig") as source:
             found = json.load(source)
         return found if isinstance(found, dict) else {}
     except Exception:

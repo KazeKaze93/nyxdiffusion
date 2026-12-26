@@ -636,6 +636,49 @@ class CivitaiReadTest(CivitaiRig):
         self.assertEqual(self.ask("POST", "/civitai/fill", dict(body, files=["bare.safetensors", "own.safetensors"]))[1]["filled"], [], "a second time nothing is missing")
         self.assertEqual(self.ask("POST", "/civitai/fill", {"kind": "vae"})[0], 400)
 
+    def test_model_025_odd_sidecars_twins_and_files_not_read_yet(self):
+        """[MODEL-025] Two files of one model were counted as unknown, and those whose sha256 is
+        still being worked out were not spoken of at all."""
+        same = "%064x" % 1
+        for name in ("one", "two", "odd", "text", "marked"):
+            self.lora(name, same)
+        kept = {"odd": b"[1, 2]", "text": b"\xff\xfe\x00not json"}
+        for name, data in kept.items():
+            with open(os.path.join(self.loras, name + ".json"), "wb") as handle:
+                handle.write(data)
+        with open(os.path.join(self.loras, "marked.json"), "wb") as handle:
+            handle.write(b"\xef\xbb\xbf" + json.dumps({"sha256": same, "notes": "\u043c\u043e\u0451", "activation text": "mine"}).encode("utf-8"))
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = lambda handler: ok([{"id": 11, "modelId": 7, "files": [{"hashes": {"SHA256": same}}]}])
+        Stand.script[("GET", "/api/v1/model-versions/11")] = ok(version(11, images=[]))
+        body = {"kind": "loras", "files": [name + ".safetensors" for name in ("one", "two", "odd", "text", "marked")]}
+        status, made = self.ask("POST", "/civitai/fill", body)
+        self.assertEqual((status, sorted(made["filled"]), made["unknown"], made["failed"], made["reading"]),
+                         (200, ["marked.safetensors", "one.safetensors", "two.safetensors"], 0, [], 2))
+        with open(os.path.join(self.loras, "marked.json"), encoding="utf-8") as handle:
+            marked = json.load(handle)
+        self.assertEqual((marked["notes"], marked["activation text"], marked["modelVersionId"]), ("\u043c\u043e\u0451", "mine", 11))
+        for name, data in kept.items():
+            with open(os.path.join(self.loras, name + ".json"), "rb") as handle:
+                self.assertEqual(handle.read(), data, "one that cannot be read is left as it is")
+        # Nothing asked for, nothing sent.
+        Stand.seen[:] = []
+        for files in ([], None, "one.safetensors", ["gone.safetensors"], [5, None]):
+            status, made = self.ask("POST", "/civitai/fill", dict(body, files=files))
+            self.assertEqual((status, made["filled"], made["unknown"]), (200, [], 0), files)
+        self.assertEqual(Stand.seen, [])
+        # The preview cannot be had: the words come all the same, and the next try has the rest.
+        self.lora("later", "%064x" % 2)
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = lambda handler: ok([{"id": 12, "modelId": 7, "files": [{"hashes": {"SHA256": "%064x" % 2}}]}])
+        place = self.base.rsplit("/api", 1)[0]
+        Stand.script[("GET", "/api/v1/model-versions/12")] = ok(version(12, images=[{"url": place + "/later.png", "type": "image"}]))
+        Stand.script[("GET", "/later.png")] = (500, {}, b"")
+        later = dict(body, files=["later.safetensors"])
+        self.ask("POST", "/civitai/fill", later)
+        self.assertFalse(os.path.exists(os.path.join(self.loras, "later.preview.png")))
+        Stand.script[("GET", "/later.png")] = (200, {"Content-Type": "image/png"}, b"theirs")
+        self.assertEqual(self.ask("POST", "/civitai/fill", later)[1]["filled"], ["later.safetensors"])
+        self.assertTrue(os.path.exists(os.path.join(self.loras, "later.preview.png")))
+
     def test_the_filters_of_the_site_and_whose_the_key_is(self):
         """[MODEL-022] The types and base models are Civitai's own list; a key is asked about before it is kept."""
         Stand.script[("GET", "/api/v1/models")] = ok({"items": []})

@@ -3,7 +3,7 @@ import { Download, X } from 'lucide-react'
 
 import { FamilyChoice } from '@/components/FamilyChoice'
 import { SMALL_OUTLINE } from '@/components/ui/button'
-import { api } from '@/api'
+import { api, says } from '@/api'
 import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterMenu } from '@/components/ui/filter'
 import { MoreOnScroll } from '@/components/ui/more'
@@ -112,6 +112,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const [next, setNext] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [problem, setProblem] = useState('')
+  const [keyless, setKeyless] = useState(false) // it is a key that is wanting
   const [going, setGoing] = useState(false) // the next part of the same search is on its way
   const [stopped, setStopped] = useState('') // why the next part did not come; those shown stay
   const [nonce, setNonce] = useState(0)
@@ -147,6 +148,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
         setItems([])
         setNext(null)
         setProblem(error.message)
+        setKeyless(says(error, /an API key/))
       })
       .finally(() => !control.signal.aborted && setSearching(false))
     return () => control.abort()
@@ -268,7 +270,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
             <p className="mb-2 text-xs text-muted-foreground">{t('{0} shown', shown.length)}{items.length > 0 && next === null && ` · ${t('that is all')}`}{shown.length < items.length && ` · ${t('{0} installed hidden', items.length - shown.length)}`}</p>
             {problem ? (
               <div className="flex flex-col items-start gap-1.5 text-xs">
-                {/an API key/.test(problem) ? (
+                {keyless ? (
                   <>
                     <span>{problem}</span>
                     <button type="button" className={QUIET_LINK} onClick={() => keyRow.current?.click()}>
@@ -321,7 +323,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
             {next && !problem && (
               <>
                 {stopped && <p role="alert" className="mt-3 text-center text-xs text-destructive">{stopped}</p>}
-                <MoreOnScroll onMore={() => void more()} loading={searching} failed={!!stopped} shown={shown.length} />
+                <MoreOnScroll key={queryKey} onMore={() => void more()} loading={searching} failed={!!stopped} shown={shown.length} />
               </>
             )}
       </section>

@@ -43,7 +43,7 @@ export function DownloadsPart() {
       else if (job.kind === 'fonts') await api.fetchFont(String(job.model))
       else if (job.kind === 'hdris') await api.fetchHdri(String(job.model), job.remote ?? '1k')
       else if (job.source === 'huggingface') await api.hfDownload(String(job.model), job.remote ?? '', job.kind as HubKind)
-      else await api.civitaiDownload(job.version ?? 0, 0, '', job.replaces)
+      else await api.civitaiDownload(job.version ?? 0, job.again?.file ?? 0, job.again?.folder ?? '', job.replaces)
     } catch (error) {
       useStore.setState({ error: (error as Error).message })
     }

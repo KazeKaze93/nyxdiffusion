@@ -191,7 +191,8 @@ pub fn answer_save(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>, 
         if note.chars().count() > NOTE_LONGEST {
             return Err((400, format!("A note is at most {NOTE_LONGEST} characters.")));
         }
-        if let Some(first) = unknown.first() {
+        // {"back": true}, Undo: as it was, with the styles whose pack is away.
+        if let Some(first) = unknown.first().filter(|_| body.get("back") != Some(&json!(true))) {
             return Err((400, format!("No pack holds the style {first}.")));
         }
         let at = presets.iter().position(|one| same_name(&one.name, &name));

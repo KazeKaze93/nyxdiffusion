@@ -31,6 +31,8 @@ RANK = 32
 MOST_NAME = 80
 # A file's name: letters, digits and a few signs, no folder.
 NAME = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,80}$")
+# Names Windows keeps for its devices, with any ending.
+DEVICES = re.compile(r"^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)", re.I)
 SUBFOLDER = "NyxDiffusion"
 # The precisions a checkpoint is saved in: torch's name of each, and its bytes a number.
 PRECISIONS = {"fp16": ("float16", 2), "bf16": ("bfloat16", 2), "fp32": ("float32", 4)}
@@ -177,9 +179,25 @@ def clean_name(given):
     name = given.strip() if isinstance(given, str) else ""
     if name.lower().endswith(".safetensors"):
         name = name[:-len(".safetensors")].strip()
-    if not name or not NAME.match(name) or name.strip(". ") != name:
+    if not name or not NAME.match(name) or name.strip(". ") != name or DEVICES.match(name):
         raise Refused("Name the new file using letters, digits, spaces, - and _. No folder path.")
     return name
+
+
+def taken(path):
+    # type: (str) -> bool
+    """Whether a model of that name is there: with another ending too, for the two would have one
+    description and one preview between them."""
+    stem = os.path.splitext(path)[0]
+    return any(os.path.exists(stem + ending) for ending in model_index.EXTENSIONS)
+
+
+def put(part, path):
+    # type: (str, str) -> None
+    """The written file to its name, never over one that came there meanwhile."""
+    if os.path.exists(path):
+        raise RuntimeError("A file named %s is there already: nothing was written over it. Give another name." % os.path.basename(path))
+    os.replace(part, path)
 
 
 def clean_precision(given):

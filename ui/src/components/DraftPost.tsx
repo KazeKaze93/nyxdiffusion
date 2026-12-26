@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { Check, ExternalLink, X } from 'lucide-react'
 
-import { api } from '@/api'
+import { api, says } from '@/api'
 import { Button, QUIET_LINK } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
@@ -16,7 +16,7 @@ import { t } from '@/lib/i18n'
  * will be sent, then make the draft. Nothing is ever published from here. */
 
 const MOST = 20
-const KEY_PROBLEM = /api key|key/i
+const KEY_PROBLEM = /\bkey\b/i
 
 type Step = 'write' | 'look' | 'sending' | 'sent'
 
@@ -33,6 +33,7 @@ export function DraftPost() {
   const [preview, setPreview] = useState<DraftPreview | null>(null)
   const [looking, setLooking] = useState(false)
   const [problem, setProblem] = useState('')
+  const [keyless, setKeyless] = useState(false)
   const [made, setMade] = useState<{ url: string } | null>(null)
 
   // Each opening starts afresh: nothing ticked, nothing written.
@@ -69,6 +70,7 @@ export function DraftPost() {
   const look = async (said = '') => {
     setLooking(true)
     setProblem('')
+    setKeyless(false)
     try {
       setPreview(await api.draftPreview(body()))
       setStep('look')
@@ -77,6 +79,7 @@ export function DraftPost() {
       setPreview(null)
       setStep('look')
       setProblem((error as Error).message)
+      setKeyless(says(error, KEY_PROBLEM))
     } finally {
       setLooking(false)
     }
@@ -92,12 +95,13 @@ export function DraftPost() {
       setStep('sent')
     } catch (error) {
       const message = (error as Error).message
-      if (/not the one shown/.test(message)) {
+      if (says(error, /not the one shown/)) {
         await look(message)
         return
       }
       setStep('look')
       setProblem(message)
+      setKeyless(says(error, KEY_PROBLEM))
     }
   }
 
@@ -276,7 +280,7 @@ export function DraftPost() {
           {problem && (
             <p role="alert" className="text-xs text-destructive">
               {problem}{' '}
-              {KEY_PROBLEM.test(problem) && !/not the one shown/.test(problem) && (
+              {keyless && (
                 <button type="button" className={cn(QUIET_LINK, 'text-destructive')} onClick={() => useStore.getState().askKey()}>
                   {t('Set the key')}</button>
               )}

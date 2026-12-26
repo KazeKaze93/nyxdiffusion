@@ -4,6 +4,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -70,7 +71,10 @@ class RecipeTest(unittest.TestCase):
         good = {"a": "one.safetensors", "b": "two.safetensors"}
         for wrong, said in (({"method": "average"}, "weighted sum"), ({"b": ""}, "second"), ({"b": "gone.safetensors"}, "not here"),
                             ({"b": "one.safetensors"}, "different"), ({"method": "difference"}, "third"), ({"ratio": 1.5}, "share"),
-                            ({"ratio": True}, "share"), ({"blocks": {"IN99X": 0.5}}, "no block"), ({"blocks": {"OUT01": -0.1}}, "share"),
+                            ({"ratio": True}, "share"), ({"ratio": float("nan")}, "share"), ({"ratio": float("inf")}, "share"),
+                            ({"a": 5}, "could not be read"), ({"blocks": [1]}, "could not be read"),
+                            ({"blocks": dict(("IN%02d" % at, 0.5) for at in range(41))}, "could not be read"), ({"loras": "style"}, "At most"),
+                            ({"loras": ["style"]}, "could not be read"), ({"loras": [{"name": "style", "weight": float("nan")}]}, "weight"), ({"blocks": {"IN99X": 0.5}}, "no block"), ({"blocks": {"OUT01": -0.1}}, "share"),
                             ({"clip": "half"}, "text encoder"), ({"loras": [{"name": "gone"}]}, "not here"),
                             ({"loras": [{"name": "style", "weight": 3}]}, "weight"), ({"loras": [{"name": "style"}] * 9}, "At most")):
             with self.assertRaises(merging.Refused) as caught:
@@ -81,7 +85,7 @@ class RecipeTest(unittest.TestCase):
 
     def test_names_and_ranks(self):
         self.assertEqual(merging.clean_name("  my merge.safetensors "), "my merge")
-        for wrong in ("", "a/b", "a\\b", "con:", ".", None, "x" * 81):
+        for wrong in ("", "a/b", "a\\b", "con:", ".", None, "x" * 81, "con", "NUL", "Com1.v2", "lpt9", "a\nb", "end.", ".safetensors", 5, ["a"]):
             with self.assertRaises(merging.Refused):
                 merging.clean_name(wrong)
         self.assertEqual(merging.clean_rank(None), merging.RANK)
@@ -224,6 +228,74 @@ class MergeRoutesTest(unittest.TestCase):
         status, said = works.answer_merge_save({"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "mine"})
         self.assertEqual(status, 400)
         self.assertIn("already", said["error"])
+
+    def test_model_026_nothing_that_is_there_or_on_its_way_is_written_over(self):
+        """[MODEL-026] Two merges of one name could wait side by side, and the second took the file
+        of the first; one beside `mine.ckpt` took its description."""
+        host = MergingHost(self.folder)
+        works = self.works(host)
+        going, wait = threading.Event(), threading.Event()
+        save = host.save_merge
+
+        def slow(*given):
+            going.set()
+            wait.wait(10)
+            return save(*given)
+
+        host.save_merge = slow
+        self.addCleanup(wait.set)
+        body = {"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "mine"}
+        first = works.answer_merge_save(body)[1]
+        self.assertTrue(going.wait(5))
+        for name in ("mine", "MINE") if os.name == "nt" else ("mine",):
+            status, said = works.answer_merge_save(dict(body, name=name))
+            self.assertEqual(status, 400, name)
+            self.assertIn("already", said["error"])
+            self.assertTrue(works.answer_merge_about({"name": name})[1]["taken"])
+        second = works.answer_merge_save(dict(body, name="other"))[1]
+        # A LoRA of that name is a file of its own.
+        third = works.answer_merge_extract({"tuned": "one.safetensors", "base": "two.safetensors", "name": "mine"})
+        self.assertEqual(third[0], 200)
+        works.queue.cancel(second["job"]["id"])
+        # The one given up leaves its name free.
+        fourth = works.answer_merge_save(dict(body, name="other"))
+        self.assertEqual(fourth[0], 200)
+        wait.set()
+        self.assertEqual([finished(works, one["job"]["id"]).state for one in (first, second, third[1], fourth[1])], ["done", "cancelled", "done", "done"])
+        there = os.path.join(self.folder, "checkpoints", merging.SUBFOLDER)
+        with open(os.path.join(there, "theirs.ckpt"), "wb"), open(os.path.join(there, "theirs.json"), "w") as note:
+            note.write("{}")
+        self.assertIn("already", works.answer_merge_save(dict(body, name="theirs"))[1]["error"])
+        with open(os.path.join(there, "theirs.json")) as note:
+            self.assertEqual(note.read(), "{}")
+
+    def test_model_026_a_file_that_came_while_the_merge_was_made_stays(self):
+        """[MODEL-026] The name was looked at when the merge was asked for, not when it was written."""
+        part, path = os.path.join(self.folder, "new.safetensors.part"), os.path.join(self.folder, "new.safetensors")
+        for file, words in ((part, "merge"), (path, "theirs")):
+            with open(file, "w") as out:
+                out.write(words)
+        with self.assertRaises(RuntimeError) as caught:
+            merging.put(part, path)
+        self.assertIn("already", str(caught.exception))
+        with open(path) as source:
+            self.assertEqual(source.read(), "theirs")
+        os.remove(path)
+        merging.put(part, path)
+        with open(path) as source:
+            self.assertEqual(source.read(), "merge")
+
+    def test_a_merge_that_fails_or_is_stopped_leaves_no_note(self):
+        host = MergingHost(self.folder)
+        works = self.works(host)
+
+        def fails(*_given):
+            raise RuntimeError("No room.")
+
+        host.save_merge = fails
+        job = finished(works, works.answer_merge_save({"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "mine"})[1]["job"]["id"])
+        self.assertEqual((job.state, job.error, job.notes), ("failed", "No room.", {}))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "checkpoints", merging.SUBFOLDER, "mine.json")))
 
     def test_a_merge_goes_to_a_folder_of_the_models_and_in_a_precision(self):
         host = MergingHost(self.folder)
