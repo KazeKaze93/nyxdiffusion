@@ -134,13 +134,28 @@ fn free(wanted: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
     (2..).map(|n| wanted.with_file_name(format!("{stem} ({n}){ending}"))).find(|path| !taken(path)).expect("some number is free")
 }
 
+/// The folder files go to when none is chosen: the system's, or Downloads of the home folder where
+/// the system names none (a Linux without xdg-user-dirs). There the web view would write into the
+/// folder the program happens to be started from.
+pub fn usual(app: &AppHandle) -> Option<PathBuf> {
+    let paths = app.path();
+    usual_of(paths.download_dir().ok(), paths.home_dir().ok())
+}
+
+fn usual_of(named: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    named.or_else(|| Some(home?.join("Downloads")))
+}
+
 /// The window's download hook: always lets it go on.
 pub fn hook(webview: Webview, event: DownloadEvent<'_>) -> bool {
     let downloads = webview.state::<Downloads>();
     match event {
         DownloadEvent::Requested { url, destination } => {
             let kind = kind_of(url.as_str(), destination);
-            let usual = destination.parent().map(Path::to_path_buf).unwrap_or_default();
+            let mut usual = destination.parent().map(Path::to_path_buf).unwrap_or_default();
+            if webview.path().download_dir().is_err() {
+                usual = self::usual(webview.app_handle()).filter(|folder| takes_files(folder)).unwrap_or(usual);
+            }
             let (folder, lost) = place(&webview.state::<crate::AppState>().places.library, kind, &usual);
             let wanted = folder.join(destination.file_name().unwrap_or_default());
             *destination = downloads.begin(url.as_str(), &wanted);
@@ -157,7 +172,7 @@ pub fn hook(webview: Webview, event: DownloadEvent<'_>) -> bool {
                     // The usual folder: the page calls it as the user's system does.
                     // The folder chosen for it, when that one could not be used.
                     "lost": downloads.lost.lock().unwrap().remove(&path),
-                    "usual": path.parent().map(Path::to_path_buf) == webview.path().download_dir().ok(),
+                    "usual": path.parent().map(Path::to_path_buf) == usual(webview.app_handle()),
                 }),
                 None => json!({ "failed": true }),
             };
@@ -193,6 +208,15 @@ pub fn ask_folder(app: &AppHandle, start: Option<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_go_home_where_the_system_names_no_folder_for_them() {
+        // [LINUX-005]
+        let (named, home) = (PathBuf::from("/home/a/Load"), PathBuf::from("/home/a"));
+        assert_eq!(usual_of(Some(named.clone()), Some(home.clone())), Some(named));
+        assert_eq!(usual_of(None, Some(home.clone())), Some(home.join("Downloads")));
+        assert_eq!(usual_of(None, None), None);
+    }
 
     #[test]
     fn each_kind_of_file_is_told() {
