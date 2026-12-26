@@ -17,11 +17,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use http_body_util::BodyExt;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use crate::civitai::{self, text_or, unreachable_at, Done, Site, Trouble};
+use crate::civitai::{self, text_or, Done, Site, Trouble};
 use crate::downloads::{safe_name, Downloads, Source, Wanted};
 use crate::{models, py};
 
@@ -47,7 +46,7 @@ const FORMATS: [&str; 3] = ["", "safetensors", "gguf"];
 const PART_PAGE: usize = 10;
 const SORTS: [&str; 4] = ["downloads", "likes", "trendingScore", "lastModified"];
 /// Where a file can go: the host's folders of each kind.
-pub const KINDS: [&str; 6] = ["checkpoints", "loras", "embeddings", "diffusion_models", "text_encoders", "vae"];
+pub const KINDS: [&str; 8] = ["checkpoints", "loras", "embeddings", "diffusion_models", "text_encoders", "vae", "controlnet", "upscale_models"];
 const MODEL_ENDINGS: [&str; 7] = [".safetensors", ".gguf", ".sft", ".ckpt", ".pt", ".pth", ".bin"];
 
 fn environment() -> Option<String> {
@@ -65,7 +64,7 @@ fn host_of(base: &str) -> String {
 
 /// The Hub as the server asks it, with the token of this moment.
 pub(crate) fn site(data: &Path) -> Site {
-    Site { name: NAME.into(), host: host_of(&base()), key: token_of(data), json: true, agent: AGENT, locked: GATED.into(), locked_403: true }
+    Site { name: NAME.into(), host: host_of(&base()), key: token_of(data), json: true, agent: AGENT, locked: GATED.into(), locked_403: true, gzip: false }
 }
 
 pub fn token_of(data: &Path) -> String {
@@ -79,9 +78,12 @@ pub fn shown(data: &Path) -> Value {
 
 /// POST /hf/key: keep a token, an empty one takes it away.
 pub fn answer_key_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
+    civitai::set_key(environment(), data, &data.join(KEY_FILE), body, key_form(), "That does not look like a Hugging Face token: it starts with hf_.")
+}
+
+fn key_form() -> &'static Regex {
     static FORM: OnceLock<Regex> = OnceLock::new();
-    let form = FORM.get_or_init(|| Regex::new(r"^hf_[A-Za-z0-9_\-]{8,200}$").expect("a valid pattern"));
-    civitai::set_key(environment(), data, &data.join(KEY_FILE), body, form, "That does not look like a Hugging Face token: it starts with hf_.")
+    FORM.get_or_init(|| Regex::new(r"^hf_[A-Za-z0-9_\-]{8,200}$").expect("a valid pattern"))
 }
 
 fn unreadable() -> Trouble {
@@ -109,13 +111,16 @@ fn cursor_ok(cursor: &str) -> bool {
 
 /// JSON from the Hub, with the next page's cursor when the answer has one.
 async fn fetch(url: String, site: &Site) -> Done<(Value, Option<String>)> {
+    let name = (url.clone(), site.key.clone());
+    if let Some(found) = civitai::remembered(&name) {
+        return Ok((found[0].clone(), found[1].as_str().map(str::to_string)));
+    }
+    let site = &Site { gzip: true, ..site.clone() };
     let answer = civitai::open_at(url, None, site, civitai::TIMEOUT, 0).await?;
     let next = answer.headers().get("link").and_then(|value| value.to_str().ok()).and_then(next_cursor);
-    let data = tokio::time::timeout(civitai::TIMEOUT, answer.into_body().collect())
-        .await
-        .map_err(|_| unreachable_at(NAME, "timed out"))?
-        .map_err(|error| unreachable_at(NAME, error))?;
-    let value = serde_json::from_slice(&data.to_bytes()).map_err(|_| unreadable())?;
+    let data = civitai::unpacked(answer, NAME).await?.ok_or_else(unreadable)?;
+    let value: Value = serde_json::from_slice(&data).map_err(|_| unreadable())?;
+    civitai::remember(name, &json!([value, next]));
     Ok((value, next))
 }
 
@@ -166,7 +171,13 @@ pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16
     let text = |name: &str| query.get(name).map(|one| py::strip(one).to_string()).unwrap_or_default();
     let (purpose, kind, format) = (text("purpose"), text("type"), text("format"));
     let all = text("all") == "1";
-    if !(purpose.is_empty() || PURPOSES.contains(&purpose.as_str())) || !TYPES.contains(&kind.as_str()) || !FORMATS.contains(&format.as_str()) {
+    // Any other filter the Hub has: its tags, as its own page writes them (`license:mit`, `diffusers`,
+    // `base_model:owner/name`).
+    let tags: Vec<String> = text("tags").split(',').filter(|one| !one.is_empty()).map(str::to_string).collect();
+    if tags.len() > 5 || !tags.iter().all(|one| tag_ok(one)) {
+        return (400, json!({"error": "That search filter is not available."}));
+    }
+    if !(purpose.is_empty() || (tag_ok(&purpose) && !purpose.contains(':'))) || !TYPES.contains(&kind.as_str()) || !FORMATS.contains(&format.as_str()) {
         return (400, json!({"error": "That search filter is not available."}));
     }
     let sort = Some(text("sort")).filter(|one| !one.is_empty()).unwrap_or_else(|| "downloads".into());
@@ -197,12 +208,12 @@ pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16
         if !words.is_empty() {
             url.push_str(&format!("&search={}", quote(&words)));
         }
-        for tag in [&kind, &format] {
+        for tag in [&kind, &format].into_iter().chain(&tags) {
             if !tag.is_empty() {
-                url.push_str(&format!("&filter={tag}"));
+                url.push_str(&format!("&filter={}", quote(tag)));
             }
         }
-        for field in ["gated", "downloads", "likes", "pipeline_tag", "tags", "lastModified", "trendingScore"] {
+        for field in ["gated", "downloads", "likes", "pipeline_tag", "tags", "lastModified", "trendingScore", "widgetData", "cardData", "baseModels"] {
             url.push_str(&format!("&expand%5B%5D={field}"));
         }
         if !from.is_empty() {
@@ -239,11 +250,63 @@ pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16
         .map(|item| {
             json!({"id": item["id"], "downloads": count(item.get("downloads")), "likes": count(item.get("likes")),
                    "pipeline": text_or(item.get("pipeline_tag")), "tags": shown_tags(item.get("tags")), "gated": gated(item.get("gated")),
-                   "updated": text_or(item.get("lastModified"))})
+                   "updated": text_or(item.get("lastModified")), "picture": picture_of(item), "adult": adult(item),
+                   "baseModel": text_or(item.pointer("/baseModels/models/0/id"))})
         })
         .collect();
     let next = if next.iter().all(String::is_empty) { Value::Null } else { json!(next.join(",")) };
     (200, json!({"models": models, "next": next}))
+}
+
+/// A tag of the Hub that can be asked for.
+fn tag_ok(tag: &str) -> bool {
+    !tag.is_empty() && tag.len() <= 200 && tag.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/".contains(&byte))
+}
+
+/// A picture of what a repository makes: the first of the examples on its page, else its card's
+/// own; "" when it has none.
+fn picture_of(item: &Value) -> String {
+    let shown = |url: &str| url.starts_with("https://") && [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|ending| url.split('?').next().unwrap_or("").to_lowercase().ends_with(ending));
+    let id = text_or(item.get("id"));
+    let whole = |url: &str| if url.contains("://") { url.to_string() } else { format!("{API}/{id}/resolve/main/{}", url.trim_start_matches("./").trim_start_matches('/')) };
+    let examples = item.get("widgetData").and_then(Value::as_array).into_iter().flatten().filter_map(|one| one.pointer("/output/url").and_then(Value::as_str));
+    examples.chain(item.pointer("/cardData/thumbnail").and_then(Value::as_str)).map(whole).find(|url| shown(url)).unwrap_or_default()
+}
+
+/// Whether a repository says it is not for everyone.
+fn adult(item: &Value) -> bool {
+    strings(item.get("tags"), 500).iter().any(|tag| tag == "not-for-all-audiences")
+}
+
+/// GET /hf/filters: the purposes, libraries and licences the Hub's own page filters by.
+pub async fn answer_filters(data: &Path) -> (u16, Value) {
+    let found = match fetch(format!("{}/api/models-tags-by-type", base()), &site(data)).await {
+        Ok((found, _)) => found,
+        Err(trouble) => return trouble.answer(),
+    };
+    let of = |key: &str| -> Vec<Value> {
+        found.get(key).and_then(Value::as_array).into_iter().flatten()
+            .filter(|one| one.get("id").and_then(Value::as_str).is_some_and(tag_ok))
+            .map(|one| json!({"id": one["id"], "label": text_or(one.get("label")), "group": text_or(one.get("subType"))}))
+            .collect()
+    };
+    (200, json!({"purposes": of("pipeline_tag"), "libraries": of("library"), "licenses": of("license")}))
+}
+
+/// GET /hf/account: whose the token in use is.
+pub async fn answer_account(data: &Path) -> (u16, Value) {
+    civitai::account_said(civitai::whose(format!("{}/api/whoami-v2", base()), &site(data), "name").await)
+}
+
+/// Whether the Hub refuses this token; one it cannot be asked about is not refused. One that is
+/// no token by its form is not sent.
+pub async fn refused_key(data: &Path, body: &Map<String, Value>) -> bool {
+    let key = py::strip(&text_or(body.get("key"))).to_string();
+    if !key_form().is_match(&key) {
+        return false;
+    }
+    let site = Site { key, ..site(data) };
+    matches!(civitai::whose(format!("{}/api/whoami-v2", base()), &site, "name").await, Ok(None))
 }
 
 /// A file split in parts, as `model-00001-of-00003.safetensors`.
@@ -282,6 +345,8 @@ pub fn kind_for(path: &str, tags: &[String], pipeline: &str) -> &'static str {
         "vae"
     } else if lower.contains("text_encoder") || has(&["clip", "t5", "t5xxl", "umt5", "qwen", "gemma", "llava", "llm", "te"]) {
         "text_encoders"
+    } else if lower.contains("controlnet") || tagged("controlnet") {
+        "controlnet"
     } else if has(&["lora", "loras", "locon", "lycoris"]) || tagged("lora") {
         "loras"
     } else if has(&["embedding", "embeddings", "textual", "inversion"]) || tagged("textual_inversion") {
@@ -322,20 +387,31 @@ async fn listing(data: &Path, id: &str) -> Done<(Value, String, Vec<Value>)> {
 }
 
 /// GET /hf/model?id=owner/name: what the repository is and its model files.
-pub async fn answer_model(data: &Path, query: &HashMap<String, String>) -> (u16, Value) {
+///
+/// With the host's facts, each file says whether it is in the folder it would go to, and the
+/// answer how much memory the graphics card has.
+pub async fn answer_model(data: &Path, facts: Option<&Value>, query: &HashMap<String, String>) -> (u16, Value) {
     let id = py::strip(query.get("id").map(String::as_str).unwrap_or("")).to_string();
     if !id_ok(&id) {
         return (400, json!({"error": "That is not the name of a model on Hugging Face (owner/name)."}));
     }
     match listing(data, &id).await {
-        Ok((info, rev, files)) => {
+        Ok((info, rev, mut files)) => {
+            for file in &mut files {
+                let name = file_name(&id, &text_or(file.get("path")));
+                let roots = facts.map(|facts| models::download_folders_of(facts, &text_or(file.get("kind")))).unwrap_or_default();
+                let size = file["size"].as_u64();
+                let here = roots.iter().map(|root| Path::new(root).join(&name)).find(|path| std::fs::metadata(path).is_ok_and(|meta| size.is_none_or(|size| meta.len() == size)));
+                file["here"] = json!(here.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default());
+            }
+            let memory = facts.and_then(|facts| facts.get("cardMemory")).and_then(Value::as_u64).unwrap_or(0);
             let license = text_or(info.pointer("/cardData/license"));
             let license = if license.is_empty() {
                 strings(info.get("tags"), 500).iter().find_map(|tag| tag.strip_prefix("license:").map(str::to_string)).unwrap_or_default()
             } else {
                 license
             };
-            (200, json!({"id": id, "rev": rev, "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
+            (200, json!({"id": id, "rev": rev, "memory": memory, "updated": text_or(info.get("lastModified")), "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
                          "language": writes_text(&text_or(info.get("pipeline_tag"))),
                          "tags": shown_tags(info.get("tags")), "license": license, "downloads": count(info.get("downloads")),
                          "likes": count(info.get("likes")), "files": files, "token": !token_of(data).is_empty()}))
@@ -384,8 +460,10 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
     if gated(info.get("gated")) && token_of(data).is_empty() {
         return (400, json!({"error": GATED}));
     }
-    let roots: Vec<String> = models::download_folders_of(facts, &kind).into_iter().filter(|folder| Path::new(folder).is_dir()).collect();
-    let Some(root) = roots.first() else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
+    // The folder of a tool's models may not be there yet: it is made.
+    let listed = models::download_folders_of(facts, &kind);
+    let made = ["controlnet", "upscale_models"].contains(&kind.as_str());
+    let Some(root) = listed.iter().find(|folder| Path::new(folder).is_dir()).or(listed.first().filter(|_| made)) else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
     let mut folder = PathBuf::from(root);
     for part in text_or(body.get("folder")).replace('\\', "/").split('/') {
         if !part.trim_matches(|c| c == ' ' || c == '.').is_empty() {
@@ -400,7 +478,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
     let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": id, "name": id, "file": name,
                        "kind": kind, "folder": folder.to_string_lossy(), "size": size, "done": 0, "path": "", "source": "huggingface", "remote": path});
     let Value::Object(shown) = shown else { unreachable!("a JSON object") };
-    let wanted = Wanted { shown, target, url, sha: text_or(file.get("sha256")), size, source: Source::Hub };
+    let wanted = Wanted { shown, target, url, sha: text_or(file.get("sha256")), size, source: Source::Hub, replaces: None };
     match downloads.enqueue(wanted) {
         Ok(job) => (200, job),
         Err(trouble) => trouble.answer(),
@@ -452,6 +530,7 @@ mod tests {
             ("t5xxl_fp16.safetensors", &none, "", "text_encoders"),
             ("pytorch_lora_weights.safetensors", &none, "", "loras"),
             ("style.safetensors", &lora, "text-to-image", "loras"),
+            ("controlnet-union.safetensors", &none, "text-to-image", "controlnet"),
             ("unet/diffusion_pytorch_model.safetensors", &none, "", "diffusion_models"),
             ("flux1-dev-Q4_K_S.gguf", &none, "", "diffusion_models"),
             ("sd_xl_base_1.0.safetensors", &none, "text-to-image", "checkpoints"),

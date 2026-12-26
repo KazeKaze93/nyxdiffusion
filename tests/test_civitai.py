@@ -137,6 +137,8 @@ class CivitaiTest(unittest.TestCase):
         self.assertEqual(key.set("abcdef0123456789"), {"set": True, "from": "file", "end": "6789"})
         self.assertEqual(key.get(), "abcdef0123456789")
         os.environ[civitai.KEY_ENV] = "environment0000key"
+        self.assertEqual((key.get(), key.shown()["from"]), ("abcdef0123456789", "file"), "the program's own goes first")
+        key.set("")
         self.assertEqual(key.get(), "environment0000key")
         self.assertEqual(key.shown()["from"], "environment")
         del os.environ[civitai.KEY_ENV]
@@ -149,7 +151,7 @@ class CivitaiTest(unittest.TestCase):
         self.assertEqual([item["name"] for item in first["items"]], ["Watercolor Look"])
         self.assertEqual((first["items"][0]["kind"], first["items"][0]["creator"], first["next"]), ("loras", "maker", "2"))
         sent = urllib.parse.parse_qs(Stand.seen[-1][0].partition("?")[2])
-        self.assertEqual((sent["types"], sent["sort"], sent["nsfw"], sent["limit"]), (["LORA"], ["Newest"], ["false"], ["5"]))
+        self.assertEqual((sent["types"], sent["sort"], sent["nsfw"], sent["limit"]), (["LORA", "Upscaler"], ["Newest"], ["false"], ["5"]))
         self.assertNotIn("secretkey1234", Stand.seen[-1][0])                   # never in the address
         self.assertEqual(Stand.seen[-1][1], "Bearer secretkey1234")              # only as a header
         self.assertIsNone(self.client.search({"cursor": "2"})["next"])           # no items: the end
@@ -167,10 +169,14 @@ class CivitaiTest(unittest.TestCase):
             self.client.search({"nsfw": given})
             sent = urllib.parse.parse_qs(Stand.seen[-1][0].partition("?")[2])
             self.assertEqual(sent.get("nsfw"), wanted, given)
-        self.client.search({"nsfw": "", "types": "LORA,LoCon,DoRA", "baseModels": "Illustrious,NoobAI"})
+        self.client.search({"nsfw": "", "types": "LORA,LoCon,DoRA,Poses", "baseModels": "Illustrious"})
         sent = urllib.parse.parse_qs(Stand.seen[-1][0].partition("?")[2])
         self.assertNotIn("nsfw", sent)
-        self.assertEqual((sent["types"], sent["baseModels"]), (["LORA", "LoCon", "DoRA"], ["Illustrious", "NoobAI"]))
+        self.assertEqual((sent["types"], sent["baseModels"]), (["LORA", "LoCon", "DoRA", "Poses"], ["Illustrious"]))
+        # Two families: a request for each.
+        before = len(Stand.seen)
+        self.client.search({"baseModels": "Illustrious,NoobAI"})
+        self.assertEqual([urllib.parse.parse_qs(one[0].partition("?")[2])["baseModels"] for one in Stand.seen[before:]], [["Illustrious"], ["NoobAI"]])
 
     def test_a_link_and_a_models_page(self):
         self.assertEqual(civitai.link_of("https://civitai.com/models/7/watercolor?modelVersionId=12"), {"model": 7, "version": 12})

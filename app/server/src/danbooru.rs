@@ -54,7 +54,7 @@ fn pause() -> Duration {
 fn site() -> Site {
     let base = base();
     let host = base.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string();
-    Site { name: NAME.into(), host, key: String::new(), json: true, agent: AGENT, locked: format!("{NAME} refused."), locked_403: true }
+    Site { name: NAME.into(), host, key: String::new(), json: true, agent: AGENT, locked: format!("{NAME} refused."), locked_403: true, gzip: false }
 }
 
 /// Where the refresh stands, as GET /tags/refresh gives it.

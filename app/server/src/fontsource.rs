@@ -272,7 +272,7 @@ async fn download(downloads: &Arc<Downloads>, data: &Path, body: &Map<String, Va
             "remote": file,
         });
         let Value::Object(shown) = shown else { unreachable!("an object") };
-        let wanted = Wanted { shown, target: target.to_string_lossy().into_owned(), url: format!("{place}/{}", crate::hf::quote(&file)), sha: String::new(), size: None, source: Source::Web(REPO_NAME) };
+        let wanted = Wanted { shown, target: target.to_string_lossy().into_owned(), url: format!("{place}/{}", crate::hf::quote(&file)), sha: String::new(), size: None, source: Source::Web(REPO_NAME), replaces: None };
         match downloads.enqueue(wanted) {
             Ok(job) => jobs.push(job),
             Err(trouble) => refused = Some(trouble),

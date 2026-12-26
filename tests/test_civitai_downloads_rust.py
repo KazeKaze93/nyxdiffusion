@@ -168,6 +168,51 @@ class DownloadsTest(CivitaiRig):
         self.assertIn(b'"sha256": "%s"' % SHA.upper().encode(), side)
         self.assertEqual(side.count(b"\r\n") if os.name == "nt" else side.count(b"\n"), 10)
 
+    def test_a_newer_version_takes_the_place_of_the_old_one(self):
+        """[MODEL-020] The old file goes only once the new one is whole; what the user noted of it stays."""
+        old = os.path.join(self.loras, "style", "Look v11.safetensors")
+        os.makedirs(os.path.dirname(old))
+        for ending, data in ((".safetensors", b"\x08\x00\x00\x00\x00\x00\x00\x00{}      old"), (".json", b'{"activation text": "old"}'), (".preview.png", PNG)):
+            with open(old[:-len(".safetensors")] + ending, "wb") as handle:
+                handle.write(data)
+        note = {"kind": "loras", "file": "style/Look v11.safetensors"}
+        self.assertEqual(self.ask("POST", "/models/note", dict(note, favourite=True, weight=0.6, note="with film grain", triggers=["old"]))[0], 200)
+        # Another sha256 than the listed one: nothing is taken away.
+        self.script(12, file_answer=(200, {}, CONTENT[:-1] + b"x"))
+        _answers, jobs = self.server_round([{"version": 12, "replace": note}])
+        self.assertEqual((jobs[0]["state"], os.path.isfile(old)), ("failed", True))
+        self.script(12)
+        _answers, jobs = self.server_round([{"version": 12, "folder": "elsewhere", "replace": note}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("done", ""))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(old))), ["Watercolor Look v12.json", "Watercolor Look v12.preview.png", "Watercolor Look v12.safetensors"])
+        found = self.ask("GET", "/models?kind=loras")[1]["models"]
+        self.assertEqual([(one["file"], one["mine"]) for one in found],
+                         [("style/Watercolor Look v12.safetensors", {"favourite": True, "weight": 0.6, "note": "with film grain"})])
+        # Of the same name as the one it replaces.
+        self.script(13, files=[dict(self.version(13)["files"][0], name="Watercolor Look v12.safetensors", hashes={})], file_answer=(200, {}, b"newer"))
+        _answers, jobs = self.server_round([{"version": 13, "replace": dict(note, file="style/Watercolor Look v12.safetensors")}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("done", ""))
+        with open(os.path.join(os.path.dirname(old), "Watercolor Look v12.safetensors"), "rb") as handle:
+            self.assertEqual(handle.read(), b"newer")
+        self.assertEqual(self.ask("GET", "/models?kind=loras")[1]["models"][0]["mine"].get("note"), "with film grain")
+        self.assertEqual(self.ask("POST", "/civitai/download", {"version": 12, "replace": dict(note, file="gone.safetensors")}), (404, {"error": "There is no such model here."}))
+
+    def test_the_other_kinds_go_to_folders_of_their_own(self):
+        """[MODEL-022] A ControlNet or an upscaler to the folder it is read from, made when it is
+        not there; what nothing here reads to the user's Downloads, with nothing beside it."""
+        kits = os.path.join(self.root, "kits")
+        self.works.host.kit_folders = lambda: {"controlnet": [os.path.join(kits, "controlnet")], "upscale_models": [os.path.join(kits, "up")]}
+        saved = os.path.join(self.root, "Saved")
+        port = self.serve({"NYXD_DOWNLOADS": saved})
+        for number, (kind, folder) in enumerate((("Controlnet", os.path.join(kits, "controlnet")), ("Upscaler", os.path.join(kits, "up")), ("Poses", saved),
+                                                 ("NewKind", saved)), 50):
+            self.script(number, model={"type": kind, "name": "n"})
+            _answers, jobs = self.server_round([{"version": number, "folder": "sub" if folder == saved else ""}], port=port)
+            self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("done", ""), kind)
+            name = "Watercolor Look v%d.safetensors" % number
+            self.assertTrue(os.path.isfile(os.path.join(folder, name)), kind)
+            self.assertFalse(os.path.exists(os.path.join(folder, name[:-len("safetensors")] + "json")), kind)
+
     def test_subfolders_and_odd_names(self):
         self.script(12, files=[dict(self.version(12)["files"][0], name="../con.safetensors")])
         for folder in ("style/../new", "  ", "a\\b", "..", " . /x", "C:/abs", "aux/LPT1"):
@@ -273,7 +318,7 @@ class DownloadsTest(CivitaiRig):
 
     def test_refused_at_once(self):
         base = self.version(12)["files"][0]
-        for number, more in ((21, {"model": {"type": "Other"}}), (22, {"model": {"type": None}}), (23, {"files": []}),
+        for number, more in ((22, {"model": {"type": None}}), (23, {"files": []}),
                              (24, {"files": [dict(base, pickleScanResult="Danger")]}), (25, {"files": [dict(base, virusScanResult="Pending")]}),
                              (26, {"files": [dict(base, downloadUrl="https://elsewhere.example/f")]}),
                              (27, {"files": [dict(base, downloadUrl="ftp://127.0.0.1:%d/f" % self.stand.server_address[1])]}),

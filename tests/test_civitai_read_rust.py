@@ -5,6 +5,7 @@ every request each sends (path and query, the key header, the body) are held to 
 filters, paging, pasted links, odd and wrong-shaped answers, refusals, redirects, a key from
 the file or the environment, installed models looked up in batches.
 """
+import gzip
 import http.server
 import io
 import json
@@ -137,7 +138,7 @@ class CivitaiRig(unittest.TestCase):
 
     def serve(self, more_env):
         port = free_port()
-        env = dict(os.environ, NYXD_WORKER_KEY=KEY, NYXD_CIVITAI_API=self.base)
+        env = dict(os.environ, NYXD_WORKER_KEY=KEY, NYXD_CIVITAI_API=self.base, NYXD_KEPT="0", NYXD_NO_BIN="1")
         env.update(more_env)
         process = subprocess.Popen([BINARY, "--port", str(port), "--worker", str(self.engine.server_address[1]),
                                     "--data", self.server_folder, "--code", REPO],
@@ -180,9 +181,11 @@ class CivitaiRig(unittest.TestCase):
     def requests(self):
         return [(method, path, auth, json.loads(body) if body else None, accept) for method, path, auth, body, accept in Stand.seen]
 
-    def same(self, method, path, query_or_body, engine_answer, port=None):
+    def same(self, method, path, query_or_body, engine_answer, port=None, plain=lambda answer: answer, counted=lambda asked: True):
         """Asks the engine (its Works method) and the server one thing: the same answer and the
-        same requests to Civitai. Gives the answer."""
+        same requests to Civitai, which the server sends several at once: in no order of theirs.
+        After a refusal the engine asks no more, and the server's others are on their way. Gives
+        the answer."""
         Stand.seen[:] = []
         expected = engine_answer(query_or_body)
         engine_asked = self.requests()
@@ -194,7 +197,11 @@ class CivitaiRig(unittest.TestCase):
             status, answer = self.ask("POST", path, query_or_body, port=port)
         server_asked = self.requests()
         label = "%s %s %r" % (method, path, query_or_body)
-        self.assertEqual(server_asked, engine_asked, label)
+        answer = plain(answer)
+        said = [sorted((one for one in asked if counted(one)), key=repr) for asked in (server_asked, engine_asked)]
+        if expected[0] == 502:
+            said[0] = [one for one in said[0] if one in said[1]]
+        self.assertEqual(said[0], said[1], label)
         if expected[0] == 502 and expected[1]["error"].startswith("Civitai cannot be reached: "):
             # The reason is the operating system's or the library's own words.
             self.assertEqual(status, 502, label)
@@ -210,7 +217,14 @@ class CivitaiRig(unittest.TestCase):
         return self.same("GET", "/civitai/model", query, self.works.answer_civitai_model)
 
     def installed(self, body):
-        return self.same("POST", "/civitai/installed", body, self.works.answer_civitai_installed)
+        """The server says more of each model than the engine did, and asks for the models a
+        hundred at a time: those are held by test_updates_say_what_becomes_of_a_model."""
+        def plain(answer):
+            for row in answer.get("models") or []:
+                row.pop("about"), row.pop("baseModel")
+            return answer
+        return self.same("POST", "/civitai/installed", body, self.works.answer_civitai_installed, plain=plain,
+                         counted=lambda one: not one[1].startswith("/api/v1/models"))
 
     def keys(self, key):
         for folder in (self.engine_folder, self.server_folder):
@@ -223,7 +237,7 @@ class CivitaiReadTest(CivitaiRig):
 
     def test_filters_as_the_page_sends_them(self):
         Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()], "metadata": {"nextCursor": "c2"}})
-        made = self.search({"query": "  red fox & co  ", "types": "LORA,Checkpoint,Bad, ,LoCon", "baseModels": "Pony,Illustrious XL, ",
+        made = self.search({"query": "  red fox & co  ", "types": "LORA,Checkpoint,Bad, ,LoCon", "baseModels": "Illustrious XL, ",
                             "sort": "Newest", "period": "Week", "tag": " style ", "username": "maker", "nsfw": " TRUE ",
                             "limit": "\u0665", "cursor": "c1"})
         self.assertEqual(made["next"], "c2")
@@ -242,6 +256,80 @@ class CivitaiReadTest(CivitaiRig):
         self.assertEqual(self.search({})["next"], "5")
         Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()]})
         self.assertIsNone(self.search({})["next"])
+
+    def test_several_bases_are_asked_for_apart_and_laid_in_turn(self):
+        """[MODEL-019] Four families in one request took Civitai ten seconds; each by itself, at
+        the same time, half a second."""
+        pages = {("Pony", None): ([1, 2, 3], "p2"), ("Illustrious", None): ([4, 1], "i|2"), ("NoobAI", None): ([], "more"),
+                 ("Pony", "p2"): ([5], "p2"), ("Illustrious", "i|2"): ([6, 7], "i3"), ("Illustrious", "i3"): ([8], None)}
+        together, most, lock = [0], [0], threading.Lock()
+
+        def answer(handler):
+            asked = urllib.parse.parse_qs(handler.path.partition("?")[2])
+            self.assertEqual(len(asked["baseModels"]), 1, "one family in a request")
+            with lock:
+                together[0] += 1
+                most[0] = max(most[0], together[0])
+            time.sleep(0.15)
+            with lock:
+                together[0] -= 1
+            found, cursor = pages[(asked["baseModels"][0], asked.get("cursor", [None])[0])]
+            return ok({"items": [model(number) for number in found], "metadata": {"nextCursor": cursor}})
+
+        Stand.script[("GET", "/api/v1/models")] = answer
+        query = {"baseModels": "Pony,Illustrious,NoobAI,Pony", "limit": "7"}
+        first = self.search(query)
+        self.assertEqual([one["id"] for one in first["items"]], [1, 4, 2, 3], "in turn, a model of two families once")
+        self.assertEqual(json.loads(first["next"]), {"Pony": "p2", "Illustrious": "i|2"}, "a family that has ended is not asked again")
+        self.assertEqual(most[0], 3, "at the same time")
+        second = self.search(dict(query, cursor=first["next"]))
+        self.assertEqual([one["id"] for one in second["items"]], [5, 6, 7])
+        self.assertEqual(json.loads(second["next"]), {"Illustrious": "i3"}, "a cursor that does not move ends its family")
+        third = self.search(dict(query, cursor=second["next"]))
+        self.assertEqual(([one["id"] for one in third["items"]], third["next"]), ([8], None))
+        for odd in ("{}", "[1]", "5", "{", '{"Pony": 5}'):
+            self.search(dict(query, cursor=odd))
+        Stand.script[("GET", "/api/v1/models")] = lambda handler: (429, {}, b"") if "Pony" in handler.path else ok({"items": [model()]})
+        self.assertEqual(self.search(query)["error"], "Civitai is limiting requests. Try again in a minute.")
+
+    def test_an_answer_is_given_again_for_a_while_and_a_refusal_is_not(self):
+        """[MODEL-019] Going back to a search or to a model does not wait for Civitai."""
+        port = self.serve({"NYXD_KEPT": "2"})
+        Stand.script[("GET", "/api/v1/models")] = (429, {}, b"")
+        self.assertEqual(self.ask("GET", "/civitai/search?query=fox", port=port)[0], 502)
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()]})
+        Stand.script[("GET", "/api/v1/models/7")] = ok(model())
+        Stand.script[("GET", "/api/v1/model-versions/12")] = ok(version())
+        Stand.seen[:] = []
+        first = [self.ask("GET", path, port=port) for path in ("/civitai/search?query=fox", "/civitai/model?id=7")]
+        self.assertEqual([status for status, _ in first], [200, 200])
+        asked = len(Stand.seen)
+        self.assertEqual([self.ask("GET", path, port=port) for path in ("/civitai/search?query=fox", "/civitai/model?id=7")], first)
+        self.assertEqual(len(Stand.seen), asked, "nothing is asked again")
+        self.ask("GET", "/civitai/search?query=foxes", port=port)
+        self.assertEqual(len(Stand.seen), asked + 1)
+        # Another key may be shown something else.
+        self.keys("another-key-000")
+        self.ask("GET", "/civitai/search?query=fox", port=port)
+        self.assertEqual(len(Stand.seen), asked + 2)
+        time.sleep(2.1)
+        self.ask("GET", "/civitai/search?query=fox", port=port)
+        self.assertEqual(len(Stand.seen), asked + 3)
+
+    def test_a_gzipped_answer_is_read(self):
+        """[MODEL-019] A page of models is 700 KB as it is and 150 KB gzipped."""
+        wanted = []
+
+        def zipped(handler, broken=False):
+            wanted.append(handler.headers.get("Accept-Encoding"))
+            data = gzip.compress(json.dumps({"items": [model()]}).encode("utf-8"))
+            return (200, {"Content-Encoding": "gzip"}, data[:-12] if broken else data)
+
+        Stand.script[("GET", "/api/v1/models")] = zipped
+        status, made = self.ask("GET", "/civitai/search?query=x")
+        self.assertEqual((status, [one["id"] for one in made["items"]], wanted), (200, [7], ["gzip"]))
+        Stand.script[("GET", "/api/v1/models")] = lambda handler: zipped(handler, broken=True)
+        self.assertEqual(self.ask("GET", "/civitai/search?query=x"), (502, {"error": civitai.UNREADABLE}))
 
     def test_a_pasted_link_opens_that_model(self):
         Stand.script[("GET", "/api/v1/models/7")] = ok(model())
@@ -315,6 +403,10 @@ class CivitaiReadTest(CivitaiRig):
         self.assertEqual(Stand.seen[-1][2], "Bearer fileKey0123456789")
         os.environ[civitai.KEY_ENV] = " envKey0123456789 "
         port = self.serve({civitai.KEY_ENV: " envKey0123456789 "})
+        self.same("GET", "/civitai/search", {}, self.works.answer_civitai_search, port=port)
+        self.assertEqual(Stand.seen[-1][2], "Bearer fileKey0123456789", "the program's own key goes first")
+        for folder in (self.engine_folder, self.server_folder):
+            os.remove(os.path.join(folder, "civitai-key.json"))
         self.same("GET", "/civitai/search", {}, self.works.answer_civitai_search, port=port)
         self.assertEqual(Stand.seen[-1][2], "Bearer envKey0123456789")
         self.assertEqual(self.ask("GET", "/civitai/key", port=port), (200, self.works.answer_civitai_key()[1]))
@@ -475,6 +567,103 @@ class CivitaiReadTest(CivitaiRig):
         port = self.serve({})
         status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)
         self.assertEqual((status, made), (502, {"error": "Civitai is limiting requests. Try again in a minute."}))
+
+    def test_updates_say_what_becomes_of_a_model(self):
+        """[MODEL-020] A newer version can be of another family: the versions come with theirs,
+        and all the models are asked for in one request."""
+        for number in (1, 2, 3):
+            self.lora("m%d" % number, "%064x" % number)
+
+        def by_hash(handler):
+            return ok([{"id": 100 + int(sha, 16), "modelId": int(sha, 16), "name": "v1", "baseModel": "Pony",
+                        "files": [{"hashes": {"SHA256": sha}}]} for sha in json.loads(Stand.seen[-1][3])])
+
+        new = {"id": 900, "name": "v2", "baseModel": "Illustrious", "publishedAt": "2026-12-20T10:00:00Z", "availability": "EarlyAccess",
+               "files": [{"sizeKB": 1, "name": "x"}, {"sizeKB": 2, "name": "look v2.safetensors", "primary": True}],
+               "images": [{"url": ""}, {"url": "http://pictures/2.png", "nsfwLevel": 4}]}
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = by_hash
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model(1, modelVersions=[new, {"id": 101, "name": "v1", "baseModel": "Pony"}]),
+                                                                model(2, modelVersions=[{"id": 102}])]})
+        Stand.script[("GET", "/api/v1/models/3")] = ok(model(3, modelVersions=[{"id": 103}, {"noid": 1}]))
+        Stand.seen[:] = []
+        status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"})
+        self.assertEqual([(row["file"], row["update"], row["baseModel"]) for row in made["models"]],
+                         [("m1.safetensors", True, "Pony"), ("m2.safetensors", False, "Pony"), ("m3.safetensors", False, "Pony")])
+        asked = [urllib.parse.unquote(path) for method, path, _key, _body, _accept in Stand.seen if method == "GET"]
+        self.assertEqual(asked, ["/api/v1/models?ids=1&ids=2&ids=3&limit=100&nsfw=true", "/api/v1/models/3"], "one that did not come is asked for by itself")
+        about = made["models"][0]["about"]
+        self.assertEqual((about["name"], about["type"]), ("Watercolor Look", "LORA"))
+        self.assertEqual(about["versions"][0], {"id": 900, "name": "v2", "baseModel": "Illustrious", "published": "2026-12-20T10:00:00Z", "size": 2048,
+                                                "file": "look v2.safetensors", "picture": "http://pictures/2.png", "level": 4, "early": True})
+        self.assertEqual([one["id"] for one in made["models"][2]["about"]["versions"]], [103])
+
+    def test_what_is_missing_beside_a_model_is_filled_in(self):
+        """[MODEL-021] Previews and trigger words of models that were here before the program:
+        put beside them where missing; what is there is never changed."""
+        shas = dict((name, "%064x" % (at + 1)) for at, name in enumerate(("bare", "own", "whole", "unknown", "broken")))
+        for name, sha in shas.items():
+            self.lora(name, sha)
+        side = os.path.join(self.loras, "%s.json")
+        with open(side % "own", "w", encoding="utf-8") as handle:
+            json.dump({"sha256": shas["own"], "activation text": "my words", "notes": "mine", "description": ""}, handle)
+        with open(os.path.join(self.loras, "own.png"), "wb") as handle:
+            handle.write(b"my picture")
+        whole = {"sha256": shas["whole"], "activation text": "w", "description": "d", "modelId": 1, "modelVersionId": 2, "baseModel": "Pony"}
+        with open(side % "whole", "w", encoding="utf-8") as handle:
+            json.dump(whole, handle)
+        with open(os.path.join(self.loras, "whole.preview.png"), "wb") as handle:
+            handle.write(b"p")
+        place = self.base.rsplit("/api", 1)[0]
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = lambda handler: ok(
+            [{"id": int(sha, 16) + 10, "modelId": 7, "files": [{"hashes": {"SHA256": sha}}]} for sha in json.loads(Stand.seen[-1][3]) if sha != shas["unknown"]])
+        for number in (11, 12, 13):
+            Stand.script[("GET", "/api/v1/model-versions/%d" % number)] = ok(version(number, images=[{"url": place + "/one.png", "type": "image"}]))
+        Stand.script[("GET", "/api/v1/model-versions/15")] = (500, {}, b"")
+        Stand.script[("GET", "/one.png")] = (200, {"Content-Type": "image/png"}, b"theirs")
+        body = {"kind": "loras", "files": [name + ".safetensors" for name in shas] + ["../../x.safetensors", 5]}
+        status, made = self.ask("POST", "/civitai/fill", body)
+        self.assertEqual((status, sorted(made["filled"]), made["unknown"]), (200, ["bare.safetensors", "own.safetensors"], 1), made)
+        self.assertEqual([one["file"] for one in made["failed"]], ["broken.safetensors"])
+        with open(side % "own", encoding="utf-8") as handle:
+            own = json.load(handle)
+        self.assertEqual((own["activation text"], own["notes"], own["modelVersionId"], own["baseModel"]), ("my words", "mine", 12, "Illustrious"))
+        self.assertIn("Version notes", own["description"])
+        self.assertEqual(open(os.path.join(self.loras, "own.png"), "rb").read(), b"my picture")
+        self.assertFalse(os.path.exists(os.path.join(self.loras, "own.preview.png")), "a preview of one's own is the preview")
+        with open(side % "whole", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), whole)
+        self.assertEqual(open(os.path.join(self.loras, "bare.preview.png"), "rb").read(), b"theirs")
+        self.assertEqual(self.ask("POST", "/civitai/fill", dict(body, files=["bare.safetensors", "own.safetensors"]))[1]["filled"], [], "a second time nothing is missing")
+        self.assertEqual(self.ask("POST", "/civitai/fill", {"kind": "vae"})[0], 400)
+
+    def test_the_filters_of_the_site_and_whose_the_key_is(self):
+        """[MODEL-022] The types and base models are Civitai's own list; a key is asked about before it is kept."""
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": []})
+        self.search({"types": "Poses,LORA", "format": "GGUF", "sort": "Most Liked"})
+        self.assertIn("fileFormats=GGUF&fileFormats=GGUF", Stand.seen[-1][1])
+        self.search({"format": "Paper"})
+        self.assertNotIn("fileFormats", Stand.seen[-1][1])
+        Stand.script[("GET", "/api/v1/enums")] = ok({"ModelType": ["LORA", "Poses", 5, ""], "ActiveBaseModel": ["Pony", "Anima"]})
+        self.assertEqual(self.ask("GET", "/civitai/enums"), (200, {"types": ["LORA", "Poses"], "bases": ["Pony", "Anima"]}))
+        for odd in ({}, [], {"ModelType": ["LORA"]}):
+            Stand.script[("GET", "/api/v1/enums")] = ok(odd)
+            self.assertEqual(self.ask("GET", "/civitai/enums")[0], 502, odd)
+        good, bad = "good-key-12345678", "bad-key-123456789"
+        Stand.script[("GET", "/api/v1/me")] = lambda handler: ok({"id": 1, "username": "maker"}) if handler.headers.get("Authorization") == "Bearer " + good \
+            else (401, {}, b"")
+        self.assertEqual(self.ask("GET", "/civitai/account"), (200, {"known": False, "name": ""}))
+        status, said = self.ask("POST", "/civitai/key", {"key": bad})
+        self.assertEqual((status, said["error"]), (400, "Civitai did not accept this key. Copy all of it, or make a new one."))
+        self.assertFalse(os.path.exists(os.path.join(self.server_folder, "civitai-key.json")), "a refused key is not kept")
+        self.assertEqual(self.ask("POST", "/civitai/key", {"key": good})[0], 200)
+        self.assertEqual(self.ask("GET", "/civitai/account"), (200, {"known": True, "name": "maker"}))
+        # Refused, it does not take the place of the one that works.
+        self.assertEqual(self.ask("POST", "/civitai/key", {"key": bad})[0], 400)
+        self.assertEqual(self.ask("GET", "/civitai/account")[1]["known"], True)
+        # While Civitai is away a key is kept as it is, and whose it is is not known.
+        Stand.script[("GET", "/api/v1/me")] = (500, {}, b"")
+        self.assertEqual(self.ask("POST", "/civitai/key", {"key": bad})[0], 200)
+        self.assertEqual(self.ask("GET", "/civitai/account")[0], 502)
 
     def test_installed_when_civitai_names_versions_only(self):
         for n in range(150):

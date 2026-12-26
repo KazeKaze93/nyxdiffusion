@@ -102,7 +102,65 @@ class HubTest(CivitaiRig):
         self.assertEqual(self.ask("POST", "/hf/key", {}), (200, {"set": False, "from": "", "end": ""}), "nothing to take away")
         port = self.serve({"HF_TOKEN": TOKEN})
         self.assertEqual(self.ask("GET", "/hf/key", port=port), (200, {"set": True, "from": "environment", "end": TOKEN[-4:]}))
-        self.assertEqual(Stand.seen, [], "keeping a token asks the Hub nothing")
+        self.assertEqual([path for _method, path, *_rest in Stand.seen], ["/api/whoami-v2"], "only whose the token is, and only of one of the right form")
+
+    def test_a_token_the_hub_refuses_is_not_kept(self):
+        """[MODEL-022] As a Civitai key."""
+        other = "hf_" + "z9Y8" * 9
+        Stand.script[("GET", "/api/whoami-v2")] = lambda handler: ok({"name": "maker"}) if handler.headers.get("Authorization") == "Bearer " + TOKEN else (401, {}, b"")
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": other}), (400, {"error": "Hugging Face did not accept this token. Copy all of it, or make a new one."}))
+        self.assertEqual(self.ask("GET", "/hf/account"), (200, {"known": False, "name": ""}))
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": TOKEN})[0], 200)
+        self.assertEqual(self.ask("GET", "/hf/account"), (200, {"known": True, "name": "maker"}))
+
+    def test_the_filters_of_the_hub(self):
+        """[MODEL-022] Its own purposes, libraries and licences; a tag that would change the query is refused."""
+        Stand.script[("GET", "/api/models-tags-by-type")] = ok({"pipeline_tag": [{"id": "text-to-image", "label": "Text-to-Image", "subType": "cv"}, {"id": "a&b"}, 5],
+                                                               "library": [{"id": "diffusers", "label": "Diffusers"}], "license": [{"id": "license:mit", "label": "mit"}]})
+        self.assertEqual(self.ask("GET", "/hf/filters"), (200, {"purposes": [{"id": "text-to-image", "label": "Text-to-Image", "group": "cv"}],
+                                                                "libraries": [{"id": "diffusers", "label": "Diffusers", "group": ""}],
+                                                                "licenses": [{"id": "license:mit", "label": "mit", "group": ""}]}))
+        Stand.script[("GET", "/api/models")] = ok([])
+        Stand.seen[:] = []
+        self.assertEqual(self.ask("GET", "/hf/search?purpose=depth-estimation&tags=license:mit,base_model:a/b")[0], 200)
+        self.assertIn("pipeline_tag=depth-estimation", Stand.seen[0][1])
+        self.assertIn("filter=license%3Amit&filter=base_model%3Aa%2Fb", Stand.seen[0][1])
+        for wrong in ("tags=a%26b", "tags=a,b,c,d,e,f", "purpose=a%26b"):
+            self.assertEqual(self.ask("GET", "/hf/search?" + wrong)[0], 400, wrong)
+
+    def test_a_tile_shows_an_example_and_what_it_is_for(self):
+        """[MODEL-023] The first picture of the repository's page, from the web only."""
+        def one(name, **more):
+            return dict({"id": "m/" + name}, **more)
+        Stand.script[("GET", "/api/models")] = ok([
+            one("a", widgetData=[{"text": "x"}, {"output": {"url": "https://cdn/x.mp4"}}, {"output": {"url": "https://cdn/a.PNG?x=1"}}],
+                baseModels={"relation": "adapter", "models": [{"id": "black/FLUX"}]}),
+            one("b", widgetData=[{"output": {"url": "images/b.jpg"}}], tags=["not-for-all-audiences"]),
+            one("c", cardData={"thumbnail": "http://plain/c.png"}), one("d", cardData={"thumbnail": "https://cdn/d.webp"}, widgetData="x")])
+        made = self.ask("GET", "/hf/search?purpose=text-to-image")[1]["models"]
+        self.assertEqual([(item["picture"], item["adult"], item["baseModel"]) for item in made],
+                         [("https://cdn/a.PNG?x=1", False, "black/FLUX"), ("https://huggingface.co/m/b/resolve/main/images/b.jpg", True, ""),
+                          ("", False, ""), ("https://cdn/d.webp", False, "")])
+
+    def test_a_controlnet_goes_to_its_own_folder(self):
+        """[MODEL-022] The folder of a tool's models is made when it is not there yet."""
+        folder = os.path.join(self.root, "kits", "controlnet")
+        self.works.host.kit_folders = lambda: {"controlnet": [folder]}
+        self.script(listing(tags=["controlnet"]))
+        self.assertEqual(self.ask("GET", "/hf/model?id=maker/look")[1]["files"][0]["kind"], "controlnet")
+        port = self.serve({})
+        status, job = self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "controlnet"}, port=port)
+        self.assertEqual((status, job["folder"]), (200, folder), job)
+
+    def test_a_file_that_is_here_is_said_so(self):
+        """[MODEL-023] A file in the folder it would go to, of the size the Hub lists."""
+        self.script(listing(tags=[], siblings=[{"rfilename": "unet/a.safetensors", "size": 4}, {"rfilename": "unet/b.safetensors", "size": 4}, {"rfilename": "unet/c.safetensors", "size": 4}]))
+        for name, data in (("a", b"1234"), ("b", b"12")):
+            with open(os.path.join(self.parts, name + ".safetensors"), "wb") as handle:
+                handle.write(data)
+        made = self.ask("GET", "/hf/model?id=maker/look")[1]
+        self.assertEqual([bool(file["here"]) for file in made["files"]], [True, False, False], made["files"])
+        self.assertEqual(made["memory"], 0)
 
     # ------------------------------------------------------------ search
 
@@ -116,8 +174,9 @@ class HubTest(CivitaiRig):
         self.assertEqual(status, 200, answer)
         self.assertEqual(answer["next"], "eyJ0Ijo%3D")
         self.assertEqual(answer["models"][0], {"id": "maker/look", "downloads": 9, "likes": 2, "pipeline": "text-to-image",
-                                               "tags": ["lora"] + ["t%d" % n for n in range(9)], "gated": True, "updated": "2026-12-01"})
-        self.assertEqual(answer["models"][1], {"id": "plain", "downloads": 0, "likes": 0, "pipeline": "", "tags": [], "gated": False, "updated": ""})
+                                               "tags": ["lora"] + ["t%d" % n for n in range(9)], "gated": True, "updated": "2026-12-01", "picture": "", "adult": False, "baseModel": ""})
+        self.assertEqual(answer["models"][1], {"id": "plain", "downloads": 0, "likes": 0, "pipeline": "", "tags": [], "gated": False, "updated": "",
+                                               "picture": "", "adult": False, "baseModel": ""})
         self.assertEqual(len(answer["models"]), 2, "the ones without a usable id are left out")
         path = Stand.seen[0][1]
         self.assertIn("search=flux%20dev%26x%3D1", path, "the words cannot add to the query")
@@ -161,7 +220,7 @@ class HubTest(CivitaiRig):
         self.assertTrue(any("text-to-video" in path and "cursor=abc" in path for _m, path, *_r in Stand.seen))
 
     def test_a_search_refused_on_its_face_asks_nothing(self):
-        for query, why in [("purpose=nsfw", "That search filter is not available."), ("type=nsfw", "That search filter is not available."),
+        for query, why in [("purpose=a:b", "That search filter is not available."), ("type=nsfw", "That search filter is not available."),
                            ("format=nsfw", "That search filter is not available."), ("cursor=a,b", "That page cannot be asked for."), ("sort=random", "That sort order is not available."),
                            ("purpose=text-to-image&cursor=a%26b%3Dc", "That page cannot be asked for."), ("purpose=text-to-image&cursor=" + "a" * 1001, "That page cannot be asked for.")]:
             self.assertEqual(self.ask("GET", "/hf/search?" + query), (400, {"error": why}), query)
@@ -189,9 +248,9 @@ class HubTest(CivitaiRig):
                          {"id": "maker/look", "rev": REV, "gated": False, "pipeline": "text-to-image", "tags": ["diffusers", "lora"],
                           "license": "creativeml-openrail-m", "downloads": 9, "likes": 2, "token": False})
         self.assertEqual(answer["files"], [
-            {"path": "look.safetensors", "size": len(CONTENT), "sha256": SHA, "kind": "loras", "split": False},
-            {"path": "vae/diffusion_pytorch_model.safetensors", "size": len(SMALL), "sha256": "", "kind": "vae", "split": False},
-            {"path": "model-00001-of-00002.safetensors", "size": 5, "sha256": "ab" * 32, "kind": "loras", "split": True}])
+            {"path": "look.safetensors", "size": len(CONTENT), "sha256": SHA, "kind": "loras", "split": False, "here": ""},
+            {"path": "vae/diffusion_pytorch_model.safetensors", "size": len(SMALL), "sha256": "", "kind": "vae", "split": False, "here": ""},
+            {"path": "model-00001-of-00002.safetensors", "size": 5, "sha256": "ab" * 32, "kind": "loras", "split": True, "here": ""}])
         self.assertEqual(Stand.seen[0][1], "/api/models/maker/look?blobs=true")
         Stand.script[("GET", "/api/models/maker/look")] = ok(listing(cardData=None, sha="main; rm", siblings="x"))
         status, answer = self.ask("GET", "/hf/model?id=maker/look")

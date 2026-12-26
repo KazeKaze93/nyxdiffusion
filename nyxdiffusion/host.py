@@ -18,7 +18,8 @@ from .live import Frame, Live
 # The parts a model loaded in parts is made of, by the host's folder for each.
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
-KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm", "speech")
+KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm", "speech",
+             "upscale_models", "clip_vision")
 
 
 def inpaint_controlnet(names):

@@ -156,6 +156,18 @@ pub struct Wanted {
     /// The size the source lists, checked where it lists no sha256.
     pub size: Option<u64>,
     pub source: Source,
+    /// The model this one takes the place of.
+    pub replaces: Option<Replaces>,
+}
+
+/// A model here that a newer version takes the place of, once the new file is whole.
+#[derive(Clone)]
+pub struct Replaces {
+    pub path: PathBuf,
+    /// Its kind and file, as the job says them: `Try again` asks the same.
+    pub said: Value,
+    /// What is done after, with the new file and its sha256: the user's note moves to it.
+    pub after: Arc<dyn Fn(&Path, &str) + Send + Sync>,
 }
 
 struct Job {
@@ -166,6 +178,7 @@ struct Job {
     sha: String,
     size: Option<u64>,
     source: Source,
+    replaces: Option<Replaces>,
     stop: bool,
 }
 
@@ -268,12 +281,12 @@ impl Downloads {
     }
 
     /// A download asked for: the version's file, refused at once where it cannot be (add).
-    pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, subfolder: &str) -> Done<Value> {
+    pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, subfolder: &str, replaces: Option<Replaces>) -> Done<Value> {
         let refuse = |why: String| Err(Trouble::Bad(why));
         let civitai = Civitai::new(&self.data);
         let version = civitai.version(version_id).await?;
         let Value::String(kind) = version["kind"].clone() else {
-            return refuse("NyxDiffusion downloads checkpoints, LoRAs and embeddings; this is another kind of model.".into());
+            return refuse("Civitai does not say what kind of model this is, so where it goes is not known.".into());
         };
         let all = version["files"].as_array().cloned().unwrap_or_default();
         let models: Vec<Value> = all.iter().filter(|one| one["type"] == json!("Model")).cloned().collect();
@@ -292,9 +305,19 @@ impl Downloads {
         if !on_web(&scheme) || place != civitai.host {
             return refuse("The file is not on Civitai's own server.".into());
         }
-        let roots: Vec<String> = models::download_folders_of(facts, &kind).into_iter().filter(|folder| Path::new(folder).is_dir()).collect();
-        let Some(root) = roots.first() else { return refuse(format!("The engine has no folder for {kind}.")) };
-        let mut folder = PathBuf::from(root);
+        let folder = match &replaces {
+            // Where the one it takes the place of is.
+            Some(old) => old.path.parent().map(Path::to_path_buf),
+            None if kind == civitai::OTHER => downloads_folder(),
+            None => {
+                let listed = models::download_folders_of(facts, &kind);
+                let there = listed.iter().find(|folder| Path::new(folder).is_dir());
+                // The folder of a tool's models may not be there yet: it is made.
+                there.or(listed.first().filter(|_| !models::KINDS.contains(&kind.as_str()))).map(PathBuf::from)
+            }
+        };
+        let Some(mut folder) = folder else { return refuse(format!("The engine has no folder for {kind}.")) };
+        let subfolder = if replaces.is_some() || kind == civitai::OTHER { "" } else { subfolder };
         for part in subfolder.replace('\\', "/").split('/') {
             if !part.trim_matches(|c| c == ' ' || c == '.').is_empty() {
                 folder.push(safe_name(part));
@@ -306,8 +329,11 @@ impl Downloads {
         let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": version["id"], "model": version["model"],
                            "name": if truthy(version.get("modelName")) { version["modelName"].clone() } else { version["name"].clone() },
                            "file": name, "kind": kind, "folder": folder.to_string_lossy(), "size": file["size"], "done": 0, "path": ""});
-        let Value::Object(shown) = shown else { unreachable!("a JSON object") };
-        self.enqueue(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version) })
+        let Value::Object(mut shown) = shown else { unreachable!("a JSON object") };
+        if let Some(old) = &replaces {
+            shown.insert("replaces".into(), old.said.clone());
+        }
+        self.enqueue(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version), replaces })
     }
 
     /// Whether a job for this file waits or runs.
@@ -317,15 +343,16 @@ impl Downloads {
 
     /// A file put in the line, unless it is there already or a job is fetching it.
     pub fn enqueue(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
-        let Wanted { shown, target, url, sha, size, source } = wanted;
+        let Wanted { shown, target, url, sha, size, source, replaces } = wanted;
         let start = {
             let mut state = self.state();
             let busy = state.jobs.iter().any(|one| one.target == target && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")));
-            if Path::new(&target).exists() || busy {
+            let own = replaces.as_ref().is_some_and(|old| old.path == Path::new(&target));
+            if (Path::new(&target).exists() && !own) || busy {
                 let name = shown.get("file").and_then(Value::as_str).unwrap_or("The file");
                 return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
             }
-            state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, stop: false });
+            state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, replaces, stop: false });
             let free = state.working < SLOTS;
             if free {
                 state.working += 1;
@@ -347,7 +374,7 @@ impl Downloads {
                 match state.jobs.iter_mut().find(|job| job.shown["state"] == json!("waiting")) {
                     Some(job) => {
                         job.shown.insert("state".into(), json!("running"));
-                        Some((job.shown.clone(), job.url.clone(), job.sha.clone(), job.size, job.source.clone()))
+                        Some((job.shown.clone(), job.url.clone(), job.sha.clone(), job.size, job.source.clone(), job.replaces.clone()))
                     }
                     None => {
                         state.working -= 1;
@@ -355,9 +382,9 @@ impl Downloads {
                     }
                 }
             };
-            let Some((shown, url, sha, size, source)) = next else { return };
+            let Some((shown, url, sha, size, source, replaces)) = next else { return };
             let id = shown["id"].as_str().unwrap_or("").to_string();
-            let ended = self.download(&id, &shown, url, &sha, size, &source).await;
+            let ended = self.download(&id, &shown, url, &sha, size, &source, replaces).await;
             self.set(&id, |job| match ended {
                 Ok(()) => {
                     job.insert("state".into(), json!("done"));
@@ -377,7 +404,8 @@ impl Downloads {
         self.state().jobs.iter().any(|job| job.shown["id"] == json!(id) && job.stop)
     }
 
-    async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, size: Option<u64>, source: &Source) -> Result<(), Ended> {
+    #[allow(clippy::too_many_arguments)]
+    async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, size: Option<u64>, source: &Source, replaces: Option<Replaces>) -> Result<(), Ended> {
         let site = source.site(&self.data);
         let said = site.name.clone();
         let folder = PathBuf::from(shown["folder"].as_str().unwrap_or(""));
@@ -496,6 +524,9 @@ impl Downloads {
             if sha.is_empty() && size.is_some_and(|size| size != written) {
                 return Err(Ended::Failed(format!("The download is not the size {said} lists; it was not saved.")));
             }
+            if replaces.as_ref().is_some_and(|old| old.path == target) {
+                put_away(&target).map_err(Ended::Failed)?;
+            }
             if target.exists() {
                 return Err(Ended::Failed(format!("{name} appeared while it was downloading; NyxDiffusion does not write over a file.")));
             }
@@ -518,6 +549,9 @@ impl Downloads {
             job.insert("path".into(), json!(target.to_string_lossy()));
         });
         let Source::Civitai(version) = source else { return Ok(()) };
+        if !shown["kind"].as_str().is_some_and(|kind| models::KINDS.contains(&kind)) {
+            return Ok(());
+        }
         let stem = folder.join(split_ending(name).0).to_string_lossy().into_owned();
         let side = PathBuf::from(format!("{stem}.json"));
         if !side.exists() {
@@ -525,8 +559,75 @@ impl Downloads {
             std::fs::write(&side, text).map_err(|error| Ended::Failed(unwritten(error)))?;
         }
         preview(version, &stem).await;
+        if let Some(old) = replaces {
+            (old.after)(&target, &found);
+            if old.path != target {
+                put_away(&old.path).map_err(Ended::Failed)?;
+            }
+        }
         Ok(())
     }
+}
+
+/// A model that was replaced, with its sidecar and preview, into the Recycle Bin where there is one.
+fn put_away(path: &Path) -> Result<(), String> {
+    let left = tokio::task::block_in_place(|| crate::recycle::delete(&models::beside(path), crate::recycle::there()));
+    match left.first() {
+        None => Ok(()),
+        Some(held) => Err(format!("The old version could not be removed, another program holds it: {}.", held.display())),
+    }
+}
+
+/// The user's Downloads, where Windows has them; for files nothing here reads.
+fn downloads_folder() -> Option<PathBuf> {
+    if let Some(given) = std::env::var_os("NYXD_DOWNLOADS").filter(|given| !given.is_empty()) {
+        return Some(PathBuf::from(given));
+    }
+    let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?);
+    #[cfg(windows)]
+    {
+        let key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
+        let moved = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(key)
+            .and_then(|opened| opened.get_value::<String, _>("{374DE290-123F-4565-9164-39C4925E467B}"));
+        if let Ok(moved) = moved {
+            let whole = PathBuf::from(moved.replace("%USERPROFILE%", &home.to_string_lossy()));
+            if whole.is_absolute() && whole.is_dir() {
+                return Some(whole);
+            }
+        }
+    }
+    Some(home.join("Downloads"))
+}
+
+/// What a version says put beside a model that is here, only where it is missing: whether
+/// anything was.
+pub(crate) async fn fill(path: &Path, version: &Value, sha: &str) -> Result<bool, String> {
+    let text = path.to_string_lossy().into_owned();
+    let stem = py::splitext(&text).0.to_string();
+    let side = PathBuf::from(format!("{stem}.json"));
+    let own: Value = serde_json::from_str(&sidecar_text(version, &sha.to_uppercase())).map_err(|error| error.to_string())?;
+    let mut changed = false;
+    if !side.exists() {
+        std::fs::write(&side, sidecar_text(version, &sha.to_uppercase())).map_err(unwritten)?;
+        changed = true;
+    } else if let Some(Value::Object(mut there)) = std::fs::read_to_string(&side).ok().and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()) {
+        // A sidecar that cannot be read is left as it is.
+        for key in ["description", "activation text", "sha256", "modelId", "modelVersionId", "baseModel"] {
+            if !truthy(there.get(key)) && truthy(own.get(key)) {
+                there.insert(key.into(), own[key].clone());
+                changed = true;
+            }
+        }
+        if changed {
+            let text = serde_json::to_string_pretty(&Value::Object(there)).map_err(|error| error.to_string())?;
+            py::write_whole(&side, &text).map_err(unwritten)?;
+        }
+    }
+    if models::beside(path).iter().all(|one| one == path || *one == side) {
+        preview(version, &stem).await;
+        changed |= models::beside(path).iter().any(|one| one != path && *one != side);
+    }
+    Ok(changed)
 }
 
 fn hex(bytes: &[u8]) -> String {
