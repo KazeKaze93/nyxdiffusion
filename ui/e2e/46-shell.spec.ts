@@ -110,7 +110,7 @@ test('the tray: groups with their counts, one menu of what to make with these, g
   await expect(tray.getByRole('button', { name: 'Make a collage…' })).toHaveCount(0)
   await tray.getByRole('button', { name: 'With these' }).click()
   const menu = page.getByRole('menu', { name: 'With these' })
-  await expect(menu.getByRole('menuitem')).toHaveText(['Make a comic page…', 'Make a collage…', 'Post a draft to Civitai…'])
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Download all \(\d+\)$/, 'Export all…', 'Make a comic page…', 'Make a collage…', 'Post a draft to Civitai…'])
   await menu.getByRole('menuitem', { name: 'Make a collage…' }).click()
   await expect(menu).toHaveCount(0)
   await expect(page.getByRole('dialog')).toBeVisible()
@@ -446,7 +446,11 @@ test('a finished picture opened in Fix or Letter has its own size in the top bar
 
   // Finished, larger: the bar says the finished size in every tool.
   await page.getByRole('button', { name: /^Hires fix \d+$/ }).click()
-  await expect(tray.getByRole('group', { name: 'hires fix' }).getByRole('button', { name: /^Seed 515151,/ })).toHaveCount(1, { timeout: 30_000 })
+  await expect(page.locator('main [data-made="finished"]').first()).toBeVisible({ timeout: 30_000 })
+  // Done, it left the tray; taken into work again, it is there as finished.
+  await expect(tray).toContainText('Tray0')
+  await page.getByRole('button', { name: 'Seed 515151: press to pick' }).first().click()
+  await expect(tray.getByRole('group', { name: 'hires fix' }).getByRole('button', { name: /^Seed 515151,/ })).toHaveCount(1)
   const finished = await page.evaluate("(async () => { const image = new Image(); image.src = document.querySelector('footer [aria-label=\"hires fix\"] img').src.replace('/thumb', '/full'); await image.decode(); return image.naturalWidth + ' × ' + image.naturalHeight })()")
   expect(finished).not.toBe('512 × 512')
   for (const station of ['Fix', 'Letter']) {

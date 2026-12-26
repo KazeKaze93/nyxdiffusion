@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { choose, goTo, open, settled, sheets } from './helpers'
+import { choose, goTo, open, results, settled, sheets } from './helpers'
 
 // The X/Y/Z plot: three axes, a field for each kind of value, the plot shown
 // before it is made, and what a made one gives back to the form.
@@ -42,6 +42,23 @@ async function make(page: Page, request: APIRequestContext) {
   expect((await answer).status()).toBe(200)
   await settled(request)
 }
+
+test('[GEN-017] a cell of a plot keeps its own picture after Hires fix: the table compares like with like', async ({ page, request }) => {
+  await plot(page, 'a mill by a stream')
+  await put(page, 'X', 'CFG', '3, 5')
+  await make(page, request)
+  const [first] = (await newest(request)).pictures
+  await request.post('/nyxdiffusion/mark', { data: { id: first.id, picked: true } })
+  await request.post('/nyxdiffusion/finish', { data: { ids: [first.id], how: { scale: 1.5, denoise: 0.4 } } })
+  await settled(request)
+  await page.reload()
+  const cell = page.getByRole('region', { name: 'CFG', exact: true }).first().locator('.tile-box').first()
+  await expect(cell.locator('img')).toHaveAttribute('src', new RegExp(first.id))
+  // The same among the results of Generate.
+  await goTo(page, 'Generate')
+  await results(page)
+  await expect(page.locator('main .tile-box').first().locator('img')).toHaveAttribute('src', new RegExp(first.id))
+})
 
 test('three axes: the plot shows before it is made, then a table for each value of Z', async ({ page, request }) => {
   await plot(page)

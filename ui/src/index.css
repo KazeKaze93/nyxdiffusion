@@ -57,7 +57,7 @@
     /* ---- States ---- */
     --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
-    --warning: 34 92% 42%;
+    --warning: 32 95% 32%;
     --warning-foreground: 224 45% 7%;     /* NEW */
     --success: 152 60% 32%;               /* NEW: done, ready, on disk (small marks only) */
     --found: 45 100% 50%;

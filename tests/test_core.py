@@ -2,6 +2,7 @@
 
     python -m unittest discover tests
 """
+import errno
 import io
 import json
 import os
@@ -11,6 +12,8 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -169,6 +172,35 @@ class LibraryTest(Temp):
         self.assertEqual([sheet["id"] for sheet in sheets], ["b", "a"])
         self.assertEqual([p["id"] for p in sheets[1]["pictures"]], [a1["id"], a2["id"]])
         self.assertEqual(sheets[0]["pictures"][0]["id"], b1["id"])
+
+
+class ReachTest(unittest.TestCase):
+    def tried(self, *errors):
+        """How many times the server is asked when the first asks end with these errors, and the answer."""
+        from nyxdiffusion import jobs
+
+        asked = []
+
+        class Opener(object):
+            def open(self, request, timeout):
+                asked.append(request)
+                if len(asked) <= len(errors):
+                    raise urllib.error.URLError(errors[len(asked) - 1])
+                return io.BytesIO(b'{"jobs": []}')
+
+        with mock.patch.object(jobs, "_OPENER", Opener()):
+            try:
+                return jobs.ServerQueue("http://127.0.0.1:1", "", None).state(), len(asked)
+            except urllib.error.URLError as error:
+                return error.reason, len(asked)
+
+    def test_a_connection_not_made_in_its_time_is_tried_again(self):
+        """[ENG-001] On a busy machine one connection to the app's server that timed out failed a whole batch."""
+        late = OSError(errno.ETIMEDOUT, "no answer in time")
+        self.assertEqual(self.tried(late), ([], 2))
+        self.assertEqual(self.tried(late, late, late), (late, 3))
+        gone = ConnectionRefusedError(errno.ECONNREFUSED, "nobody there")
+        self.assertEqual(self.tried(gone), (gone, 1))
 
 
 class QueueTest(unittest.TestCase):
@@ -541,6 +573,38 @@ class SecondStepTest(Temp):
         # A final is not finished again, and nothing picked is an error.
         self.assertEqual(works.answer_finish({"ids": [final["id"]]})[0], 400)
         self.assertEqual(works.answer_finish({"ids": []})[0], 400)
+
+    def test_a_picture_whose_finish_failed_or_was_given_up_stays_in_the_tray(self):
+        """[GEN-015] Only what was finished leaves the tray, picture by picture."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        first, second = self.sheet(works)
+        for one in (first, second):
+            works.answer_mark({"id": one["id"], "picked": True})
+        real, seen = host.finish, []
+
+        def second_fails(image, given, how):
+            seen.append(given["seed"])
+            if len(seen) == 2:
+                raise RuntimeError("out of memory")
+            return real(image, given, how)
+
+        host.finish = second_fails
+        ask = {"ids": [first["id"], second["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}}
+        works.answer_finish(ask)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([(p["id"], p["final"]) for p in works.answer_library()[1]["tray"]], [(second["id"], "")])
+
+        def given_up(image, given, how):
+            for job in works.queue.state():
+                if job["state"] == "running":
+                    works.queue.cancel(job["id"])
+            return real(image, given, how)
+
+        host.finish = given_up
+        works.answer_finish(dict(ask, ids=[second["id"]]))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([(p["id"], p["final"]) for p in works.answer_library()[1]["tray"]], [(second["id"], "")])
 
     def test_a_picture_from_outside_is_taken_in_with_what_it_says(self):
         works = Works(FakeHost(), self.folder)

@@ -26,6 +26,7 @@ async function fivePicked(page: Page) {
   const { settings } = (await (await page.request.get('/nyxdiffusion/options')).json()) as { settings: { finish?: unknown } }
   expect((await page.request.post('/nyxdiffusion/finish', { data: { ids: [ids[0]], how: settings.finish ?? {} } })).ok()).toBe(true)
   await settled(page.request)
+  expect((await page.request.post('/nyxdiffusion/mark', { data: { id: ids[0], picked: true } })).ok()).toBe(true) // hires fix took it off the tray
   const done = (await (await page.request.get('/nyxdiffusion/library')).json()) as { tray: { id: string; clean: string }[] }
   expect(done.tray.find((entry) => entry.id === ids[0])!.clean).not.toBe(ids[0])
   return ids

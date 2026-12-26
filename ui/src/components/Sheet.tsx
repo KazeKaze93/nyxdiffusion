@@ -899,7 +899,8 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
   const working = useStore((state) => state.tray.find((entry) => entry.id === picture.id))
   const newest = { id: picture.id, final: working?.final || picture.final }
   const last = working?.final ? working.last : picture.last
-  const shown = flat ? picture.id : newestOf(newest)
+  // A cell of a plot is there to be compared with its neighbours: it keeps the picture it was made as.
+  const shown = flat || picture.params.matrix ? picture.id : newestOf(newest)
   const early = shown === picture.id && picture.early
   const open = () => {
     const { tray } = useStore.getState()
