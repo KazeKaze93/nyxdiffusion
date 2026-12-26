@@ -257,6 +257,62 @@ pub fn file_name(name: Option<&Value>, usual: &str, ending: &str) -> String {
     format!("{}{ending}", if stem.is_empty() { usual } else { stem.as_str() })
 }
 
+/// What is answered when a file of the data folder could not be written.
+pub fn not_saved() -> (u16, Value) {
+    (500, serde_json::json!({"error": "That could not be saved. Check that the disk has room."}))
+}
+
+/// Why something given to keep (a layout, a recipe) is not kept.
+#[derive(Debug)]
+pub enum Unkept {
+    /// What was sent is no such thing.
+    NotOne,
+    /// Its file could not be written.
+    NotSaved,
+}
+
+impl Unkept {
+    pub fn answer(&self, not_one: &str) -> (u16, Value) {
+        match self {
+            Unkept::NotOne => (400, serde_json::json!({"error": not_one})),
+            Unkept::NotSaved => not_saved(),
+        }
+    }
+}
+
+/// What is answered when a file that is there could not be deleted.
+pub fn not_deleted() -> (u16, Value) {
+    (409, serde_json::json!({"error": "Nothing could be deleted: another program is using the files, or the folder is read-only."}))
+}
+
+/// A JSON file of the data folder that is written anew whole: what it holds, None where it is not
+/// there. One another program holds for a moment is asked for again, for up to a second. One that is
+/// damaged is kept beside as `<name>.damaged` (shared.read_kept does the same) before it is taken
+/// as empty: the next write would else take away what a person could still save from it.
+pub fn read_kept(path: &std::path::Path) -> Option<Value> {
+    let mut tries = 0;
+    let raw = loop {
+        match std::fs::read(path) {
+            Ok(raw) => break raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound || tries >= 50 => return None,
+            Err(_) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    };
+    let read = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok();
+    if read.is_none() && !raw.is_empty() {
+        let mut beside = path.as_os_str().to_owned();
+        beside.push(".damaged");
+        if std::fs::metadata(&beside).map_or(true, |there| there.len() != raw.len() as u64) {
+            eprintln!("{} is damaged; it is kept beside as .damaged", path.display());
+            let _ = std::fs::write(&beside, &raw);
+        }
+    }
+    read
+}
+
 /// Writes a text file whole or not at all: a temporary file beside it, then a rename. Its lines
 /// end as Python's text files end them on this system (`\r\n` on Windows).
 pub fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {

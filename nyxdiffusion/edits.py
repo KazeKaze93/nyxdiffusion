@@ -17,6 +17,8 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .shared import read_kept
+
 SYSTEM = "system"   # the program PNG files open with
 WATCH_EVERY = 2.0   # seconds between two looks at the folder
 SETTLE = 1.0        # seconds a file is left alone after it changed: an editor may still be writing
@@ -183,13 +185,9 @@ class Edits(object):
 
     def _read(self):
         # type: () -> Dict[str, Any]
-        try:
-            with open(self._state_path(), encoding="utf-8") as handle:
-                state = json.load(handle)
-            if isinstance(state, dict) and isinstance(state.get("files"), dict):
-                return state
-        except (IOError, OSError, ValueError):
-            pass
+        state = read_kept(self._state_path())
+        if isinstance(state, dict) and isinstance(state.get("files"), dict):
+            return state
         return {"editor": "", "files": {}}
 
     def _write(self):

@@ -41,7 +41,7 @@ import { PresetList, usePresetCount } from './Presets'
 import { KIND_NAMES, Shelf } from './Shelf'
 import { Starters, useStarting } from './Starters'
 import { SearchField } from '@/components/ui/search'
-import { t } from '@/lib/i18n'
+import { listed, t } from '@/lib/i18n'
 import { arranged } from '@/lib/layout'
 
 /** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
@@ -449,7 +449,7 @@ const CardTile = memo(function CardTile({
         </span>
         {place > 0 && <Place place={place} />}
         {parts && (
-          <span aria-label={t('In region {0}', parts.split('').join(' and '))} className="flex shrink-0 gap-[2px]">
+          <span aria-label={t('In region {0}', listed(parts.split('')))} className="flex shrink-0 gap-[2px]">
             {parts.split('').map((number) => (
               <span
                 key={number}
@@ -595,7 +595,7 @@ const PictureTile = memo(function PictureTile({
           <span className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
             {place > 0 && <Place place={place} />}
             {parts && (
-              <span aria-label={t('In region {0}', parts.split('').join(' and '))} className="flex gap-[2px]">
+              <span aria-label={t('In region {0}', listed(parts.split('')))} className="flex gap-[2px]">
                 {parts.split('').map((number) => (
                   <span
                     key={number}
@@ -1126,13 +1126,17 @@ export function ComposeStation() {
   const cards = request?.cards ?? []
   const cardsKey = cards.map(keyOf).join('\n\n')
   useEffect(() => {
+    let gone = false
     const timer = window.setTimeout(() => {
       api
         .compose(prompt, negative, cards)
-        .then(setComposed)
-        .catch((error: Error) => setFailed(error.message))
+        .then((answer) => !gone && setComposed(answer))
+        .catch((error: Error) => !gone && setFailed(error.message))
     }, 220)
-    return () => window.clearTimeout(timer)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prompt, negative, cardsKey, reread])
 

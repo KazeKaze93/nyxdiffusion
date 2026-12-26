@@ -318,6 +318,15 @@ pub fn on_white(colours: &Pixels, alpha: &[u8]) -> Pixels {
     Pixels::new(colours.width, colours.height, colours.channels, out)
 }
 
+/// An RGBA picture as its RGB and its alpha; an RGB one as it is.
+pub fn parted(picture: &Pixels) -> (Pixels, Option<Vec<u8>>) {
+    if picture.channels != 4 {
+        return (picture.clone(), None);
+    }
+    let (pixels, _) = picture.data.as_chunks::<4>();
+    (Pixels::new(picture.width, picture.height, 3, pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect()), Some(pixels.iter().map(|p| p[3]).collect()))
+}
+
 /// A picture opened as Pillow's `Image.open` and `load` open it: its colours as `convert("RGB")`
 /// gives them, its alpha channel when Pillow's picture is RGBA or LA, and the texts of a PNG.
 pub struct Opened {
@@ -457,7 +466,68 @@ fn open_jpeg(data: &[u8]) -> Option<Opened> {
     })
     .ok()??;
     let (width, height, rgb) = decoded;
-    (rgb.len() == width * height * 3).then(|| Opened { format: "jpeg", rgb: Pixels::new(width as u32, height as u32, 3, rgb), alpha: None, texts: Default::default() })
+    (rgb.len() == width * height * 3).then(|| Opened { format: "jpeg", rgb: upright(Pixels::new(width as u32, height as u32, 3, rgb), orientation(data)), alpha: None, texts: Default::default() })
+}
+
+/// How a JPEG says it is to be turned to stand upright (the EXIF tag Orientation, 1 to 8): a phone
+/// writes the picture as its sensor lies, and every program that shows it turns it.
+fn orientation(data: &[u8]) -> u16 {
+    let mut at = 2;
+    while let Some(&[0xFF, marker, high, low]) = data.get(at..at + 4) {
+        let length = usize::from(u16::from_be_bytes([high, low]));
+        if marker == 0xDA || length < 2 {
+            break;
+        }
+        if marker == 0xE1 {
+            if let Some(found) = data.get(at + 4..at + 2 + length).and_then(|part| part.strip_prefix(b"Exif\0\0")).and_then(orientation_of) {
+                return found;
+            }
+        }
+        at += 2 + length;
+    }
+    1
+}
+
+/// The same of the EXIF block itself, a small TIFF of either byte order.
+fn orientation_of(tiff: &[u8]) -> Option<u16> {
+    let little = match tiff.get(..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let two = |at: usize| tiff.get(at..at + 2).map(|b| if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
+    let first = if little { u32::from_le_bytes(tiff.get(4..8)?.try_into().ok()?) } else { u32::from_be_bytes(tiff.get(4..8)?.try_into().ok()?) } as usize;
+    let count = usize::from(two(first)?);
+    (0..count).map(|index| first + 2 + index * 12).find(|entry| two(*entry) == Some(0x0112)).and_then(|entry| two(entry + 8)).filter(|value| (1..=8).contains(value))
+}
+
+/// A picture turned as its orientation says (`ImageOps.exif_transpose`).
+fn upright(picture: Pixels, orientation: u16) -> Pixels {
+    let (w, h, c) = (picture.width as usize, picture.height as usize, picture.channels);
+    // For each pixel of the upright picture, the pixel of the file it is.
+    let (across, down) = if orientation >= 5 { (h, w) } else { (w, h) };
+    let from = |x: usize, y: usize| match orientation {
+        2 => (w - 1 - x, y),
+        3 => (w - 1 - x, h - 1 - y),
+        4 => (x, h - 1 - y),
+        5 => (y, x),
+        6 => (y, h - 1 - x),
+        7 => (w - 1 - y, h - 1 - x),
+        8 => (w - 1 - y, x),
+        _ => (x, y),
+    };
+    if orientation <= 1 {
+        return picture;
+    }
+    let mut data = Vec::with_capacity(picture.data.len());
+    for y in 0..down {
+        for x in 0..across {
+            let (sx, sy) = from(x, y);
+            let at = (sy * w + sx) * c;
+            data.extend_from_slice(&picture.data[at..at + c]);
+        }
+    }
+    Pixels::new(across as u32, down as u32, c, data)
 }
 
 /// A JPEG of L or RGB pixels at `quality` by libjpeg with libjpeg-turbo's settings (baseline,
@@ -649,6 +719,35 @@ mod tests {
         assert_eq!(thumbnail_size(333, 1000, 448, 448), Some((149, 448)));
         assert_eq!(thumbnail_size(448, 100, 448, 448), None);
         assert_eq!(thumbnail_size(5000, 3, 448, 448), Some((448, 1)));
+    }
+
+    #[test]
+    fn edit_005_a_photo_taken_on_its_side_is_opened_upright() {
+        // Red above, blue below, 32 by 64; its file says how it is to be turned.
+        let plain = jpeg(&Pixels::new(32, 64, 3, (0..32 * 64).flat_map(|at| if at < 32 * 32 { [255, 0, 0] } else { [0, 0, 255] }).collect()), 95);
+        let said = |value: u16, little: bool| {
+            let two = |v: u16| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+            let four = |v: u32| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut tiff = if little { b"II".to_vec() } else { b"MM".to_vec() };
+            for part in [&two(42)[..], &four(8), &two(1), &two(0x0112), &two(3), &four(1), &two(value), &[0; 6]] {
+                tiff.extend_from_slice(part);
+            }
+            let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+            out.extend_from_slice(&((tiff.len() + 8) as u16).to_be_bytes());
+            out.extend_from_slice(b"Exif\0\0");
+            out.extend_from_slice(&tiff);
+            out.extend_from_slice(&plain[2..]);
+            open(&out).unwrap().rgb
+        };
+        let red = |picture: &Pixels, x: u32, y: u32| picture.data[((y * picture.width + x) * 3) as usize] > 128;
+        for little in [true, false] {
+            for (value, size, first) in [(1, (32, 64), "top"), (3, (32, 64), "bottom"), (6, (64, 32), "right"), (8, (64, 32), "left"), (9, (32, 64), "top")] {
+                let made = said(value, little);
+                assert_eq!((made.width, made.height), size, "{value}");
+                let (x, y) = match first { "top" => (16, 8), "bottom" => (16, 56), "right" => (56, 16), _ => (8, 16) };
+                assert!(red(&made, x, y) && !red(&made, made.width - 1 - x, made.height - 1 - y), "{value} {first}");
+            }
+        }
     }
 
     #[test]

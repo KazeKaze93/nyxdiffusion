@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from .shared import Guard
+from .shared import Guard, read_kept
 
 KINDS = ("chosen", "made")
 MODEL_FIELDS = ("checkpoint", "sampler", "scheduler", "steps", "cfg")
@@ -213,9 +213,8 @@ class CardPictures(object):
 
     def _load(self):
         data = self._empty()
+        saved = read_kept(self.index_file)
         try:
-            with io.open(self.index_file, encoding="utf-8") as handle:
-                saved = json.load(handle)
             if isinstance(saved, dict):
                 for field in ("base", "negative"):
                     if isinstance(saved.get(field), str):

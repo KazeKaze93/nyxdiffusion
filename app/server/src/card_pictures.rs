@@ -282,8 +282,7 @@ fn whole(index: &Path) -> Map<String, Value> {
     data.insert("model".into(), Value::Null);
     data.insert("seconds".into(), json!({}));
     data.insert("cards".into(), json!({}));
-    let Ok(raw) = std::fs::read(index) else { return data };
-    let Ok(Value::Object(saved)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else { return data };
+    let Some(Value::Object(saved)) = py::read_kept(index) else { return data };
     for field in ["base", "negative"] {
         if let Some(text @ Value::String(_)) = saved.get(field) {
             data.insert(field.into(), text.clone());
@@ -347,8 +346,7 @@ fn entry_of<'a>(data: &'a mut Map<String, Value>, source: &str, name: &str) -> &
 
 /// `CardPictures._load`'s cards: the entries that are objects.
 fn entries(index: &Path) -> Map<String, Value> {
-    let Ok(raw) = std::fs::read(index) else { return Map::new() };
-    let Ok(Value::Object(saved)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else { return Map::new() };
+    let Some(Value::Object(saved)) = py::read_kept(index) else { return Map::new() };
     match saved.get("cards") {
         Some(Value::Object(cards)) => cards.iter().filter(|(_, entry)| entry.is_object()).map(|(key, entry)| (key.clone(), entry.clone())).collect(),
         _ => Map::new(),

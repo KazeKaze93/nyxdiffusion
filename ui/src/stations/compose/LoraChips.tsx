@@ -129,6 +129,8 @@ export function LoraSettings({ chip, index }: { chip: LoraChip; index: number })
               setText(event.target.value)
               if (event.target.value.trim()) setChip(index, { text: event.target.value.trim() })
             }}
+            // Left empty, it shows again what is used.
+            onBlur={() => !text.trim() && setText(chip.text)}
           />
           {schedule && goingOn && <p className="text-xs leading-snug text-muted-foreground">{GOING_ON}</p>}
           {why ? (

@@ -74,6 +74,12 @@ export function storedLanguage(): string {
   }
 }
 
+/** Whether the page is in English, for what only English writes its own way. */
+export const inEnglish = () => document.documentElement.lang === 'en'
+
+/** Several things one after another as the language lists them: `1, 2 and 3`. */
+export const listed = (things: string[]) => new Intl.ListFormat(inEnglish() ? 'en-GB' : document.documentElement.lang, { type: 'conjunction' }).format(things)
+
 /** The texts of the language kept from before. They are read here, as this module is first
  * evaluated, and at once (a request that waits): the page's other modules come after it, and
  * the texts their constants hold must already be in that language. English needs none. */

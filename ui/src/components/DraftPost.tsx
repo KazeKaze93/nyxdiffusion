@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { Check, ExternalLink, X } from 'lucide-react'
 
@@ -36,9 +36,17 @@ export function DraftPost() {
   const [keyless, setKeyless] = useState(false)
   const [made, setMade] = useState<{ url: string } | null>(null)
 
+  const away = useRef(false)
   // Each opening starts afresh: nothing ticked, nothing written.
   useEffect(() => {
     if (!open) return
+    // Back from setting the key: what was written is still here.
+    if (away.current) {
+      away.current = false
+      setProblem('')
+      setKeyless(false)
+      return
+    }
     setStep('write')
     setIds([])
     setTitle('')
@@ -281,7 +289,10 @@ export function DraftPost() {
             <p role="alert" className="text-xs text-destructive">
               {problem}{' '}
               {keyless && (
-                <button type="button" className={cn(QUIET_LINK, 'text-destructive')} onClick={() => useStore.getState().askKey()}>
+                <button type="button" className={cn(QUIET_LINK, 'text-destructive')} onClick={() => {
+                  away.current = true
+                  useStore.getState().askKey()
+                }}>
                   {t('Set the key')}</button>
               )}
             </p>

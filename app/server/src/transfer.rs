@@ -261,7 +261,7 @@ fn models_of(webui: &Path, facts: &Value) -> (BTreeMap<String, Vec<String>>, usi
 
 /// The connected folders as kept: {webui: {kind: [folder]}}.
 fn connected(data: &Path) -> Map<String, Value> {
-    json_of(&data.join(FOLDERS)).and_then(|kept| kept.as_object().cloned()).unwrap_or_default()
+    py::read_kept(&data.join(FOLDERS)).and_then(|kept| kept.as_object().cloned()).unwrap_or_default()
 }
 
 /// GET /transfer

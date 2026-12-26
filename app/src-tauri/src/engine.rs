@@ -285,11 +285,14 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         // there is copied once into its own folders, and the file is written anew without it.
         engine.set(run, Phase::Starting, "Copying the Style Grid's packs and the tools' models from ComfyUI: once");
         match detect::copy_from_comfyui(&install, &places.tool_folders()) {
-            Ok(copied) => places.note(&format!("copied {copied} files from {}", install.display())),
+            Ok(copied) => {
+                places.note(&format!("copied {copied} files from {}", install.display()));
+                if let Err(error) = settings::save(&places.settings, &settings) {
+                    places.note(&format!("settings not written: {error}"));
+                }
+            }
+            // The file still names the install: the next start goes on with what is missing.
             Err(error) => places.note(&format!("copying from {} failed: {error}", install.display())),
-        }
-        if let Err(error) = settings::save(&places.settings, &settings) {
-            places.note(&format!("settings not written: {error}"));
         }
     }
     if !settings.has_models() {

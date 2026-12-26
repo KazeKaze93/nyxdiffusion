@@ -23,6 +23,40 @@ PATIENCE = 10.0  # seconds to wait for another program before going on regardles
 DENIED = 1.0
 
 
+def read_kept(path):
+    # type: (str) -> Any
+    """A JSON file of the data folder that is written anew whole: what it holds, None where it is
+    not there. One another program holds for a moment is asked for again, for up to a second. One
+    that is damaged is kept beside as <name>.damaged (py::read_kept of the app's server does the
+    same) before it is taken as empty: the next write would else take away what a person could
+    still save from it."""
+    end = time.time() + 1.0
+    while True:
+        try:
+            with open(path, "rb") as handle:
+                raw = handle.read()
+            break
+        except FileNotFoundError:
+            return None
+        except OSError:
+            if time.time() > end:
+                return None
+            time.sleep(0.02)
+    try:
+        return json.loads(raw.decode("utf-8-sig"))
+    except ValueError:
+        pass
+    beside = path + ".damaged"
+    try:
+        if raw and (not os.path.exists(beside) or os.path.getsize(beside) != len(raw)):
+            print("%s is damaged; it is kept beside as .damaged" % path, flush=True)
+            with open(beside, "wb") as handle:
+                handle.write(raw)
+    except OSError:
+        pass
+    return None
+
+
 class Guard(object):
     def __init__(self, path, reload):
         # type: (str, Callable[[], None]) -> None

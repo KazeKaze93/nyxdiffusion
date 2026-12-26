@@ -396,7 +396,12 @@ class ExportTest(unittest.TestCase):
         for ids in ([], None, "x", [odd, 3], [odd] * 2001):
             self.assertEqual(said({"ids": ids, "settings": {"words": False}, "to": "download"}), (400, {"error": "Export 1 to 2000 pictures."}), str(ids)[:40])
         self.assertEqual(said({"ids": [odd], "settings": {"words": False}, "to": "mail"}), (400, {"error": "Download the export or save it to a folder."}))
-        self.assertEqual(said({"ids": [odd, "0" * 32], "settings": {"words": False}, "to": "download"}), (404, {"error": "That picture is not in the library."}))
+        self.assertEqual(said({"ids": ["0" * 32], "settings": {"words": False}, "to": "download"}), (404, {"error": "That picture is not in the library."}))
+        # [EXPORT-001] One that is gone by then is counted, and the others are exported.
+        status, answer = said({"ids": [odd, "0" * 32], "settings": {"words": False}, "to": "download"})
+        self.assertEqual((status, answer["run"]["total"]), (200, 2))
+        ended = self.finished(answer["run"]["id"])
+        self.assertEqual((ended["state"], ended["unread"], len(ended["names"])), ("done", 1, 1))
         for settings, error in (
             (None, "Export settings must be an object."), ({}, "Say whether the generation settings go with the pictures."),
             ({"words": False, "format": "tiff"}, "Export as PNG, JPEG or WebP."), ({"words": False, "quality": 101}, "Quality is a whole number from 60 to 100."),

@@ -158,7 +158,7 @@ class Both(unittest.TestCase):
         else:
             self.assertEqual(server, engine, "the file byte for byte after " + where)
         for folder in (self.server_folder, self.engine_folder):
-            self.assertEqual(sorted(name for name in os.listdir(folder) if name.startswith("looks")), ["looks.json"] if engine is not None else [],
+            self.assertEqual(sorted(name for name in os.listdir(folder) if name.startswith("looks") and not name.endswith(".damaged")), ["looks.json"] if engine is not None else [],
                              "no lock or temporary file is left after " + where)
         return answer
 

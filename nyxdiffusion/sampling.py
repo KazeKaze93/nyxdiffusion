@@ -342,6 +342,9 @@ def perp_neg(x, positive, negative, empty, neg_scale, cond_scale):
     to take away, as a sampler's CFG function gives it."""
     import torch
 
+    if x.shape[0] > 1:
+        # Each picture of a batch by itself: the same picture as when it is made alone.
+        return torch.cat([perp_neg(*(one[at:at + 1] for one in (x, positive, negative, empty)), neg_scale, cond_scale) for at in range(x.shape[0])])
     pos = positive - empty
     neg = negative - empty
     perp = neg - (torch.mul(neg, pos).sum() / (torch.norm(pos) ** 2)) * pos

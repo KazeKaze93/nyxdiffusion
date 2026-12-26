@@ -168,12 +168,19 @@ class Library(object):
 
     def _open(self):
         """The database, checked: one that is damaged is put aside and the newest daily copy
-        taken in its place (or a new one begun when there is none)."""
+        taken in its place (or a new one begun when there is none). One that only cannot be read
+        now (no room on the disk, another program busy in it) is not damaged: the error is said
+        and the file stays."""
         db = None
         try:
             db = self._connect()
             healthy = db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as error:
+            # An error may carry more than its kind: the kind is the lowest byte.
+            if (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                if db is not None:
+                    db.close()
+                raise
             healthy = False
         if not healthy:
             if db is not None:
@@ -184,7 +191,9 @@ class Library(object):
                     os.replace(self.index_file + end, "%s.damaged-%s%s" % (self.index_file, stamp, end))
             copies = self._backup_files()
             if copies:
-                shutil.copyfile(copies[-1], self.index_file)
+                # Whole or not at all: a copy cut off half-way would be the library from then on.
+                shutil.copyfile(copies[-1], self.index_file + ".tmp")
+                os.replace(self.index_file + ".tmp", self.index_file)
             db = self._connect()
         self._upgrade(db)
         return db
@@ -278,7 +287,7 @@ class Library(object):
     def _usable(self, picture_id, body):
         """The record a row holds, or None: not a record of that id, or one whose picture is
         missing (there is nothing to show for it; one thrown away on purpose stays, for
-        Statistics)."""
+        Statistics). The row itself stays: the pictures may only be away, and come back."""
         try:
             record = json.loads(body)
         except ValueError:
@@ -294,18 +303,15 @@ class Library(object):
         if self._rev is None or rev < self._rev:
             records = OrderedDict()  # type: OrderedDict
             seqs = {}  # type: Dict[str, int]
-            missing = set()
             last = 0
             for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records ORDER BY seq"):
                 last = max(last, seq)
                 record = self._usable(picture_id, body)
-                if record is None:
-                    missing.add(picture_id)
-                else:
+                if record is not None:
                     records[picture_id] = record
                     seqs[picture_id] = seq
             self._records, self._seq, self._last = records, seqs, last
-            self._changed, self._removed, self._rev = set(), missing, rev
+            self._changed, self._removed, self._rev = set(), set(), rev
             return
         if rev == self._rev:
             return
@@ -318,7 +324,6 @@ class Library(object):
             if record is None:
                 self._records.pop(picture_id, None)
                 self._seq.pop(picture_id, None)
-                self._removed.add(picture_id)
                 continue
             moved = picture_id in self._seq and self._seq[picture_id] != seq
             self._records[picture_id] = record

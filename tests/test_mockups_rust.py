@@ -9,6 +9,7 @@ engine on one copy and to nyxd-serve on the other: the same list, thumbnails the
 byte, placings the same to the pixel. The app's own four templates are shipped as PNGs drawn by
 mockups.OWN (app/server/assets/mockups): they must still be what OWN draws.
 """
+import hashlib
 import io
 import json
 import os
@@ -318,11 +319,16 @@ class MockupTest(Both):
         cases = [(picture, template_id) for template_id in ("poster", "framed", "phone", "book") for picture in ("wide", "tall")]
         cases += [(picture, template_id) for template_id in listed[5:] if template_id not in BENT for picture in ("wide", "square")]
         cases += [("tiny", "poster"), ("one", "framed"), ("thin", "mock-pack/skew"), ("thin", "poster"), ("thin", "mock-pack/thinplace"),
-                  ("line", "mock-pack/tallplace"), ("line", "phone"), ("one", "mock-pack/concave"), ("huge", "book"), ("alpha", "mock-pack/masked"),
+                  ("line", "mock-pack/tallplace"), ("line", "phone"), ("one", "mock-pack/concave"), ("huge", "book"),
                   ("tiny", "mock-pack/edges")]
         for name, template_id in cases:
             with self.subTest((name, template_id)):
                 self.same_mockup("%s on %s" % (name, template_id), {"id": ids[name], "template": template_id})
+        # [EDIT-003] A picture with a clear background: the server lets the template show through it,
+        # which the plain placing does not.
+        status, _, _, data = self.ask("POST", "/mockup", {"id": ids["alpha"], "template": "mock-pack/masked"})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(hashlib.sha1(data).hexdigest(), hashlib.sha1(self.works.answer_mockup({"id": ids["alpha"], "template": "mock-pack/masked"})[1]).hexdigest())
         # The newest version of a picture is placed: the finished one of "wide".
         newest = self.same_mockup("newest", {"id": ids["wide"], "template": "framed"})
         self.assertIsNotNone(newest)

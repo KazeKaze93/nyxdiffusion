@@ -34,8 +34,7 @@ fn now() -> String {
 
 /// The presets as kept; none when the file is missing or unreadable.
 pub fn read(data: &Path) -> Vec<Preset> {
-    let Ok(raw) = std::fs::read(data.join(PRESETS)) else { return Vec::new() };
-    let Ok(Value::Array(kept)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else { return Vec::new() };
+    let Some(Value::Array(kept)) = py::read_kept(&data.join(PRESETS)) else { return Vec::new() };
     kept.iter().filter_map(|one| one.as_object()).filter_map(preset_of).collect()
 }
 

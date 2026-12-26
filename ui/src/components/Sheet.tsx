@@ -944,11 +944,14 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
     view({ ids, index: sheet.pictures.indexOf(picture), beside: null })
   }
   const act = (key: string, held = false) => {
-    if (key === 'x') void mark(picture.id, { rejected: !picture.rejected })
-    else if (key === 'v') {
+    // Held down, a key marks, opens or asks once.
+    if (key === 'x') {
+      if (!held) void mark(picture.id, { rejected: !picture.rejected })
+    } else if (key === 'v') {
       if (!held) open()
+    } else if (key === 'm') {
+      if (!held) void moreLike(picture.id)
     }
-    else if (key === 'm') void moreLike(picture.id)
     else if (key === 'f') void sendTo(picture.id, 'fix')
     else if (key === 'a' && onApply) onApply()
     else return false

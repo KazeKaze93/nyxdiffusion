@@ -126,15 +126,22 @@ class KeptAcrossRestartTest(Base):
 
 
 class BrokenRecordsTest(Base):
-    def test_a_record_whose_picture_went_is_dropped_but_one_thrown_away_is_kept(self):
+    def test_a_record_whose_picture_went_is_not_shown_and_comes_back_with_it(self):
+        """[STORAGE-008] The pictures' folder may only be away (moved, a drive not there, the Recycle
+        Bin): what was picked and how it was made must not be forgotten by the next write."""
         one = self.open()
         kept, lost = (one.add(picture(), {"prompt": n}, "s1")["id"] for n in "ab")
         one.close()
-        os.remove(os.path.join(self.folder, "images", lost + ".png"))
+        where = os.path.join(self.folder, "images", lost + ".png")
+        os.replace(where, os.path.join(self.folder, "away.png"))
         again = self.open()
         self.assertEqual(self.ids(again), [kept])
-        again.mark(kept, {"picked": True})  # the next write takes the lost one out of the database too
-        self.assertEqual([row[0] for row in self.rows()], [kept])
+        again.mark(kept, {"picked": True})
+        later = again.add(picture(), {"prompt": "c"}, "s1")["id"]
+        self.assertEqual(self.ids(again), [kept, later])
+        again.close()
+        os.replace(os.path.join(self.folder, "away.png"), where)
+        self.assertEqual(self.ids(self.open()), [kept, lost, later])
 
     def test_a_row_that_is_not_a_record_is_passed_over(self):
         one = self.open()
@@ -253,6 +260,28 @@ class DamageAndCopiesTest(Base):
         self.assertEqual(self.ids(again), [kept])
         aside = [name for name in os.listdir(self.folder) if ".damaged-" in name]
         self.assertTrue(aside, "the damaged file is kept to be looked at")
+
+    def test_a_database_that_cannot_be_opened_now_is_not_taken_for_a_damaged_one(self):
+        """[STORAGE-009] No room on the disk, or another program busy in it: the library stays where it is
+        and the start fails, instead of going on with a copy of another day or with nothing."""
+        one = self.open()
+        kept = one.add(picture(), {"prompt": "a"}, "s1")["id"]
+        one.close()
+        whole = library_module.sqlite3.connect
+        for why, code in (("database or disk is full", sqlite3.SQLITE_FULL), ("database is locked", sqlite3.SQLITE_BUSY),
+                          ("disk I/O error", sqlite3.SQLITE_IOERR)):
+            def refuse(*_args, **_more):
+                error = sqlite3.OperationalError(why)
+                error.sqlite_errorcode = code
+                raise error
+            library_module.sqlite3.connect = refuse
+            try:
+                with self.assertRaises(sqlite3.OperationalError):
+                    Library(self.folder)
+            finally:
+                library_module.sqlite3.connect = whole
+            self.assertEqual([name for name in os.listdir(self.folder) if ".damaged-" in name], [], why)
+        self.assertEqual(self.ids(self.open()), [kept])
 
     def test_a_damaged_database_without_copies_starts_empty_and_is_kept(self):
         os.makedirs(self.folder, exist_ok=True)

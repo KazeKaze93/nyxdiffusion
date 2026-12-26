@@ -72,6 +72,37 @@ test('[SPLASH-001] an error of the engine is shown as it is, not translated by a
   await expect(page.locator('#failed')).not.toContainText('из')
 })
 
+/** What the shell does from the tray: the same page at another step (main.rs show_splash). */
+const go = (page: Page, step: string) =>
+  page.evaluate((step) => { (globalThis as unknown as { location: { hash: string } }).location.hash = step }, step)
+
+test('[SHELL-011] the tray opens the settings and starts the engine again while the start page is shown', async ({ page }) => {
+  await withShell(page, { configured: true })
+  await page.goto(SPLASH + '#start')
+  await expect(page.locator('#start')).toBeVisible()
+  await go(page, 'setup')
+  await expect(page.locator('#setup')).toBeVisible()
+  await expect(page.locator('#start')).toBeHidden()
+  // "Restart the engine", twice: each asks the shell to start it.
+  await go(page, 'start')
+  await expect(page.locator('#start')).toBeVisible()
+  await go(page, 'start')
+  await expect.poll(async () => (await calls(page, 'start_engine')).length).toBe(3)
+})
+
+test('[SHELL-012] Set up and start can be pressed again when the setup is opened after a failed start', async ({ page }) => {
+  await withShell(page, { configured: false, failed: 'No folder of models to run with. Choose it in Settings.' })
+  await page.goto(SPLASH)
+  await page.locator('#save').click()
+  await expect(page.locator('#failed')).toBeVisible()
+  await page.locator('#to-setup').click()
+  await expect(page.locator('#setup')).toBeVisible()
+  await expect(page.locator('#save')).toBeEnabled()
+  // The failure's watch is over: it does not take the setup away.
+  await page.waitForTimeout(1300)
+  await expect(page.locator('#setup')).toBeVisible()
+})
+
 // Lines as the engine and uv write them (app/splash/splash.js reads its steps from them).
 const ENGINE = ['[INFO] Detail log: D:/Nyx/Engine/comfyui_detail.log', '[INFO] Total VRAM 16275 MB', '[INFO] Adding extra search path checkpoints D:/Models/StableDiffusion']
 const INSTALL = ['uv python install 3.12', 'uv venv', 'uv pip sync', 'Resolved 37 packages']

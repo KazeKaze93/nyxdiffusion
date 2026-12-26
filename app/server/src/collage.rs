@@ -96,14 +96,16 @@ pub fn clean(body: &Value) -> Result<Collage, String> {
     Ok(Collage { width, height, background, pieces: made })
 }
 
-/// `collage.compose`: the canvas with its pieces on it. `open(id)` gives a picture or None;
+/// `collage.compose`: the canvas with its pieces on it. `open(id)` gives a picture (RGB, or RGBA
+/// when it was cut out: what is clear in it stays clear on the canvas) or None;
 /// `masks` the figure of each piece to be cut out (by its id), when the host has a model.
 pub fn compose(collage: &Collage, open: &mut dyn FnMut(&str) -> Option<Pixels>, masks: &HashMap<String, Pixels>) -> Result<Pixels, String> {
     let (width, height) = (collage.width, collage.height);
     let mut canvas = match &collage.background {
         Background::Picture(id) => {
             let image = open(id).ok_or("The background picture is gone from the library.")?;
-            pictures::cover(&image, width, height)
+            let (rgb, alpha) = pictures::parted(&image);
+            pictures::cover(&alpha.map_or(rgb.clone(), |alpha| pictures::on_white(&rgb, &alpha)), width, height)
         }
         Background::Colour(rgb) => Pixels::new(width, height, 3, rgb.iter().copied().cycle().take(width as usize * height as usize * 3).collect()),
     };
@@ -114,11 +116,15 @@ pub fn compose(collage: &Collage, open: &mut dyn FnMut(&str) -> Option<Pixels>, 
         let full = |picture: &Pixels| [0.0, 0.0, f64::from(picture.width), f64::from(picture.height)];
         let same = |picture: &Pixels| (picture.width, picture.height) == (w, h);
         let sized = |picture: &Pixels| if same(picture) { picture.clone() } else { pictures::resize(picture, w, h, Filter::Lanczos, full(picture)) };
-        let mut image = sized(&image);
+        let (rgb, alpha) = pictures::parted(&image);
+        let (mut image, alpha) = crate::export::resized(&rgb, alpha.as_deref(), w, h);
         let mut mask = match masks.get(&piece.id).filter(|_| piece.cut) {
             Some(mask) => sized(mask),
             None => Pixels::new(w, h, 1, vec![255; w as usize * h as usize]),
         };
+        for (shown, a) in mask.data.iter_mut().zip(alpha.iter().flatten()) {
+            *shown = ((u32::from(*shown) * u32::from(*a) + 127) / 255) as u8;
+        }
         if piece.flip {
             image = pictures::mirror(&image);
             mask = pictures::mirror(&mask);
@@ -174,6 +180,18 @@ mod tests {
         let words = words_of(&["1girl, white background, smile".into(), "Smile, cat".into()], "forest, no humans, simple background");
         assert_eq!(words, "1girl, smile, cat, forest, simple background");
         assert_eq!(words_of(&["cat".into()], "no humans"), "cat, no humans");
+    }
+
+    #[test]
+    fn edit_002_what_is_clear_in_a_piece_stays_clear_on_the_canvas() {
+        let asked = clean(&json!({"width": 256, "height": 256, "background": {"colour": "#00ff00"},
+            "pieces": [{"id": "a", "x": 128, "y": 128, "width": 64}, {"id": "a", "x": 32, "y": 128, "width": 32, "flip": true}]})).unwrap();
+        // Red, its left half clear with blue left under it.
+        let image = Pixels::new(64, 64, 4, (0..64 * 64).flat_map(|at| if at % 64 < 32 { [0, 0, 255, 0] } else { [255, 0, 0, 255] }).collect());
+        let made = compose(&asked, &mut |_| Some(image.clone()), &HashMap::new()).unwrap();
+        let at = |x: usize| made.data[(128 * 256 + x) * 3..][..3].to_vec();
+        assert_eq!((at(100), at(150)), (vec![0, 255, 0], vec![255, 0, 0]));
+        assert_eq!((at(22), at(44)), (vec![255, 0, 0], vec![0, 255, 0]), "a flipped one has its clear half on the right");
     }
 
     #[test]

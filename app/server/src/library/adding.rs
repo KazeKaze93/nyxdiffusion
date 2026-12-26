@@ -533,9 +533,14 @@ impl Library {
     /// `Library.open`: the colours of a picture still there, or None (no file, or one that
     /// cannot be read).
     pub fn open(&self, id: &str) -> Result<Option<Pixels>, Trouble> {
+        Ok(self.opened(id)?.map(|opened| opened.rgb))
+    }
+
+    /// A picture with all its file holds: its alpha channel too, when it was cut out.
+    pub fn opened(&self, id: &str) -> Result<Option<pictures::Opened>, Trouble> {
         let Some(_) = self.record(id)? else { return Ok(None) };
         let Ok(data) = std::fs::read(picture_file(&self.folder, id, false)) else { return Ok(None) };
-        Ok(pictures::open(&data).map(|opened| opened.rgb))
+        Ok(pictures::open(&data))
     }
 
     /// `Library.latest`: the newest version of a picture of a sheet, what was finished or fixed
@@ -581,14 +586,24 @@ impl Library {
         })
     }
 
-    /// Everything of a medium marked gone and off the tray, as the drafts deleted by themselves are:
-    /// the statistics keep counting them. The files are deleted by who asks (storage.rs).
-    pub fn forget(&self, medium: &str) -> Result<(), Trouble> {
+    /// The records of a medium still there.
+    pub fn of_medium(&self, medium: &str) -> Result<Vec<String>, Trouble> {
+        self.with(|state| Ok(state.in_order().filter(|(_, rec)| rec.medium == medium && !rec.gone).map(|(id, _)| id.clone()).collect()))
+    }
+
+    /// Those of these records whose picture was deleted marked gone and off the tray, as the drafts
+    /// deleted by themselves are: the statistics keep counting them. The files are deleted by who
+    /// asks (storage.rs).
+    pub fn forget(&self, known: &[String]) -> Result<(), Trouble> {
+        if known.is_empty() {
+            return Ok(());
+        }
         let _held = Held::take(self.folder.join("library.db.lock"));
         self.with(|state| {
-            let rows: Vec<(String, i64, Map<String, Value>)> = state
-                .in_order()
-                .filter(|(_, rec)| rec.medium == medium && !rec.gone)
+            let rows: Vec<(String, i64, Map<String, Value>)> = known
+                .iter()
+                .filter(|id| !picture_file(&self.folder, id, false).is_file())
+                .filter_map(|id| state.live(id).map(|rec| (id, rec)))
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
                     record.shift_remove("early");

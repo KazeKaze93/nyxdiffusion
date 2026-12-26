@@ -41,12 +41,37 @@ struct PageState {
     busy: bool,
 }
 
+/// What is lost when the engine stops now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Loss {
+    Nothing,
+    /// A job that runs.
+    Job,
+    /// What a tool of the page holds and has not kept.
+    Work,
+}
+
+fn loss(phase: Phase, page: PageState) -> Loss {
+    match page {
+        _ if phase != Phase::Ready => Loss::Nothing,
+        PageState { busy: true, .. } => Loss::Job,
+        PageState { unkept: true, .. } => Loss::Work,
+        _ => Loss::Nothing,
+    }
+}
+
 pub struct AppState {
     places: Places,
     engine: Engine,
     page: Mutex<PageState>,
     splash: Mutex<Option<Url>>,
     words: Words,
+}
+
+impl AppState {
+    fn loss(&self) -> Loss {
+        loss(self.engine.phase(), *self.page.lock().unwrap())
+    }
 }
 
 /// Go to the app's own page, at the given step (setup, start or failed).
@@ -95,17 +120,17 @@ fn show_window(app: &AppHandle) {
 /// the engine with the app (see job.rs).
 fn quit(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let page = *state.page.lock().unwrap();
-    if state.engine.phase() != Phase::Ready || !(page.busy || page.unkept) {
-        exit(app);
-        return;
-    }
     let words = &state.words;
-    let text = if page.busy {
-        words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost.")
-    } else {
-        words.tr("A tool has unsaved work. Quitting will lose it.")
+    let text = match state.loss() {
+        Loss::Nothing => return exit(app),
+        Loss::Job => words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost."),
+        Loss::Work => words.tr("A tool has unsaved work. Quitting will lose it."),
     };
+    ask(app, words.tr("Quit NyxDiffusion?"), text, words.tr("Quit"), exit);
+}
+
+/// A question over the window, before something is lost; `then` runs when the answer is yes.
+fn ask(app: &AppHandle, title: String, text: String, yes: String, then: impl FnOnce(&AppHandle) + Send + 'static) {
     show_window(app);
     let handle = app.clone();
     let mut ask = app.dialog().message(text);
@@ -113,15 +138,12 @@ fn quit(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         ask = ask.parent(&window);
     }
-    ask
-        .title(words.tr("Quit NyxDiffusion?"))
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(words.tr("Quit"), words.tr("Stay")))
-        .show(move |go| {
-            if go {
-                exit(&handle);
-            }
-        });
+    let stay = app.state::<AppState>().words.tr("Stay");
+    ask.title(title).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(yes, stay)).show(move |go| {
+        if go {
+            then(&handle);
+        }
+    });
 }
 
 /// The engine is stopped first: on Windows closing its job object would end it anyway, elsewhere
@@ -129,6 +151,19 @@ fn quit(app: &AppHandle) {
 fn exit(app: &AppHandle) {
     app.state::<AppState>().engine.stop();
     app.exit(0);
+}
+
+/// From the tray: the engine again, or the settings of its start. Asked first, as quitting is.
+fn ask_to_restart(app: &AppHandle, step: &'static str) {
+    show_window(app);
+    let state = app.state::<AppState>();
+    let words = &state.words;
+    let text = match state.loss() {
+        Loss::Nothing => return restart_engine(app, step),
+        Loss::Job => words.tr("A job is still running. Stopping the engine stops it, and what it has not made yet is lost."),
+        Loss::Work => words.tr("A tool has unsaved work. Stopping the engine will lose it."),
+    };
+    ask(app, words.tr("Stop the engine?"), text, words.tr("Stop the engine"), move |app| restart_engine(app, step));
 }
 
 fn restart_engine(app: &AppHandle, step: &str) {
@@ -218,7 +253,6 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
     saved.models.layout = layout.into();
     saved.models.root = models_root;
     saved.engine.device = if setup.processor { settings::PROCESSOR } else { settings::AUTO }.into();
-    settings::save(&state.places.settings, &saved)?;
 
     let mut said = String::new();
     let from = setup.copy_from.trim().to_string();
@@ -239,6 +273,9 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
             .map_err(|error| error.to_string())??;
         state.places.note(&format!("copied {copied} files of the Style Grid and the tools from {from}"));
     }
+    // Last: with them the next start is not asked anything, so a copy that stopped above is
+    // offered again.
+    settings::save(&state.places.settings, &saved)?;
     state.places.note(&format!("settings saved: models {} ({})", saved.models.root, saved.models.layout));
     Ok(said)
 }
@@ -380,7 +417,7 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
 /// clipboard whole.
 #[tauri::command]
 fn report_fits(body: String) -> bool {
-    body.chars().count() <= report::MOST_IN_ADDRESS
+    report::fits(&body)
 }
 
 /// From the engine's page: whether a job runs and whether a tool holds work not kept.
@@ -553,6 +590,9 @@ async fn update_install(app: AppHandle) -> update::View {
 /// Whether to look for a new version after the start, kept in settings.toml.
 #[tauri::command]
 fn update_auto(state: tauri::State<AppState>, updates: tauri::State<update::Updates>, on: bool) -> Result<update::View, String> {
+    if settings::is_damaged(&state.places.settings) {
+        return Err("settings.toml cannot be read".into());
+    }
     let mut saved = settings::load(&state.places.settings).unwrap_or_default();
     saved.updates.look = on;
     settings::save(&state.places.settings, &saved)?;
@@ -560,12 +600,19 @@ fn update_auto(state: tauri::State<AppState>, updates: tauri::State<update::Upda
 }
 
 async fn install_update(app: AppHandle) -> update::View {
-    let handle = app.clone();
-    update::install(&app, move || {
-        let state = handle.state::<AppState>();
-        state.places.note("update: installing, the engine stopped");
-        state.engine.stop();
-    })
+    let (handle, again) = (app.clone(), app.clone());
+    update::install(
+        &app,
+        move || {
+            let state = handle.state::<AppState>();
+            state.places.note("update: installing, the engine stopped");
+            state.engine.stop();
+        },
+        move || {
+            again.state::<AppState>().places.note("update: the installer did not start, the engine again");
+            show_splash(&again, "start");
+        },
+    )
     .await
 }
 
@@ -574,13 +621,12 @@ async fn install_update(app: AppHandle) -> update::View {
 fn ask_to_update(app: &AppHandle) {
     let state = app.state::<AppState>();
     let Some(found) = app.state::<update::Updates>().view().found else { return };
-    let page = *state.page.lock().unwrap();
     let words = &state.words;
     let mut text = words.tr("NyxDiffusion {0} will download, install and restart.").replace("{0}", &found.version);
-    if state.engine.phase() == Phase::Ready && page.busy {
-        text = format!("{text}\n\n{}", words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."));
-    } else if state.engine.phase() == Phase::Ready && page.unkept {
-        text = format!("{text}\n\n{}", words.tr("A tool has unsaved work. Installing will lose it."));
+    match state.loss() {
+        Loss::Nothing => {}
+        Loss::Job => text = format!("{text}\n\n{}", words.tr("A job is still running. Installing stops it, and what it has not made yet is lost.")),
+        Loss::Work => text = format!("{text}\n\n{}", words.tr("A tool has unsaved work. Installing will lose it.")),
     }
     show_window(app);
     let handle = app.clone();
@@ -616,14 +662,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             "log" => show_log_window(app, false),
             "report" => show_log_window(app, true),
-            "restart" => {
-                show_window(app);
-                restart_engine(app, "start");
-            }
-            "setup" => {
-                show_window(app);
-                restart_engine(app, "setup");
-            }
+            "restart" => ask_to_restart(app, "start"),
+            "setup" => ask_to_restart(app, "setup"),
             "quit" => quit(app),
             "update" => ask_to_update(app),
             _ => {}
@@ -769,7 +809,18 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted, look_of, zoom_of};
+    use super::{fitted, look_of, loss, zoom_of, Loss, PageState, Phase};
+
+    #[test]
+    fn shell_009_what_stopping_the_engine_loses_is_asked_about() {
+        let of = |phase, busy, unkept| loss(phase, PageState { busy, unkept });
+        assert_eq!(of(Phase::Ready, false, false), Loss::Nothing);
+        assert_eq!(of(Phase::Ready, true, true), Loss::Job);
+        assert_eq!(of(Phase::Ready, false, true), Loss::Work);
+        for phase in [Phase::Starting, Phase::Stopped, Phase::Failed] {
+            assert_eq!(of(phase, true, true), Loss::Nothing, "the page is not there to lose it");
+        }
+    }
 
     #[test]
     fn a_window_too_big_for_its_screen_is_made_to_fit() {

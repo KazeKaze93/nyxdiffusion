@@ -889,10 +889,7 @@ impl Store {
 
     /// `_state`.
     fn state(&self) -> Map<String, Value> {
-        let given = std::fs::read(&self.state_path)
-            .ok()
-            .and_then(|raw| String::from_utf8(raw).ok())
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        let given = py::read_kept(&self.state_path)
             .and_then(|given| given.as_object().cloned())
             .unwrap_or_default();
         let strings = |key: &str| -> Value {
@@ -1109,7 +1106,11 @@ impl Store {
             if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
                 return refused("The existing add-on is in use: switch it off, restart the app and add it again.");
             }
-            std::fs::rename(&root, &target).or_else(|_| refused("The add-on could not be installed."))?;
+            if std::fs::rename(&root, &target).is_err() {
+                // The one that was there goes back: it is not lost for the new one's sake.
+                let _ = std::fs::rename(place.join("old"), &target);
+                return refused("The add-on could not be installed.");
+            }
             let mut state = self.state();
             let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
             on.push(json!(id));
@@ -1233,6 +1234,29 @@ fn token() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addon_003_a_replacement_that_cannot_be_moved_in_leaves_the_one_that_was_there() {
+        let data = std::env::temp_dir().join(format!("nyxd-addon-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let store = Store::new(&data);
+        let zip = |version: &str| {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            writer.start_file(MANIFEST, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut writer, json!({"id": "my-pack", "name": "My pack", "version": version, "api": 1}).to_string().as_bytes()).unwrap();
+            writer.finish().unwrap().into_inner()
+        };
+        let staged = |version: &str| store.stage(&zip(version), &Map::new()).map_err(|_| "refused").unwrap()["token"].as_str().unwrap().to_string();
+        assert!(store.confirm(&staged("1.0"), false).is_ok());
+        let next = staged("2.0");
+        // What was unpacked is gone before it is confirmed: the move in fails.
+        let root = store.staged.lock().unwrap()[&next].0.clone();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(store.confirm(&next, false).is_err());
+        let kept = std::fs::read_to_string(data.join("addons").join("my-pack").join(MANIFEST)).expect("the first is still there");
+        assert!(kept.contains("1.0"));
+        let _ = std::fs::remove_dir_all(data);
+    }
 
     #[test]
     fn the_places_a_file_may_have() {

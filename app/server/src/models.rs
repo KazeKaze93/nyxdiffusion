@@ -643,10 +643,7 @@ fn note_key(kind: &str, file: &str) -> String {
 
 /// NyxDiffusion's own notes on the models, as the file has them now (ModelNotes.all).
 pub fn notes(data: &Path) -> Map<String, Value> {
-    let Ok(raw) = std::fs::read(data.join("model-notes.json")) else { return Map::new() };
-    let Some(Value::Object(found)) = std::str::from_utf8(&raw).ok().and_then(|text| serde_json::from_str::<Value>(text).ok()) else {
-        return Map::new();
-    };
+    let Some(Value::Object(found)) = py::read_kept(&data.join("model-notes.json")) else { return Map::new() };
     match found.get("notes") {
         Some(Value::Object(notes)) => notes.iter().filter(|(_, note)| note.is_object()).map(|(key, note)| (key.clone(), note.clone())).collect(),
         _ => Map::new(),

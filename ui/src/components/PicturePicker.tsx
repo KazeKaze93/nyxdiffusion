@@ -38,11 +38,12 @@ let elsewhere: ((files: File[]) => void) | null = null
 const onPaste = (event: ClipboardEvent) => {
   const files = Array.from(event.clipboardData?.files ?? []).filter(isPicture)
   if (!files.length || event.defaultPrevented) return
+  // Words copied with a picture of them (Word, Excel) belong to the field they are pasted in.
+  const field = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea'))
+  if (field && event.clipboardData?.getData('text')) return
   let taker = pasting[pasting.length - 1]
   if (!taker) {
-    // Words copied with a picture of them (Word, Excel) belong to the field they are pasted in.
-    const field = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea'))
-    if (!elsewhere || windowOpen() || (field && event.clipboardData?.getData('text'))) return
+    if (!elsewhere || windowOpen()) return
     taker = elsewhere
   }
   event.preventDefault()

@@ -295,10 +295,7 @@ impl Luts {
 
     fn read(&self) -> Vec<Map<String, Value>> {
         let folder = self.folder();
-        let Ok(raw) = std::fs::read(folder.join(INDEX)) else { return Vec::new() };
-        let Ok(Value::Object(saved)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else {
-            return Vec::new();
-        };
+        let Some(Value::Object(saved)) = py::read_kept(&folder.join(INDEX)) else { return Vec::new() };
         let listed = saved.get("luts").and_then(Value::as_array).cloned().unwrap_or_default();
         listed.into_iter().filter(|entry| usable(&folder, entry)).filter_map(|entry| entry.as_object().cloned()).collect()
     }

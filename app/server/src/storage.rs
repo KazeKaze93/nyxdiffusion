@@ -48,7 +48,7 @@ pub fn answer_keep(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     };
     match py::write_whole(&data.join(FILE), &py::dumps(&json!({"batches": number}))) {
         Ok(()) => (200, json!({"keep": number})),
-        Err(_) => (500, json!({"error": "That could not be saved. Check that the disk has room."})),
+        Err(_) => py::not_saved(),
     }
 }
 
@@ -209,17 +209,19 @@ pub fn answer_delete(library: &Library, data: &Path, facts: Option<&Value>, body
     }
     let size = |paths: &[PathBuf]| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
     let before = size(&part.files);
-    if let Some((_, medium)) = MADE.iter().find(|(name, _)| *name == id) {
-        library.forget(medium)?;
-    }
-    if id == "references" {
-        references::forget_all(data);
-    }
+    let medium = MADE.iter().find(|(name, _)| *name == id).map(|(_, medium)| *medium);
+    // Which records there are is known before their files go: after, they would be passed over.
+    let known = medium.map(|medium| library.of_medium(medium)).transpose()?;
     // The cache is fetched again by itself: nothing of it is worth the room in the bin.
     let left = recycle::delete(&part.files, id != "cache" && recycle::there());
+    // Only what went is forgotten: a file another program holds is still a picture of the library.
+    library.forget(&known.unwrap_or_default())?;
+    if id == "references" {
+        references::forget_gone(data);
+    }
     let gone = part.files.len() - left.len();
     if gone == 0 && !left.is_empty() {
-        return Ok((409, json!({"error": "Nothing could be deleted: another program is using the files, or the folder is read-only."})));
+        return Ok(py::not_deleted());
     }
     Ok((200, json!({"freed": before.saturating_sub(size(&left)), "left": left.len(), "first": left.first().map(|path| path.to_string_lossy())})))
 }
@@ -323,6 +325,47 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// [STORAGE-010] Files another program holds stay, and what they are must stay known too: a
+    /// refused clearing took every picture out of the library, with its marks, though its file was there.
+    #[cfg(windows)]
+    #[test]
+    fn what_could_not_be_deleted_is_not_forgotten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::env::set_var("NYXD_NO_BIN", "1");
+        let data = folder("held");
+        let made = |name: &str| data.join("references").join(format!("{name}.png"));
+        let (one, two) = ("a".repeat(32), "b".repeat(32));
+        put(&data, &[&format!("references/{one}.png"), &format!("references/{two}.png")]);
+        let cards = json!({"version": 1, "cards": [{"id": one, "name": "one"}, {"id": two, "name": "two"}]});
+        std::fs::write(data.join("references/index.json"), cards.to_string()).unwrap();
+        let library = library_with(&data, &["1".repeat(32), "2".repeat(32)]);
+        let hold = |path: PathBuf| std::fs::OpenOptions::new().read(true).share_mode(1).open(path).unwrap();
+        let ask = |id: &str| answer_delete(&library, &data, None, json!({"id": id, "files": 2}).as_object().unwrap()).ok().unwrap().0;
+        let shown = || library.answer_search(&crate::cards::Places { data: data.clone(), ..Default::default() }, &Map::new()).ok().unwrap()["total"].clone();
+        let all = [hold(made(&one)), hold(made(&two)), hold(data.join(format!("images/{}.png", "1".repeat(32)))), hold(data.join(format!("images/{}.png", "2".repeat(32))))];
+        assert_eq!((ask("references"), ask("pictures")), (409, 409), "nothing went");
+        assert_eq!((references::kept(&data).len(), shown()), (2, json!(2)), "all is known as before");
+        drop(all);
+        let some = [hold(made(&two)), hold(data.join(format!("images/{}.png", "2".repeat(32))))];
+        assert_eq!((ask("references"), ask("pictures")), (200, 200));
+        assert_eq!((references::kept(&data).len(), shown()), (1, json!(1)), "only what went is forgotten");
+        drop(some);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// A library of these pictures, as the engine makes it.
+    fn library_with(data: &Path, ids: &[String]) -> Library {
+        let db = rusqlite::Connection::open(data.join("library.db")).unwrap();
+        db.execute_batch(include_str!("../../../nyxdiffusion/library.sql")).unwrap();
+        db.execute_batch("PRAGMA user_version = 2").unwrap();
+        for (at, id) in ids.iter().enumerate() {
+            put(data, &[&format!("images/{id}.png")]);
+            let body = json!({"id": id, "sheet": "s", "created": at + 1, "kind": "draft", "params": {}}).to_string();
+            db.execute("INSERT INTO records (id, seq, sheet, created, body, rev) VALUES (?1, ?2, 's', ?2, ?3, 1)", rusqlite::params![id, at as i64 + 1, body]).unwrap();
+        }
+        Library::new(data.to_path_buf())
     }
 
     #[test]

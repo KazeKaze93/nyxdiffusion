@@ -232,10 +232,12 @@ pub fn mark_name_ok(name: &str) -> bool {
 
 /// A name for a watermark picture kept in `marks/`: letters, digits, spaces, `-` and `_`, at
 /// most 60 characters, "mark" when nothing is left.
+const MARK_NAME: usize = 60;
+
 pub fn mark_name(given: &str) -> String {
     let stem = given.rsplit(['/', '\\']).next().unwrap_or("");
     let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| if stem.is_empty() { "" } else { stem });
-    let kept: String = stem.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).take(60).collect();
+    let kept: String = stem.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).take(MARK_NAME).collect();
     let kept = kept.trim().to_string();
     if kept.is_empty() { "mark".into() } else { kept }
 }
@@ -274,7 +276,9 @@ pub fn add_mark(data: &Path, given_name: &str, bytes: &[u8]) -> Result<String, S
     let mut name = stem.clone();
     let mut n = 2;
     while folder.join(format!("{name}.png")).exists() {
-        name = format!("{stem}-{n}");
+        // Never longer than a name may be: a longer one is not listed and cannot be removed.
+        let more = format!("-{n}");
+        name = format!("{}{more}", stem.chars().take(MARK_NAME - more.len()).collect::<String>().trim_end());
         n += 1;
     }
     let picture = joined(&opened.rgb, opened.alpha.as_deref());
@@ -285,7 +289,7 @@ pub fn add_mark(data: &Path, given_name: &str, bytes: &[u8]) -> Result<String, S
 // ------------------------------------------------------------------ pictures
 
 /// RGB and alpha as one RGBA picture, or the RGB as it is.
-fn joined(rgb: &Pixels, alpha: Option<&[u8]>) -> Pixels {
+pub fn joined(rgb: &Pixels, alpha: Option<&[u8]>) -> Pixels {
     match alpha {
         None => rgb.clone(),
         Some(alpha) => {
@@ -347,21 +351,43 @@ fn dilated(coverage: &[f32], width: usize, height: usize, radius: i64) -> Vec<f3
     if radius <= 0 {
         return coverage.to_vec();
     }
+    // The brush is a stack of rows: each row's largest value within the brush's width there, the
+    // same for every row of it, then the largest of the rows above and below.
     let mut out = vec![0f32; coverage.len()];
-    let offsets: Vec<(i64, i64)> = (-radius..=radius).flat_map(|dy| (-radius..=radius).map(move |dx| (dx, dy))).filter(|(dx, dy)| dx * dx + dy * dy <= radius * radius).collect();
-    for y in 0..height as i64 {
-        for x in 0..width as i64 {
-            let mut most = 0f32;
-            for (dx, dy) in &offsets {
-                let (sx, sy) = (x + dx, y + dy);
-                if sx >= 0 && sy >= 0 && sx < width as i64 && sy < height as i64 {
-                    most = most.max(coverage[sy as usize * width + sx as usize]);
+    for dy in 0..=radius {
+        let half = (0..=radius).rev().find(|dx| dx * dx + dy * dy <= radius * radius).unwrap_or(0) as usize;
+        let mut wide = Vec::with_capacity(coverage.len());
+        for row in coverage.chunks(width) {
+            widest(row, half, &mut wide);
+        }
+        for (y, row) in wide.chunks(width).enumerate() {
+            for to in [y as i64 - dy, y as i64 + dy] {
+                if (0..height as i64).contains(&to) {
+                    let to = to as usize * width;
+                    for (most, value) in out[to..to + width].iter_mut().zip(row) {
+                        *most = most.max(*value);
+                    }
                 }
             }
-            out[y as usize * width + x as usize] = most;
         }
     }
     out
+}
+
+/// The largest value within `half` places of each one of a row, put after `out` (van Herk: the
+/// running largest of blocks of the window's width, from the left and from the right).
+fn widest(row: &[f32], half: usize, out: &mut Vec<f32>) {
+    let block = 2 * half + 1;
+    let long = row.len() + 2 * half;
+    let at = |index: usize| if index < half { 0.0 } else { row.get(index - half).copied().unwrap_or(0.0) };
+    let (mut left, mut right) = (vec![0f32; long], vec![0f32; long]);
+    for index in 0..long {
+        left[index] = if index % block == 0 { at(index) } else { left[index - 1].max(at(index)) };
+    }
+    for index in (0..long).rev() {
+        right[index] = if index + 1 == long || (index + 1) % block == 0 { at(index) } else { right[index + 1].max(at(index)) };
+    }
+    out.extend((0..row.len()).map(|index| right[index].max(left[index + 2 * half])));
 }
 
 /// A font file opened (the first face of a collection).
@@ -790,6 +816,8 @@ pub struct Run {
     pub folder: Option<PathBuf>,
     pub names: Vec<String>,
     pub words_left_out: usize,
+    /// Pictures left out: gone from the library, or files that cannot be read.
+    pub unread: usize,
     pub stop: Arc<AtomicBool>,
 }
 
@@ -798,7 +826,7 @@ impl Run {
         json!({"id": self.id, "total": self.total, "done": self.done, "state": self.state, "why": self.why,
                "file": self.file.is_some(), "file_name": self.file_name,
                "folder": self.folder.as_ref().map(|folder| folder.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
-               "names": self.names, "words_left_out": self.words_left_out})
+               "names": self.names, "words_left_out": self.words_left_out, "unread": self.unread})
     }
 }
 
@@ -808,6 +836,13 @@ pub struct Exports {
 }
 
 impl Exports {
+    /// The runs of this start, and the folder their files wait in for the browser: what an earlier
+    /// start left there is no run's any more.
+    pub fn fresh(tmp: &Path) -> Exports {
+        let _ = std::fs::remove_dir_all(tmp);
+        Exports::default()
+    }
+
     fn with<T>(&self, work: impl FnOnce(&mut Vec<Run>) -> T) -> T {
         work(&mut self.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
@@ -815,7 +850,7 @@ impl Exports {
     /// A new run; the oldest beyond KEEP forgotten with their files.
     pub fn start(&self, id: &str, total: usize, folder: Option<PathBuf>) -> Run {
         let run = Run { id: id.into(), total, done: 0, state: "running".into(), why: String::new(), file: None, file_name: String::new(), mime: String::new(),
-                        folder, names: Vec::new(), words_left_out: 0, stop: Arc::new(AtomicBool::new(false)) };
+                        folder, names: Vec::new(), words_left_out: 0, unread: 0, stop: Arc::new(AtomicBool::new(false)) };
         let gone = self.with(|runs| {
             runs.push(run.clone());
             let extra = runs.len().saturating_sub(KEEP);
@@ -892,7 +927,12 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
             return exports.update(id, |run| run.state = "cancelled".into());
         }
         let Some(made) = std::fs::read(&item.file).ok().and_then(|data| made(&data, settings, material)) else {
-            return fail("A picture could not be read.");
+            // One bad file does not keep the others back: it is counted, and said at the end.
+            exports.update(id, |run| {
+                run.done = index + 1;
+                run.unread += 1;
+            });
+            continue;
         };
         left_out += usize::from(made.words_left_out);
         let stem = name_of(&settings.names, item, index + 1);
@@ -919,6 +959,13 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
             run.words_left_out = count;
             run.names = kept;
         });
+    }
+    if names.is_empty() {
+        drop(zip);
+        if let Destination::Download(tmp) = into {
+            let _ = std::fs::remove_file(tmp.join(format!("{id}.zip")));
+        }
+        return fail(if items.len() > 1 { "None of the pictures could be read." } else { "A picture could not be read." });
     }
     let (file, file_name, mime) = match into {
         Destination::Folder(_) => (None, String::new(), String::new()),
@@ -952,6 +999,70 @@ mod tests {
 
     fn item() -> Item {
         Item { id: "abc".into(), file: PathBuf::new(), seed: "42".into(), date: "2026-12-14".into(), model: "nyx_nai".into() }
+    }
+
+    #[test]
+    fn export_001_one_picture_that_cannot_be_read_does_not_stop_the_others() {
+        let folder = std::env::temp_dir().join(format!("nyxd-unread-{}", crate::new_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("good.png"), pictures::png(&Pixels::new(8, 8, 3, vec![9; 192]), &[])).unwrap();
+        std::fs::write(folder.join("bad.png"), b"half a picture").unwrap();
+        let of = |name: &str| Item { id: name.into(), file: folder.join(name), ..item() };
+        let (settings, material) = (clean(Some(&json!({"words": false}))).unwrap(), Material::None);
+        let exports = Exports::default();
+        let ended = |id: &str, items: &[Item]| {
+            exports.start(id, items.len(), None);
+            run(&exports, id, items, &settings, &material, &Destination::Download(folder.join("tmp")));
+            exports.get(id).unwrap()
+        };
+        let some = ended("some", &[of("bad.png"), of("good.png"), of("gone.png"), of("good.png")]);
+        assert_eq!((some.state.as_str(), some.names.len(), some.unread, some.done), ("done", 2, 2, 4));
+        assert!(some.file.unwrap().is_file());
+        let none = ended("none", &[of("bad.png"), of("gone.png")]);
+        assert_eq!((none.state.as_str(), none.why.as_str()), ("failed", "None of the pictures could be read."));
+        assert!(!folder.join("tmp").join("none.zip").exists());
+        // [EXPORT-002] What an earlier start left for the browser goes with the next one.
+        drop(Exports::fresh(&folder.join("tmp")));
+        assert!(!folder.join("tmp").exists());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn export_003_a_watermark_with_a_long_name_is_listed_the_second_time_too() {
+        let data = std::env::temp_dir().join(format!("nyxd-marks-{}", crate::new_id()));
+        let png = pictures::png(&Pixels::new(4, 4, 3, vec![9; 48]), &[]);
+        let given = format!("{}.png", "m".repeat(80));
+        let names = [(); 3].map(|()| add_mark(&data, &given, &png).unwrap());
+        let mut listed = marks(&data);
+        listed.sort_by_key(|name| names.iter().position(|one| one == name));
+        assert_eq!(listed, names);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn export_004_the_edge_of_a_large_watermark_takes_no_minutes() {
+        // As the round brush said it, on a small one.
+        let (width, height) = (23usize, 17usize);
+        let coverage: Vec<f32> = (0..width * height).map(|at| if at * 7919 % 31 == 0 { (at % 5 + 1) as f32 / 5.0 } else { 0.0 }).collect();
+        for radius in [1i64, 2, 5, 30] {
+            let mut slow = vec![0f32; coverage.len()];
+            for y in 0..height as i64 {
+                for x in 0..width as i64 {
+                    for sy in 0..height as i64 {
+                        for sx in 0..width as i64 {
+                            if (sx - x).pow(2) + (sy - y).pow(2) <= radius * radius {
+                                let at = y as usize * width + x as usize;
+                                slow[at] = slow[at].max(coverage[sy as usize * width + sx as usize]);
+                            }
+                        }
+                    }
+                }
+            }
+            assert_eq!(dilated(&coverage, width, height, radius), slow, "{radius}");
+        }
+        let began = std::time::Instant::now();
+        assert_eq!(dilated(&vec![1f32; 1500 * 400], 1500, 400, 48).len(), 600_000);
+        assert!(began.elapsed().as_secs() < 15, "{:?}", began.elapsed());
     }
 
     #[test]

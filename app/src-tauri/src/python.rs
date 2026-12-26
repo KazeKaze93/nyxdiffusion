@@ -72,7 +72,15 @@ impl OwnPython {
     /// Whether the venv is there and was made from this lock.
     pub fn is_ready(&self, lock: &Path) -> bool {
         let (Ok(wanted), Ok(made)) = (std::fs::read(lock), std::fs::read(self.stamp())) else { return false };
-        self.python().is_file() && wanted == made
+        self.has_interpreter() && wanted == made
+    }
+
+    /// Whether the venv's own python can start: the interpreter it was made from (`home` in
+    /// pyvenv.cfg, a whole path) is where it was. It is not after the app's folder was moved.
+    fn has_interpreter(&self) -> bool {
+        let config = std::fs::read_to_string(self.venv().join("pyvenv.cfg")).unwrap_or_default();
+        let home = config.lines().find_map(|line| line.split_once('=').filter(|(name, _)| name.trim() == "home").map(|(_, home)| home.trim()));
+        self.python().is_file() && home.is_some_and(|home| Path::new(home).is_dir())
     }
 
     /// Make the venv from the lock: the interpreter, the venv, then every package of the lock
@@ -82,12 +90,12 @@ impl OwnPython {
         std::fs::create_dir_all(&self.folder).map_err(|error| format!("{}: {error}", self.folder.display()))?;
         let _ = std::fs::remove_file(self.stamp());
         let venv_python = self.python();
-        if !venv_python.is_file() {
+        if !self.has_interpreter() {
             // Only into interpreters/: no python3.12.exe in ~/.local/bin, no entry in the registry.
             self.uv(uv, job, say, &["python", "install", PYTHON_VERSION, "--no-bin", "--no-registry"])?;
             let venv = self.venv();
             let venv = venv.to_string_lossy();
-            self.uv(uv, job, say, &["venv", &venv, "--python", PYTHON_VERSION, "--python-preference", "only-managed"])?;
+            self.uv(uv, job, say, &["venv", &venv, "--clear", "--python", PYTHON_VERSION, "--python-preference", "only-managed"])?;
         }
         let lock_text = lock.to_string_lossy();
         let python_text = venv_python.to_string_lossy();
@@ -167,11 +175,17 @@ mod tests {
         std::fs::write(&lock, "torch==1\n").unwrap();
         assert!(!own.is_ready(&lock), "no python yet");
         std::fs::write(own.python(), "").unwrap();
+        std::fs::write(own.venv().join("pyvenv.cfg"), format!("home = {}\nuv = 0.12.5\n", root.display())).unwrap();
         assert!(!own.is_ready(&lock), "no stamp: an install that did not finish");
         std::fs::copy(&lock, own.stamp()).unwrap();
         assert!(own.is_ready(&lock));
         std::fs::write(&lock, "torch==2\n").unwrap();
         assert!(!own.is_ready(&lock), "a changed lock makes it again");
+        std::fs::copy(&lock, own.stamp()).unwrap();
+        assert!(own.is_ready(&lock));
+        // [SHELL-005] The app's folder moved: the venv still names the interpreter at the old place.
+        std::fs::write(own.venv().join("pyvenv.cfg"), format!("home = {}\n", root.join("moved away").display())).unwrap();
+        assert!(!own.is_ready(&lock), "its python cannot start");
         let _ = std::fs::remove_dir_all(&root);
     }
 

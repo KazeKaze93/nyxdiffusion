@@ -36,7 +36,7 @@ from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
-from .shared import Guard
+from .shared import Guard, read_kept
 from .library import ADJUSTED, LETTERED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1360,12 +1360,8 @@ class Works(object):
         return 200, facts
 
     def _saved(self):
-        try:
-            with io.open(self._settings_file, encoding="utf-8") as handle:
-                saved = json.load(handle)
-            return saved if isinstance(saved, dict) else {}
-        except (IOError, OSError, ValueError):
-            return {}
+        saved = read_kept(self._settings_file)
+        return saved if isinstance(saved, dict) else {}
 
     def settings(self):
         """The request of the last sheet, cleaned: what the form starts with. Before the first
@@ -1915,23 +1911,32 @@ class Works(object):
     def _finish_each(self, job, finished):
         # type: (Job, List[Dict[str, Any]]) -> None
         asked = job.request["how"]
+        failed = []  # type: List[Exception]
         for picture_id in job.request["ids"]:
-            if job.stop or not self._carry_on(picture_id, lambda: job.stop):
-                return
-            record = self.library.get(picture_id)
-            image = self.library.open(picture_id)
-            if record is None or image is None:
-                job.done += 1  # deleted since it was asked for: nothing to finish
-                continue
-            self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
             try:
-                self._finish_one(job, picture_id, record, image, asked, finished)
-            except Exception:
-                # Left out while it ran: its pass was stopped, which the host says as an error.
-                if not self.live.end():
-                    raise
-            finally:
-                self.live.end()
+                if job.stop or not self._carry_on(picture_id, lambda: job.stop):
+                    return
+                record = self.library.get(picture_id)
+                image = self.library.open(picture_id)
+                if record is None or image is None:
+                    job.done += 1  # deleted since it was asked for: nothing to finish
+                    continue
+                self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
+                try:
+                    self._finish_one(job, picture_id, record, image, asked, finished)
+                except Exception:
+                    # Left out while it ran: its pass was stopped, which the host says as an error.
+                    if not self.live.end():
+                        raise
+                finally:
+                    self.live.end()
+            except Exception as error:  # one that fails leaves the others to be finished
+                if job.stop:
+                    return
+                traceback.print_exc()
+                failed.append(error)
+        if failed:
+            raise failed[0]
 
     def _finish_one(self, job, picture_id, record, image, asked, finished):
         # type: (Job, str, Dict[str, Any], Image.Image, Dict[str, Any], List[Dict[str, Any]]) -> None
@@ -1975,26 +1980,31 @@ class Works(object):
                                                      stopped=lambda: job.stop or bool(self.live.dropped()),
                                                      on_step=lambda name: self.live.stage("detail", name))
             except Exception as error:
-                if self.live.dropped():
+                if job.stop or self.live.dropped():
                     return
                 # The finished picture is not lost to a detector that failed: it is kept
                 # as it is, and the job says what went wrong.
-                self.library.add(out, dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
+                self.library.add(self._as_clear(out, picture_id), dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
                                  parent=picture_id, kind="final", made_from=picture_id)
                 self.library.mark(picture_id, {"station": "fix"})
                 raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
         if job.stop or self.live.end():
             return
-        # A picture made with a transparent background stays so: its alpha, enlarged.
-        alpha = self.library.alpha(picture_id)
-        if alpha is not None:
-            out = out.convert("RGB")
-            out.putalpha(alpha.resize(out.size, Image.LANCZOS))
-        final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
+        final = self.library.add(self._as_clear(out, picture_id), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
         # A finished picture goes on to the next station, and off the tray: nothing is left to do there.
         self.library.finished(picture_id)
         job.pictures.append(final["id"])
         job.done += 1
+
+    def _as_clear(self, out, picture_id):
+        # type: (Image.Image, str) -> Image.Image
+        """A finished picture, as clear as the one it was made from: a picture made with a
+        transparent background stays so, its alpha enlarged."""
+        alpha = self.library.alpha(picture_id)
+        if alpha is not None:
+            out = out.convert("RGB")
+            out.putalpha(alpha.resize(out.size, Image.LANCZOS))
+        return out
 
     # ------------------------------------------------------------ answers
 
@@ -3127,6 +3137,7 @@ class Works(object):
         as the card's "made" picture; nothing goes into the library."""
         request = job.request
         size = "%dx%d" % (request["width"], request["height"])
+        failed = []  # type: List[Exception]
         for index, card in enumerate(request["cards"]):
             if index:
                 # Sheets asked meanwhile are made between two cards.
@@ -3145,7 +3156,14 @@ class Works(object):
                 one.pop(key, None)
             made = []
             started = time.time()
-            self.host.generate(one, 1, lambda image, params, infotext: made.append(image), lambda: job.stop)
+            try:
+                self.host.generate(one, 1, lambda image, params, infotext: made.append(image), lambda: job.stop)
+            except Exception as error:  # a card whose words cannot be used leaves the others to be made
+                if job.stop:
+                    return
+                traceback.print_exc()
+                failed.append(error)
+                continue
             if made and not job.stop:
                 self.card_pictures.put(card["source"], card["name"], "made", made[0],
                                        {"model": one.get("model") or self.host.model(), "seed": one["seed"], "base": request["base"],
@@ -3157,15 +3175,13 @@ class Works(object):
                 job.done += 1
         request["current"] = ""
         request["current_category"] = ""
+        if failed:
+            raise failed[0]
 
     def _card_favourites(self):
         """The favourite cards, as a set of (source, name): a card is its file and its name."""
-        try:
-            with io.open(os.path.join(self.folder, CARD_FAVOURITES), encoding="utf-8") as handle:
-                kept = json.load(handle)
-        except (IOError, OSError, ValueError):
-            return set()
-        return set((str(one[0]), str(one[1])) for one in kept if isinstance(one, list) and len(one) == 2)
+        kept = read_kept(os.path.join(self.folder, CARD_FAVOURITES))
+        return set((str(one[0]), str(one[1])) for one in (kept if isinstance(kept, list) else []) if isinstance(one, list) and len(one) == 2)
 
     def answer_card_favourite(self, body):
         """Mark a card a favourite or not: body {"source", "name", "favourite"}."""
