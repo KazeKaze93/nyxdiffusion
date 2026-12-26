@@ -5,7 +5,7 @@ import { open } from './helpers'
 // The app's own window keeps the page's settings beside the library too: a browser base that was
 // lost, or one from an older start, takes them from there.
 const URL = '/nyxdiffusion/page-settings'
-const KEYS = { 'nyxdiffusion.splash': 'ring', 'nyxdiffusion.restoreSession': '0', 'nyxdiffusion.clearedResults': '["old"]' }
+const KEYS = { 'nyxdiffusion.splash': 'ring', 'nyxdiffusion.restoreSession': '1', 'nyxdiffusion.clearedResults': '["old"]' }
 
 /** A window of the app with a browser base of its own: empty, or with what is given. */
 async function appWindow(browser: Browser, base: Record<string, string> = {}, app = true) {

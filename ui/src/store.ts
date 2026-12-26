@@ -58,7 +58,7 @@ import type {
   AddonStation,
   Addon,
 } from './types'
-import { cardsOf, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
+import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt } from '@/lib/axes'
@@ -1923,6 +1923,15 @@ ${one.name}`, one])) } }))
         // The library is read before the page is shown, so that it opens on its station at once.
         const { sheets, tray, keep } = await api.library()
         if (keep) set({ keep })
+        const { jobs } = await api.jobs()
+        // Without the last session the results begin empty too, as after `Clear results`; a batch still being made stays.
+        const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
+        const empty = firstOfWindow() && !storedRestore()
+        if (empty) {
+          const clearedSheets = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id))
+          keepCleared(clearedSheets)
+          set({ clearedSheets })
+        }
         // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
         // With a session kept, what stood in the panel then is put back over it.
@@ -1931,10 +1940,9 @@ ${one.name}`, one])) } }))
         const fresh = withoutExtras({ ...options.settings, cards: [], prompt: '', refs: [], controls: [] })
         const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
         if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
-        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         if (starting) set({ error: '' })
         starting = 0
-        const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded
         // A Civitai download that went on while the page was away: the top bar's dot follows it.

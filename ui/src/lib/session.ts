@@ -16,6 +16,19 @@ export const storedRestore = () => {
   }
 }
 
+const BEGUN_KEY = 'nyxdiffusion.begun'
+
+/** True once for a window: at its first page, not when the page is loaded anew in it (the engine started again). */
+export const firstOfWindow = () => {
+  try {
+    if (window.sessionStorage.getItem(BEGUN_KEY)) return false
+    window.sessionStorage.setItem(BEGUN_KEY, '1')
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Off: what was kept is forgotten at once. */
 export const chooseRestore = (on: boolean, request: SheetRequest | null) => {
   try {

@@ -83,7 +83,7 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
     />
   )
   return (
-    <Fold keep="nyxdiffusion.panel.prompt" label={t('Full prompt')} summary={prompt || undefined}>
+    <Fold keep="nyxdiffusion.panel.prompt" label={t('Full prompt')} summary={prompt ? (shown && !pointed ? t('Last picture: {0}', prompt) : prompt) : undefined}>
       {picture && (
         <div role="radiogroup" aria-label={t('Whose prompt is shown')} className="flex min-w-0 items-center gap-1">
           {(['picture', 'next'] as const).map((one) => (
