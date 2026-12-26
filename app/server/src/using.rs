@@ -276,6 +276,9 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
             notes.push(format!("The {label} {} is not here: {used} is used.", py_str(&given[key])));
         }
     }
+    if truthy(given.get("vae")) && !truthy(cleaned.get("vae")) {
+        notes.push(format!("The VAE {} is not here: the checkpoint's own is used.", py_str(&given["vae"])));
+    }
     notes.extend(extras_notes(&given, &cleaned));
     if let Some(look @ Value::Object(_)) = recipe.get("look") {
         // The look goes into Adjust's Looks; it is not put on anything by itself.

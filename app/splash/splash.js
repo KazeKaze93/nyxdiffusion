@@ -234,7 +234,16 @@
       })
   }
 
+  // The step in the address. The shell opens a step by it, and an address it has already changes
+  // nothing: while the engine starts it is empty, so "Restart the engine" is heard again.
+  function at(step) {
+    history.replaceState(null, '', step ? '#' + step : window.location.pathname + window.location.search)
+  }
+
   function setup(info) {
+    clearInterval(watching)
+    at('setup')
+    $('save').disabled = false
     show('setup')
     $('root').textContent = info.root
     var saved = info.settings
@@ -468,6 +477,7 @@
 
   var watching = 0
   function start() {
+    at('')
     show('start')
     $('start-title').textContent = T('Starting the engine')
     $('last-line').innerHTML = '&nbsp;'
@@ -513,6 +523,8 @@
   }
 
   function failed(status) {
+    clearInterval(watching)
+    at('failed')
     failedOpen = true
     show('failed')
     setFailedDetails(true)
@@ -603,6 +615,7 @@
     })
   })
   $('back-to-log').addEventListener('click', function () {
+    at('log')
     show('log')
     toEnd()
   })
@@ -613,6 +626,9 @@
     var next = window.location.hash.slice(1)
     if (next === 'report') openReport()
     else if (next === 'log') show('log')
+    else if (next === 'setup') invoke('setup_info').then(setup)
+    else if (next === 'start') start()
+    else if (next === 'failed') invoke('engine_status').then(failed)
   })
   // The look of the engine's page last time: its theme, how much it moves, how the start shows
   // its steps and what runs along. An older shell says only the first two.

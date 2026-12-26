@@ -14,6 +14,7 @@ import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
@@ -82,31 +83,31 @@ export function LightStation() {
   const [background, setBackground] = useState<string | null>(null)
   const besides = tray.filter((entry) => entry.id !== fixing)
 
-  const [set, setLight] = useState<Light>(START)
+  const [set, setLight] = useWork<Light>('light.light', fixing, START)
   // The lights switched off (0 the first): kept as they are set, and not lit.
-  const [off, setOff] = useState<number[]>([])
+  const [off, setOff] = useWork<number[]>('light.off', fixing, [])
   const light = useMemo<Light>(() => {
     if (!off.length) return set
     const more = (set.more ?? []).filter((_, place) => !off.includes(place + 1))
     return { ...set, strength: off.includes(0) ? 0 : set.strength, more: more.length ? more : undefined }
   }, [set, off])
   // Which light the dial and the sliders move: 0 the first, 1 and 2 the others.
-  const [editing, setEditing] = useState(0)
+  const [editing, setEditing] = useWork('light.editing', fixing, 0)
   // Painting light by hand on the picture: on or off, the brush, the stroke being drawn.
   const [painting, setPainting] = useState(false)
   const [brush, setBrush] = useState(0.06)
   // The stroke being drawn: its points, the picture's box and where it stands in the layer over it.
   const [drawing, setDrawing] = useState<{ points: [number, number][]; box: DOMRect; left: number; top: number } | null>(null)
   const shownImage = useRef<HTMLDivElement>(null)
-  const [touched, setTouched] = useState(false)
+  const [touched, setTouched] = useWork('light.touched', fixing, false)
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [model, setModel] = useState('')
   const [count, setCount] = useVariants('relight')
-  const [jobId, setJobId] = useState<string | null>(null)
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>('light.job', fixing, null)
+  const [asked, setAsked] = useWork('light.asked', fixing, 0)
+  const [shown, setShown] = useWork<string | null>('light.shown', fixing, null)
   // The version the model pass starts from: it becomes the picture's latest, and is not "another picture".
   const carried = useRef<string | null>(null)
   const dial = useRef<HTMLDivElement>(null)
@@ -116,8 +117,11 @@ export function LightStation() {
   const variants = job?.pictures ?? []
   const chosen = models.includes(model) ? model : (models[0] ?? '')
 
-  // Another picture sent here, or a version kept: nothing of the last one is shown.
+  // The light is of the picture; what is shown is of its version: a version kept starts anew.
+  const [version, setVersion] = useWork('light.version', fixing, source)
   useEffect(() => {
+    if (source === version) return
+    setVersion(source)
     if (source !== null && source === carried.current) return
     carried.current = null
     setShown(null)

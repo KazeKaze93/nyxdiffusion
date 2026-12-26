@@ -14,6 +14,7 @@ import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
 import { packName } from '@/lib/packName'
 import { cn } from '@/lib/utils'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { LibraryQuery, Stats, Tally } from '@/types'
 import { dayOf, SOURCE_WORDS } from './LibraryView'
@@ -113,13 +114,14 @@ type Span = keyof typeof DAYS | 'all'
 export function StatsView() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [failed, setFailed] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [model, setModel] = useState('')
-  const [family, setFamily] = useState<{ base: string; models: string[] } | null>(null)
-  const [source, setSource] = useState('')
-  const [rate, setRate] = useState<Rate>('all')
+  const [from, setFrom] = useWork('stats:from', '', '')
+  const [to, setTo] = useWork('stats:to', '', '')
+  const [model, setModel] = useWork('stats:model', '', '')
+  const [family, setFamily] = useWork<{ base: string; models: string[] } | null>('stats:family', '', null)
+  const [source, setSource] = useWork('stats:source', '', '')
+  const [rate, setRate] = useWork<Rate>('stats:rate', '', 'all')
   const asking = useRef(0)
+  const [again, setAgain] = useState(0)
   const filters = { since: dayOf(from), until: dayOf(to, true), model, source, ...(family ?? {}) }
 
   useEffect(() => {
@@ -130,12 +132,19 @@ export function StatsView() {
       .then((answer) => number === asking.current && setStats(answer))
       .catch((error: Error) => number === asking.current && setFailed(error.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, model, source, family])
+  }, [from, to, model, source, family, again])
   const families = useFamilies(stats?.all?.models)
   // The cards' pictures: a name with one is underlined with dots and shows it on resting.
   const markOf = useCardMarks(stats?.cards ?? [])
 
-  if (failed) return <p className="m-auto text-sm text-destructive">{failed}</p>
+  if (failed) {
+    return (
+      <div className="m-auto flex flex-col items-center gap-3">
+        <p role="alert" className="text-sm text-destructive">{failed}</p>
+        <Button variant="outline" size="sm" onClick={() => setAgain(again + 1)}>{t('Try again')}</Button>
+      </div>
+    )
+  }
   if (!stats) return <p className="m-auto text-sm text-muted-foreground">{t('Counting…')}</p>
   const every = stats.all?.pictures ?? stats.pictures
   if (every === 0) {

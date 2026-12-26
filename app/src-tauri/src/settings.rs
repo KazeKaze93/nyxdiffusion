@@ -41,9 +41,9 @@ pub struct EngineSettings {
     pub port: u16,
     /// What the engine runs on: "auto" or "processor".
     pub device: String,
-    /// Only read, from a settings file of a version that ran on a ComfyUI install: that install
-    /// (see `migrated`). Never written.
-    #[serde(skip_serializing)]
+    /// From a settings file of a version that ran on a ComfyUI install: that install (see
+    /// `migrated`). Kept in the file until what it had is copied, never written anew.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub comfyui: String,
 }
 
@@ -94,15 +94,41 @@ impl Settings {
     }
 }
 
+/// The settings; None when there are none or they cannot be read. A file edited into something
+/// that is not TOML is kept beside as settings.toml.damaged, before the next save takes its place.
 pub fn load(path: &Path) -> Option<Settings> {
-    let text = std::fs::read_to_string(path).ok()?;
-    toml::from_str(&text).ok()
+    let raw = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    match toml::from_str(text.trim_start_matches('\u{feff}')) {
+        Ok(settings) => Some(settings),
+        Err(_) => {
+            let _ = std::fs::write(beside(path, "damaged"), &raw);
+            None
+        }
+    }
+}
+
+fn beside(path: &Path, more: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{more}"));
+    path.with_file_name(name)
+}
+
+/// Whether the file is there but cannot be read as settings: then nothing may be written over it
+/// by the way, only by the set-up page.
+pub fn is_damaged(path: &Path) -> bool {
+    path.exists() && load(path).is_none()
 }
 
 pub fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     let text = toml::to_string_pretty(settings).map_err(|error| error.to_string())?;
     let head = "# NyxDiffusion's settings. The app writes this file; it can be edited while the app is closed.\n";
-    std::fs::write(path, format!("{head}{text}")).map_err(|error| error.to_string())
+    // Whole beside it first: a write that stops half way leaves the old file.
+    let fresh = beside(path, "tmp");
+    std::fs::write(&fresh, format!("{head}{text}")).and_then(|()| std::fs::rename(&fresh, path)).map_err(|error| {
+        let _ = std::fs::remove_file(&fresh);
+        error.to_string()
+    })
 }
 
 #[cfg(test)]
@@ -134,6 +160,33 @@ root = 'D:/Models'
         assert_eq!((kept.models.layout.as_str(), kept.models.root.as_str()), (STABILITY_MATRIX, "D:/Models"));
         assert!(install.is_some());
         assert_eq!(Settings::default().migrated().1, None);
+    }
+
+    #[test]
+    fn shell_002_a_settings_file_that_cannot_be_read_is_kept_beside() {
+        let dir = std::env::temp_dir().join(format!("nyxd-settings-damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        assert!(!is_damaged(&path), "none yet");
+        // A Windows path written by hand in double quotes is not TOML.
+        let typed = "[engine]\nport = 8200\n[models]\nroot = \"D:\\Models\"\n";
+        std::fs::write(&path, typed).unwrap();
+        assert!(load(&path).is_none() && is_damaged(&path));
+        save(&path, &Settings::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("settings.toml.damaged")).unwrap(), typed);
+        assert!(!is_damaged(&path) && !dir.join("settings.toml.tmp").exists());
+        // The mark Notepad puts before a file is no damage.
+        std::fs::write(&path, "\u{feff}[engine]\nport = 8200\n").unwrap();
+        assert_eq!(load(&path).unwrap().engine.port, 8200);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shell_003_the_old_install_stays_in_the_file_until_it_is_copied() {
+        let old: Settings = toml::from_str("[engine]\ncomfyui = 'D:/ComfyUI'\n").unwrap();
+        let written = toml::to_string_pretty(&old).unwrap();
+        let again: Settings = toml::from_str(&written).unwrap();
+        assert_eq!(again.migrated().1, Some(PathBuf::from("D:/ComfyUI")), "{written}");
     }
 
     #[test]

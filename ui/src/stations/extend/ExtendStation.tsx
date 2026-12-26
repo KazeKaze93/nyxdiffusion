@@ -10,6 +10,7 @@ import { NumberStepper } from '@/components/ui/number'
 import { SliderField, Switch, SwitchField } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -116,19 +117,19 @@ export function ExtendStation() {
 
   const kept = useState(storedKept)[0]
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const [sides, setSides] = useState<Sides>(NONE)
+  const [sides, setSides] = useWork<Sides>('extend.sides', source, NONE)
   // The sides the variants on the strip were made with: where the picture lies on them.
-  const [made, setMade] = useState<Sides>(NONE)
-  const [prompt, setPrompt] = useState('')
+  const [made, setMade] = useWork<Sides>('extend.made', source, NONE)
+  const [prompt, setPrompt] = useWork('extend.prompt', '', '')
   const [strength, setStrength] = useState(kept.strength ?? limits?.strength ?? 1)
   const [count, setCount] = useVariants('extend')
   const [inpaint, setInpaint] = useState(kept.inpaint ?? false)
   // Both opposite sides grow alike: the picture stays in the middle.
   const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
-  const [jobId, setJobId] = useState<string | null>(null)
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>('extend.job', source, null)
+  const [asked, setAsked] = useWork('extend.asked', source, 0)
+  const [shown, setShown] = useWork<string | null>('extend.shown', source, null)
   const drag = useRef<{ side: Side; x: number; y: number; from: number; scale: number } | null>(null)
 
   const job = jobs.find((entry) => entry.id === jobId)
@@ -143,13 +144,9 @@ export function ExtendStation() {
     }
   }, [strength, inpaint, both])
 
-  // Another picture, or the kept variant became the picture: its size, and all sides at 0.
+  // Another picture, or the kept variant became the picture: its size, and its own sides.
   useEffect(() => {
     setSize(null)
-    setSides(NONE)
-    setShown(null)
-    setJobId(null)
-    setAsked(0)
     if (!source) return
     const image = new Image()
     image.onload = () => setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -228,8 +225,13 @@ export function ExtendStation() {
     return { label, set, each, why, chosen: SIDES.every((which) => sides[which] === set[which]) }
   }).filter((shape) => shape.each > 0)
 
+  const asking = useRef(false)
   const run = async () => {
-    if (!size || !grown) return
+    if (!size || !grown || running || asking.current) return
+    asking.current = true
+    await ask().finally(() => (asking.current = false))
+  }
+  const ask = async () => {
     setShown(null)
     setAsked(count)
     setMade(sides)

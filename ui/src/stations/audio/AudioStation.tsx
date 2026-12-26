@@ -137,10 +137,10 @@ export function AudioStation() {
       return model === was.model && speaker === was.speaker ? was : { ...was, model, speaker }
     })
   }, [sound])
-  const setForm = (changes: Partial<Form>) =>
+  const setForm = (changes: Partial<Form> | ((was: Form) => Partial<Form>)) =>
     setFormState((was) => {
       if (!was) return was
-      const next = { ...was, ...changes }
+      const next = { ...was, ...(typeof changes === 'function' ? changes(was) : changes) }
       localStorage.setItem(FORM_KEY, JSON.stringify(next))
       return next
     })
@@ -196,7 +196,7 @@ export function AudioStation() {
     setListening(true)
     try {
       const { text } = await api.wordsIn(sample)
-      setFormState((was) => was && { ...was, words: { ...was.words, [sample]: text.slice(0, 2000) } })
+      setForm((was) => ({ words: { ...was.words, [sample]: text.slice(0, 2000) } }))
     } catch (failed) {
       setError((failed as Error).message)
     } finally {

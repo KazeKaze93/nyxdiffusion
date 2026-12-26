@@ -14,6 +14,8 @@ import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
+import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -215,7 +217,10 @@ function Filming({ picture }: { picture: Picture }) {
   const [making, setMaking] = useState(false)
   const [keeping, setKeeping] = useState(false)
   const [error, setError] = useState('')
-  const [strokes, setStrokes] = useState<Stroke[]>([])
+  const [strokes, setStrokes] = useWork<Stroke[]>('motion.strokes', source, [])
+  useUnkept(t('Motion has unsaved painting'), strokes.length ? JSON.stringify(strokes) : '')
+  // The version's own size: a finished one is larger than the picture it was made from.
+  const own = usePictureSize(source) ?? { width: Number(picture.width ?? 0), height: Number(picture.height ?? 0) }
   const [brush, setBrushState] = useState(storedBrush)
   const setBrush = (changes: Partial<ReturnType<typeof storedBrush>>) =>
     setBrushState((was) => {
@@ -269,10 +274,10 @@ function Filming({ picture }: { picture: Picture }) {
   const asking = () => (used.length ? { ...motion, paint: used } : { ...motion })
   // The eye strokes as Repaint takes them: in pixels of the version.
   const eyeSpot = () => {
-    const long = Math.max(Number(picture.width ?? 0), Number(picture.height ?? 0))
+    const long = Math.max(own.width, own.height)
     return used.filter((one) => one.how === 'eyes').map((one) => ({
       width: (one.width / 100) * long,
-      points: one.points.map(([x, y]) => [x * Number(picture.width ?? 0), y * Number(picture.height ?? 0)] as [number, number]),
+      points: one.points.map(([x, y]) => [x * own.width, y * own.height] as [number, number]),
     }))
   }
   useEffect(() => {
@@ -308,22 +313,20 @@ function Filming({ picture }: { picture: Picture }) {
   }, [previewed, source])
   useEffect(() => () => setFilm((was) => (was && URL.revokeObjectURL(was), '')), [])
 
-  const width = Number(picture.width ?? 0)
-  const height = Number(picture.height ?? 0)
+  const { width, height } = own
   const size = width && height ? filmSize(width, height, motion.size) : null
   const keep = async () => {
     if (keeping) return
     setKeeping(true)
     try {
       await api.motionKeep(picture.id, source, asking())
-      useStore.setState({ error: '', notice: t('Kept as a video in Video.') })
+      useStore.setState({ error: '', unkept: '', kept: useStore.getState().kept + 1, notice: t('Kept as a video in Video.') })
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {
       setKeeping(false)
     }
   }
-  const own = usePictureSize(source) ?? { width, height }
   const history = useHistory({ motion, strokes }, (next) => {
     setMotion(next.motion)
     setStrokes(next.strokes)
@@ -487,7 +490,7 @@ function Filming({ picture }: { picture: Picture }) {
             </>
           )}
         </section>
-        <EyesSection motion={motion} setMotion={setMotion} made={made} eyeless={eyeless} spot={eyeSpot} size={{ width, height }}
+        <EyesSection of={source} motion={motion} setMotion={setMotion} made={made} eyeless={eyeless} spot={eyeSpot} size={{ width, height }}
           box={eyeBox(used.filter((one) => one.how === 'eyes'), width, height)}
           keep={async (variant, which) => {
             await api.motionEyes(picture.id, source, variant, which)
@@ -544,7 +547,9 @@ function eyeBox(eyes: Stroke[], width: number, height: number): [number, number,
   return [Math.max(0, x0 - mx), Math.max(0, y0 - my), Math.min(1, x1 + mx), Math.min(1, y1 + my)]
 }
 
-function EyesSection({ motion, setMotion, made, eyeless, spot, keep, box, size }: {
+function EyesSection({ of, motion, setMotion, made, eyeless, spot, keep, box, size }: {
+  /** The version the eyes are of. */
+  of: string
   box: [number, number, number, number]
   size: { width: number; height: number }
   motion: Motion
@@ -555,8 +560,8 @@ function EyesSection({ motion, setMotion, made, eyeless, spot, keep, box, size }
   keep: (variant: string, which: 'closed' | 'aside') => Promise<void>
 }) {
   const jobs = useStore((state) => state.jobs)
-  const [asked, setAsked] = useState<{ which: 'closed' | 'aside'; job: string } | null>(null)
-  const [chosen, setChosen] = useState('')
+  const [asked, setAsked] = useWork<{ which: 'closed' | 'aside'; job: string } | null>('motion.eyes', of, null)
+  const [chosen, setChosen] = useWork('motion.chosen', of, '')
   const job = asked ? jobs.find((entry) => entry.id === asked.job) : undefined
   const running = job?.state === 'waiting' || job?.state === 'running'
   const wanted = EYES.filter((one) => (one.which === 'closed' ? motion.blink : motion.glance))

@@ -364,6 +364,11 @@ pub struct Graph {
 pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &str) -> Graph {
     let (w, h) = size;
     let mut parts: Vec<String> = Vec::new();
+    // Picture and sound of a clip end together: a picture ends on a whole frame, so the sound is
+    // cut there too. Cut by the clip's own length it ran ahead by up to a frame at every join.
+    let framed = |seconds: f64| (seconds * f64::from(fps)).round() / f64::from(fps);
+    let lengths: Vec<f64> = edit.clips.iter().map(|clip| framed(clip.length()).max(1.0 / f64::from(fps))).collect();
+    let fades: Vec<f64> = edit.clips.iter().map(|clip| framed(clip.fade)).collect();
     let fit = match edit.fit {
         Fit::Crop => format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"),
         Fit::Bars => format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"),
@@ -374,19 +379,19 @@ pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &st
         parts.push(format!(
             "[{i}:v]setpts=(PTS-STARTPTS)/{},fps={fps},{fit},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration={},settb=AVTB[v{i}]",
             trimmed(clip.speed),
-            trimmed(clip.length())
+            trimmed(lengths[i])
         ));
     }
-    let mut at = edit.clips[0].length();
+    let mut at = lengths[0];
     let mut last = "v0".to_string();
-    for (i, clip) in edit.clips.iter().enumerate().skip(1) {
+    for i in 1..edit.clips.len() {
         let made = format!("j{i}");
-        if clip.fade > 0.0 {
-            parts.push(format!("[{last}][v{i}]xfade=transition=fade:duration={}:offset={}[{made}]", trimmed(clip.fade), trimmed(at - clip.fade)));
+        if fades[i] > 0.0 {
+            parts.push(format!("[{last}][v{i}]xfade=transition=fade:duration={}:offset={}[{made}]", trimmed(fades[i]), trimmed(at - fades[i])));
         } else {
             parts.push(format!("[{last}][v{i}]concat=n=2:v=1:a=0[{made}]"));
         }
-        at += clip.length() - clip.fade;
+        at += lengths[i] - fades[i];
         last = made;
     }
     for (k, title) in edit.titles.iter().enumerate() {
@@ -411,7 +416,7 @@ pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &st
     let stereo = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
     if own {
         for (i, clip) in edit.clips.iter().enumerate() {
-            let length = trimmed(clip.length());
+            let length = trimmed(lengths[i]);
             if sounds.get(i).copied().unwrap_or(false) {
                 parts.push(format!("[{i}:a]asetpts=PTS-STARTPTS,{}{stereo},apad,atrim=duration={length}[a{i}]", tempo(clip.speed)));
             } else {
@@ -419,10 +424,10 @@ pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &st
             }
         }
         let mut last = "a0".to_string();
-        for (i, clip) in edit.clips.iter().enumerate().skip(1) {
+        for (i, fade) in fades.iter().enumerate().skip(1) {
             let made = format!("b{i}");
-            if clip.fade > 0.0 {
-                parts.push(format!("[{last}][a{i}]acrossfade=d={}[{made}]", trimmed(clip.fade)));
+            if *fade > 0.0 {
+                parts.push(format!("[{last}][a{i}]acrossfade=d={}[{made}]", trimmed(*fade)));
             } else {
                 parts.push(format!("[{last}][a{i}]concat=n=2:v=0:a=1[{made}]"));
             }
@@ -862,6 +867,15 @@ mod tests {
         assert!(graph_b.text.contains("[1:a]asetpts=PTS-STARTPTS,atempo=0.5,aresample"));
         assert!(graph_b.text.contains("[2:a]asetpts=PTS-STARTPTS,atempo=2,aresample"));
         assert!(!graph_b.text.contains("crop"));
+    }
+
+    #[test]
+    fn video_022_the_sound_of_a_clip_ends_with_its_last_frame() {
+        // 1.03 seconds at 24 frames a second are 24.72 frames: 25 of them, 1.0417 seconds.
+        let clips: Vec<Value> = (0..3).map(|at| clip("a", 0.0, 1.03, 1.0, if at == 2 { 0.3 } else { 0.0 })).collect();
+        let made = graph(&clean(Some(&json!({"clips": clips}))).unwrap(), &[true, false, true], (64, 64), 24, "f.ttf").text;
+        assert_eq!((made.matches("trim=duration=1.0417").count(), made.matches("duration=1.03").count()), (6, 0), "{made}");
+        assert!(made.contains("xfade=transition=fade:duration=0.2917:offset=1.7917") && made.contains("acrossfade=d=0.2917"), "{made}");
     }
 
     #[test]

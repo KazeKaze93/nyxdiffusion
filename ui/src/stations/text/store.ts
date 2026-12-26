@@ -21,6 +21,7 @@ import type {
   Models,
   Search,
 } from './types'
+import { leftWork } from '@/lib/leftWork'
 import { t } from '@/lib/i18n'
 
 const FALLBACK_LOOK: Look = {
@@ -70,6 +71,10 @@ const HINT = t('Click the text to replace. Yellow outlines are what the search f
 
 let nextKey = 1
 let previewTicket = 0
+let opening = 0
+const lefts = leftWork<{ shown: string; state: Partial<State> }>()
+/** What a preview is made of. */
+const madeOf = (items: Item[], look: Look) => JSON.stringify([bodyOf(items), look])
 
 function bodyOf(items: Item[]): ItemBody[] {
   return items.map((item) => ({ recipe: item.recipe, text: item.text, erase: item.erase || undefined }))
@@ -101,6 +106,8 @@ interface State {
   negative: string
   view: View
   resultVersion: number | null
+  /** The lines and the look `resultVersion` was made of. */
+  previewed: string
   /** The variants of the last model pass, to choose from. */
   variants: Variants | null
   loading: boolean
@@ -127,6 +134,9 @@ interface State {
   setTab: (tab: string) => void
   openFile: (file: Blob, name: string) => Promise<void>
   openUrl: (url: string, name: string) => Promise<void>
+  /** The editor is left on a version of a picture of the tray; and is back on it, as it was left. */
+  leaveOn: (picture: string, shown: string) => void
+  comeBack: (picture: string, shown: string, url: string, name: string) => Promise<void>
   openNode: (node: string, state: NodeState) => Promise<void>
   pick: (x: number, y: number) => Promise<void>
   setText: (key: string, text: string) => void
@@ -151,7 +161,7 @@ interface State {
   apply: () => Promise<void>
   undo: () => Promise<void>
   save: () => Promise<void>
-  toGallery: () => void
+  toGallery: () => Promise<void>
   setStatus: (text: string, tone?: Status['tone']) => void
   setActive: (key: string | null) => void
   setBrush: (radius: number) => void
@@ -189,6 +199,7 @@ export const useStore = create<State>((set, get) => {
       matches: null,
       view: 'result',
       resultVersion: null,
+      previewed: '',
       variants: null,
       blended: false,
       prompt: keepPrompt ? state.prompt : session.prompt,
@@ -249,6 +260,7 @@ export const useStore = create<State>((set, get) => {
     negative: '',
     view: 'result',
     resultVersion: null,
+    previewed: '',
     variants: null,
     loading: false,
     picking: false,
@@ -300,15 +312,37 @@ export const useStore = create<State>((set, get) => {
     },
 
     openUrl: async (url, name) => {
-      set({ loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
+      const mine = ++opening
+      // The picture before is no longer here: nothing of it can be kept as the one being opened.
+      set({ session: null, items: [], active: null, resultVersion: null, previewed: '', variants: null, loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
       try {
         const response = await fetch(url)
         if (!response.ok) throw new Error(t('Could not load the image ({0}).', response.status))
-        opened(await api.upload(await response.blob(), name))
+        const session = await api.upload(await response.blob(), name)
+        if (mine === opening) opened(session)
       } catch (error) {
-        fail(error)
+        if (mine === opening) fail(error)
       } finally {
-        set({ loading: false })
+        if (mine === opening) set({ loading: false })
+      }
+    },
+
+    leaveOn: (picture, shown) => {
+      const { session, items, active, dismissed, matches, view, resultVersion, previewed, variants, blended, prompt, negative, status, loading } = get()
+      opening += 1 // a picture still on its way is not opened over the next one
+      if (session && !loading) lefts.leave(picture, { shown, state: { session, items, active, dismissed, matches, view, resultVersion, previewed, variants, blended, prompt, negative, status } })
+    },
+
+    comeBack: async (picture, shown, url, name) => {
+      const work = lefts.back(picture, shown)
+      if (!work) return get().openUrl(url, name)
+      const mine = ++opening
+      set({ ...work.state, loading: false })
+      try {
+        await api.resolve(work.state.session!.session, [])
+      } catch {
+        // The server no longer has it (it was started again): opened anew.
+        if (mine === opening) await get().openUrl(url, name)
       }
     },
 
@@ -410,8 +444,9 @@ export const useStore = create<State>((set, get) => {
         set((state) => ({
           session: state.session ? { ...state.session, found } : state.session,
           dismissed: [],
-          items: [],
-          active: null,
+          // The lines written or erased stay: they are the work, not what was found.
+          items: state.items.filter((item) => item.text.trim() || item.erase),
+          active: state.items.some((item) => item.key === state.active && (item.text.trim() || item.erase)) ? state.active : null,
           status: { text: found.length ? t('Possible text areas: {0}. {1}', found.length, HINT) : t('No text found by itself.'), tone: 'info' },
         }))
         tellNode()
@@ -437,14 +472,17 @@ export const useStore = create<State>((set, get) => {
     setView: (view) => set({ view }),
 
     preview: async () => {
-      const { session, items, look } = get()
-      if (!session) return
+      const { session, items, look, blending, previewed } = get()
+      const asked = madeOf(items, look)
+      // The result is of these lines already (blended, perhaps), or the model is at it.
+      if (!session || blending || asked === previewed) return
       const ticket = ++previewTicket
       try {
         const answer = await api.preview(session.session, bodyOf(items), look)
         if (ticket !== previewTicket) return // a newer preview is on its way
         set({
           resultVersion: answer.empty ? null : answer.version,
+          previewed: asked,
           blended: false,
           variants: null,
           view: 'result',
@@ -489,6 +527,7 @@ export const useStore = create<State>((set, get) => {
             : t('Blended in. Save it, send it on or use it as the starting picture.')
         set({
           resultVersion: answer.version,
+          previewed: madeOf(items, look),
           view: 'result',
           blended: answer.blended,
           variants: count > 1 ? { count, chosen: 0, seeds: answer.seeds ?? [], version: answer.version } : null,
@@ -502,6 +541,8 @@ export const useStore = create<State>((set, get) => {
         fail(error)
       } finally {
         set({ blending: false })
+        // Changed while the model was at it: the result shown is of what is written now.
+        void get().preview()
       }
     },
 
@@ -538,7 +579,9 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    toGallery: () => {
+    toGallery: async () => {
+      // Kept a moment after the last letter: with it.
+      await get().preview()
       const { session } = get()
       if (session) tellHost({ type: 'TF_TO_GALLERY', session: session.session })
     },

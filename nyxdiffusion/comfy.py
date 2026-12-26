@@ -2035,6 +2035,23 @@ class ComfyHost(Host):
                     return name, kind
         return "", ""
 
+    def _fast(self, model, family):
+        """(the video model with its family's fast LoRA on it, the LoRA's name), whichever folder
+        the LoRA lies in; as it was, and "", without one."""
+        name, kind = self._video_fast(family)
+        if not name:
+            return model, ""
+        if kind == "loras":
+            import nodes
+
+            return nodes.LoraLoaderModelOnly().load_lora_model_only(model, name, 1.0)[0], name
+        import comfy.sd
+        import comfy.utils
+        import folder_paths
+
+        weights = comfy.utils.load_torch_file(folder_paths.get_full_path(kind, name), safe_load=True)
+        return comfy.sd.load_lora_for_models(model, None, weights, 1.0, 0)[0], name
+
     def _video_models(self, name, family):
         """(model, text encoder, vae, audio vae or None) of a video model, loaded as ComfyUI's own
         workflow loads it. The one used last stays loaded; a picture model is let go of first."""
@@ -2242,11 +2259,7 @@ class ComfyHost(Host):
         if request.get("fast") and parts.get("fast_sampling"):
             parts = dict(parts, **parts["fast_sampling"])
         model, clip, vae, _audio = self._video_models(request["model"], family)
-        lora = ""
-        if request.get("fast"):
-            lora, kind = self._video_fast(family)
-            if kind == "loras":
-                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
+        model, lora = self._fast(model, family) if request.get("fast") else (model, "")
         voices = list(voice) if isinstance(voice, (list, tuple)) else [voice]
         patch_name = self.video_talk_two(family) if len(voices) > 1 else self.video_talk(family)
         if not patch_name and len(voices) > 1:
@@ -2358,11 +2371,7 @@ class ComfyHost(Host):
         if not heard_name:
             raise RuntimeError("Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.")
         model, clip, vae, _audio = self._video_models(request["model"], family)
-        lora = ""
-        if request.get("fast"):
-            lora, kind = self._video_fast(family)
-            if kind == "loras":
-                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
+        model, lora = self._fast(model, family) if request.get("fast") else (model, "")
         model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
         cached = getattr(self, "_talk", None)
         if cached is None or cached[0] != "s2v:" + heard_name:
@@ -2435,18 +2444,7 @@ class ComfyHost(Host):
         if request.get("fast") and parts.get("fast_sampling"):
             parts = dict(parts, **parts["fast_sampling"])  # as the fast LoRA's makers sample it
         model, clip, vae, audio_vae = self._video_models(request["model"], family)
-        lora = ""
-        if request.get("fast"):
-            lora, kind = self._video_fast(family)
-            if kind == "loras":
-                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
-            elif kind:
-                import comfy.sd
-                import comfy.utils
-                import folder_paths
-
-                weights = comfy.utils.load_torch_file(folder_paths.get_full_path(kind, lora), safe_load=True)
-                model = comfy.sd.load_lora_for_models(model, None, weights, 1.0, 0)[0]
+        model, lora = self._fast(model, family) if request.get("fast") else (model, "")
 
         def tensor(picture):
             if picture is None:
@@ -3735,11 +3733,16 @@ class ComfyHost(Host):
         tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
         (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
         the model as a wrapper that adds it at each step's weight."""
-        from . import lora_steps
-
         checkpoint = self._checkpoint_for(request_model)
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
+        model, (positive, negative) = self._worded(model, clip, prompt, negative, steps)
+        return model, vae, positive, negative
+
+    def _worded(self, model, clip, prompt, negative, steps):
+        """(the model with the LoRAs of the words on it, (positive, negative) encoded)."""
+        from . import lora_steps
+
         try:
             blocks = lora_blocks.of_prompt(prompt)
         except ValueError as error:
@@ -3755,7 +3758,7 @@ class ComfyHost(Host):
         steps = int(steps or 25)
         negative = split_loras(lora_steps.flat(negative, steps))[0]
         # Cutoff on the positive words alone, as sd-webui-cutoff by default.
-        return model, vae, prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps)
+        return model, (prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps))
 
     @staticmethod
     def _over_steps(model, clip, over):
@@ -4249,7 +4252,7 @@ class ComfyHost(Host):
         return told
 
     def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                levels=None, guide=None, checkpoint=None, turbo=None, looks=None):
+                levels=None, guide=None, checkpoint=None, turbo=None, looks=None, mix=None):
         """One masked pass, done as the A1111 family's "only masked" does it: a square around
         the area, enlarged to `resolution`, repainted from what is there, and pasted back
         through the area's soft edge, so nothing outside it changes. Adapted from the Pass of
@@ -4259,6 +4262,7 @@ class ComfyHost(Host):
         levels   the anatomy tool's strength map, or None. With it the model runs through
                  ComfyUI's Differential Diffusion and each pixel is repainted as strongly as
                  the map says
+        mix      None, or the second checkpoint mixed in (request["mix"])
         turbo    None, or the request of the picture's sheet (its words those of the pass): its
                  engine runs the pass when built (nyxdiffusion.turbo)
         guide    None, or {"model", "kind", "weight", "end", "image"}: a ControlNet to follow.
@@ -4273,6 +4277,7 @@ class ComfyHost(Host):
         from .tools.anatomy import passes as P
 
         model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25)
+        model = self._mixed(model, mix)  # the second checkpoint the picture was made with
         piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
         x0, y0, width, height = box
         self.live.box(x0, y0, width, height, image.shape[1], image.shape[0])
@@ -4741,13 +4746,10 @@ class ComfyHost(Host):
             made = comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=True)
             kept = (name, made[0], made[1])
             self._switch_to = kept
-        text, tags = split_loras(prompt)
-        model, clip = self._with_loras(kept[1], kept[2], tags)
-        from . import prompt_syntax
-
-        steps = int(steps or 25)
-        return {"model": model, "at": float(switch["at"]), "positive": prompt_syntax.encode(clip, text, steps, self._cutoff),
-                "negative": prompt_syntax.encode(clip, split_loras(negative)[0], steps)}
+        # The words as the first checkpoint has them: its Clip skip, its LoRAs on their blocks
+        # and over the steps.
+        model, words = self._worded(kept[1], self._skipped(kept[2]), prompt, negative, steps)
+        return {"model": model, "at": float(switch["at"]), "positive": words[0], "negative": words[1]}
 
     def _check_mix(self, model, mix):
         """Refuse a mix of two models of different kinds (nyxdiffusion.mixing), before the second
@@ -4938,11 +4940,15 @@ class ComfyHost(Host):
         latent = sampling.run_pass("start", chosen, latent, ctx)
         seeds = [int(one["seed"]) for one in batch] if batch else None
         subseeds = [int(one["subseed"]) for one in batch] if batch and variation is not None else None
+        second = self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25)
+        if second and transparent:
+            second["model"] = self._layered(second["model"])
+        tiling = [model, vae] + ([second["model"]] if second else [])
         try:
-            with _NoisePerPicture(seeds) if seeds else _Nothing(), Seamless([model, vae] if seamless else [], across):
+            with _NoisePerPicture(seeds) if seeds else _Nothing(), Seamless(tiling if seamless else [], across):
                 samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                        subseed=params.get("subseed"), strength=float(variation or 0.0),
-                                       switch=self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25),
+                                       switch=second,
                                        early=early, resume=resume, seeds=seeds, subseeds=subseeds)
         finally:
             if looks and family == "anima":
@@ -5146,13 +5152,16 @@ class ComfyHost(Host):
             return False
         width, height = finish_size(image.width, image.height, float(how["scale"]))
         name = self._checkpoint_for(params.get("model"))
-        key = prepared_key(image, width, height, how.get("upscaler") or "", name + "\n" + str(params.get("vae") or ""))
+        key = prepared_key(image, width, height, how.get("upscaler") or "", name + "\n" + str(params.get("vae") or "") + "\n" + str(bool(how.get("tiles"))))
         if key in _PREPARED:
             return True
 
         def start():
             self._for_pass(params)
-            return self._start_of_finish(key, image, width, height, how.get("upscaler") or "", self._models(name)[2])
+            vae = self._models(name)[2]
+            # As finish() takes it in: a seamless tile's edges wrap round, but not in tiles.
+            with Seamless([vae] if params.get("seamless") and not how.get("tiles") else [], params.get("seamless") == "across"):
+                return self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)
 
         self._run(start)
         return True
@@ -5179,10 +5188,11 @@ class ComfyHost(Host):
         model, starting from the enlarged picture, with the prompt and settings it was made with."""
         width, height = finish_size(image.width, image.height, float(how["scale"]))
         key = prepared_key(image, width, height, how.get("upscaler") or "",
-                           self._checkpoint_for(params.get("model")) + "\n" + str(params.get("vae") or ""))
+                           self._checkpoint_for(params.get("model")) + "\n" + str(params.get("vae") or "") + "\n" + str(bool(how.get("tiles"))))
         self._for_pass(params)
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
+        request["sampling"] = params.get("sampling")  # "Discard penultimate sigma" is the schedule's own
         self._check_sampling(params)
         self._check_mix(params.get("model"), params.get("mix"))
 
@@ -5271,7 +5281,7 @@ class ComfyHost(Host):
         def work():
             return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
                                 int(how["seed"]), settings, 1024, int(how.get("padding", 64)), float(how.get("blur", 24)) if soft else 8.0,
-                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet, looks=looks)
+                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet, looks=looks, mix=params.get("mix"))
 
         return Image.fromarray(self._run(work)), ""
 

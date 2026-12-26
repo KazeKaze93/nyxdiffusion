@@ -486,9 +486,10 @@ impl Library {
         done
     }
 
-    /// The newest sheets of a medium, newest first: Library.sheets.
+    /// The sheets of a medium, newest first: Library.sheets. Of pictures the newest, as the Library
+    /// finds the older ones; films, sounds and 3D models have no other list, so all that are kept.
     pub fn sheets(&self, medium: &str) -> Result<Vec<Value>, Trouble> {
-        self.with(|state| Ok(sheets(state, KEEP_SHEETS, medium)))
+        self.with(|state| Ok(sheets(state, if medium == "picture" { KEEP_SHEETS } else { usize::MAX }, medium)))
     }
 
     pub fn tray(&self) -> Result<Vec<Value>, Trouble> {

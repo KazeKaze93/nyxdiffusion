@@ -29,6 +29,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
+from .shared import read_kept
+
 MAX_FILE = 64 * 1024 * 1024     # bytes of a .cube file
 MAX_3D = 129                    # LUT_3D_SIZE 2..129 (129^3 x 3 float32 = 26 MB)
 MAX_1D = 65536                  # LUT_1D_SIZE 2..65536
@@ -266,11 +268,7 @@ class Luts(object):
 
     def _read(self):
         # type: () -> List[Dict[str, Any]]
-        try:
-            with io.open(os.path.join(self.folder, INDEX), encoding="utf-8") as handle:
-                saved = json.load(handle)
-        except (IOError, OSError, ValueError):
-            return []
+        saved = read_kept(os.path.join(self.folder, INDEX))
         found = []
         for entry in saved.get("luts", []) if isinstance(saved, dict) else []:
             # An entry without what a LUT is shown with (an index edited by hand) is left out.

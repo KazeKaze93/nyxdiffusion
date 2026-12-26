@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
@@ -47,6 +47,11 @@ export function TextStation() {
   const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
   // The newest version of the picture: what was finished or fixed last, or the draft.
   const shown = picture ? picture.final || picture.id : null
+  const version = useRef('')
+  // Known as of the last look at it: on leaving, the version that was open, not that of the next picture.
+  useEffect(() => {
+    if (shown) version.current = shown
+  }, [shown])
   const ready = useStore((state) => state.options !== null)
   const items = useStore((state) => state.items)
   const look = useStore((state) => state.look)
@@ -76,7 +81,8 @@ export function TextStation() {
   // The editor opens what the tray sent, once its options are there.
   useEffect(() => {
     if (!ready || !fixing || !shown) return
-    void useStore.getState().openUrl(works.imageUrl(shown, 'full'), t('seed {0}', String(picture?.params.seed ?? '')))
+    void useStore.getState().comeBack(fixing, shown, works.imageUrl(shown, 'full'), t('seed {0}', String(picture?.params.seed ?? '')))
+    return () => useStore.getState().leaveOn(fixing, version.current)
     // Only a change of the picture sent opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fixing])
@@ -98,7 +104,7 @@ export function TextStation() {
     undo: () => void useStore.getState().undo(),
     canUndo: steps > 0,
     undoHint: t('Go back to the image before the last “Use as the image”'),
-    keep: () => useStore.getState().toGallery(),
+    keep: () => void useStore.getState().toGallery(),
     canKeep: opened,
     keepHint: opened ? t('Keep the result: it takes the place of this picture in the tray') : t('Nothing to keep yet: pick a line and write its new text.'),
     close: () => tellHost({ type: 'TF_CLOSE' }),

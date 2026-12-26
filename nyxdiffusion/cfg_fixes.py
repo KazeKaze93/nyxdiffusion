@@ -120,6 +120,9 @@ def dyn_thresh(cond, uncond, cfg_scale, mimic_scale, settings):
     light of the lower scale are kept with the stronger guidance of the higher one."""
     import torch
 
+    if cond.shape[0] > 1:
+        # Each picture of a batch by itself: the same picture as when it is made alone.
+        return torch.cat([dyn_thresh(cond[at:at + 1], uncond[at:at + 1], cfg_scale, mimic_scale, settings) for at in range(cond.shape[0])])
     relative = cond - uncond
     mim_target = uncond + relative * mimic_scale
     cfg_target = uncond + relative * cfg_scale

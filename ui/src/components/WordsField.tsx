@@ -135,6 +135,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
       useStore.getState().toggleCard({
         source: suggestion.card.source,
         name: suggestion.card.name,
+        add: true,
       })
   }
   // The caret goes with the words, before anything more is typed: a frame later it would jump

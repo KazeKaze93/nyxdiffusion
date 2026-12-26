@@ -176,17 +176,36 @@ pub fn old_data() -> Vec<String> {
     found
 }
 
+/// Copy one file under a name of its own and give it its own only when it is whole: a copy that
+/// stops half way (a full disk, the app closed) is not taken for the file later.
+fn copy_whole(from: &Path, to: &Path) -> Result<(), String> {
+    let mut name = to.file_name().unwrap_or_default().to_os_string();
+    name.push(".part");
+    let part = to.with_file_name(name);
+    std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to)).map_err(|error| {
+        let _ = std::fs::remove_file(&part);
+        format!("{}: {error}", from.display())
+    })
+}
+
 /// Copy a library folder into another, file by file. What the launcher wrote for itself there
-/// is left behind; nothing is moved or deleted. Returns how many files were copied.
+/// is left behind; nothing is moved or deleted. The library's own index comes last: until all of
+/// it is there the folder holds no library (`has_library`), so a copy that stopped is done again.
+/// Returns how many files were copied.
 pub fn copy_library(from: &Path, to: &Path) -> Result<usize, String> {
     const SKIP: [&str; 4] = ["standalone.json", "standalone_paths.yaml", "models_paths.yaml", "nodes"];  // what an earlier launcher wrote
     let mut copied = 0;
+    let mut last = Vec::new();
     let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
     while let Some((source, target)) = stack.pop() {
         std::fs::create_dir_all(&target).map_err(|error| format!("{}: {error}", target.display()))?;
         let entries = std::fs::read_dir(&source).map_err(|error| format!("{}: {error}", source.display()))?;
         for entry in entries.flatten() {
             let name = entry.file_name();
+            if source == from && LIBRARY.iter().any(|one| name.to_string_lossy().eq_ignore_ascii_case(one)) && entry.path().is_file() {
+                last.push(name);
+                continue;
+            }
             if source == from && SKIP.iter().any(|skip| name.to_string_lossy().eq_ignore_ascii_case(skip)) {
                 continue;
             }
@@ -194,11 +213,14 @@ pub fn copy_library(from: &Path, to: &Path) -> Result<usize, String> {
             if kind.is_dir() {
                 stack.push((entry.path(), target.join(&name)));
             } else if kind.is_file() {
-                std::fs::copy(entry.path(), target.join(&name))
-                    .map_err(|error| format!("{}: {error}", entry.path().display()))?;
+                copy_whole(&entry.path(), &target.join(&name))?;
                 copied += 1;
             }
         }
+    }
+    for name in last {
+        copy_whole(&from.join(&name), &to.join(&name))?;
+        copied += 1;
     }
     Ok(copied)
 }
@@ -220,7 +242,7 @@ pub fn copy_missing(from: &Path, to: &Path) -> Result<usize, String> {
             if kind.is_dir() {
                 stack.push((entry.path(), into));
             } else if kind.is_file() && !into.exists() {
-                std::fs::copy(entry.path(), &into).map_err(|error| format!("{}: {error}", entry.path().display()))?;
+                copy_whole(&entry.path(), &into)?;
                 copied += 1;
             }
         }
@@ -262,7 +284,7 @@ pub fn copy_from_comfyui(comfyui: &Path, to: &ToolFolders) -> Result<usize, Stri
         if let Some(parent) = to.model_paths.parent() {
             std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
-        std::fs::copy(&listed, &to.model_paths).map_err(|error| format!("{}: {error}", listed.display()))?;
+        copy_whole(&listed, &to.model_paths)?;
         copied += 1;
     }
     for (from, into) in pairs {
@@ -289,7 +311,7 @@ pub fn copy_from_webui(webui: &Path, to: &ToolFolders) -> Result<usize, String> 
             let is_pack = name.to_string_lossy().to_lowercase().ends_with(".csv");
             let into = to.style_grid.join(&name);
             if is_pack && entry.file_type().is_ok_and(|kind| kind.is_file()) && !into.exists() {
-                std::fs::copy(entry.path(), &into).map_err(|error| format!("{}: {error}", entry.path().display()))?;
+                copy_whole(&entry.path(), &into)?;
                 copied += 1;
             }
         }
@@ -312,10 +334,13 @@ pub fn copy_from_source(source: &Path, to: &ToolFolders) -> Result<usize, String
 /// Said when a folder to copy from is neither.
 pub const NOT_A_SOURCE: &str = "That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.";
 
+/// What makes a folder a library: its database, or the index.json a library was kept in before.
+const LIBRARY: [&str; 2] = ["library.db", "index.json"];
+
 /// Whether a library folder already holds a library: its database (library.db), or the
 /// index.json a library was kept in before (the engine moves that into the database).
 pub fn has_library(folder: &Path) -> bool {
-    ["library.db", "index.json"].iter().any(|name| folder.join(name).is_file())
+    LIBRARY.iter().any(|name| folder.join(name).is_file())
 }
 
 #[cfg(test)]
@@ -396,6 +421,26 @@ mod tests {
         assert!(!to.preprocessors.exists() && !to.model_paths.exists(), "a WebUI gives no tool models");
         assert!(webui.join("styles_root.csv").is_file(), "nothing is moved");
         assert_eq!(copy_from_source(&webui, &to).unwrap(), 0, "a second time copies nothing");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn shell_004_a_library_copied_half_way_is_not_taken_for_one() {
+        let root = scratch("library-half");
+        let (from, to) = (root.join("from"), root.join("to"));
+        std::fs::create_dir_all(from.join("pictures")).unwrap();
+        for name in ["library.db", "index.json", "library.db-wal", "pictures/a.png", "standalone.json"] {
+            std::fs::write(from.join(name), "x").unwrap();
+        }
+        // A folder where a picture is to go: the copy stops there, as on a full disk.
+        std::fs::create_dir_all(to.join("pictures").join("a.png").join("in the way")).unwrap();
+        assert!(copy_library(&from, &to).is_err());
+        assert!(!has_library(&to), "the next try would not go on");
+        assert!(!to.join("pictures").join("a.png.part").exists());
+        std::fs::remove_dir_all(to.join("pictures")).unwrap();
+        assert_eq!(copy_library(&from, &to).unwrap(), 4);
+        assert!(has_library(&to) && to.join("library.db-wal").is_file() && to.join("pictures").join("a.png").is_file());
+        assert!(!to.join("standalone.json").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 

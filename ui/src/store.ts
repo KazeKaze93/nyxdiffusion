@@ -115,8 +115,9 @@ interface State {
   /** The setups kept by name, as Settings lists them. */
   savedSetups: SavedSetup[]
   loadSetups: () => Promise<void>
-  saveSetup: (name: string, note: string) => Promise<void>
-  useSetup: (id: string) => Promise<void>
+  /** Whether it was saved; a failure is said. */
+  saveSetup: (name: string, note: string) => Promise<boolean>
+  useSetup: (id: string) => Promise<boolean>
   renameSetup: (id: string, name: string, note: string) => Promise<void>
   deleteSetup: (id: string) => Promise<void>
   importSetup: (file: Blob) => Promise<void>
@@ -341,7 +342,8 @@ name`. */
   showCleared: () => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
-  toggleCard: (card: CardRef & { copies?: string[] }) => void
+  /** Put a style in or take it out; `add`: put in, and left alone when it is there. */
+  toggleCard: (card: CardRef & { copies?: string[]; add?: boolean }) => void
   start: () => Promise<void>
   /** Read the options anew (an add-on was switched: its sampling options came or went). */
   reloadOptions: () => Promise<void>
@@ -387,7 +389,10 @@ name`. */
   /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
   putDescription: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
-  mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
+  /** Whether the library took it; a failure is said. */
+  mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<boolean>
+  /** How many marks the library took. */
+  marks: number
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
   /** The same, of any version of it: the picture of a sheet that `id` is, or is the newest version of. */
@@ -706,6 +711,24 @@ export const clearable = (request: SheetRequest | null) =>
     !!request.regions ||
     (request.loras?.length ?? 0) > 0)
 
+/** The request with one change of it taken back: what the change set and nobody has touched since
+ * is as it was, words typed before or after it stay. */
+export function takenBack(now: SheetRequest, was: SheetRequest, made: SheetRequest): SheetRequest {
+  const back: Record<string, unknown> = { ...now }
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+  for (const key of new Set([...Object.keys(was), ...Object.keys(made)]) as Set<keyof SheetRequest>) {
+    if (key === 'pieces' || same(was[key], made[key])) continue
+    if (same(now[key], made[key])) back[key] = was[key]
+    else if (key === 'prompt' || key === 'negative') {
+      const at = made[key] ? now[key].indexOf(made[key]) : -1
+      if (at >= 0) back[key] = now[key].slice(0, at) + was[key] + now[key].slice(at + made[key].length)
+    }
+  }
+  // Which words the chips wrote is found anew where the words are not those of then.
+  back.pieces = back.prompt === was.prompt && back.negative === was.negative ? was.pieces : undefined
+  return back as unknown as SheetRequest
+}
+
 /** While the pass goes on with a second model: what cannot be put into the request. */
 export const GOING_ON = t('Not while continuing with a second model. Set it to None first.')
 
@@ -811,6 +834,7 @@ const readEarly = () => {
 let setupsSent = 0
 /** The last mark sent of a picture, while it is not answered. */
 const marking = new Map<string, Promise<unknown>>()
+let crowded = false
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
@@ -861,13 +885,13 @@ export const useStore = create<State>((write, get, store) => {
   const loadLibrary = async () => set(await readLibrary())
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
-  const showNewest = (newest: string) => {
+  const showNewest = async (newest: string) => {
+    if (!get().viewing) return
+    const { versions } = await api.versions(newest)
     const viewing = get().viewing
     if (!viewing) return
-    const shown = viewing.ids[viewing.index]
-    const list = get().versions[shown]
     // Only when the picture on show is one of that picture's versions, or its draft.
-    if (list && !list.some((version) => version.id === shown)) return
+    if (!versions.some((version) => version.id === viewing.ids[viewing.index])) return
     const ids = [...viewing.ids]
     ids[viewing.index] = newest
     set({ viewing: { ...viewing, ids, before: null }, versions: {} })
@@ -885,16 +909,16 @@ export const useStore = create<State>((write, get, store) => {
     const tick = async () => {
       editTimer = null
       try {
-        for (const id of editing) {
-          const { changes, newest } = await api.editsState(id)
-          if (editsSeen < 0) editsSeen = changes
-          if (changes !== editsSeen) {
-            editsSeen = changes
-            await loadLibrary()
-            set({ versions: {}, notice: t('An edit came back as a new version.'), noticeUndo: null })
-            if (newest) showNewest(newest)
-          }
-          break
+        // The count is of all of them: one is asked about, and the others when it has grown.
+        const [first, ...others] = editing
+        const { changes, newest } = await api.editsState(first)
+        if (editsSeen < 0) editsSeen = changes
+        if (changes !== editsSeen) {
+          const came = [newest, ...(await Promise.all(others.map((id) => api.editsState(id)))).map((state) => state.newest)]
+          editsSeen = changes
+          await loadLibrary()
+          set({ versions: {}, notice: t('An edit came back as a new version.'), noticeUndo: null })
+          for (const one of came) if (one) await showNewest(one)
         }
       } catch {
         // The next look tries again.
@@ -927,6 +951,8 @@ export const useStore = create<State>((write, get, store) => {
 
   /** Ask how the jobs are getting on while any is waiting or running; the sheets are read
    * again each time a picture is finished, and once more when the last job ends. */
+  let unanswered = 0
+  let owed = false // the library was not read when a job made something: read with the next answer
   const watch = () => {
     if (timer !== null) return
     const tick = async () => {
@@ -943,11 +969,13 @@ export const useStore = create<State>((write, get, store) => {
         // of one picture, over but not read yet, would be gone from Results for a moment.
         let library: Awaited<ReturnType<typeof readLibrary>> | null = null
         let unread: unknown = null
-        if (made(jobs) !== made(before) || busy(jobs) !== busy(before)) {
+        if (owed || made(jobs) !== made(before) || busy(jobs) !== busy(before)) {
           try {
             library = await readLibrary()
+            owed = false
           } catch (error) {
             unread = error
+            owed = true
           }
           // A job asked for meanwhile is on the page already and not in this answer.
           const known = new Set([...before, ...jobs].map((job) => job.id))
@@ -960,6 +988,10 @@ export const useStore = create<State>((write, get, store) => {
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
           const was = before.find((entry) => entry.id === job.id)
+          if (job.kind === 'finish' && job.notes?.gone && was && was.state !== job.state && job.state === 'done') {
+            set({ notice: t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone), noticeUndo: null })
+            continue
+          }
           // A finish in tiles that took some the plain way says which and why; else nothing more.
           const plain = job.notes?.plain ?? 0
           if (job.kind === 'finish' && plain > 0 && job.state === 'done' && was && was.state !== 'done') {
@@ -1000,9 +1032,13 @@ export const useStore = create<State>((write, get, store) => {
             noticeUndo: null,
           })
         }
+        unanswered = 0
         if (busy(jobs)) timer = window.setTimeout(() => void tick(), POLL_MS)
       } catch (error) {
-        fail(error)
+        // Said once; asked again as long as a job goes on, for the server may only be busy.
+        if (!unanswered) fail(error)
+        unanswered += 1
+        if ((owed || busy(get().jobs)) && timer === null) timer = window.setTimeout(() => void tick(), Math.min(10, unanswered) * POLL_MS)
       }
     }
     timer = window.setTimeout(() => void tick(), POLL_MS)
@@ -1015,6 +1051,12 @@ export const useStore = create<State>((write, get, store) => {
       .readModels('loras')
       .catch(() => [])
     return request
+  }
+
+  /** Undo of a change of the request, from `was` to what it is once the change is made. */
+  const undoing = (was: SheetRequest, made: SheetRequest) => () => {
+    const now = get().request
+    if (now) set({ request: takenBack(now, was, made), notice: '', noticeUndo: null })
   }
 
   /** A job was asked for: show it at once and start watching. */
@@ -1031,7 +1073,7 @@ export const useStore = create<State>((write, get, store) => {
     if (!options || !request || !sheet || !first) return null
     const { own, ...params } = first.params
     const words = own ?? { prompt: params.prompt, negative: params.negative }
-    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined }
+    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
     return putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
   }
@@ -1182,7 +1224,10 @@ ${one.name}`, one])) } }))
           downloadTimer = window.setTimeout(() => void get().readDownloads(), 1000)
         }
       } catch {
-        // The list is read again on the next download or the next opening of the station.
+        // One question without an answer: asked again while a file is still on its way.
+        if (get().downloads.some((job) => job.state === 'waiting' || job.state === 'running')) {
+          downloadTimer = window.setTimeout(() => void get().readDownloads(), 3000)
+        }
       }
     },
     draftOpen: false,
@@ -1202,13 +1247,11 @@ ${one.name}`, one])) } }))
       const { request, options } = get()
       if (!request || !options) return
       const { changes, notice } = exampleRequest(settings, options)
-      const was = request
-      const run = () => {
-        set({ request: was, notice: '', noticeUndo: null })
-      }
+      const next = { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined }
+      const run = undoing(request, next)
       set({
         station: 'compose',
-        request: { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined },
+        request: next,
         error: '',
         notice,
         noticeUndo: { notice, run },
@@ -1449,7 +1492,7 @@ ${one.name}`, one])) } }))
       if (!made || !was) return
       const { request, missing } = made
       const notice = missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.')
-      set({ request, station: 'compose', error: '', notice, noticeUndo: { notice, run: () => set({ request: was, notice: '', noticeUndo: null }) } })
+      set({ request, station: 'compose', error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
       get().takeTags()
     },
     repeatSheet: async (id) => {
@@ -1531,8 +1574,10 @@ ${one.name}`, one])) } }))
       try {
         const { saved, setups } = await api.saveSetup(named(get().options?.setup, name, note))
         set({ savedSetups: setups, error: '', notice: t('Saved the layout “{0}”.', saved.name) })
+        return true
       } catch (error) {
         fail(error)
+        return false
       }
     },
     useSetup: async (id) => {
@@ -1540,8 +1585,10 @@ ${one.name}`, one])) } }))
         const { setup } = await api.useSetup(id)
         const options = get().options
         if (options) set({ options: { ...options, setup }, error: '', notice: t('The page is laid out as “{0}”.', setup.name) })
+        return true
       } catch (error) {
         fail(error)
+        return false
       }
     },
     renameSetup: async (id, name, note) => {
@@ -1900,7 +1947,7 @@ ${one.name}`, one])) } }))
       if (!was || !matrix?.set) return
       const request = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
       const notice = t('Applied: {0}.', placeWords(matrix))
-      set({ request, error: '', notice, noticeUndo: { notice, run: () => set({ request: was, notice: '', noticeUndo: null }) } })
+      set({ request, error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
     },
 
     toggleCard: (card) => {
@@ -1912,11 +1959,13 @@ ${one.name}`, one])) } }))
         const regions = request.regions
         const lists = regions.prompts.map((_, index) => regions.cards?.[index] ?? [])
         const mine = lists[target]
+        if (card.add && mine.some(same)) return
         if (!mine.some(same) && mine.length >= MOST_PART_CARDS) return set({ error: t('A region holds up to {0} styles.', MOST_PART_CARDS) })
         lists[target] = mine.some(same) ? mine.filter((entry) => !same(entry)) : [...mine, { source: card.source, name: card.name }]
         const cards = lists.some((list) => list.length) ? lists : undefined
         return set({ request: { ...request, regions: { ...regions, cards } } })
       }
+      if (card.add && request.cards.some(same)) return
       const cards = request.cards.some(same)
         ? request.cards.filter((entry) => !same(entry))
         : [...request.cards, { source: card.source, name: card.name }]
@@ -2146,11 +2195,7 @@ ${one.name}`, one])) } }))
         const { text, added } = withTags(request.prompt, words)
         const library = !(from instanceof Blob)
         const notice = added ? (said ?? t('{0} {0|tag|tags} added to the end of the prompt.', added)) : t('The prompt has all its tags already.')
-        const was = request.prompt
-        const run = () => {
-          const now = get().request
-          if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
-        }
+        const run = undoing(request, { ...request, prompt: text })
         set({
           ...(library ? { station: 'compose' as const, viewing: null } : {}),
           request: { ...request, prompt: text },
@@ -2178,7 +2223,7 @@ ${one.name}`, one])) } }))
         const { picture, tray } = await api.editTake(id, file)
         set({ tray, versions: {}, error: '', notice: t('The edited file is the newest version now.'), noticeUndo: null })
         await loadLibrary()
-        showNewest(picture.id)
+        await showNewest(picture.id)
       } catch (error) {
         fail(error)
       }
@@ -2193,13 +2238,10 @@ ${one.name}`, one])) } }))
         const now = get().request
         if (!now) return
         if (!made.added) return set({ notice: t('{0} had nothing to add.', made.model) })
-        const was = now.prompt
         const notice = t('{0} expanded the prompt.', made.model)
-        const run = () => {
-          const back = get().request
-          if (back) set({ request: { ...back, prompt: was }, notice: '', noticeUndo: null })
-        }
-        set({ request: { ...now, prompt: made.text }, notice, noticeUndo: { notice, run } })
+        const next = { ...now, prompt: made.text }
+        const run = undoing(now, next)
+        set({ request: next, notice, noticeUndo: { notice, run } })
       } catch (error) {
         fail(error)
       }
@@ -2212,15 +2254,12 @@ ${one.name}`, one])) } }))
         const { text } = await api.describe(from)
         const request = get().request
         if (!request || !text) return
-        const was = request.prompt
         const notice = t('Its description was added to the end of the prompt.')
-        const run = () => {
-          const now = get().request
-          if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
-        }
+        const next = { ...request, prompt: joinWords([request.prompt, text]) }
+        const run = undoing(request, next)
         set({
           ...(!(from instanceof Blob) ? { station: 'compose' as const, viewing: null } : {}),
-          request: { ...request, prompt: joinWords([was, text]) },
+          request: next,
           error: '',
           notice,
           noticeUndo: { notice, run },
@@ -2264,7 +2303,7 @@ ${one.name}`, one])) } }))
       // The tags of LoRAs in the words taken become chips, as in a recipe.
       if (next.prompt !== request.prompt) next = await withChips(next)
       const was = request
-      const run = () => set({ request: was, notice: '', noticeUndo: null })
+      const run = undoing(was, next)
       const notice = key === 'all' ? t('Took its settings from {0}: {1}.', name, lines.map((line) => line.said).join(', ')) : t('Copied its {0} from {1}.', lines[0].said, name)
       set({ request: next, error: '', notice, noticeUndo: { notice, run }, ...(key === 'all' ? { reading: null } : {}) })
       if ((next.model || '') !== (was.model || '')) void get().loadReferences()
@@ -2274,15 +2313,26 @@ ${one.name}`, one])) } }))
       const reading = get().reading
       if (!reading) return
       const files = all ? reading.files : [reading.files[reading.at]]
-      try {
-        let sheet = ''
-        for (const file of files) {
+      const left: File[] = []
+      let sheet = ''
+      let wrong = ''
+      for (const file of files) {
+        try {
           const { picture } = await api.addToLibrary(file, file.name, sheet)
           sheet = picture.sheet
+        } catch (error) {
+          // One that cannot be taken in does not keep the others out.
+          left.push(file)
+          wrong ||= `${file.name}: ${error instanceof Error ? error.message : String(error)}`
         }
-        const notice = all ? t('Added {0} pictures to the library as one batch.', files.length) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)
-        set({ reading: null, error: '', notice, noticeUndo: null })
-        await loadLibrary()
+      }
+      const added = files.length - left.length
+      const notice = !added ? '' : all ? t('Added {0} pictures to the library as one batch.', added) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)
+      // Those left out stay in the window, so that trying again does not add the others twice.
+      const still = !all && left.length ? reading : { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]) }
+      set({ ...(get().reading?.files === reading.files ? { reading: left.length ? still : null } : {}), error: wrong, notice, noticeUndo: null })
+      try {
+        if (added) await loadLibrary()
       } catch (error) {
         fail(error)
       }
@@ -2334,6 +2384,7 @@ ${one.name}`, one])) } }))
       }
     },
 
+    marks: 0,
     mark: async (id, changes) => {
       if (changes.picked) play('pick')
       // Shown at once; the answer brings what the library really holds.
@@ -2351,11 +2402,17 @@ ${one.name}`, one])) } }))
       marking.set(id, asked)
       try {
         const { picture, cleared, sheets, tray } = await asked
-        if (marking.get(id) !== asked) return
+        set({ marks: get().marks + 1 })
+        if (marking.get(id) !== asked) return false
+        // Several at once are answered in any order, each with the tray as it was then: read anew after the last.
+        if (marking.size > 1) crowded = true
         // A picture of the oldest sheet that was deleted a moment ago: nothing to pick, and
         // nothing went wrong either. The sheet goes with the answer's sheets.
-        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
-        if (!picture) return
+        if (cleared) {
+          set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That batch was just deleted, so nothing was picked.') })
+          return false
+        }
+        if (!picture) return false
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
         const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, { deletable: sheet.deletable, deletes: sheet.deletes }]))
         // The newest version of each is told by the sheets, not by the picture itself.
@@ -2368,11 +2425,17 @@ ${one.name}`, one])) } }))
             pictures: sheet.pictures.map((entry) => ({ ...(entry.id === picture.id ? { ...picture, final: entry.final, last: entry.last } : entry), ...newest.get(entry.id) })),
           })),
         })
+        return true
       } catch (error) {
         fail(error)
         void loadLibrary().catch(() => undefined)
+        return false
       } finally {
         if (marking.get(id) === asked) marking.delete(id)
+        if (crowded && !marking.size) {
+          crowded = false
+          void loadLibrary().catch(() => undefined)
+        }
       }
     },
 

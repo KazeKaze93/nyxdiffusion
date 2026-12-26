@@ -383,3 +383,35 @@ test('[LETTER-001] the table: a text is typed in its row, the settings unfold un
   await rows(page).nth(1).getByRole('button', { name: /^Bubble 1/ }).click()
   await expect(rows(page)).toHaveCount(2)
 })
+
+const stationTo = (page: Page, name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name, exact: true }).click()
+
+test('[LETTER-003] Undo on another picture does not bring the words of the last one', async ({ page, request }) => {
+  await makeSheet(request, 'a second harbour', 1)
+  const [sheet] = await sheets(request)
+  const id = sheet.pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.reload()
+  await expect(rows(page)).toHaveCount(2)
+  await rows(page).nth(0).getByRole('button').first().click()
+  await words(page).fill('Only of the first')
+  await words(page).press('Enter')
+  await expect.poll(() => asked?.text).toMatch(/^Only of the first/)
+  await page.locator('footer').getByRole('button', { name: /^Seed/ }).filter({ has: page.locator(`img[src*="${id}"]`) }).hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(rows(page).nth(0)).toHaveAccessibleName('No text')
+  await expect(page.locator('header').getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+  await page.keyboard.press('Control+z')
+  await expect(rows(page).nth(0)).toHaveAccessibleName('No text')
+})
+
+test('[LETTER-004] a word typed just before the comic page is asked for is kept with the picture', async ({ page }) => {
+  await rows(page).nth(0).getByRole('button').first().click()
+  await words(page).fill('Typed at the last moment')
+  await page.getByRole('button', { name: 'Comic page', exact: true }).first().click()
+  await page.waitForTimeout(700)
+  await page.evaluate("localStorage.setItem('nyxdiffusion.test', '1')")
+  const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes('letter')))")
+  expect(kept).toContain('Typed at the last moment')
+  await stationTo(page, 'Library')
+})

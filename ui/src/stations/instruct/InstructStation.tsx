@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Field, SwitchField, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -78,21 +79,21 @@ export function InstructStation() {
     field.current?.querySelector('textarea')?.focus()
   }
 
-  const [words, setWords] = useState('')
+  const [words, setWords] = useWork('instruct.words', '', '')
   const [model, setModel] = useState('')
   const [count, setCount] = useVariants('instruct')
-  const [jobId, setJobId] = useState<string | null>(null)
-  const [asked, setAsked] = useState(0)
-  const [shown, setShown] = useState<string | null>(null)
+  const [jobId, setJobId] = useWork<string | null>('instruct.job', source, null)
+  const [asked, setAsked] = useWork('instruct.asked', source, 0)
+  const [shown, setShown] = useWork<string | null>('instruct.shown', source, null)
   // Other pictures of the tray read beside the picture: picture 2 and 3 of the words.
-  const [others, setOthers] = useState<string[]>([])
+  const [others, setOthers] = useWork<string[]>('instruct.others', fixing, [])
   const most = limits?.references ?? 0
   const besides = tray.filter((entry) => entry.id !== fixing)
   const chosenOthers = others.filter((id) => besides.some((entry) => entry.id === id))
   // A character sheet: one variant for each view (the words the app's server gives), then the
   // views laid side by side as a picture of its own.
   const [views, setViews] = useState<{ key: string; label: string; words: string }[]>([])
-  const [sheetJob, setSheetJob] = useState<string | null>(null)
+  const [sheetJob, setSheetJob] = useWork<string | null>('instruct.sheet', source, null)
   const [laying, setLaying] = useState(false)
   // The views left out of it, and whether the character's colours are laid under them.
   const [left, setLeft] = useState<string[]>([])
@@ -100,12 +101,12 @@ export function InstructStation() {
   const names: Record<string, string> = { front: t('From the front'), three_quarter: t('Three-quarter'), side: t('From the side'), back: t('From behind'), clothes: t('Clothes laid out') }
   const wanted = views.filter((one) => !left.includes(one.key))
   // The person of this picture in the clothes of one of the tray and the pose of another.
-  const [clothes, setClothes] = useState<string | null>(null)
-  const [pose, setPose] = useState<string | null>(null)
-  const [more, setMore] = useState('')
+  const [clothes, setClothes] = useWork<string | null>('instruct.clothes', fixing, null)
+  const [pose, setPose] = useWork<string | null>('instruct.pose', fixing, null)
+  const [more, setMore] = useWork('instruct.more', '', '')
   const there = (id: string | null) => (besides.some((entry) => entry.id === id) ? id : null)
   // A ready pose, a reference card, in place of a picture's.
-  const [readyPose, setReadyPose] = useState<string | null>(null)
+  const [readyPose, setReadyPose] = useWork<string | null>('instruct.ready', fixing, null)
   const [posing, setPosing] = useState(false)
   const poseCard = useStore((state) => state.refCards.find((card) => card.id === readyPose))
   const outfit = {
@@ -114,7 +115,7 @@ export function InstructStation() {
   }
   const dressable = Object.keys(outfit).length > 0
   // What is made: the picture changed by words, the person dressed and posed, or the character from each side.
-  const [mode, setMode] = useState<'change' | 'outfit' | 'sheet'>('change')
+  const [mode, setMode] = useWork<'change' | 'outfit' | 'sheet'>('instruct.mode', '', 'change')
   useEffect(() => {
     api.characterViews().then((answer) => setViews(answer.views)).catch(() => setViews([]))
   }, [])
@@ -123,13 +124,6 @@ export function InstructStation() {
   const running = job?.state === 'waiting' || job?.state === 'running'
   const variants = job?.pictures ?? []
   const chosen = models.includes(model) ? model : (models[0] ?? '')
-
-  // Another picture sent here, or a variant kept: nothing of the last one is shown.
-  useEffect(() => {
-    setShown(null)
-    setJobId(null)
-    setAsked(0)
-  }, [source])
 
   // The first variant made is put on show.
   useEffect(() => {
@@ -166,9 +160,13 @@ export function InstructStation() {
   }
 
   const sheet = mode === 'sheet' && views.length > 0
+  const asking = useRef(false)
   const run = async () => {
-    if (sheet) return makeSheet()
-    if (!ready) return
+    if (asking.current || !(sheet || ready)) return
+    asking.current = true
+    await (sheet ? makeSheet() : ask()).finally(() => (asking.current = false))
+  }
+  const ask = async () => {
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
     setAsked(count)
@@ -206,9 +204,8 @@ export function InstructStation() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // `run` reads the state of this render: the listener is set anew when that changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, words, chosen, count, chosenOthers.join(), sheet, running, wanted.length, more, JSON.stringify(outfit)])
+    // `run` reads the state of this render: the listener is set anew with each.
+  })
 
   const compare = useCompare(!!shown)
   // An edit model draws at a size of its own: the canvas takes that of what is shown.

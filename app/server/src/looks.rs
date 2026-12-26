@@ -88,9 +88,7 @@ impl Looks {
     }
 
     fn read(&self) -> Vec<Look> {
-        let Ok(raw) = std::fs::read(self.path()) else { return Vec::new() };
-        let Ok(text) = String::from_utf8(raw) else { return Vec::new() };
-        let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+        let Some(Value::Object(saved)) = py::read_kept(&self.path()) else { return Vec::new() };
         let Some(Value::Array(looks)) = saved.get("looks") else { return Vec::new() };
         looks.iter().filter_map(|look| clean(look).ok()).collect()
     }

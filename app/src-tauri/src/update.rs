@@ -53,6 +53,8 @@ pub struct View {
     /// What kind of failure that was, for the page to say in plain words (`Trouble::code`);
     /// empty when nothing failed.
     pub trouble: String,
+    /// Whether it was the install that failed, not a look: then trying again installs.
+    pub install_failed: bool,
     pub installing: bool,
     /// Bytes of the installer downloaded, and of how many when the server says.
     pub done: u64,
@@ -77,6 +79,7 @@ impl Updates {
                 found: None,
                 error: String::new(),
                 trouble: String::new(),
+                install_failed: false,
                 installing: false,
                 done: 0,
                 total: None,
@@ -191,6 +194,7 @@ pub async fn check(app: &AppHandle) -> View {
         view.checking = true;
         view.error.clear();
         view.trouble.clear();
+        view.install_failed = false;
     });
     let address = endpoint(std::env::var(ENDPOINT_VARIABLE).ok().as_deref());
     let asked = match app.updater_builder().endpoints(vec![address]) {
@@ -200,17 +204,21 @@ pub async fn check(app: &AppHandle) -> View {
         },
         Err(error) => Err((trouble_of(&error), error.to_string())),
     };
-    let (seen, update) = match asked {
-        Ok(Some(update)) => (Ok(Some(found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string())))), Some(update)),
-        Ok(None) => (Ok(None), None),
-        Err(error) => (Err(error), None),
-    };
-    *updates.update.lock().unwrap() = update;
-    updates.change(|view| {
+    let seen = asked.map(|update| {
+        let shown = update.as_ref().map(|update| found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string())));
+        (shown, update)
+    });
+    updates.change(|view| after_look(view, &mut updates.update.lock().unwrap(), seen))
+}
+
+/// What a look changes. One that failed leaves the version found before, on the page and to
+/// install alike.
+fn after_look<U>(view: &mut View, kept: &mut Option<U>, seen: Result<(Option<Found>, Option<U>), (Trouble, String)>) {
         view.checking = false;
         view.checked = true;
         match seen {
-            Ok(found) => {
+            Ok((found, update)) => {
+                *kept = update;
                 view.found = found;
                 view.checked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|age| age.as_millis() as u64);
             }
@@ -219,13 +227,13 @@ pub async fn check(app: &AppHandle) -> View {
                 view.error = error;
             }
         }
-    })
 }
 
 /// Downloads the version found and installs it; on Windows the installer ends the app, which is
 /// then started again by it. `before` runs once the installer is downloaded and checked, right
-/// before it starts (the engine is stopped there). An error is said in the view.
-pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
+/// before it starts (the engine is stopped there), `failed` when the installer then did not start
+/// (the engine is needed again). An error is said in the view.
+pub async fn install(app: &AppHandle, before: impl FnOnce() + Send, failed: impl FnOnce() + Send) -> View {
     let updates = app.state::<Updates>();
     let Some(update) = updates.update.lock().unwrap().clone() else {
         return updates.change(|view| {
@@ -242,6 +250,7 @@ pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
         view.total = None;
         view.error.clear();
         view.trouble.clear();
+        view.install_failed = false;
     });
     let handle = app.clone();
     let mut done = 0u64;
@@ -258,10 +267,7 @@ pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
         )
         .await;
     let result = match downloaded {
-        Ok(bytes) => {
-            before();
-            update.install(bytes).map_err(|error| (trouble_of(&error), error.to_string()))
-        }
+        Ok(bytes) => run_installer(before, || update.install(bytes), failed).map_err(|error| (trouble_of(&error), error.to_string())),
         Err(error) => Err((trouble_of(&error), error.to_string())),
     };
     match result {
@@ -271,15 +277,41 @@ pub async fn install(app: &AppHandle, before: impl FnOnce() + Send) -> View {
         }
         Err((trouble, error)) => updates.change(|view| {
             view.installing = false;
+            view.install_failed = true;
             view.trouble = trouble.code().into();
             view.error = error;
         }),
     }
 }
 
+fn run_installer<E>(before: impl FnOnce(), install: impl FnOnce() -> Result<(), E>, failed: impl FnOnce()) -> Result<(), E> {
+    before();
+    install().inspect_err(|_| failed())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_007_a_look_that_failed_leaves_the_version_found_before() {
+        let updates = Updates::new("0.1.0", true, true);
+        let mut kept = None;
+        updates.change(|view| after_look(view, &mut kept, Ok((Some(found("0.2.0", None, None)), Some(7)))));
+        let view = updates.change(|view| after_look(view, &mut kept, Err((Trouble::Offline, "down".into()))));
+        assert_eq!((view.found.unwrap().version.as_str(), kept, view.trouble.as_str()), ("0.2.0", Some(7), "offline"));
+        let view = updates.change(|view| after_look(view, &mut kept, Ok((None, None))));
+        assert_eq!((view.found, kept), (None, None));
+    }
+
+    #[test]
+    fn shell_008_an_installer_that_did_not_start_brings_the_engine_back() {
+        let said = std::cell::RefCell::new(Vec::new());
+        let say = |word: &'static str| said.borrow_mut().push(word);
+        assert_eq!(run_installer(|| say("stop"), || Err("no room"), || say("start")), Err("no room"));
+        assert!(run_installer(|| say("stop"), || Ok::<(), ()>(()), || say("start")).is_ok());
+        assert_eq!(*said.borrow(), ["stop", "start", "stop"]);
+    }
 
     #[test]
     fn a_build_without_a_key_cannot_update() {

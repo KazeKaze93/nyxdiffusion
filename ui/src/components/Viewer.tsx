@@ -188,6 +188,8 @@ function oneShape(list: Version[] | undefined, one: string, other: string) {
   return Math.abs(shape - b.width / b.height) <= shape * 0.005
 }
 
+/** A window, not one of the viewer's own panels (those hang on their buttons). */
+const WINDOW_OVER = '[role=dialog][data-state=open]:not([data-radix-popper-content-wrapper] *), [role=alertdialog]'
 const MODE_KEY = 'nyxdiffusion.beforeMode'
 type Mode = 'side' | 'split'
 function storedMode(): Mode {
@@ -609,6 +611,8 @@ export function Viewer() {
     setRound(false)
     setBare(false)
     const onKey = (event: KeyboardEvent) => {
+      // A window over the viewer (Export and the like) has the keys to itself.
+      if (document.querySelector(WINDOW_OVER)) return
       const state = useStore.getState()
       const now = state.viewing
       if (now && !state.pictureMenu && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && keyOf(event) === 's') {
@@ -647,9 +651,14 @@ export function Viewer() {
         if (!event.repeat) state.view(null)
       } else if (key === '0') setLens(START)
       else if (key === 'h' && now.beside === null && !now.before) setBare((was) => !was)
-      else if (picture && (key === 'p' || key === ' ')) void state.mark(picture.id, { picked: !picture.picked })
-      else if (picture && key === 'x') void state.mark(picture.id, { rejected: !picture.rejected })
-      else if (picture && key === 'm') void state.moreLike(picture.id)
+      else if (picture && (key === 'p' || key === ' ')) {
+        // Held down, a key marks or asks once.
+        if (!event.repeat) void state.mark(picture.id, { picked: !picture.picked })
+      } else if (picture && key === 'x') {
+        if (!event.repeat) void state.mark(picture.id, { rejected: !picture.rejected })
+      } else if (picture && key === 'm') {
+        if (!event.repeat) void state.moreLike(picture.id)
+      }
       else if (picture && key === 'f') void state.sendTo(picture.id, 'fix')
       else return
       // The page under the viewer must not hear the same key.

@@ -26,9 +26,7 @@ fn ours() -> &'static Regex {
 /// an id of the engine's making and their picture on disk. An index that cannot be read has none.
 pub fn kept(data: &Path) -> Vec<Map<String, Value>> {
     let folder = folder(data);
-    let Ok(raw) = std::fs::read(folder.join("index.json")) else { return Vec::new() };
-    let Ok(text) = String::from_utf8(raw) else { return Vec::new() };
-    let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+    let Some(Value::Object(saved)) = py::read_kept(&folder.join("index.json")) else { return Vec::new() };
     let mut cards: Vec<Map<String, Value>> = Vec::new();
     for card in saved.get("cards").and_then(Value::as_array).into_iter().flatten() {
         let Value::Object(card) = card else { continue };
@@ -84,8 +82,8 @@ pub fn delete(data: &Path, id: &str) -> bool {
     true
 }
 
-/// The list of references emptied: their pictures are deleted by who asks (storage.rs).
-pub fn forget_all(data: &Path) {
+/// The cards whose pictures are gone taken out of the list: who asks deleted them (storage.rs).
+pub fn forget_gone(data: &Path) {
     let index = folder(data).join("index.json");
     if !index.is_file() {
         return;
@@ -93,7 +91,7 @@ pub fn forget_all(data: &Path) {
     let mut lock = index.clone().into_os_string();
     lock.push(".lock");
     let _held = crate::lockfile::Held::take(PathBuf::from(lock));
-    let _ = py::write_whole(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": []})));
+    let _ = py::write_whole(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": kept(data)})));
 }
 
 /// `References.MAX_SIDE`, `THUMB_SIDE`, `MAX_NAME`, `MAX_BYTES`.
@@ -155,4 +153,30 @@ pub fn names(data: &Path) -> Map<String, Value> {
             Some((id, name.unwrap_or_else(|| Value::String(String::new()))))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [STORAGE-011] One stroke in a damaged index, or a BOM an editor put before it: the next
+    /// picture taken in wrote a list of itself alone, and what was in the old one was lost.
+    #[test]
+    fn a_damaged_list_is_kept_before_a_new_one_takes_its_place() {
+        let data = crate::tests::scratch("references-damaged");
+        let picture = crate::pictures::Pixels::new(8, 8, 3, vec![90; 8 * 8 * 3]);
+        for name in ["one", "two"] {
+            add(&data, &picture, name, None).unwrap();
+        }
+        let index = folder(&data).join("index.json");
+        let whole = std::fs::read(&index).unwrap();
+        std::fs::write(&index, [b"\xef\xbb\xbf".as_slice(), &whole].concat()).unwrap();
+        assert_eq!(kept(&data).len(), 2, "a BOM is no damage");
+        std::fs::write(&index, &whole[..whole.len() - 3]).unwrap();
+        add(&data, &picture, "three", None).unwrap();
+        assert_eq!(kept(&data).len(), 1);
+        let aside = std::fs::read(folder(&data).join("index.json.damaged")).unwrap();
+        assert_eq!(aside, &whole[..whole.len() - 3], "what a person could still save from it");
+        let _ = std::fs::remove_dir_all(data);
+    }
 }

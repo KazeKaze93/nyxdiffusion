@@ -16,6 +16,7 @@ import { t } from '@/lib/i18n'
 import { settingsSentence } from '@/lib/loras'
 import { listedOptions, samplingAxisName, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
+import { useWork } from '@/lib/work'
 import { familyOf, useStore, type AxisKey, type MatrixAsked } from '@/store'
 import type { AxisForm, Composed, Options } from '@/types'
 
@@ -92,12 +93,12 @@ export function CompareStation() {
   const [composed, setComposed] = useState<Composed | null>(null)
   const [size, setSize] = useState<Size>(storedSize)
   const [keys, setKeys] = useState(false)
-  const [seen, setSeen] = useState('')
+  const [seen, setSeen] = useWork('plot:seen', '', '')
   const [seenShown, setSeenShown] = useState(storedSeen)
   const narrow = useNarrow(FOLD_WIDTH)
   const beside = seenShown === null ? !narrow : seenShown === '1'
   // The form as it was when the last plot was asked for: its preview is not shown again.
-  const [last, setLast] = useState('')
+  const [last, setLast] = useWork('plot:last', '', '')
   const keysInside = useRef<HTMLSpanElement>(null)
   useClosing(keys, () => setKeys(false), keysInside)
   // The room the sheets have, for the size of the tiles.

@@ -1203,7 +1203,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
 }

@@ -245,6 +245,15 @@ def ranges(prompt, steps):
 
 # ------------------------------------------------------------ weights (A1111 family)
 
+def number_of(weight):
+    # type: (str) -> float
+    """The weight of (words:1.2); one written as no number can be (1.2.3) is said."""
+    try:
+        return float(weight)
+    except ValueError:
+        raise RuntimeError("The weight %s in the prompt is not a number. Write it like (words:1.2)." % weight)
+
+
 ATTENTION = re.compile(r"""
 \\\(|
 \\\)|
@@ -286,7 +295,7 @@ def parse_attention(text):
             square_brackets.append(len(res))
         elif weight is not None and round_brackets:
             if weight.lower().startswith("x"):
-                value = float(weight[1:])
+                value = number_of(weight[1:])
                 start = round_brackets.pop()
                 segment = res[start:]
                 count = max(1, int(abs(value)))
@@ -298,7 +307,7 @@ def parse_attention(text):
                 if value < 0:
                     multiply_range(start, -1.0)
             else:
-                multiply_range(round_brackets.pop(), float(weight))
+                multiply_range(round_brackets.pop(), number_of(weight))
         elif part == ")" and round_brackets:
             multiply_range(round_brackets.pop(), 1.1)
         elif part == "]" and square_brackets:

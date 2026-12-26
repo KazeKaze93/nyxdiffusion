@@ -190,6 +190,7 @@ export function StorageSection() {
   const [asked, setAsked] = useState<StoragePart | null>(null)
   const path = useRef<HTMLSpanElement>(null)
   const read = () => {
+    setFailed('')
     api.storage().then(setState, (error: Error) => setFailed(error.message))
     api
       .stats()
@@ -197,7 +198,14 @@ export function StorageSection() {
       .catch((error: Error) => setFailed(error.message))
   }
   useEffect(read, [])
-  if (failed) return <p className="text-sm text-destructive">{failed}</p>
+  if (failed) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert" className="text-sm text-destructive">{failed}</p>
+        <Button variant="outline" size="sm" onClick={read}>{t('Try again')}</Button>
+      </div>
+    )
+  }
   if (!disk || !state) return <p className="text-sm text-muted-foreground">{t('Counting…')}</p>
   const select = () => {
     const range = document.createRange()

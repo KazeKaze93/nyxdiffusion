@@ -44,8 +44,7 @@ fn text_of(value: Option<&Value>) -> String {
 
 /// `Works._card_favourites`: the favourite cards as (source, name).
 pub fn favourites(data: &Path) -> HashSet<(String, String)> {
-    let Ok(raw) = std::fs::read(data.join(FAVOURITES)) else { return HashSet::new() };
-    let Ok(Value::Array(kept)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else { return HashSet::new() };
+    let Some(Value::Array(kept)) = py::read_kept(&data.join(FAVOURITES)) else { return HashSet::new() };
     kept.iter()
         .filter_map(Value::as_array)
         .filter(|one| one.len() == 2)

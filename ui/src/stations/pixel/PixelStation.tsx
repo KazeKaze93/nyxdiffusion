@@ -10,6 +10,7 @@ import { Choices, SliderField, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -86,7 +87,7 @@ export function PixelStation() {
 function Pixelating({ picture }: { picture: Picture }) {
   const source = picture.final || picture.id
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const [settings, setSettings] = useState<PixelSettings>(USUAL)
+  const [settings, setSettings] = useWork<PixelSettings>('pixel.settings', source, USUAL)
   const [preview, setPreview] = useState('')
   const [working, setWorking] = useState(false)
   // The picture's own colours, as the last preview with them came out.
@@ -150,7 +151,7 @@ function Pixelating({ picture }: { picture: Picture }) {
     }
   }
   const history = useHistory(settings, setSettings, { of: source })
-  useUnkept(t('Pixel art has unsaved changes'), canKeep ? JSON.stringify(settings) : '')
+  useUnkept(t('Pixel art has unsaved changes'), canKeep && settings !== USUAL ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: result ? `${result.width} × ${result.height}` : sizeOf(picture),

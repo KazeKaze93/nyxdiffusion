@@ -46,6 +46,8 @@ import uuid
 import zipfile
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .shared import read_kept
+
 MANIFEST = "nyxdiffusion-addon.json"
 PYCACHE = "__pycache__"  # never part of an add-on: not unpacked, not looked into
 API = 1
@@ -693,11 +695,7 @@ class Addons(object):
 
     def _state(self):
         # type: () -> Dict[str, Any]
-        try:
-            with io.open(self._state_path, encoding="utf-8") as handle:
-                given = json.load(handle)
-        except (IOError, OSError, ValueError):
-            given = {}
+        given = read_kept(self._state_path)
         given = given if isinstance(given, dict) else {}
         on = given.get("on") if isinstance(given.get("on"), list) else []
         remove = given.get("remove") if isinstance(given.get("remove"), list) else []

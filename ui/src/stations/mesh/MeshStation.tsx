@@ -13,6 +13,7 @@ import { Field, Select, SwitchField } from '@/components/ui/controls'
 import { useStationChoice } from '@/components/ModelPart'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { MeshOptions, Picture, Sheet } from '@/types'
 
@@ -87,7 +88,7 @@ export function MeshStation() {
   const [count, setCount] = useVariants('mesh', shapes?.most)
   const [form, setFormState] = useState<Form | null>(() => (shapes?.models.length ? startForm(shapes) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
-  const [picked, setPicked] = useState('')
+  const [picked, setPicked] = useWork('mesh:picked', '', '')
   // Asked for from here: the first model of the new batch is shown when it comes.
   const awaited = useRef(false)
   const [error, setError] = useState('')

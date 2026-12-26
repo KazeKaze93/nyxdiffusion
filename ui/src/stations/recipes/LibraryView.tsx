@@ -144,6 +144,9 @@ export function LibraryView() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const last = useRef('') // the tile a Shift+click counts from
   const asking = useRef(0)
+  const moved = useRef(0) // how many marks were made since the search
+  const marks = useStore((state) => state.marks)
+  useEffect(() => void (moved.current += 1), [marks])
   const scroll = useRef<HTMLDivElement>(null)
   const change = (next: Partial<Filters>) => setFilters((was) => ({ ...was, ...next }))
   const changeMore = (key: MoreKey, value: string) => setFilters((was) => ({ ...was, more: { ...was.more, [key]: value || undefined } }))
@@ -175,6 +178,7 @@ export function LibraryView() {
 
   useEffect(() => {
     const number = ++asking.current
+    moved.current = 0
     setFailed('')
     setStopped(false)
     setSelected(new Set())
@@ -191,7 +195,8 @@ export function LibraryView() {
     setMore(true)
     setStopped(false)
     api
-      .searchLibrary(query(found.pictures.length))
+      // Marked since, a picture may no longer be among those searched for, and the rest have moved up: asked for again from before them.
+      .searchLibrary(query(Math.max(0, found.pictures.length - moved.current)))
       .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(now?.pictures ?? [], answer.pictures) })))
       // Those shown stay, and the button asks again.
       .catch((error: Error) => {
@@ -557,12 +562,12 @@ function FoundTile({
   const takeSettings = () => {
     setBusy(true)
     fetch(api.imageUrl(id, 'full'))
-      .then((response) => response.blob())
+      .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
       .then((blob) => readFiles([new File([blob], `${seed || id}.png`, { type: 'image/png' })]))
-      .catch(() => undefined)
+      .catch(() => useStore.setState({ notice: '', error: t('The picture could not be read.') }))
       .finally(() => setBusy(false))
   }
-  const pick = () => void mark(picture.id, { picked: true }).then(() => onPicked(picture.id))
+  const pick = () => void mark(picture.id, { picked: true }).then((done) => done && onPicked(picture.id))
   const made = picture.made ?? []
   const whole = captionOf(picture, CAPTION_FIELDS.map((field) => field.value))
   return (

@@ -262,6 +262,22 @@ class SameAnswersTest(Both):
         for medium in ("film", "sound", "mesh"):
             self.assertTrue(works.library.sheets(medium=medium))
 
+    def test_every_kept_film_and_sound_is_listed(self):
+        """[VIDEO-028] Of films, sounds and 3D models older than the newest twelve batches the files stayed, and no list had them."""
+        library = Library(self.engine_folder)
+        about = {"frames": 9, "fps": 8, "seconds": 1.1, "sound": True, "rate": 44100, "channels": 2, "vertices": 8, "faces": 12}
+        made = os.path.join(self.engine_folder, "made.bin")
+        for add in (library.add_video, library.add_sound, library.add_mesh):
+            for turn in range(15):
+                with io.open(made, "wb") as handle:
+                    handle.write(b"x" * (100 + turn))
+                record = add(made, picture(), {"prompt": str(turn), "width": 40, "height": 48}, "%s-%d" % (add.__name__, turn), about)
+                library.mark(record["id"], {"picked": True})  # a picked one is not pruned
+        library.close()
+        self.start()
+        for path in ("/videos", "/sounds", "/meshes"):
+            self.assertEqual(len(self.ask_for(path)["sheets"]), 15, path)
+
     def ask_for(self, path, body=None):
         return json.loads(self.ask("GET" if body is None else "POST", path, body)[2].decode("utf-8"))
 

@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use crate::addons::Addons;
 use crate::adjust;
-use crate::py;
+use crate::py::{self, Unkept};
 
 pub const MARK: &str = "nyxdiffusion-recipe";
 /// Recipes saved before the rename (NyxxWorks) carry this mark: still taken in.
@@ -27,6 +27,8 @@ const MAX_TEXT: usize = 20000;
 const MAX_FIELD: usize = 200;
 const MAX_CARDS: usize = 200;
 const NUMBERS: [&str; 7] = ["width", "height", "steps", "cfg", "seed", "count", "shift"];
+/// How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
+const SET: [&str; 4] = ["clipSkip", "vae", "transparent", "seamless"];
 const NAMES: [&str; 4] = ["sampler", "scheduler", "model", "prediction"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
 const MAX_EXTRA: usize = 20000;
@@ -42,8 +44,8 @@ type Recipe = Map<String, Value>;
 pub const PARTS: [(&str, &[&str]); 7] = [
     ("prompt", &["prompt", "negative", "regions"]),
     ("styles", &["cards"]),
-    ("model", &["model", "prediction", "shift", "mix", "switch"]),
-    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs"]),
+    ("model", &["model", "prediction", "shift", "mix", "switch", "clipSkip", "vae"]),
+    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless"]),
     ("seed", &["seed"]),
     ("finish", &[]),
     ("axes", &[]),
@@ -163,6 +165,18 @@ pub fn clean(given: &Value) -> Option<Recipe> {
             kept.insert(key.into(), json!(text(request.get(key), MAX_FIELD)));
         }
     }
+    for key in SET {
+        let value = match (key, request.get(key)) {
+            ("clipSkip", value) => number(value).filter(|value| value.as_f64().is_some_and(|skip| skip > 0.0)),
+            ("vae", Some(Value::String(name))) if !name.is_empty() => Some(json!(text(request.get(key), MAX_FIELD))),
+            ("transparent" | "seamless", Some(Value::Bool(true))) => Some(json!(true)),
+            ("seamless", Some(Value::String(how))) if how == "across" => Some(json!("across")),
+            _ => None,
+        };
+        if let Some(value) = value {
+            kept.insert(key.into(), value);
+        }
+    }
     let mut cards = Vec::new();
     if let Some(Value::Array(given_cards)) = request.get("cards") {
         for card in given_cards {
@@ -216,8 +230,10 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         if let Some(detail @ Value::Bool(_)) = finish.get("detail") {
             how.insert("detail".into(), detail.clone());
         }
-        if finish.get("tiles") == Some(&Value::Bool(true)) {
-            how.insert("tiles".into(), json!(true)); // only when on: a recipe without it finishes the plain way
+        for key in ["tiles", "enlarge_only", "pose"] {
+            if finish.get(key) == Some(&Value::Bool(true)) {
+                how.insert(key.into(), json!(true)); // only when on: a recipe without it finishes the plain way
+            }
         }
         if let Some(steps) = object(finish.get("steps")) {
             how.insert("steps".into(), Value::Object(clean_steps(steps)));
@@ -343,16 +359,14 @@ impl Recipes {
         self.added().into_iter().find(|recipe| recipe.get("id") == Some(&json!(id)))
     }
 
-    /// Keeps a recipe; with an id, in place of the one of that id. Returns it with its id, or
-    /// None for what is no recipe.
-    pub fn save(&self, given: &Value, id: Option<&str>) -> Option<Recipe> {
-        let recipe = clean(given);
+    /// Keeps a recipe; with an id, in place of the one of that id. Returns it with its id.
+    pub fn save(&self, given: &Value, id: Option<&str>) -> Result<Recipe, Unkept> {
         let id = id.map(str::to_string).unwrap_or_else(crate::new_id);
-        let path = self.path(&id)?;
-        let recipe = recipe?;
+        let path = self.path(&id).ok_or(Unkept::NotOne)?;
+        let recipe = clean(given).ok_or(Unkept::NotOne)?;
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        py::write_whole(&path, &py::dumps(&Value::Object(recipe.clone()))).ok()?;
-        Some(with(recipe, &id, None))
+        py::write_whole(&path, &py::dumps(&Value::Object(recipe.clone()))).map_err(|_| Unkept::NotSaved)?;
+        Ok(with(recipe, &id, None))
     }
 
     pub fn delete(&self, id: &str) -> bool {
@@ -370,6 +384,13 @@ impl Recipes {
         (200, json!({"recipes": self.list()}))
     }
 
+    fn changed(&self, recipe: Recipe, id: &str) -> (u16, Value) {
+        match self.save(&Value::Object(recipe), Some(id)) {
+            Ok(_) => (200, json!({"recipes": self.list()})),
+            Err(refused) => refused.answer("That file is not a recipe."),
+        }
+    }
+
     pub fn answer_rename(&self, body: &Map<String, Value>) -> (u16, Value) {
         let Some(mut recipe) = self.get(&py::id_text(body.get("id"))) else {
             return (404, json!({"error": "There is no such recipe."}));
@@ -380,8 +401,7 @@ impl Recipes {
             }
         }
         let id = recipe.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        self.save(&Value::Object(recipe), Some(&id));
-        (200, json!({"recipes": self.list()}))
+        self.changed(recipe, &id)
     }
 
     /// POST /recipes/model {id, from, to}: a checkpoint a recipe names, changed to one that is
@@ -404,13 +424,15 @@ impl Recipes {
                 }
             }
         }
-        self.save(&Value::Object(recipe), Some(&id));
-        (200, json!({"recipes": self.list()}))
+        self.changed(recipe, &id)
     }
 
     pub fn answer_delete(&self, body: &Map<String, Value>) -> (u16, Value) {
         let id = py::id_text(body.get("id"));
         if !self.delete(&id) {
+            if self.path(&id).is_some_and(|path| path.is_file()) {
+                return py::not_deleted();
+            }
             if let Some(Value::String(label)) = self.get(&id).and_then(|recipe| recipe.get("addon").cloned()) {
                 if !label.is_empty() {
                     return (400, json!({"error": format!("This recipe comes with the add-on “{label}”: switch the add-on off to remove it.")}));
@@ -433,8 +455,8 @@ impl Recipes {
         let Ok(text) = std::str::from_utf8(data) else { return not_one() };
         let Ok(given) = serde_json::from_str::<Value>(text) else { return not_one() };
         match self.save(&given, None) {
-            Some(saved) => (200, json!({"recipe": saved, "recipes": self.list()})),
-            None => not_one(),
+            Ok(saved) => (200, json!({"recipe": saved, "recipes": self.list()})),
+            Err(refused) => refused.answer("That file is not a recipe."),
         }
     }
 
@@ -461,6 +483,26 @@ mod tests {
         let mut given = whole();
         given["parts"] = parts;
         clean(&given).unwrap()
+    }
+
+    /// [RECIPE-002] With no room on the disk a recipe was answered as kept, a renamed one as renamed,
+    /// and a good file taken in as no recipe.
+    #[test]
+    fn a_recipe_that_could_not_be_written_is_not_said_to_be_kept() {
+        let data = crate::tests::scratch("recipes-full");
+        let recipes = Recipes::new(data.clone());
+        let id = crate::new_id();
+        // Its file can be read and not replaced: a folder stands where the new one is written.
+        std::fs::create_dir_all(data.join("recipes").join(format!("{id}.json.tmp"))).unwrap();
+        std::fs::write(data.join("recipes").join(format!("{id}.json")), whole().to_string()).unwrap();
+        let body = |given: Value| given.as_object().unwrap().clone();
+        assert_eq!(recipes.answer_rename(&body(json!({"id": id, "name": "New"}))).0, 500);
+        assert_eq!(recipes.answer_model(&body(json!({"id": id, "from": "a.safetensors", "to": "c.safetensors"}))).0, 500);
+        std::fs::remove_dir_all(data.join("recipes")).unwrap();
+        std::fs::write(data.join("recipes"), b"a file where the folder goes").unwrap();
+        assert_eq!(recipes.answer_import(whole().to_string().as_bytes()).0, 500);
+        assert_eq!(crate::making::kept_answer(&recipes, whole().as_object().unwrap().clone(), None).0, 500);
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

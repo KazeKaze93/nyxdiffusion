@@ -89,6 +89,8 @@ export interface ExportRun {
   folder: string | null
   names: string[]
   words_left_out: number
+  /** Pictures that could not be read, and so are not among the files. */
+  unread?: number
 }
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'

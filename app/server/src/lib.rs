@@ -267,7 +267,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), exports: Arc::new(export::Exports::default()) };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))) };
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -1343,7 +1343,8 @@ async fn edits_open(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let kept = edits.editor();
         let editor = found.iter().find(|one| one.get("id") == Some(&json!(asked))).or_else(|| found.iter().find(|one| one.get("id") == Some(&json!(kept)))).unwrap_or(&found[0]).clone();
         let record_id = importing::text_or_empty(record.get("id"));
-        let Some(picture) = library.open(&record_id)? else { return Ok((404, json!({"error": "That picture's file is gone."}))) };
+        let Some(opened) = library.opened(&record_id)? else { return Ok((404, json!({"error": "That picture's file is gone."}))) };
+        let picture = export::joined(&opened.rgb, opened.alpha.as_deref());
         let params = draft.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
         let title = match params.get("imported").filter(|value| library::truthy(Some(value))) {
             Some(imported) => py::py_str(imported),
@@ -2734,7 +2735,7 @@ async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> 
                     return None;
                 }
             }
-            library.open(&source).unwrap_or(None)
+            library.opened(&source).unwrap_or(None).map(|opened| export::joined(&opened.rgb, opened.alpha.as_deref()))
         };
         for piece in asked.pieces.iter().filter(|piece| piece.cut) {
             if let Ok(Some(source)) = library.latest(&piece.id) {
@@ -2896,7 +2897,9 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let sheet = importing::text_or_empty(record.get("sheet"));
     let parent = importing::text_or_empty(record.get("id"));
     let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source, took: None };
-    library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
+    // A picture cut out stays cut out: grading changes its colours, not its outline.
+    let alpha = opened.alpha.filter(|_| (made.width, made.height) == (opened.rgb.width, opened.rgb.height));
+    library.add(&library::Made { rgb: made, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
 /// An id that can only name a file in the library's folder.
@@ -3159,12 +3162,18 @@ async fn export_mark_delete(State(shared): State<Shared>, body: axum::body::Byte
     }
 }
 
-/// The library's files and facts of the pictures asked for, in order, or why not.
-async fn export_items(shared: &Shared, ids: Vec<String>) -> Result<Vec<export::Item>, Response> {
+/// The library's files and facts of the pictures asked for, in order, or why not. With `all`
+/// false one that is gone from the library is only an item whose file is not there: the export
+/// counts it and goes on.
+async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Vec<export::Item>, Response> {
     let answer = ask_library(shared, move |library, _| {
         let mut items = Vec::new();
         for id in &ids {
-            let Some(record) = library.record(id)? else { return Ok(None) };
+            let record = match library.record(id)? {
+                Some(record) => record,
+                None if all || ids.len() == 1 => return Ok(None),
+                None => serde_json::Map::new(),
+            };
             let params = record.get("params").and_then(Value::as_object);
             let seed = params.and_then(|params| params.get("seed")).map(|seed| match seed {
                 Value::String(text) => text.clone(),
@@ -3206,7 +3215,7 @@ async fn export_ready(shared: &Shared, given: Option<&Value>) -> Result<(export:
 async fn export_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let id = importing::text_or_empty(given.get("id"));
-    let items = match export_items(&shared, vec![id]).await {
+    let items = match export_items(&shared, vec![id], true).await {
         Ok(items) => items,
         Err(response) => return response,
     };
@@ -3259,7 +3268,7 @@ async fn export_names(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok(settings) => settings,
         Err(why) => return answered(400, json!({"error": why})),
     };
-    let items = match export_items(&shared, ids).await {
+    let items = match export_items(&shared, ids, true).await {
         Ok(items) => items,
         Err(response) => return response,
     };
@@ -3286,7 +3295,7 @@ async fn export_start(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok(ready) => ready,
         Err(response) => return response,
     };
-    let items = match export_items(&shared, ids).await {
+    let items = match export_items(&shared, ids, false).await {
         Ok(items) => items,
         Err(response) => return response,
     };
@@ -4300,6 +4309,17 @@ fn small_size(size: (u32, u32)) -> (u32, u32) {
     (scale(size.0), scale(size.1))
 }
 
+/// How much of a film ffmpeg may hold to give it backwards: it keeps every frame of a part.
+const BACK_BYTES: usize = 1 << 30;
+
+/// The frames of `film` from its last to its first. Nothing is read before the first is asked
+/// for: `count`, how many there are, is known by then.
+fn backward<'a>(ffmpeg: &'a std::path::Path, film: &'a std::path::Path, size: (u32, u32), count: &'a std::cell::Cell<usize>, bytes: usize) -> impl Iterator<Item = pictures::Pixels> + 'a {
+    std::iter::once(()).flat_map(move |()| looping::parts_back(count.get(), bytes / (size.0 as usize * size.1 as usize * 3))).flat_map(move |(from, to)| {
+        film::Frames::open(ffmpeg, film, &format!("trim=start_frame={from}:end_frame={to},setpts=PTS-STARTPTS,reverse"), size).into_iter().flatten()
+    })
+}
+
 /// The loop of the film `film` written by the app's ffmpeg into `out`: its cover (first frame)
 /// and how many frames it has.
 fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), fps: u32, settings: looping::Settings, out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
@@ -4319,8 +4339,9 @@ fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), f
                 film::write(&ffmpeg, looping::blended(film::Frames::open(&ffmpeg, film, "", size)?, cut).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
             }
             looping::How::Bounce => {
-                let (forward, backward) = (film::Frames::open(&ffmpeg, film, "", size)?, film::Frames::open(&ffmpeg, film, "reverse", size)?);
-                film::write(&ffmpeg, looping::bounced(forward, backward).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
+                let seen = std::cell::Cell::new(0usize);
+                let forward = film::Frames::open(&ffmpeg, film, "", size)?.inspect(|_| seen.set(seen.get() + 1));
+                film::write(&ffmpeg, looping::bounced(forward, backward(&ffmpeg, film, size, &seen, BACK_BYTES)).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
             }
         }
     };
@@ -5186,7 +5207,7 @@ async fn mockup_make(State(shared): State<Shared>, body: axum::body::Bytes) -> R
         let id = importing::text_or_empty(given.get("id"));
         let source = library.latest(&id)?;
         let image = match &source {
-            Some(source) => library.open(source)?,
+            Some(source) => library.opened(source)?.map(|opened| export::joined(&opened.rgb, opened.alpha.as_deref())),
             None => None,
         };
         let Some(image) = image else { return Ok(Err((404, "That picture is not in the library.".to_string()))) };
@@ -5475,6 +5496,45 @@ pub mod tests {
         for origin in ["https://evil.example", "http://127.0.0.1:9999", "null", "http://127.0.0.1:8190.evil.example"] {
             assert_eq!(ask_with(app.clone(), "POST", &[host, ("origin", origin)]).await, StatusCode::FORBIDDEN, "{origin}");
         }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn video_023_a_film_backwards_in_parts_is_the_film_backwards() {
+        let ffmpeg = film::find(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..")).expect("the app's ffmpeg");
+        let root = scratch("backwards");
+        let path = root.join("film.mp4");
+        // 25 frames, each of its own brightness.
+        let frames = (0..25u32).map(|at| pictures::Pixels::new(64, 48, 3, vec![(at * 10) as u8; 64 * 48 * 3]));
+        film::write(&ffmpeg, frames, (64, 48), 12, film::Format::Mp4, &path).unwrap();
+        let count = std::cell::Cell::new(25);
+        let whole: Vec<u8> = film::Frames::open(&ffmpeg, &path, "reverse", (64, 48)).unwrap().map(|frame| frame.data[5000]).collect();
+        let parts: Vec<u8> = backward(&ffmpeg, &path, (64, 48), &count, 64 * 48 * 3 * 7).map(|frame| frame.data[5000]).collect();
+        assert_eq!((whole.len(), &parts), (25, &whole));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn edit_004_a_picture_cut_out_stays_cut_out_when_it_is_adjusted() {
+        let root = scratch("adjust-alpha");
+        std::fs::create_dir_all(root.join("images")).unwrap();
+        let cut = pictures::Pixels::new(16, 16, 4, (0..256).flat_map(|at| [200u8, 90, 40, if at % 16 < 8 { 0 } else { 255 }]).collect());
+        std::fs::write(root.join("images").join("one.png"), pictures::png(&cut, &[])).unwrap();
+        let db = rusqlite::Connection::open(root.join("library.db")).unwrap();
+        db.execute_batch(include_str!("../../../nyxdiffusion/library.sql")).unwrap();
+        db.execute_batch("PRAGMA user_version = 2").unwrap();
+        let body = json!({"id": "one", "sheet": "s", "created": 1, "kind": "draft", "params": {}}).to_string();
+        db.execute("INSERT INTO records (id, seq, sheet, created, body, rev) VALUES ('one', 1, 's', 1, ?1, 1)", [body]).unwrap();
+        drop(db);
+        let library = library::Library::new(root.clone());
+        let packs = cards::Places { styles: None, style_grid: None, data: root.clone() };
+        let record = library.record("one").unwrap().unwrap();
+        let stack = json!({"v": 1, "steps": [{"op": "levels", "on": true, "channels": {"all": {"black": 30, "gamma": 1.0, "white": 220, "out_black": 0, "out_white": 255}}}], "parts": []});
+        let made = graded(&library, &packs, &luts::Luts::new(root.clone()), &record, "one", &stack, "", &|_, _, _| Err("no add-on".into())).unwrap().unwrap().unwrap();
+        let kept = library.opened(made["id"].as_str().unwrap()).unwrap().unwrap();
+        assert_ne!(kept.rgb.data[24..27], [200, 90, 40], "graded");
+        assert_eq!(kept.alpha.expect("still cut out")[6..10], [0, 0, 255, 255]);
+        drop(library);
         let _ = std::fs::remove_dir_all(root);
     }
 

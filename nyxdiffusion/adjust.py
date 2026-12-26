@@ -69,7 +69,7 @@ from PIL import Image
 from scipy.interpolate import PchipInterpolator
 
 from . import luts
-from .shared import Guard
+from .shared import Guard, read_kept
 
 VERSION = 1
 MAX_STEPS = 32
@@ -1671,11 +1671,7 @@ class Looks(object):
 
     def _read(self):
         # type: () -> List[Dict[str, Any]]
-        try:
-            with io.open(self.path, encoding="utf-8") as handle:
-                saved = json.load(handle)
-        except (IOError, OSError, ValueError):
-            return []
+        saved = read_kept(self.path)
         found = []
         looks = saved.get("looks") if isinstance(saved, dict) else None
         for look in looks if isinstance(looks, list) else []:

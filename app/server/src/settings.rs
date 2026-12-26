@@ -34,10 +34,8 @@ impl Settings {
 
     /// What is kept: `Works._saved`.
     pub fn saved(&self) -> Map<String, Value> {
-        let Ok(raw) = std::fs::read(self.path()) else { return Map::new() };
-        let Ok(text) = String::from_utf8(raw) else { return Map::new() };
-        match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(saved)) => saved,
+        match py::read_kept(&self.path()) {
+            Some(Value::Object(saved)) => saved,
             _ => Map::new(),
         }
     }

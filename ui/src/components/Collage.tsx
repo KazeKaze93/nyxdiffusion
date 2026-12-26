@@ -125,6 +125,7 @@ export function Collage() {
         pieces: pieces.map(({ id, x, y, width, cut, flip }) => ({ id, x, y, width, cut, flip })),
       })
       useStore.setState({ tray: made.tray })
+      if (!made.cut && pieces.some((one) => one.cut)) useStore.setState({ error: t('The pieces are in the collage with their backgrounds: they could not be cut out.') })
       close()
       useStore.getState().setFixTool('redraw')
       useStore.getState().openFix(made.picture.id)

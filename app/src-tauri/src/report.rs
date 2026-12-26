@@ -10,9 +10,13 @@ use crate::engine::Status;
 use crate::places::Places;
 
 pub const ISSUES: &str = "https://github.com/KazeKaze93/nyxdiffusion/issues/new";
-/// How long the body put into the issue's address may be, before encoding: GitHub and browsers
-/// refuse much longer addresses. A longer report is put on the clipboard whole.
-pub const MOST_IN_ADDRESS: usize = 5000;
+/// How long the body put into the issue's address may be, encoded: GitHub refuses an address of
+/// over 8 KB. A letter that is not Latin takes six characters there or more. A longer report is
+/// put on the clipboard whole.
+pub const MOST_IN_ADDRESS: usize = 6600;
+/// The same of the title.
+const MOST_IN_TITLE: usize = 900;
+const CUT: &str = "\n\n*The report was too long for the address: the whole of it is on the clipboard, paste it below.*\n";
 const ENGINE_LINES: usize = 150;
 const SHELL_LINES: usize = 40;
 
@@ -163,13 +167,31 @@ fn encode(text: &str) -> String {
     out
 }
 
+/// Whether a report goes into an issue's address whole.
+pub fn fits(body: &str) -> bool {
+    encode(body).len() <= MOST_IN_ADDRESS
+}
+
+/// The beginning of a text that takes at most `most` characters encoded.
+fn beginning(text: &str, most: usize) -> &str {
+    let mut taken = 0;
+    for (at, letter) in text.char_indices() {
+        taken += encode(letter.encode_utf8(&mut [0; 4])).len();
+        if taken > most {
+            return &text[..at];
+        }
+    }
+    text
+}
+
 /// The address of a new issue with its title and body. A body longer than MOST_IN_ADDRESS is
 /// cut at a line, with a note that the whole report is on the clipboard.
 pub fn issue_address(title: &str, body: &str) -> String {
-    let body = if body.chars().count() <= MOST_IN_ADDRESS {
+    let body = if fits(body) {
         body.to_string()
     } else {
-        let mut cut: String = body.chars().take(MOST_IN_ADDRESS).collect();
+        // Room for the note and for the end of a code block.
+        let mut cut = beginning(body, MOST_IN_ADDRESS - encode(CUT).len() - 12).to_string();
         if let Some(at) = cut.rfind('\n') {
             cut.truncate(at);
         }
@@ -177,9 +199,9 @@ pub fn issue_address(title: &str, body: &str) -> String {
         if cut.matches("```").count() % 2 == 1 {
             cut += "\n```";
         }
-        format!("{cut}\n\n*The report was too long for the address: the whole of it is on the clipboard, paste it below.*\n")
+        format!("{cut}{CUT}")
     };
-    format!("{ISSUES}?labels=bug&title={}&body={}", encode(title), encode(&body))
+    format!("{ISSUES}?labels=bug&title={}&body={}", encode(beginning(title, MOST_IN_TITLE)), encode(&body))
 }
 
 #[cfg(test)]
@@ -194,9 +216,19 @@ mod tests {
         assert!(address.contains("body=a%20b%0A%60%60%60"));
         let long = format!("start\n```\n{}```\n", "x\n".repeat(MOST_IN_ADDRESS));
         let address = issue_address("t", &long);
-        assert!(address.len() < MOST_IN_ADDRESS * 3 + 600);
+        assert!(address.len() < 8000);
         assert!(address.contains("on%20the%20clipboard"));
         assert_eq!(address.matches("%60%60%60").count() % 2, 0, "the code block is closed");
+    }
+
+    #[test]
+    fn shell_006_a_report_in_russian_fits_the_address_github_takes() {
+        let body = "Что случилось: картинка не получилась.\n".repeat(60);
+        assert!(body.chars().count() < 5000 && !fits(&body), "two bytes a letter, six characters encoded");
+        let address = issue_address(&"Не работает ".repeat(40), &body);
+        assert!(address.len() < 8000, "{}", address.len());
+        assert!(address.contains("on%20the%20clipboard"));
+        assert!(fits("коротко") && issue_address("t", "коротко").ends_with(&encode("коротко")));
     }
 
     #[test]

@@ -131,6 +131,15 @@ const PRESET = SMALL_OUTLINE
 /** The export window opened from a menu that closes, over whatever is on the page. */
 const useExport = create<{ ids: string[] | null }>(() => ({ ids: null }))
 export const openExport = (ids: string[]) => useExport.setState({ ids })
+/** Kept for the next opening; a browser that keeps nothing, or is full, does not stop the export. */
+const keepHere = (key: string, value: unknown) => {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // For this opening only.
+  }
+}
+
 export function ExportHost() {
   const ids = useExport((state) => state.ids)
   return ids?.length ? <Exporting ids={ids} close={() => useExport.setState({ ids: null })} /> : null
@@ -185,12 +194,12 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const [naming, setNaming] = useState<string | null>(null)
   const file = useRef<HTMLInputElement | null>(null)
 
+  /** The export could not be started: it can be tried again as it is. */
+  const [missed, setMissed] = useState(false)
   const change = (next: Partial<ExportChoices>) => setChoices((was) => ({ ...was, ...next }))
   const changeMark = (next: Partial<ExportChoices['mark']>) => setChoices((was) => ({ ...was, mark: { ...was.mark, ...next } }))
 
-  useEffect(() => {
-    window.localStorage.setItem(KEY, JSON.stringify(choices))
-  }, [choices])
+  useEffect(() => keepHere(KEY, choices), [choices])
 
   useEffect(() => {
     api
@@ -208,7 +217,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
 
   const keepPresets = (next: Preset[]) => {
     setPresets(next)
-    window.localStorage.setItem(PRESETS_KEY, JSON.stringify(next))
+    keepHere(PRESETS_KEY, next)
   }
   const keepPreset = () => {
     const name = naming?.trim()
@@ -258,25 +267,38 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
 
   // An export as it goes, asked after each moment until it ends.
   const running = run?.state === 'running'
+  const unheard = useRef(0)
   useEffect(() => {
     if (!run || run.state !== 'running') return
     const timer = window.setTimeout(() => {
       api
         .exportRun(run.id)
         .then((answer) => {
+          if (unheard.current) setProblem('')
+          unheard.current = 0
           setRun(answer.run)
           if (answer.run.state === 'done' && answer.run.file) {
             saveFile(api.exportFileUrl(answer.run.id), answer.run.file_name)
           }
         })
-        .catch((error) => setProblem(said(error)))
-    }, 250)
+        .catch((error) => {
+          // One question that got no answer is asked again; after some the window is let go.
+          unheard.current += 1
+          setProblem(said(error))
+          setRun((was) => was && (unheard.current < 8 ? { ...was } : { ...was, state: 'failed', why: said(error) }))
+        })
+    }, unheard.current ? 1000 : 250)
     return () => window.clearTimeout(timer)
   }, [run])
 
+  const asked = useRef(false)
   const start = async () => {
-    if (choices.words === null) return
+    // A second press before the answer would be a second export.
+    if (choices.words === null || asked.current) return
+    asked.current = true
+    unheard.current = 0
     setProblem('')
+    setMissed(false)
     setFile(null)
     try {
       // The folder is tried anew: a disk may have been taken out since the window opened.
@@ -286,6 +308,9 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
       setRun(answer.run)
     } catch (error) {
       setProblem(said(error))
+      setMissed(true)
+    } finally {
+      asked.current = false
     }
   }
 
@@ -550,6 +575,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 <span className="text-muted-foreground">
                   {run.folder ? t('{0} {0|file|files} written into {1}.', run.names.length, run.folder) : written ? savedWords([written]) : t('{0} {0|file|files} exported.', run.names.length)}
                   {run.words_left_out > 0 && ' ' + t('{0} {0|picture|pictures} kept no settings: too long for a JPEG.', run.words_left_out)}
+                  {!!run.unread && <span className="text-destructive"> {t('{0} {0|picture|pictures} could not be read and {0|was|were} left out.', run.unread)}</span>}
                 </span>
               ) : ended && run.state === 'cancelled' ? (
                 <span className="text-muted-foreground">{t('Stopped: {0} written.', run.done)}</span>
@@ -571,7 +597,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               <Button variant="outline" className="h-9" onClick={() => void api.exportCancel(run.id).catch(() => undefined)}>
                 {t('Stop')}</Button>
             ) : (
-              <Button className={cn('h-9', DISABLED)} disabled={choices.words === null || !!problem} onClick={() => void start()}>
+              <Button className={cn('h-9', DISABLED)} disabled={choices.words === null || (!!problem && !missed && run?.state !== 'failed')} onClick={() => void start()}>
                 {many ? t('Export {0}', ids.length) : t('Export')}</Button>
             )}
           </div>

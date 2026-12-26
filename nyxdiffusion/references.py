@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image
 
-from .shared import Guard
+from .shared import Guard, read_kept
 
 KINDS = ("pose", "character", "style")
 MAX_IN_REQUEST = 3
@@ -71,15 +71,11 @@ class References(object):
 
     def _load(self):
         cards = {}  # type: Dict[str, Dict[str, Any]]
-        try:
-            with io.open(self.index_file, encoding="utf-8") as handle:
-                saved = json.load(handle)
-            listed = saved.get("cards") if isinstance(saved, dict) else None
-            for card in listed if isinstance(listed, list) else []:
-                if isinstance(card, dict) and self._ours(card.get("id")) and os.path.isfile(self._file(card["id"], False)):
-                    cards[card["id"]] = card
-        except (IOError, OSError, ValueError):
-            pass
+        saved = read_kept(self.index_file)
+        listed = saved.get("cards") if isinstance(saved, dict) else None
+        for card in listed if isinstance(listed, list) else []:
+            if isinstance(card, dict) and self._ours(card.get("id")) and os.path.isfile(self._file(card["id"], False)):
+                cards[card["id"]] = card
         self._cards = cards
 
     @staticmethod

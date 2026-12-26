@@ -202,9 +202,12 @@ class Queue(object):
             self._run(job)
             job.state = "cancelled" if job.stop and job.done < job.total else "done"
         except Exception as error:  # a failed job must not take the queue down with it
-            traceback.print_exc()
-            job.error = worded(error)
-            job.state = "failed"
+            if job.stop:  # the pass that was cut short says so as an error
+                job.state = "cancelled"
+            else:
+                traceback.print_exc()
+                job.error = worded(error)
+                job.state = "failed"
 
     def _work(self):
         while True:
@@ -378,9 +381,12 @@ class ServerQueue(object):
             self._run(job)
             job.state = "cancelled" if job.stop and job.done < job.total else "done"
         except Exception as error:  # a failed job must not take the queue down with it
-            traceback.print_exc()
-            job.error = worded(error)
-            job.state = "failed"
+            if job.stop:  # the pass that was cut short says so as an error
+                job.state = "cancelled"
+            else:
+                traceback.print_exc()
+                job.error = worded(error)
+                job.state = "failed"
         with self._lock:
             if job in self._held:
                 self._held.remove(job)

@@ -13,7 +13,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::addons::Addons;
-use crate::py;
+use crate::py::{self, Unkept};
 
 pub const VERSION: i64 = 1;
 pub const MARK: &str = "nyxdiffusion-setup";
@@ -178,10 +178,6 @@ fn with(mut setup: Map<String, Value>, id: &str, addon: Option<&str>) -> Map<Str
     setup
 }
 
-/// What was sent is no setup.
-#[derive(Debug)]
-pub struct NotASetup;
-
 pub struct Setups {
     data: PathBuf,
     lock: Mutex<()>,
@@ -215,18 +211,17 @@ impl Setups {
     }
 
     /// Use a setup (None: back to the usual layout). Err for what is no setup.
-    pub fn set_current(&self, given: &Value) -> Result<Option<Map<String, Value>>, NotASetup> {
+    pub fn set_current(&self, given: &Value) -> Result<Option<Map<String, Value>>, Unkept> {
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let path = self.current_path();
         if given.is_null() {
             if path.is_file() {
-                let _ = std::fs::remove_file(&path);
+                std::fs::remove_file(&path).map_err(|_| Unkept::NotSaved)?;
             }
             return Ok(None);
         }
-        let setup = clean(given).ok_or(NotASetup)?;
-        Setups::write(&path, &setup);
-        Ok(Some(setup))
+        let setup = clean(given).ok_or(Unkept::NotOne)?;
+        if Setups::write(&path, &setup) { Ok(Some(setup)) } else { Err(Unkept::NotSaved) }
     }
 
     fn path(&self, id: &str) -> Option<PathBuf> {
@@ -274,15 +269,13 @@ impl Setups {
         self.added().into_iter().find(|setup| setup.get("id") == Some(&json!(id)))
     }
 
-    /// Keep a setup; with an id, in place of the one of that id. None for what is no setup.
-    pub fn save(&self, given: &Value, id: Option<&str>) -> Option<Map<String, Value>> {
-        let setup = clean(given);
+    /// Keep a setup; with an id, in place of the one of that id.
+    pub fn save(&self, given: &Value, id: Option<&str>) -> Result<Map<String, Value>, Unkept> {
         let id = id.map(str::to_string).unwrap_or_else(crate::new_id);
-        let path = self.path(&id)?;
-        let setup = setup?;
+        let path = self.path(&id).ok_or(Unkept::NotOne)?;
+        let setup = clean(given).ok_or(Unkept::NotOne)?;
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        Setups::write(&path, &setup);
-        Some(with(setup, &id, None))
+        if Setups::write(&path, &setup) { Ok(with(setup, &id, None)) } else { Err(Unkept::NotSaved) }
     }
 
     pub fn delete(&self, id: &str) -> bool {
@@ -303,7 +296,7 @@ impl Setups {
     pub fn answer_set(&self, body: &Map<String, Value>) -> (u16, Value) {
         match self.set_current(body.get("setup").unwrap_or(&Value::Null)) {
             Ok(setup) => (200, json!({"setup": setup})),
-            Err(NotASetup) => (400, json!({"error": "That is not a layout."})),
+            Err(refused) => refused.answer("That is not a layout."),
         }
     }
 
@@ -313,8 +306,8 @@ impl Setups {
 
     pub fn answer_save(&self, body: &Map<String, Value>) -> (u16, Value) {
         match self.save(body.get("setup").unwrap_or(&Value::Null), None) {
-            Some(saved) => (200, json!({"saved": saved, "setups": self.list()})),
-            None => (400, json!({"error": "That is not a layout."})),
+            Ok(saved) => (200, json!({"saved": saved, "setups": self.list()})),
+            Err(refused) => refused.answer("That is not a layout."),
         }
     }
 
@@ -339,13 +332,18 @@ impl Setups {
             }
         }
         let id = setup.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        self.save(&Value::Object(setup), Some(&id));
-        (200, json!({"setups": self.list()}))
+        match self.save(&Value::Object(setup), Some(&id)) {
+            Ok(_) => (200, json!({"setups": self.list()})),
+            Err(refused) => refused.answer("That is not a layout."),
+        }
     }
 
     pub fn answer_delete(&self, body: &Map<String, Value>) -> (u16, Value) {
         let id = py::id_text(body.get("id"));
         if !self.delete(&id) {
+            if self.path(&id).is_some_and(|path| path.is_file()) {
+                return py::not_deleted();
+            }
             if let Some(label) = self.get(&id).and_then(|setup| setup.get("addon").and_then(Value::as_str).map(str::to_string)) {
                 return (400, json!({"error": format!("This layout comes with the add-on “{label}”: switch the add-on off to remove it.")}));
             }
@@ -364,9 +362,9 @@ impl Setups {
         }
         let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
         let given = std::str::from_utf8(data).ok().and_then(|text| serde_json::from_str::<Value>(text).ok());
-        match given.and_then(|given| self.save(&given, None)) {
-            Some(saved) => (200, json!({"saved": saved, "setups": self.list()})),
-            None => (400, json!({"error": "That file is not a layout."})),
+        match given.ok_or(Unkept::NotOne).and_then(|given| self.save(&given, None)) {
+            Ok(saved) => (200, json!({"saved": saved, "setups": self.list()})),
+            Err(refused) => refused.answer("That file is not a layout."),
         }
     }
 
@@ -382,6 +380,20 @@ impl Setups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [STORAGE-012] A layout that could not be written (no room, a folder in the way) was
+    /// answered as kept, and was gone at the next start.
+    #[test]
+    fn a_layout_that_could_not_be_written_is_not_said_to_be_kept() {
+        let data = crate::tests::scratch("setups-full");
+        std::fs::write(data.join("setups"), b"a file where the folder goes").unwrap();
+        std::fs::create_dir_all(data.join("setup.json").join("x")).unwrap();
+        let setups = Setups::new(data.clone());
+        let given = json!({"setup": {"kind": MARK, "name": "Mine"}});
+        let body = given.as_object().unwrap();
+        assert_eq!((setups.answer_save(body).0, setups.answer_import(given["setup"].to_string().as_bytes()).0, setups.answer_set(body).0), (500, 500, 500));
+        let _ = std::fs::remove_dir_all(data);
+    }
 
     #[test]
     fn a_setup_is_cleaned_as_python_cleans_it() {

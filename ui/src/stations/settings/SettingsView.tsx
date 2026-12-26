@@ -361,7 +361,7 @@ function SetupCard({ setup }: { setup: SavedSetup }) {
       </div>
       {setup.note && <p className="text-xs text-muted-foreground">{setup.note}</p>}
       <div className="flex gap-2">
-        <Button variant="outline" className="h-8" onClick={() => void useSetup(setup.id).then(() => rememberLayout(setup.name))}>
+        <Button variant="outline" className="h-8" onClick={() => void useSetup(setup.id).then((done) => done && rememberLayout(setup.name))}>
           {t('Use')}</Button>
         <Button variant="outline" className="h-8" asChild>
           <a href={api.setupFileUrl(setup.id)} download>
@@ -445,10 +445,13 @@ function SetupsSection() {
               disabled={!name.trim()}
               onClick={() => {
                 const given = name.trim()
-                void saveSetup(given, note.trim()).then(() => rememberLayout(given))
-                setName('')
-                setNote('')
-                setSaving(false)
+                void saveSetup(given, note.trim()).then((saved) => {
+                  if (!saved) return // what was written stays, to be saved again
+                  rememberLayout(given)
+                  setName('')
+                  setNote('')
+                  setSaving(false)
+                })
               }}
             >
               {t('Save the layout')}</Button>

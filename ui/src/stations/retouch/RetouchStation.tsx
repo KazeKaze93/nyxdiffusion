@@ -15,6 +15,7 @@ import { useLivePreview } from '@/lib/livePreview'
 import { usePictureSize } from '@/lib/pictureSize'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -48,7 +49,7 @@ export function RetouchStation() {
 function Retouching({ picture }: { picture: Picture }) {
   const source = picture.final || picture.id
   const size = usePictureSize(source)
-  const [settings, setSettings] = useState<RetouchSettings>({ strokes: [], detail: 4 })
+  const [settings, setSettings] = useWork<RetouchSettings>('retouch.settings', source, { strokes: [], detail: 4 })
   const { strokes } = settings
   const [how, setHow] = useState<How>('spot')
   // Each brush keeps its own size and strength: a spot is small, a cheek is not.

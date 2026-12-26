@@ -14,7 +14,7 @@ async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', trouble: '', installing: false, done: 0, total: null as number | null,
+      found: fake.found ?? null, error: '', trouble: '', installFailed: false, installing: false, done: 0, total: null as number | null,
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -31,7 +31,7 @@ async function withShell(page: Page, fake: Fake) {
             return { ...view }
           }
           if (command === 'update_install') {
-            if (fake.error) { view.error = fake.error; view.trouble = fake.trouble ?? 'other'; return { ...view } }
+            if (fake.error) { view.error = fake.error; view.trouble = fake.trouble ?? 'other'; view.installFailed = true; return { ...view } }
             view.installing = true; view.done = 5 * 1048576; view.total = 20 * 1048576
             return { ...view }
           }
@@ -133,6 +133,16 @@ test('an installer not signed by the author: said so, and Try again installs aga
   await expect(page.getByRole('alert').locator('p')).toHaveText('The download is not signed by the author, so nothing was installed.')
   await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click()
   expect((await calls(page)).filter(([name]) => name === 'update_install')).toHaveLength(2)
+})
+
+test('[SHELL-010] a look that failed with a version found before: said as a look, and Try again looks, not installs', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '' }, error: 'the disk is full' })
+  await openUpdates(page)
+  await page.getByRole('button', { name: 'Look now' }).click()
+  await expect(page.getByRole('alert').locator('p')).toHaveText('Could not check for a new version.')
+  await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(async () => (await calls(page)).filter(([name]) => name === 'update_check').length).toBe(2)
+  expect((await calls(page)).filter(([name]) => name === 'update_install')).toHaveLength(0)
 })
 
 test('a build without the key cannot update', async ({ page }) => {

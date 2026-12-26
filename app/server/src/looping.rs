@@ -133,9 +133,24 @@ pub fn bounced(forward: impl Iterator<Item = Pixels>, backward: impl Iterator<It
     }))
 }
 
+/// The parts a film of `count` frames is read backwards in, the last first: (from, to). Reading
+/// backwards holds a whole part in memory, so a part is `most` frames.
+pub fn parts_back(count: usize, most: usize) -> Vec<(usize, usize)> {
+    let most = most.max(1);
+    (0..count.div_ceil(most)).map(|at| (count - at * most).saturating_sub(most)..count - at * most).map(|part| (part.start, part.end)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_023_a_long_film_is_read_backwards_in_parts() {
+        assert_eq!(parts_back(10, 4), [(6, 10), (2, 6), (0, 2)]);
+        assert_eq!(parts_back(4, 4), [(0, 4)]);
+        assert_eq!(parts_back(0, 4), []);
+        assert_eq!(parts_back(2, 0), [(1, 2), (0, 1)]);
+    }
 
     /// A film whose frame i is all of value `values[i]`.
     fn film(values: &[u8]) -> Vec<Pixels> {

@@ -202,8 +202,9 @@ class ListsTest(Both):
             self.assertEqual(listed["keep"], KEEP_SHEETS)
             sheets = listed["sheets"]
             if medium == "film":
-                # Only the newest KEEP_SHEETS film sheets are listed.
-                self.assertEqual(len(sheets), KEEP_SHEETS)
+                # All that are kept are listed: those older than the newest KEEP_SHEETS too, picked or finished.
+                self.assertGreater(len(sheets), KEEP_SHEETS)
+                self.assertTrue({"pruned 00", "pruned 01"} <= {sheet["id"] for sheet in sheets})
                 self.assertEqual(sheets[0]["id"], "pruned %02d" % (KEEP_SHEETS + 1))
                 continue
             names = [sheet["id"] for sheet in sheets]

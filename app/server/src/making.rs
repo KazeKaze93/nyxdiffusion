@@ -14,7 +14,7 @@ use crate::recipes::{Recipes, MARK};
 use crate::request;
 
 /// What a recipe of the request names, number or name.
-const KEPT: [&str; 13] = ["prompt", "negative", "width", "height", "steps", "cfg", "seed", "count", "shift", "sampler", "scheduler", "model", "prediction"];
+const KEPT: [&str; 17] = ["prompt", "negative", "width", "height", "steps", "cfg", "seed", "count", "shift", "sampler", "scheduler", "model", "prediction", "clipSkip", "vae", "transparent", "seamless"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
 /// library.ADJUSTED: params["fixed"] of a version Adjust made.
 const ADJUSTED: &str = "adjust";
@@ -124,9 +124,11 @@ pub fn regions_as_written(given: Option<&Value>) -> Value {
     Value::Object(made)
 }
 
-fn kept_answer(recipes: &Recipes, recipe: Map<String, Value>, id: Option<&str>) -> (u16, Value) {
-    let saved = recipes.save(&Value::Object(recipe), id).map_or(Value::Null, Value::Object);
-    (200, json!({"recipe": saved, "recipes": recipes.list()}))
+pub(crate) fn kept_answer(recipes: &Recipes, recipe: Map<String, Value>, id: Option<&str>) -> (u16, Value) {
+    match recipes.save(&Value::Object(recipe), id) {
+        Ok(saved) => (200, json!({"recipe": saved, "recipes": recipes.list()})),
+        Err(refused) => refused.answer("That file is not a recipe."),
+    }
 }
 
 /// POST /recipes/save: body["name"], body["note"], body["request"], body["finish"], body["axes"],

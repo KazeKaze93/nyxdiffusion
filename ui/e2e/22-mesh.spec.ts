@@ -68,10 +68,12 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await expect(page.getByRole('option')).toHaveText(['Off', 'A little', 'More'])
   await page.getByRole('option', { name: 'More' }).click()
   await form.getByRole('button', { name: 'Variants: more' }).click()
+  // Models of the tests before this one stay in the list.
+  const before = await page.locator('[data-shape]').count()
   await form.getByRole('button', { name: 'Generate 2 3D models' }).click()
   await settled(request)
   const tiles = page.locator('[data-shape]')
-  await expect(tiles).toHaveCount(2)
+  await expect(tiles).toHaveCount(before + 2)
   await expect(tiles.first()).toContainText('12 faces')
 
   const { sheets: made } = await (await request.get('/nyxdiffusion/meshes')).json()

@@ -19,7 +19,7 @@ import json
 import os
 from typing import Any, Dict, Optional
 
-from .shared import Guard
+from .shared import Guard, read_kept
 
 KINDS = ("checkpoints", "loras", "embeddings")
 WEIGHT = (-2.0, 2.0)
@@ -114,13 +114,9 @@ class ModelNotes(object):
     def _load(self):
         if self._notes is None:
             self._notes = {}
-            try:
-                with open(self.path, encoding="utf-8") as source:
-                    found = json.load(source)
-                if isinstance(found, dict) and isinstance(found.get("notes"), dict):
-                    self._notes = dict((key, value) for key, value in found["notes"].items() if isinstance(value, dict))
-            except Exception:
-                pass
+            found = read_kept(self.path)
+            if isinstance(found, dict) and isinstance(found.get("notes"), dict):
+                self._notes = dict((key, value) for key, value in found["notes"].items() if isinstance(value, dict))
         return self._notes
 
     def _save(self):

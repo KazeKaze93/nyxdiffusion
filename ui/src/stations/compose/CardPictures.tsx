@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useStore } from '@/store'
 import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
-import { t } from '@/lib/i18n'
+import { inEnglish, t } from '@/lib/i18n'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -31,6 +31,8 @@ const LONG_RUN = 200
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
 
 export const ordinal = (n: number) => {
+  // `2nd` is English; the other languages say the number.
+  if (!inEnglish()) return String(n)
   const tens = n % 100
   const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
   return `${n}${suffix}`

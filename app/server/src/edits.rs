@@ -391,7 +391,9 @@ impl Edits {
         if !edited {
             std::fs::write(&path, pictures::png(picture, &[]))?;
         }
-        files_mut(&mut held.state).insert(name, json!({"draft": draft, "from": from, "stamp": stamp(&path)}));
+        // An edit not taken in yet keeps the mark it is told by, so `look` still brings it back.
+        let seen = known.filter(|_| edited).and_then(|known| known.get("stamp").cloned()).unwrap_or_else(|| json!(stamp(&path)));
+        files_mut(&mut held.state).insert(name, json!({"draft": draft, "from": from, "stamp": seen}));
         self.write(&held.state)?;
         Ok(path)
     }
@@ -451,7 +453,7 @@ impl Edits {
 }
 
 fn read(folder: &Path) -> Map<String, Value> {
-    let read = std::fs::read(folder.join("edits.json")).ok().and_then(|raw| String::from_utf8(raw).ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let read = py::read_kept(&folder.join("edits.json"));
     match read {
         Some(Value::Object(state)) if state.get("files").is_some_and(Value::is_object) => state,
         _ => {
@@ -478,6 +480,30 @@ fn files_mut(state: &mut Map<String, Value>) -> &mut Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_001_an_edit_saved_just_before_edit_is_pressed_again_still_comes_back() {
+        let folder = std::env::temp_dir().join(format!("nyxd-edits-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let edits = Edits::new(folder.clone());
+        let of = |value: u8, alpha: u8| Pixels::new(4, 4, 4, [value, value, value, alpha].repeat(16));
+        let path = edits.save(&of(10, 0), "draft", "version-1", "seed 5").unwrap();
+        // A picture cut out goes to the editor cut out.
+        assert_eq!(pictures::open(&std::fs::read(&path).unwrap()).unwrap().alpha, Some(vec![0; 16]));
+        std::fs::write(&path, pictures::png(&Pixels::new(5, 5, 3, vec![200; 75]), &[])).unwrap();
+        // The page's "Edit" again, before the folder was looked at.
+        edits.save(&of(10, 0), "draft", "version-1", "seed 5").unwrap();
+        let brought = std::cell::RefCell::new(Vec::new());
+        let bring = |draft: &str, _: &str, opened: Opened| {
+            brought.borrow_mut().push((draft.to_string(), opened.rgb.width));
+            Some("version-2".to_string())
+        };
+        let later = py::seconds_now() + 60.0;
+        assert_eq!(edits.look(later, &bring), ["version-2"]);
+        assert_eq!(edits.look(later, &bring), Vec::<String>::new());
+        assert_eq!(*brought.borrow(), [("draft".to_string(), 5)]);
+        let _ = std::fs::remove_dir_all(folder);
+    }
 
     #[test]
     fn slugs_and_paths_as_python_makes_them() {

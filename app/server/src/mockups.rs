@@ -344,9 +344,8 @@ fn multiply(a: &[u8], b: &[u8]) -> Vec<u8> {
     a.iter().zip(b).map(|(x, y)| ((u32::from(*x) * u32::from(*y)) / 255) as u8).collect()
 }
 
-/// `mockups.place`: the picture put into the template's place, in perspective, under the
-/// template's light.
-pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
+/// The picture brought into the template's place, and where it shows there.
+fn laid(picture: &Pixels, template: &Template) -> Result<(Pixels, Vec<u8>), String> {
     let corners = &template.corners;
     let (tw, th) = (template.picture.width, template.picture.height);
     let (mut warped, mut shown) = if template.curve > 0.0 || template.bow > 0.0 {
@@ -372,6 +371,19 @@ pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
     if let Some(map) = &template.displace {
         warped = displaced(&warped, map, template.depth);
         shown = displaced(&Pixels::new(tw, th, 1, shown), map, template.depth).data;
+    }
+    Ok((warped, shown))
+}
+
+/// `mockups.place`: the picture put into the template's place, in perspective, under the
+/// template's light.
+pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
+    let (picture, alpha) = &pictures::parted(picture);
+    let (mut warped, mut shown) = laid(picture, template)?;
+    if let Some(alpha) = alpha {
+        // A picture cut out: the template shows through what is clear in it.
+        let (clear, _) = laid(&Pixels::new(picture.width, picture.height, 3, alpha.iter().flat_map(|a| [*a; 3]).collect()), template)?;
+        shown = multiply(&shown, &clear.data.iter().step_by(3).copied().collect::<Vec<u8>>());
     }
     // The template's own mask.
     if let Some(mask) = &template.mask {
@@ -428,6 +440,16 @@ mod tests {
 
     fn at(picture: &Pixels, x: usize, y: usize, c: usize) -> u8 {
         picture.data[(y * picture.width as usize + x) * picture.channels + c]
+    }
+
+    #[test]
+    fn edit_003_the_template_shows_through_a_picture_cut_out() {
+        let template = Template { picture: Pixels::new(80, 80, 3, [0, 255, 0].repeat(6400)), corners: vec![(20.0, 20.0), (60.0, 20.0), (60.0, 60.0), (20.0, 60.0)], light: 0.0,
+            mask: None, curve: 0.0, bow: 0.0, displace: None, depth: 0.0 };
+        let picture = Pixels::new(40, 40, 4, (0..1600).flat_map(|at| if at % 40 < 20 { [0, 0, 255, 0] } else { [255, 0, 0, 255] }).collect());
+        let made = place(&picture, &template).unwrap();
+        let of = |x: usize| [0, 1, 2].map(|c| at(&made, x, 40, c));
+        assert_eq!((of(28), of(52)), ([0, 255, 0], [255, 0, 0]));
     }
 
     #[test]

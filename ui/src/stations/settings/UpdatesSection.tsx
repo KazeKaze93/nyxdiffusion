@@ -21,6 +21,8 @@ export type UpdateView = {
   error: string
   /** What kind of failure `error` is: offline, unreadable, signature, other; empty when none. */
   trouble: string
+  /** Whether the install failed, not a look for a new version: then trying again installs. */
+  installFailed?: boolean
   installing: boolean
   done: number
   total: number | null
@@ -54,7 +56,7 @@ function Trouble({ view, again }: { view: UpdateView; again: () => void }) {
   const [copied, setCopied] = useState(false)
   return (
     <div role="alert" className="flex flex-col gap-1.5">
-      <p className="text-xs text-destructive">{troubleSaid(view.trouble, view.trouble !== '' && !!view.found)}</p>
+      <p className="text-xs text-destructive">{troubleSaid(view.trouble, !!view.installFailed)}</p>
       <div className="flex items-center gap-3">
         <Button variant="outline" className="h-8 w-fit" onClick={again}>{t('Try again')}</Button>
       </div>
@@ -148,7 +150,7 @@ export function UpdatesSection() {
               </span>
             </div>
             {!!view.checkedAt && <p className="text-2xs text-muted-foreground">{t('Last checked: {0}', new Date(view.checkedAt).toLocaleString())}</p>}
-            {view.error && !view.checking && !view.installing && <Trouble view={view} again={() => void call(view.found ? 'update_install' : 'update_check')} />}
+            {view.error && !view.checking && !view.installing && <Trouble view={view} again={() => void call(view.installFailed ? 'update_install' : 'update_check')} />}
             {problem && <p className="text-xs text-destructive">{problem}</p>}
           </>
         )}
