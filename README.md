@@ -164,6 +164,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 - The newest batch stands on top and is scrolled to. The size `Automatic` fits the pictures to the room: one stands large, many make a grid.
 - Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
+- `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, two at most, one with Anima. Where the model or the batch cannot take them, the menu says why.
 - The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted.
 - One job runs at a time, the rest wait. Every picture is a PNG with its parameters as the A1111 family writes them.
 

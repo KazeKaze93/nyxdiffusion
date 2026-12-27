@@ -191,7 +191,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 |---|---|---|
 | `GET /references` *server* | `model` | `cards`, and `ways`: what this host can follow with that model (the loaded one when none is named), each `{kind, with}`, from the host's facts (`unlistedReferences` for a model the host does not list); `weight` false where the model has none to set, and `words`, the sentence it adds to the prompt |
 | `POST /references/add?name=` *server* | an image file | Keep a picture from outside as a reference card |
-| `POST /references/from` *server* | `id` | Keep a picture of the library as a reference card |
+| `POST /references/from` *server* | `id` | Keep a picture of the library as a reference card, or answer the card already kept of it; `from` in the card is the picture's id |
 | `POST /references/delete` *server* | `id` | |
 | `GET /references/faces` | `ref`, a reference card's id | `faces`, the squares round the faces found on it, the largest first, each left, top, right, bottom as shares of the picture; and `detector`, false where no face detector is on disk. 404 for a card not there |
 | `GET /reference/{id}/{size}` *server* | | A reference picture; `thumb` or `full` |
