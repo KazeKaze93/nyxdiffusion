@@ -36,6 +36,7 @@ Things to know, from trying it with `anima-base-v1.0`:
 - The adapter writes its own weights into the loaded model. NyxDiffusion takes them out again after each picture: a picture made without a reference afterwards was the same as before.
 - The adapter is by LuciferTC; its nodes are a part of NyxDiffusion, copied unchanged, see [SOURCES.md](../SOURCES.md).
 - Both parts were made for Anima as it was published, a model of 28 blocks. A model trained further from it can have more (`oneObsession_anima29BV1` has 40): it ignored the control patch, and the adapter turned its picture into a flat color. So a model whose file has another number of blocks is offered no references.
+- Face was tried here too, as a square cut out around the face, and is not offered: it did no better than the whole picture. Both gave the same character in all 24 pictures of 3 drawn ones (CCIP). A photographed person is drawn anew by both: 2 of 24 pictures were over the line of AuraFace with the cut, none with the whole picture.
 
 ## FLUX.2 Klein
 
@@ -47,9 +48,9 @@ Things to know, from trying it with `anima-base-v1.0`:
 
 There is no weight: the model reads the reference in every step.
 
-From trying Face with `flux-2-klein-4b`, on 3 photographed and 3 drawn people who do not exist, 4 scenes (close, half figure, whole figure, watercolor), 2 seeds:
+From trying Face with `flux-2-klein-4b`, on 6 photographed and 3 drawn people who do not exist, 4 scenes (close, half figure, whole figure, watercolor), 2 seeds:
 
-- Likeness was over the line in all 48 pictures: the drawn ones by CCIP (0.11 at most, 0.178 is the line), the photographs by AuraFace (0.52 to 0.79; 0.31 is reached by 1 in 100 pairs of different people). Character did as well.
+- Likeness was over the line in all 72 pictures: the drawn ones by CCIP (0.11 at most, 0.178 is the line), the photographs by AuraFace (0.35 to 0.79; 0.31 is reached by 1 in 100 pairs of different people). Character did as well where it was tried.
 - The hair comes with the face. So do the clothes at the edge of the cut, when the prompt names none: `wearing a bright red raincoat` gave the raincoat in all 24 pictures tried.
 - The dark skin of two drawn characters came out lighter. Name it in the prompt; the measure does not see it.
 - With one person in the reference, Face and Character differ little. Face is for a reference with several people, or with a scene that must not come over.
