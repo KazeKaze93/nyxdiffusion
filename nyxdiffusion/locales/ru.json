@@ -3693,7 +3693,7 @@
   "References work with one picture at a time.": "С референсами картинки создаются по одной.",
   "Regions work with one picture at a time.": "С областями картинки делаются по одной.",
   "Regions work only with a Pose reference.": "Области совместимы только с референсом позы.",
-  "Regions work only with a Pose reference. Remove the Character or Style reference first.": "Области совместимы только с референсом позы. Сначала уберите референс персонажа или стиля.",
+  "Regions work only with a Pose reference. Remove the other references first.": "Области совместимы только с референсом позы. Сначала уберите остальные референсы.",
   "Regions removed.": "Области убраны.",
   "Repaint each pixel as strongly as shown in Strength, using the engine's soft inpainting so the painted areas blend into the picture.": "Перерисовать каждый пиксель с силой, указанной в режиме «Сила», плавно смешивая края с картинкой с помощью мягкого инпейнта (soft inpainting).",
   "erase what was painted": "стереть закрашенное",

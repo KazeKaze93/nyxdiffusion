@@ -134,7 +134,7 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
   await choose(page, kind, 'Character')
   await expect(panel(page).getByRole('button', { name: 'Open Regional Prompter' })).toBeDisabled()
-  await expect(panel(page)).toContainText('Regions work only with a Pose reference. Remove the Character or Style reference first.')
+  await expect(panel(page)).toContainText('Regions work only with a Pose reference. Remove the other references first.')
 })
 
 /** The library as the server gives it, with a check put on each picture of the newest sheet. */

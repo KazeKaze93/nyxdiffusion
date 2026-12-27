@@ -3693,7 +3693,7 @@
   "References work with one picture at a time.": "使用参考图时一次只生成一张图片。",
   "Regions work with one picture at a time.": "使用区域时一次只生成一张图片。",
   "Regions work only with a Pose reference.": "区域只能与姿势参考图一起使用。",
-  "Regions work only with a Pose reference. Remove the Character or Style reference first.": "区域只能与姿势参考同用。请先移除角色或画风参考。",
+  "Regions work only with a Pose reference. Remove the other references first.": "区域只能与姿势参考同用。请先移除其他参考图。",
   "Regions removed.": "已关闭区域。",
   "Repaint each pixel as strongly as shown in Strength, using the engine's soft inpainting so the painted areas blend into the picture.": "按「强度」视图显示的强度重绘每个像素，并使用引擎的柔和重绘，让绘制的部分在边缘融入图片。",
   "erase what was painted": "擦掉涂抹的内容",
