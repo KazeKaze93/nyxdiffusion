@@ -11,6 +11,7 @@ import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { clipStarts, srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
 import { useStore } from '@/store'
+import { MusicEffectFields, MusicLane, useMusicSeen } from './MusicEffect'
 import type { EditClip, EditTitle, FilmEdit, Picture } from '@/types'
 
 const EDIT_KEY = 'nyxdiffusion.video.edit'
@@ -346,6 +347,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
 
   const picker = [...sources.values()]
   const late = pastEnd(edit).length
+  const seen = useMusicSeen(fitted(edit))
   return (
     <main aria-label={t('Video editor')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
@@ -393,6 +395,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
             })}
           </ol>
         )}
+        {seen && <MusicLane edit={fitted(edit)} seen={seen} total={total} />}
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -408,6 +411,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
                 onChange={(volume) => setEdit((was) => ({ ...was, music: was.music && { ...was.music, volume } }))} />
               <SliderField label={t('Fade out at the end')} value={edit.music.fade} min={0} max={10} step={0.5} format={(value) => t('{0} s', value.toFixed(1))}
                 onChange={(fade) => setEdit((was) => ({ ...was, music: was.music && { ...was.music, fade } }))} />
+              <MusicEffectFields effect={edit.music.effect} seen={seen} onChange={(effect) => setEdit((was) => ({ ...was, music: was.music && { ...was.music, effect } }))} />
             </>
           )}
         </section>

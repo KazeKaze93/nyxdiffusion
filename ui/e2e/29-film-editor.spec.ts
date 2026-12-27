@@ -307,3 +307,107 @@ test('[VIDEO-040] titles past the end of the film are left out, and it is said',
   expect(srt).toContain('Heard')
   expect(srt).not.toContain('Late')
 })
+
+test('[VIDEO-041] a long line of clips scrolls in its own place: the editor stays inside the window', async ({ page, request }) => {
+  const [film] = await filmIds(request)
+  const clip = { id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }
+  await page.addInitScript((edit) => localStorage.setItem('nyxdiffusion.video.edit', edit), JSON.stringify({ clips: [clip, clip, clip, clip, clip, clip], music: null, sound: true, shape: 'film', fit: 'crop', titles: [] }))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  await expect(editor.locator('[data-clip]')).toHaveCount(6)
+  for (const width of [1366, 1000, 960]) {
+    await page.setViewportSize({ width, height: 700 })
+    const back = (await editor.getByRole('button', { name: 'Back to videos' }).boundingBox())!
+    expect(back.x + back.width, `${width}`).toBeLessThanOrEqual(width)
+  }
+})
+
+/** A mono WAV of 16 bits at 8 kHz: clicks `bpm` a minute, or an even hum for 0. */
+function wav(bpm: number, seconds: number) {
+  const rate = 8000
+  const data = Buffer.alloc(44 + rate * seconds * 2)
+  data.write('RIFF', 0); data.writeUInt32LE(data.length - 8, 4); data.write('WAVEfmt ', 8)
+  data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(rate, 24)
+  data.writeUInt32LE(rate * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(rate * seconds * 2, 40)
+  for (let i = 0; i < rate * seconds; i++) {
+    const since = bpm ? (i / rate) % (60 / bpm) : 0
+    data.writeInt16LE(Math.round(Math.sin(i * 0.7) * (bpm ? 26000 * Math.exp(-since * 40) : 9000)), 44 + i * 2)
+  }
+  return data
+}
+
+test('the picture moves to the music: which effect, what it follows, and the lane that shows where', async ({ page, request }) => {
+  const film = (await filmIds(request))[0]
+  const ids: string[] = []
+  for (const [name, bpm] of [['beat', 120], ['hum', 0]] as const) {
+    const kept = await request.post(`/nyxdiffusion/sounds/import?name=${name}.wav`, { data: wav(bpm, 6), headers: { 'Content-Type': 'application/octet-stream' } })
+    expect(kept.ok(), await kept.text()).toBe(true)
+    const { sheets } = await (await request.get('/nyxdiffusion/sounds')).json()
+    ids.push(sheets[0].pictures[0].id)
+  }
+  await page.addInitScript(([film, music]) => {
+    if (sessionStorage.getItem('fx-set')) return
+    sessionStorage.setItem('fx-set', '1')
+    const clip = { id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }
+    localStorage.setItem('nyxdiffusion.video.edit', JSON.stringify({ clips: [clip, clip, clip, clip], music: { id: music, volume: 1, fade: 0 }, sound: true, titles: [], shape: 'film', fit: 'crop' }))
+  }, [film, ids[0]])
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  const sound = editor.getByRole('region', { name: 'Sound' })
+  const lane = editor.locator('[data-music-lane]')
+  const drive = lane.locator('[data-drive]')
+  // Without an effect the lane is the music alone, over the whole film.
+  await expect(lane).toHaveAccessibleName('Music')
+  await expect(drive).toHaveCount(0)
+  await expect(sound.getByRole('slider', { name: 'Effect strength' })).toHaveCount(0)
+
+  const effects = sound.getByRole('radiogroup', { name: 'Effect to the music' }).or(sound.getByRole('group', { name: 'Effect to the music' }))
+  await effects.getByText('Flash', { exact: true }).click()
+  await expect(lane).toHaveAccessibleName(/^Music, 120 beats a minute\./)
+  await expect(sound).toContainText('Never more than three flashes a second')
+  // The tops of the curve are where the beats are: every half a second of 3.2.
+  const tops = async () => {
+    const path = (await drive.getAttribute('d'))!
+    const at = [...path.matchAll(/L([\d.]+) ([\d.]+)/g)].slice(0, 1000).map(([, x, y]) => ({ x: (Number(x) / 1000) * 3.2, up: 48 - Number(y) }))
+    const most = Math.max(...at.map((one) => one.up))
+    return at.filter((one, i) => one.up > most * 0.9 && (i === 0 || at[i - 1].up <= most * 0.9)).map((one) => Math.round(one.x * 10) / 10)
+  }
+  const seen = await tops()
+  expect(seen.length).toBeGreaterThanOrEqual(5)
+  for (let i = 1; i < seen.length; i++) expect(Math.abs(seen[i] - seen[i - 1] - 0.5)).toBeLessThanOrEqual(0.11)
+
+  // Taken off and put back, it is as it was set.
+  await effects.getByText('None', { exact: true }).click()
+  await expect(drive).toHaveCount(0)
+  await effects.getByText('Zoom closer', { exact: true }).click()
+  await expect(drive).toHaveCount(1)
+
+  // It is sent with the edit, and the film is made with it.
+  let asked: { edit: { music: unknown } } | null = null
+  page.on('request', (sent) => { if (sent.url().endsWith('/video/edit')) asked = sent.postDataJSON() })
+  await editor.getByRole('button', { name: 'Make video' }).click()
+  await expect(editor.getByRole('region', { name: 'Output video' }).locator('video')).toHaveAttribute('src', /\/video$/, { timeout: 60_000 })
+  expect(asked!.edit.music).toEqual({ id: ids[0], volume: 1, fade: 0, effect: { kind: 'zoom', follows: 'beat', strength: 0.5 } })
+
+  // Kept over a reload; another music without a beat: said on the page before the film is asked for.
+  await page.reload()
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  await expect(drive).toHaveCount(1)
+  await page.evaluate((id) => {
+    const edit = JSON.parse(localStorage.getItem('nyxdiffusion.video.edit')!)
+    localStorage.setItem('nyxdiffusion.video.edit', JSON.stringify({ ...edit, music: { ...edit.music, id } }))
+  }, ids[1])
+  await page.reload()
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  await expect(lane).toHaveAccessibleName('Music: no beat is found')
+  await expect(sound.getByRole('status')).toHaveText('No clear beat is heard in this music. Let the effect follow the loudness.')
+  await expect(drive).toHaveCount(0)
+  await sound.getByText('the loudness', { exact: true }).click()
+  await expect(sound.getByText('No clear beat is heard')).toHaveCount(0)
+})

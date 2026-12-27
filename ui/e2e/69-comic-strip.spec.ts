@@ -725,3 +725,26 @@ test('[LETTER-025] a page is moved at the first try while the open one is not in
   await expect.poll(() => kept(page, 'Move', 1)).toBe(0)
   expect(await kept(page, 'Move', 2)).toBe(2)
 })
+
+test('[LETTER-028] Chinese is drawn by the chosen font’s side; a sign no font has is told on the page and with every export', async ({ page }) => {
+  await comic(page, 'Signs', 1)
+  await put(page, 0)
+  await page.keyboard.press('b')
+  const canvas = (await page.locator('[data-letter-canvas] img').first().boundingBox())!
+  await page.mouse.move(canvas.x + canvas.width * 0.2, canvas.y + canvas.height * 0.1)
+  await page.mouse.down()
+  await page.mouse.move(canvas.x + canvas.width * 0.5, canvas.y + canvas.height * 0.2)
+  await page.mouse.move(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.35)
+  await page.mouse.up()
+  // An Egyptian sign: no font of a desktop system has it.
+  await page.keyboard.insertText('Hi 今天天气真好\u{13000}')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(/No font on this computer has letters for (. )*\u{13000}: they are left out of the picture\./u).first()).toBeVisible()
+  await expect(page.getByText('empty boxes')).toHaveCount(0)
+  await store(page)
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const saving = page.waitForEvent('download')
+  await page.getByRole('menuitem', { name: 'PDF', exact: true }).click()
+  await saving
+  await expect(page.getByText('Letters no font has are left out on pages: 1').first()).toBeVisible()
+})

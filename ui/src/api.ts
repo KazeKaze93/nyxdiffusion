@@ -70,6 +70,7 @@ import type {
   Stats,
   LibraryFound,
   LibraryQuery,
+  MusicSeen,
   Stroke,
   Version,
 } from './types'
@@ -708,6 +709,8 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
+  editMusic: (edit: FilmEdit) => post<MusicSeen>('/video/edit/music', { edit }),
   /** The edit at its size, kept as a new film of the library. */
   editFilm: (edit: FilmEdit) => post<{ film: Picture }>('/video/edit', { edit }),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),

@@ -794,7 +794,7 @@ export function VideoStation() {
   if (!video || !form || video.models.length === 0) {
     // No model to make films with: the films kept (those Motion made from a still) are still here.
     return (
-      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1">
         <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-background p-4 text-sm text-muted-foreground">
           <Film className="size-6" aria-hidden />
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it.')}</p>
@@ -894,7 +894,7 @@ export function VideoStation() {
     />
   )
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1">
       <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <Field label={t('Prompt')} hint={t('The scene, what moves and how, and the camera.')}>
           <WordsField className={TEXTAREA}

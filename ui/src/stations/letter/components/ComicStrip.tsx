@@ -255,6 +255,9 @@ function ExportMenu() {
   const built = useStore((state) => state.slots.page !== null)
   const count = useStore((state) => comicPages(state).length)
   const say = (error: unknown) => useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+  /** The file is saved: what is said of it, with the pages whose picture is without some letters. */
+  const done = (told: string[], leftOut: string, warning = false) =>
+    useStore.setState({ status: [...told, leftOut && t('Letters no font has are left out on pages: {0}', leftOut.replaceAll(',', ', '))].filter(Boolean).join(' · '), warning: warning || !!leftOut, error: null })
   const run = (work: () => Promise<void>) => () => {
     setOpen(false)
     void work().catch(say)
@@ -279,27 +282,28 @@ function ExportMenu() {
     run(async () => {
       if (!(await useStore.getState().keepOpen())) return
       const project = folderName(useStore.getState().page.project)
-      download(await api.exportComic(project, as), `${project}.${as}`)
-      useStore.setState({ status: t('The comic was exported: {0}', `${project}.${as}`), warning: false, error: null })
+      const { blob, leftOut } = await api.exportComic(project, as)
+      download(blob, `${project}.${as}`)
+      done([t('The comic was exported: {0}', `${project}.${as}`)], leftOut)
     })
   const print = run(async () => {
     if (!(await useStore.getState().keepOpen())) return
     const project = folderName(useStore.getState().page.project)
-    const { blob, small } = await api.exportPrint(project)
+    const { blob, small, leftOut } = await api.exportPrint(project)
     const name = `${project}_print.pdf`
     download(blob, name)
     const made = t('The comic was exported: {0}', name)
     const low = small.map(([page, dpi]) => t('page {0} ({1} dpi)', page, dpi)).join(', ')
-    useStore.setState({ status: low ? `${made} · ${t('Pictures under {0} dpi: {1}', PRINT_DPI, low)}` : made, warning: small.length > 0, error: null })
+    done([made, low && t('Pictures under {0} dpi: {1}', PRINT_DPI, low)], leftOut, small.length > 0)
   })
   const slices = (settings: SliceSettings) =>
     run(async () => {
       if (!(await useStore.getState().keepOpen())) return
       const project = folderName(useStore.getState().page.project)
-      const { blob, count, through } = await api.exportSlices(project, settings)
+      const { blob, count, through, leftOut } = await api.exportSlices(project, settings)
       download(blob, `${project}_slices.zip`)
       const made = t('The comic was exported: {0} {0|slice|slices}.', count)
-      useStore.setState({ status: through ? `${made} ${t('{0} {0|cut goes|cuts go} through a drawing: there was no space between panels.', through)}` : made, warning: false, error: null })
+      done([through ? `${made} ${t('{0} {0|cut goes|cuts go} through a drawing: there was no space between panels.', through)}` : made], leftOut)
     })()
   const head = 'px-2 pb-0.5 pt-1.5 text-2xs text-muted-foreground'
   return (

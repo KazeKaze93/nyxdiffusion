@@ -88,6 +88,7 @@ pub mod recycle;
 pub mod references;
 pub mod setups;
 pub mod slices;
+pub mod sound_drive;
 pub mod sound_import;
 pub mod srgb;
 pub mod storage;
@@ -517,6 +518,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
         .route(&format!("{PREFIX}/video/edit"), axum::routing::post(video_edit))
         .route(&format!("{PREFIX}/video/edit/preview"), axum::routing::post(video_edit_preview))
+        .route(&format!("{PREFIX}/video/edit/music"), axum::routing::post(video_edit_music))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -1170,9 +1172,22 @@ async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
 /// The whole comic as a file to save (?project=, ?as=pdf, cbz, zip, or slices with their
 /// ?width=, height=, space=, colour=, format=: how many there are and how many cuts went through
 /// a drawing are in `x-nyxd-slices` and `x-nyxd-through`; or print, a PDF for a printer: the
-/// pages with a picture too small for its dots are in `x-nyxd-small`, 1:187,4:210).
+/// pages with a picture too small for its dots are in `x-nyxd-small`, 1:187,4:210). With each,
+/// `x-nyxd-left-out`: the pages without letters that no font has, 1,4.
 async fn comic_export(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
-    let mut asked = card_answers::query_of(pairs);
+    let asked = card_answers::query_of(pairs);
+    let comic = comics::Comic::new(&shared.config.data.join("letter"), asked.get("project").map_or("", String::as_str));
+    let mut answer = comic_exported(&shared, asked).await;
+    if answer.status().is_success() {
+        let pages = on_files(move || comic.left_out()).await.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
+        if let Ok(pages) = header::HeaderValue::from_str(&pages) {
+            answer.headers_mut().insert("x-nyxd-left-out", pages);
+        }
+    }
+    answer
+}
+
+async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<String, String>) -> Response {
     let (project, format) = (asked.remove("project").unwrap_or_default(), asked.remove("as").unwrap_or_default());
     let comic = comics::Comic::new(&shared.config.data.join("letter"), &project);
     let wanted = format.clone();
@@ -4759,6 +4774,37 @@ async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response>
     Ok(EditAsked { edit, sources: cutting::Sources { films: paths, sounds, music }, first, fps })
 }
 
+/// POST /video/edit/music {edit}: the edit's music over the time of its film, drawn by the page
+/// under the clips: {"wave", "drive", "tempo"} (sound_drive.rs, `Seen`), 1000 steps.
+async fn video_edit_music(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let edit = match cutting::clean(object_of(&body).get("edit")) {
+        Ok(edit) => edit,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let Some(music) = edit.music.clone() else { return answered(400, json!({"error": cutting::MUSIC})) };
+    let (first, id) = (edit.clips[0].id.clone(), music.id.clone());
+    let found = ask_library(&shared, move |library, _| Ok((film_of(library, &first)?.ok().map(|found| found.3), library.beside(&id, "audio")?))).await;
+    let (fps, sound) = match found {
+        Ok((None, _)) => return answered(404, json!({"error": format!("Clip {}: that video is not in the library.", 1)})),
+        Ok((_, None)) => return answered(404, json!({"error": cutting::NO_SOUND})),
+        Ok((Some(fps), Some(sound))) => (f64::from(fps), sound),
+        Err(refused) => return refused,
+    };
+    let code = shared.config.code.clone();
+    let seen = on_files(move || {
+        let samples = sound_drive::samples(&film::find(&code).ok_or(film::NO_FFMPEG)?, &sound)?;
+        Ok::<_, String>(sound_drive::seen(music.effect.as_ref(), &samples, (edit.length() * fps).round() as usize, fps, music.fade, 1000))
+    })
+    .await;
+    match seen {
+        Ok(seen) => {
+            let short = |row: Vec<f64>| row.into_iter().map(|value| (value * 1000.0).round() / 1000.0).collect::<Vec<f64>>();
+            answered(200, json!({"wave": short(seen.wave), "drive": short(seen.drive), "tempo": seen.tempo}))
+        }
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
 /// The edit rendered by the app's ffmpeg into `out`, `long` pixels at most on its long side
 /// (never more than its first film's) at `fps`: its size and whether it has sound.
 fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: u32, out: &std::path::Path) -> Result<((u32, u32), bool), String> {
@@ -4772,7 +4818,7 @@ fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: u32, o
 }
 
 /// POST /video/edit/preview {edit}: the edit as a small film (480 pixels on its long side at
-/// most, 12 frames a second at most), as video/mp4.
+/// most, 12 frames a second at most, 24 with an effect to the music), as video/mp4.
 async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let asked = match edit_asked(&shared, &body).await {
         Ok(asked) => asked,
@@ -4781,7 +4827,7 @@ async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Byte
     let code = shared.config.code.clone();
     let written = on_files(move || {
         let out = std::env::temp_dir().join(format!("nyxd-edit-{}.mp4", library::token()));
-        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(12), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(if asked.edit.music.as_ref().is_some_and(|music| music.effect.is_some()) { sound_drive::PREVIEW_FPS } else { 12 }), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
         let _ = std::fs::remove_file(&out);
         done
     })

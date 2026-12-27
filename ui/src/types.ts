@@ -25,10 +25,26 @@ export interface EditTitle {
   mended?: boolean
 }
 
+/** What the picture does to the music: comes nearer, gets lighter, parts its red and blue. */
+export interface MusicEffect {
+  kind: 'zoom' | 'flash' | 'split'
+  follows: 'beat' | 'loudness'
+  /** 0 to 1. */
+  strength: number
+}
+
+/** The music over the time of the film, in equal steps (server sound_drive.rs, `Seen`). */
+export interface MusicSeen {
+  wave: number[]
+  /** Empty without an effect, or when it is to follow a beat and none is clear. */
+  drive: number[]
+  tempo: number | null
+}
+
 export interface FilmEdit {
   clips: EditClip[]
   /** A sound of the Audio station: volume 0 to 2, fade-out in seconds. */
-  music: { id: string; volume: number; fade: number } | null
+  music: { id: string; volume: number; fade: number; effect?: MusicEffect } | null
   /** Whether the films' own sound is kept. */
   sound: boolean
   titles: EditTitle[]
