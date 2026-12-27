@@ -275,7 +275,7 @@ export const api = {
       unwrap<{ picture: Picture; tray: Picture[] }>(response),
     ),
   /** Short words written out by TIPO: more tags after tags, sentences carried on. */
-  writeOut: (body: { words: string; width: number; height: number; seed: number; model?: string }) =>
+  writeOut: (body: { words: string; negative: string; width: number; height: number; seed: number; model?: string }) =>
     post<{ text: string; added: string; model: string; seed: number }>('/words/write-out', body),
   /** A dropped file, or a picture of the library, described in sentences by a captioner. */
   describe: (from: Blob | { id: string }, captioner?: string) => {

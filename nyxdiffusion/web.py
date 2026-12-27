@@ -706,8 +706,9 @@ class Works(object):
         return list(self._tipo_kept.values())
 
     def answer_write_out(self, body):
-        """Short words written out by TIPO: body {"words", "width", "height", "seed"}. Answers
-        {"text": the words with TIPO's after them, "added", "model"}."""
+        """Short words written out by TIPO: body {"words", "width", "height", "seed",
+        "negative": whose tags are not added}. Answers {"text": the words with TIPO's after them,
+        "added", "model"}."""
         body = body or {}
         words = str(body.get("words") or "")
         found = self._tipo()
@@ -726,7 +727,7 @@ class Works(object):
         lists, listed, folder = self._tag_lists()
         chosen = next((one for one in found if one.name == body.get("model")), found[0])
         try:
-            made = chosen.expand(words, width, height, seed, lists.categories(listed, folder))
+            made = chosen.expand(words, width, height, seed, lists.categories(listed, folder), str(body.get("negative") or ""))
         except Exception as error:
             return 500, {"error": "%s could not write the words out: %s" % (chosen.name, str(error) or type(error).__name__)}
         made["seed"] = seed

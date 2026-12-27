@@ -93,6 +93,29 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(tipo.carried_on("A cat sits. it purrs. the sun sets.", "A cat sits."), "It purrs. The sun sets.")
 
 
+    def test_gen_062_what_the_model_is_shown_of_weights_edits_and_wildcards(self):
+        # [GEN-062] What is pushed away, taken in turns or drawn by lot is not what it reads.
+        for words, tags in (
+                ("smile, (sun hat:-2), hill", ["smile", "hill"]),
+                ("smile, (sun hat, (red bow:1.2):-1.5), hill", ["smile", "hill"]),
+                ("[cat:dog:0.5], hill", ["cat", "dog", "hill"]),
+                ("[cat:0.5], [dog::0.7], [soft light]", ["cat", "dog", "soft light"]),
+                ("[red|blue], ((hill))", ["red", "blue", "hill"]),
+                ("{red|{blue|green}} dress, hill", ["dress", "hill"]),
+                ("__hair__, __pack/eyes__, hill", ["hill"]),
+                ("(red hat:1.3), (a, b:1.1), smile \\(expression\\), ^__^", ["red hat", "a", "b", "smile (expression)", "^__^"]),
+                ("1:1 scale, :), hill", ["1:1 scale", ":", "hill"])):
+            self.assertEqual(tipo.tags_of(words), tags, words)
+
+    def test_gen_062_what_is_pushed_away_is_not_added(self):
+        tool = tipo.Tipo("TIPO")
+        written = "target: <|long|>\ntag: smile, sun hat, rain, blue_eyes, hill"
+        with mock.patch.object(tipo.Tipo, "_write", lambda own, prompt, seed: written):
+            made = tool.expand("smile, (sun hat:-2)", 1024, 1024, 1, {}, "(rain:1.3), lowres, (hill:-1)")
+        self.assertEqual(made["added"], "blue eyes, hill")
+        self.assertEqual(made["text"], "smile, (sun hat:-2), blue eyes, hill")
+
+
 class RouteTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
@@ -127,6 +150,8 @@ class RouteTest(unittest.TestCase):
             self.assertEqual(made["text"], "1girl, <lora:x:1>, solo, blue eyes")
             self.assertEqual((made["added"], made["model"], made["seed"]), ("solo, blue eyes", "TIPO-small", 7))
             self.assertEqual(seen[0], ("TIPO-small", "aspect_ratio: 2.0\ntarget: <|long|>\ntag: 1girl", 7))
+            made = self.works.answer_write_out({"words": "1girl", "negative": "blue eyes"})[1]
+            self.assertEqual(made["added"], "solo")
             self.assertEqual(self.works.answer_write_out({"words": "1girl", "model": "TIPO-big"})[1]["model"], "TIPO-big")
         self.assertEqual(self.works.answer_write_out({"words": "  "})[0], 400)
 

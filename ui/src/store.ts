@@ -2245,12 +2245,13 @@ ${one.name}`, one])) } }))
       if (!request?.prompt.trim()) return
       try {
         set({ error: '', notice: t('Expanding the prompt…'), noticeUndo: null })
-        const made = await api.writeOut({ words: request.prompt, width: request.width, height: request.height, seed: -1 })
+        const made = await api.writeOut({ words: request.prompt, negative: request.negative ?? '', width: request.width, height: request.height, seed: -1 })
         const now = get().request
         if (!now) return
         if (!made.added) return set({ notice: t('{0} had nothing to add.', made.model) })
         const notice = t('{0} expanded the prompt.', made.model)
-        const next = { ...now, prompt: made.text }
+        // To the prompt as it is now: it may have been typed on meanwhile.
+        const next = { ...now, prompt: joinWords([now.prompt, made.added]) }
         const run = undoing(now, next)
         set({ request: next, notice, noticeUndo: { notice, run } })
       } catch (error) {

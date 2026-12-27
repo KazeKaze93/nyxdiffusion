@@ -110,17 +110,59 @@ def spoken(tag):
     return text.replace("\\", "").replace("(", "\\(").replace(")", "\\)").strip()
 
 
-def plain(text):
-    # type: (str) -> str
-    """The words as TIPO reads them: LoRA tags, {…} tokens and variants, BREAK, weights and
-    escapes left out, the words themselves kept."""
+_BRACKETS = re.compile(r"\(([^()\[\]]*)\)|\[([^()\[\]]*)\]")
+_WEIGHT = re.compile(r":\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*$")
+
+
+def _opened(text):
+    # type: (str) -> Tuple[str, List[str]]
+    """The words with no brackets, weights, tokens or wildcards, and those with a weight below
+    zero, which are left out of them."""
+    away = []  # type: List[str]
+
+    def inner(match):
+        round_, square = match.group(1), match.group(2)
+        body = round_ if round_ is not None else square
+        weight = _WEIGHT.search(body)
+        if weight:
+            body = body[:weight.start()]
+        if round_ is not None:
+            if weight and float(weight.group(1)) < 0:
+                away.append(body)
+                return " "
+            return body
+        # [from:to:when], [to:when], [from::when] and [a|b]: each of its parts.
+        parts = body.split("|") if "|" in body else body.split(":") if weight else [body]
+        return ", ".join(part.strip() for part in parts if part.strip())
+
     text = re.sub(r"<[^>]*>", " ", str(text or ""))
-    text = re.sub(r"\{[^{}]*\}", " ", text)
+    before = None
+    while before != text:       # a variant may stand in a variant: from the inside out
+        before, text = text, re.sub(r"\{[^{}]*\}", " ", text)
+    text = re.sub(r"__[^\s_,](?:[^,\n]*?[^\s_,])?__", " ", text)
     text = re.sub(r"\bBREAK\b", ",", text)
     text = text.replace("\\(", "\x01").replace("\\)", "\x02")
+    before = None
+    while before != text:
+        before, text = text, _BRACKETS.sub(inner, text)
+    # Brackets with no other half.
     text = re.sub(r":\s*-?[\d.]+\s*(?=[)\]])", "", text)
     text = re.sub(r"[()\[\]]", "", text)
-    return text.replace("\x01", "(").replace("\x02", ")")
+    return text.replace("\x01", "(").replace("\x02", ")"), [words.replace("\x01", "(").replace("\x02", ")") for words in away]
+
+
+def plain(text):
+    # type: (str) -> str
+    """The words as TIPO reads them: LoRA tags, {…} tokens and variants, __wildcards__, BREAK,
+    weights and escapes left out, and the words with a weight below zero; the parts of [a:b:0.5]
+    and [a|b] apart, the words themselves kept."""
+    return _opened(text)[0]
+
+
+def pushed_away(text):
+    # type: (str) -> List[str]
+    """The tags with a weight below zero: not wanted in the picture."""
+    return [tag for words in _opened(text)[1] for tag in tags_of(words)]
 
 
 def tags_of(text):
@@ -183,11 +225,11 @@ def parsed(text):
     return found
 
 
-def new_tags(written, given, most=MOST_TAGS):
-    # type: (str, Sequence[str], int) -> List[str]
-    """The tags TIPO wrote that the words do not have, as the words say them, so many that
+def new_tags(written, given, most=MOST_TAGS, unwanted=()):
+    # type: (str, Sequence[str], int, Sequence[str]) -> List[str]
+    """The tags TIPO wrote that the words do not have and that are not `unwanted`, as the words say them, so many that
     there are at most `most` in all (always a few)."""
-    have = set(key_of(tag) for tag in given)
+    have = set(key_of(tag) for tag in list(given) + list(unwanted))
     found = []
     for piece in written.split(","):
         tag = piece.strip()
@@ -255,10 +297,10 @@ class Tipo(object):
                                   pad_token_id=self._tokenizer.eos, **SAMPLING)
         return self._tokenizer.decode(made[0].tolist())
 
-    def expand(self, words, width, height, seed, categories):
-        # type: (str, int, int, int, Dict[str, int]) -> Dict[str, Any]
+    def expand(self, words, width, height, seed, categories, negative=""):
+        # type: (str, int, int, int, Dict[str, int], str) -> Dict[str, Any]
         """{"text": the words with TIPO's after them, "added": what was added, "model"}.
-        Tags get more tags; sentences are carried on."""
+        Tags get more tags, none that stands in the negative prompt; sentences are carried on."""
         aspect = float(width) / float(height) if width and height else 1.0
         sentences = is_sentences(words)
         with self._lock:
@@ -273,6 +315,6 @@ class Tipo(object):
             sort = sorted_tags(given_tags, categories)
             general = sort["special"] + sort["general"]
             prompt = prompt_of(sort, aspect, {"tag": ", ".join(general)}, ("tag",), None, expand=True)
-            fresh = new_tags(parsed(self._write(prompt, seed)).get("tag", ""), given_tags)
+            fresh = new_tags(parsed(self._write(prompt, seed)).get("tag", ""), given_tags, unwanted=pushed_away(words) + tags_of(negative))
             added = ", ".join(fresh)
             return {"text": join_words([words, added]) if added else words, "added": added, "model": self.name}

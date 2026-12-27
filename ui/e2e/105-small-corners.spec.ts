@@ -672,3 +672,30 @@ test('[ADJUST-003] what is moved while Keep works stays, over what was kept', as
   await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(slider).toHaveAttribute('aria-valuenow', '10')
 })
+
+test('[GEN-063] Write it out adds to the prompt as it is by then, and is told the negative prompt', async ({ page }) => {
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    await route.fulfill({ json: { ...(await answer.json()), tipo: ['TIPO-200M'] } })
+  })
+  let asked: { words: string; negative: string } | null = null
+  let go: () => void = () => undefined
+  const gone = new Promise<void>((done) => { go = done })
+  await page.route('**/nyxdiffusion/words/write-out', async (route) => {
+    asked = route.request().postDataJSON()
+    await gone
+    await route.fulfill({ json: { text: 'a cat, whiskers', added: 'whiskers', model: 'TIPO-200M', seed: 1 } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  const words = page.getByLabel('Prompt', { exact: true }).first()
+  await words.fill('a cat')
+  await page.getByLabel('Negative prompt', { exact: true }).first().fill('rain')
+  await page.getByRole('button', { name: 'Write it out' }).click()
+  await expect.poll(() => asked).toMatchObject({ words: 'a cat', negative: 'rain' })
+  await words.fill('a cat on a roof')
+  go()
+  await expect(words).toHaveValue('a cat on a roof, whiskers')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(words).toHaveValue('a cat on a roof')
+})
