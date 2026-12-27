@@ -23,6 +23,8 @@ import { FIX_TOOLS } from '@/components/FixPalette'
 import { QuickFindButton } from '@/components/QuickFind'
 import { STATIONS } from '@/components/Rail'
 import { TourHint } from '@/components/Tour'
+import { WatchedSign } from '@/components/Watched'
+import { openWatching } from '@/lib/watching'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
@@ -191,9 +193,13 @@ export function TopBar() {
         {place}
       </span>
       {fromAddon ? (
-        <AddonStationMenu />
+        <>
+          <AddonStationMenu />
+          <WatchedSign />
+        </>
       ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
+          <WatchedSign />
           <DownloadsPill />
           <QuickFindButton />
           {inTool ? (
@@ -328,8 +334,9 @@ const IDLE_LINE = t('Denoising strength, tiles and Keep the pose do nothing with
 const IN_TILES =
   t('The model works in 1024 px tiles. Use this if your graphics card runs out of memory at 2× or more. It adds no detail, and mismatched tiles can cut off a figure.')
 
-/** How the picked pictures are finished, as one sentence that opens the settings, and the button that does it. */
-function Finishing({ waiting }: { waiting: number }) {
+/** How the picked pictures are finished, as one sentence that opens the settings, and the button that does it.
+ * `bare`: the settings alone, asked for from elsewhere while nothing is picked. */
+function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   const upscalers = useStore((state) => state.options?.upscalers ?? [])
   const detail = useStore((state) => state.options?.detail ?? [])
   const base = useStore((state) => state.options?.finishBase)
@@ -393,7 +400,7 @@ function Finishing({ waiting }: { waiting: number }) {
   })
   return (
     <div ref={inside} className="flex min-w-0 shrink items-center gap-2">
-      <button
+      {!bare && <button
         type="button"
         data-tray-action
         aria-expanded={open}
@@ -410,8 +417,8 @@ function Finishing({ waiting }: { waiting: number }) {
           <span className="block truncate font-medium text-foreground">{t('Hires fix settings')}</span>
           <span className="block truncate text-2xs">{[`×${finish.scale}`, becomes, only ? t('enlarge only') : ''].filter(Boolean).join(' · ')}</span>
         </span>
-      </button>
-      <Button
+      </button>}
+      {!bare && <Button
         variant="outline"
         data-tray-action
         className="h-[38px] shrink-0"
@@ -420,7 +427,7 @@ function Finishing({ waiting }: { waiting: number }) {
         title={t('Enlarge the picked pictures and go over them with the model')}
       >
         {t('Hires fix')}{' '}{waiting || ''}
-      </Button>
+      </Button>}
       {open && (
         <HintScope>
         <div
@@ -653,6 +660,17 @@ function FolderFinish() {
               {t('Hires fix the folder')}</Button>
           </div>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
+          <button
+            type="button"
+            className={cn(QUIET_LINK, 'self-start border-t border-divider pt-2.5 text-left')}
+            title={t('New pictures in the folder go through Hires fix as they arrive.')}
+            onClick={() => {
+              setOpen(false)
+              useStore.getState().setOpenPanel('finish', false)
+              openWatching({ kind: 'finish', folder: folder.trim() || undefined, prompt: words })
+            }}
+          >
+            {t('Watch the folder for new pictures…')}</button>
         </Popover.Content>
       </Popover.Root>
     </div>
@@ -1039,6 +1057,7 @@ export function Tray() {
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
   // Enlarging and detail belong where pictures are made and chosen; a video, a sound or a 3D model has its own.
   const pictures = useStore((state) => !['video', 'audio', 'mesh'].includes(state.station))
+  const finishing = useStore((state) => state.openPanel === 'finish')
   const [open, setOpen] = useState<string | null>(null)
   const room = useRef<HTMLDivElement>(null)
   const labels = useRef<(HTMLSpanElement | null)[]>([])
@@ -1093,7 +1112,10 @@ export function Tray() {
       {/* In a narrow window the sign alone, so that the pictures keep their room. */}
       <OpenPicture words={tray.length ? 'hidden min-[1400px]:inline' : ''} />
       {tray.length === 0 ? (
-        <span className="truncate text-xs text-muted-foreground">{t('Pick pictures in the results: they stay here, also after a restart.')}</span>
+        <>
+          <span className="truncate text-xs text-muted-foreground">{t('Pick pictures in the results: they stay here, also after a restart.')}</span>
+          {!inTool && pictures && finishing && <Finishing waiting={0} bare />}
+        </>
       ) : (
         <>
           <div ref={room} className="relative min-w-[120px] flex-1 self-stretch overflow-hidden">

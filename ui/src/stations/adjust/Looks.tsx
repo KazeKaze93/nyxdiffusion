@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { FolderField } from '@/components/ui/folder'
+import { openWatching } from '@/lib/watching'
 import { cn } from '@/lib/utils'
 import { namedFew, useStore } from '@/store'
 import type { Look } from '@/types'
@@ -297,7 +298,18 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
           <FolderField label={t('Folder')} value={folder} onChange={setFolder} />
           <p className="text-2xs leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
-          <div className="flex justify-end gap-2">
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              className={cn(LINK, 'mr-auto')}
+              title={t('New pictures in the folder get this preset as they arrive.')}
+              onClick={() => {
+                onClose()
+                // The window gives the focus back first: the block takes it after that.
+                window.setTimeout(() => openWatching({ kind: 'adjust', folder: folder.trim() || undefined, look: look ? { name: look.name, stack: look.stack } : undefined }), 0)
+              }}
+            >
+              {t('Watch the folder for new pictures…')}</button>
             <Button variant="ghost" size="sm" onClick={onClose}>
               {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!folder.trim() || busy} onClick={() => void go()}>

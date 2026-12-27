@@ -93,6 +93,32 @@ export interface ExportRun {
   unread?: number
 }
 
+/** A preset of Adjust as the watched folder takes it. */
+export type WatchLook = { name: string; stack: unknown }
+
+/** How the watched folder stands (watching.rs, Watching::told). Of `off` nothing else is said. */
+export interface WatchTold {
+  state: 'off' | 'on' | 'pausing' | 'paused' | 'stopped'
+  /** Why it stopped or paused by itself: restart, cancelled, folder, disk, model, errors. */
+  why?: string
+  folder?: string
+  kind?: 'finish' | 'adjust'
+  look?: string
+  how?: FinishHow | null
+  model?: string
+  waiting?: number
+  done?: number
+  failed?: number
+  /** Those left out, the last ones first: `why` is a word of ours or what the engine said. */
+  left?: { name: string; why: string; failed: boolean }[]
+  leftAll?: number
+  now?: { name: string; progress: number } | null
+  /** The user's own jobs go first, or there is no engine. */
+  held?: boolean
+  engine?: boolean
+  loaded?: string
+}
+
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
 const BASE = '/nyxdiffusion'
@@ -169,6 +195,11 @@ const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keep
 export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
+  watching: () => get<WatchTold>('/watching'),
+  /** How many pictures are in a folder; refused when it may not be watched. */
+  watchLook: (folder: string) => post<{ pictures: number }>('/watching/look', { folder }),
+  watchBegin: (asked: { folder: string; old: boolean; how?: FinishHow | null; prompt?: string; look?: WatchLook }) => post<WatchTold>('/watching/begin', asked),
+  watchDo: (what: 'pause' | 'resume' | 'retry' | 'end') => post<WatchTold>(`/watching/${what}`, {}),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   /** How the picture being made looks; only {seq} when nothing changed since `seen`. */
   live: (seen: number) => get<LiveWork | { seq: number }>(`/live?seen=${seen}`),

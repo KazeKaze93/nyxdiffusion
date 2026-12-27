@@ -224,7 +224,8 @@ struct Rec {
     loras: Vec<String>,
     /// The checkpoints and LoRAs it was made with, as `recipes.model_use` counts them.
     uses: (Vec<String>, Vec<String>),
-    /// What it was made by: "sheet", "plot" (X/Y/Z plot), "similar" (more like one) or "imported".
+    /// What it was made by: "sheet", "plot" (X/Y/Z plot), "similar" (more like one), "imported"
+    /// or "watched" (the watched folder, watching.rs).
     source: &'static str,
     seed: String,
     width: f64,
@@ -232,11 +233,18 @@ struct Rec {
     body: Option<Map<String, Value>>,
 }
 
+/// The mark, in `params`, of a picture the watched folder brought in (library.WATCHED). Such
+/// batches stand outside the kept ones: they push no draft of the user's out, are not thrown away
+/// themselves, and Results do not show them.
+pub const WATCHED: &str = "watched";
+
 /// What a draft was made by, as Statistics and the search tell them apart.
-const SOURCES: [&str; 4] = ["sheet", "plot", "similar", "imported"];
+const SOURCES: [&str; 5] = ["sheet", "plot", "similar", "imported", "watched"];
 
 fn source_of(params: &Map<String, Value>) -> &'static str {
-    if params.contains_key("imported") {
+    if truthy(params.get(WATCHED)) {
+        "watched"
+    } else if params.contains_key("imported") {
         "imported"
     } else if truthy(params.get("matrix")) {
         "plot"
@@ -320,6 +328,10 @@ impl Rec {
 
     fn is_draft(&self) -> bool {
         self.kind == "draft"
+    }
+
+    fn is_watched(&self) -> bool {
+        self.source == "watched"
     }
 
     fn params(&self) -> Option<&Map<String, Value>> {
@@ -789,7 +801,7 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
 }
 
 fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
-    let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && rec.medium == medium).collect();
+    let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
     let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
     for (id, rec) in state.in_order() {

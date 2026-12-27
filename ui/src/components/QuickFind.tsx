@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleStop, ImagePlus, Images, LayoutPanelTop, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
+import { CircleStop, FolderClock, ImagePlus, Images, LayoutPanelTop, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
 import { StationSign } from '@/components/AddonFolder'
@@ -13,6 +13,7 @@ import { folderRows } from '@/lib/addonStations'
 import { foundOf } from '@/lib/found'
 import { shown, type StationId, type ToolId } from '@/lib/layout'
 import { choosePictures, windowOpen } from '@/lib/openPictures'
+import { openWatching } from '@/lib/watching'
 import { pageable } from '@/lib/pages'
 import { chooseTheme, currentBase } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -75,6 +76,7 @@ function entriesNow(): Entry[] {
     ...(running ? [{ id: 'stop', kind: 'action', label: t('Stop what is being made'), note: jobLine(running), icon: <CircleStop />, run: () => void state.cancel(running.id) } satisfies Entry] : []),
     { id: 'results', kind: 'action', label: t('Show the results'), note: STATIONS.compose.label, icon: <Images />, run: state.showResults },
     { id: 'open', kind: 'action', label: t('Open a picture…'), note: t('From the disk into the tray (Ctrl+O)'), icon: <ImagePlus />, run: choosePictures },
+    { id: 'watched', kind: 'action', label: t('Watched folder…'), note: t('Hires fix or a preset for new pictures as they arrive'), icon: <FolderClock />, run: () => openWatching() },
     { id: 'theme', kind: 'action', label: light ? t('Switch to the dark theme') : t('Switch to the light theme'), note: t('Appearance'), icon: light ? <Moon /> : <Sun />, run: () => chooseTheme(light ? 'dark' : 'light') },
     { id: 'comic', kind: 'action', label: t('Make a comic page…'), note: t('From the tray pictures'), icon: <LayoutPanelTop />, off: tray.some(pageable) ? undefined : t('No tray pictures to place on a page'), run: () => state.setComicOpen(true) },
     { id: 'collage', kind: 'action', label: t('Make a collage…'), note: t('From the tray pictures'), icon: <Shapes />, off: tray.length ? undefined : t('No tray pictures to place on a canvas'), run: () => state.setCollageOpen(true) },

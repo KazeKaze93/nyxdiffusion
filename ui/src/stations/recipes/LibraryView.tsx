@@ -17,6 +17,7 @@ import { SearchField } from '@/components/ui/search'
 import { storedLanguage, t } from '@/lib/i18n'
 import { withMore } from '@/components/PicturePicker'
 import { arrive } from '@/lib/motion'
+import { useWatching } from '@/lib/watching'
 import { useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
 import { TILE_WIDTH, TILES, useLibraryLook } from './libraryLook'
@@ -43,7 +44,7 @@ const GROUPS = [
   { value: 'day', label: t('By day') },
   { value: 'batch', label: t('By batch') },
 ]
-export const SOURCE_WORDS: Record<string, string> = { sheet: t('Generate'), plot: 'X/Y/Z plot', similar: t('Similar'), imported: t('Imported') }
+export const SOURCE_WORDS: Record<string, string> = { sheet: t('Generate'), plot: 'X/Y/Z plot', similar: t('Similar'), imported: t('Imported'), watched: t('Watched folder') }
 const SHAPES: Record<string, string> = { portrait: t('Portrait'), landscape: t('Landscape'), square: t('Square') }
 const STAGES: Record<string, string> = { draft: t('Draft only'), finished: t('Hires fix done'), fixed: t('Edited') }
 
@@ -188,6 +189,22 @@ export function LibraryView() {
       .catch((error: Error) => number === asking.current && setFailed(error.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, filters, look.sort, again])
+
+  // While those of the watched folder are looked at, the new ones come in by themselves: what is
+  // selected and how far one has scrolled stay.
+  const arrived = useWatching((state) => state.told?.done ?? 0)
+  const met = useRef(arrived)
+  useEffect(() => {
+    if (arrived === met.current) return
+    met.current = arrived
+    if (!found || filters.more.source !== 'watched') return
+    const number = asking.current
+    api
+      .searchLibrary({ ...query(0), limit: found.pictures.length + 1 })
+      .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(answer.pictures, now?.pictures ?? []) })))
+      .catch(() => undefined) // the next one that arrives asks again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived])
 
   const showMore = () => {
     if (!found) return

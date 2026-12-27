@@ -117,6 +117,15 @@ class LibraryTest(Temp):
     def small(self, library, sheet, seed=1):
         return library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": seed}, sheet)
 
+    def test_the_batches_of_a_watched_folder_are_neither_shown_nor_counted(self):
+        library = Library(self.folder)
+        mine = self.small(library, "mine")
+        for number in range(library_module.KEEP_SHEETS + 2):
+            library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "watched": True}, "w%d" % number)
+        self.assertEqual([sheet["id"] for sheet in library.sheets()], ["mine"])
+        self.assertIsNotNone(library.get(mine["id"]))
+        self.assertFalse([record for record in library.records() if record.get("gone")])
+
     def test_the_drafts_of_sheets_no_longer_shown_are_thrown_away(self):
         library = Library(self.folder)
         dropped, picked, finished = self.small(library, "s0", 1), self.small(library, "s0", 2), self.small(library, "s0", 3)

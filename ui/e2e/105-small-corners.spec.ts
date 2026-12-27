@@ -567,8 +567,10 @@ test('[VIDEO-032] subtitles lie where the clips will be when a crossfade is shor
 
 test('[VIDEO-033] the eyes painted on an enlarged picture are repainted where they are', async ({ page, request }) => {
   const [id] = await picked(request)
-  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const { settings, finish: before } = await (await request.get('/nyxdiffusion/options')).json()
   expect((await request.post('/nyxdiffusion/finish', { data: { ids: [id], how: { ...(settings.finish ?? {}), scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)
+  // Hires fix keeps the settings it was last pressed with: back to those before, for the files after this one.
+  await request.post('/nyxdiffusion/finish/settings', { data: { how: before } })
   await settled(request)
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()

@@ -60,6 +60,9 @@ def medium_of(record):
     return "film" if record.get("video") else "sound" if record.get("audio") else "mesh" if record.get("mesh") else "picture"
 
 
+# The mark, in params, of a picture the watched folder brought in (app/server/src/watching.rs):
+# its batches stand outside the kept ones, and Results do not show them.
+WATCHED = "watched"
 KEEP_SHEETS = 12           # the sheets Pick shows; the drafts of older ones are thrown away
 DATABASE = "library.db"
 OLD_INDEX = "index.json"   # what the library was kept in before the database; moved in once
@@ -442,7 +445,8 @@ class Library(object):
         kept = kept_sheets(self.folder)
         if kept is None:
             return 0
-        drafts = [record for record in self._records.values() if record.get("kind", "draft") == "draft" and not record.get("gone")]
+        drafts = [record for record in self._records.values()
+                  if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record)]
         older = [pictures for medium in MEDIA
                  for _sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[kept:]]
         if not older:
@@ -858,7 +862,7 @@ class Library(object):
         what made it, as in tray()."""
         with self._lock:
             records = [dict(record) for record in self._records.values()
-                       if record.get("kind", "draft") == "draft" and not record.get("gone") and medium_of(record) == medium]
+                       if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and medium_of(record) == medium]
             parents = self._parents()
             finished = {}  # type: Dict[str, Dict[str, Any]]
             for record in self._records.values():
@@ -1043,6 +1047,12 @@ def survives_pruning(record, parents):
     finished, fixed or offered from it (its id is among `parents`, Library._parents()). The one
     rule the pruning keeps by, and the one the page's count of what would go is made by."""
     return bool(record.get("picked")) or record["id"] in parents
+
+
+def watched(record):
+    # type: (Dict[str, Any]) -> bool
+    """Whether the watched folder brought this picture in."""
+    return bool((record.get("params") or {}).get(WATCHED))
 
 
 def newest_first(drafts):

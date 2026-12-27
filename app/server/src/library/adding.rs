@@ -342,7 +342,7 @@ fn older(state: &State, kept: usize) -> Vec<(&String, &Rec)> {
     let parents = state.parents();
     let mut found = Vec::new();
     for medium in MEDIA {
-        let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && rec.medium == medium).collect();
+        let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
         for (_, pictures) in newest_first(drafts).into_iter().skip(kept) {
             found.extend(pictures.into_iter().filter(|(id, rec)| !rec.picked && !parents.contains(*id)));
         }
