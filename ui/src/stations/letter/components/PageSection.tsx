@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { layoutRects, MAX_ZOOM, PAGE_PRESETS, panelIds, readingOrder, sameCut, TEMPLATES, UPSCALE_WARN, viewCrop } from '../pageLayout'
+import { layoutRects, MAX_ZOOM, MOST_BLEED, PAGE_PRESETS, panelIds, PRINT_DPI, PRINT_SIZES, printPixels, readingOrder, realDpi, sameCut, TEMPLATES, TRIM_ENDS, UPSCALE_WARN, upscaleOf } from '../pageLayout'
 import { useStore } from '../store'
-import type { LayoutNode, PageDoc, SpecEntry } from '../types'
-import { Button, Icon, Label, Section, Segmented, Select, Slider, usePickedColour } from './controls'
+import type { LayoutNode, PageDoc, PrintSize, SpecEntry } from '../types'
+import { Button, Icon, Label, Section, Segmented, Slider, usePickedColour } from './controls'
 import { PagePictures } from './PagePictures'
 import { t } from '@/lib/i18n'
 import { FolderField } from '@/components/ui/folder'
+import { Select as PageSelect, type SelectItem } from '@/components/ui/controls'
+import { NumberStepper } from '@/components/ui/number'
 
 const SPEC_FOLDER = 'nyxdiffusion.letter:spec-folder'
 
@@ -131,6 +133,98 @@ function Layouts() {
   )
 }
 
+const OWN = 'own'
+const sizeName = (size: [number, number]) => `${size[0]} × ${size[1]}`
+
+/** The paper: a size in pixels for reading, or one a printer cuts to, with its bleed. */
+function Paper() {
+  const { size, print, panels } = useStore((state) => state.page)
+  const page = useStore((state) => state.page)
+  const { resizePage } = useStore.getState()
+  // The numbers of a size of one's own while they are typed: the page is built when they rest.
+  const [draft, setDraft] = useState<PrintSize | null>(null)
+  useEffect(() => {
+    if (!draft) return
+    const timer = window.setTimeout(() => {
+      setDraft(null)
+      resizePage(printPixels(draft), draft)
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [draft, resizePage])
+  const listed = print && !print.own ? PRINT_SIZES.find((entry) => entry.trim[0] === print.trim[0] && entry.trim[1] === print.trim[1] && entry.bleed === print.bleed) : undefined
+  const screen = print ? undefined : PAGE_PRESETS.find((entry) => sizeName(entry.size) === sizeName(size))
+  const value = print ? (listed?.id ?? OWN) : (screen?.label ?? sizeName(size))
+  const reading = t('For reading, pixels')
+  const printing = t('For print, {0} dpi', PRINT_DPI)
+  const items: SelectItem[] = [
+    ...(print || screen ? [] : [{ value, label: value, group: reading }]),
+    ...PAGE_PRESETS.map((entry) => ({ value: entry.label, label: entry.label, group: reading })),
+    ...PRINT_SIZES.map((entry) => ({ value: entry.id, label: entry.label, group: printing })),
+    { value: OWN, label: t('Size of my own'), group: printing },
+  ]
+  const choose = (next: string) => {
+    setDraft(null)
+    const pixels = PAGE_PRESETS.find((entry) => entry.label === next)
+    if (pixels) return resizePage(pixels.size)
+    const paper = PRINT_SIZES.find((entry) => entry.id === next)
+    const chosen: PrintSize = paper
+      ? { trim: paper.trim, bleed: paper.bleed, dpi: PRINT_DPI }
+      : print
+        ? { ...print, own: true }
+        : { trim: size.map((side) => Math.min(TRIM_ENDS[1], Math.max(TRIM_ENDS[0], Math.round((side / PRINT_DPI) * 25.4)))) as [number, number], bleed: 3, dpi: PRINT_DPI, own: true }
+    resizePage(printPixels(chosen), chosen)
+  }
+  const own = draft ?? (value === OWN ? print : undefined)
+  const rects = layoutRects(page).rects
+  const small = print
+    ? readingOrder(rects, page.gutter).flatMap((id, index) => {
+        const dpi = panels[id] ? realDpi(print, upscaleOf(panels[id], rects[id])) : print.dpi
+        return dpi < print.dpi ? [t('{0} ({1} dpi)', index + 1, dpi)] : []
+      })
+    : []
+  return (
+    <>
+      <div className="min-w-0 space-y-1">
+        <Label>{t('Size')}</Label>
+        <PageSelect small label={t('Size')} value={value} items={items} onValueChange={choose} />
+      </div>
+      {own && (
+        <div className="grid grid-cols-3 gap-1.5">
+          {([0, 1, 2] as const).map((at) => {
+            const label = [t('Width, mm'), t('Height, mm'), t('Bleed, mm')][at]
+            return (
+              <label key={at} className="flex min-w-0 flex-col gap-0.5">
+                <Label>{label}</Label>
+                <NumberStepper
+                  small
+                  label={label}
+                  value={at === 2 ? own.bleed : own.trim[at]}
+                  min={at === 2 ? 0 : TRIM_ENDS[0]}
+                  max={at === 2 ? MOST_BLEED : TRIM_ENDS[1]}
+                  onChange={(number) => setDraft(at === 2 ? { ...own, bleed: number } : { ...own, trim: at ? [own.trim[0], number] : [number, own.trim[1]] })}
+                />
+              </label>
+            )
+          })}
+        </div>
+      )}
+      {print && (
+        <div className="flex flex-col gap-1 text-2xs leading-snug text-cl-muted">
+          <span className="flex items-center gap-2">
+            <svg width="22" height="2" aria-hidden="true"><path d="M0 1h22" stroke="currentColor" strokeWidth="1.5" /></svg>
+            {t('Here the page is cut. {0} mm past it is bleed.', print.bleed)}
+          </span>
+          <span className="flex items-center gap-2">
+            <svg width="22" height="2" aria-hidden="true"><path d="M0 1h22" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 3" /></svg>
+            {t('Keep words inside this line.')}
+          </span>
+          {small.length > 0 && <span className="text-cl-warning">{t('Too small for {0} dpi, panels: {1}. Make these pictures larger with Hires fix.', print.dpi, small.join(', '))}</span>}
+        </div>
+      )}
+    </>
+  )
+}
+
 /** The settings of a comic page: the pictures for its panels, the picked panel, how the page is
  * cut, and its paper. Its place in the comic is the strip's (ComicStrip). */
 export function PageSection() {
@@ -147,11 +241,8 @@ export function PageSection() {
   const fill = picked ? page.panels[picked] : undefined
   const rect = picked ? layoutRects(page).rects[picked] : undefined
   let upscale: number | null = null
-  if (fill && rect) {
-    const crop = viewCrop([fill.width, fill.height], [rect[2] - rect[0], rect[3] - rect[1]], fill)
-    upscale = (rect[2] - rect[0]) / (crop[2] - crop[0])
-  }
-  const preset = PAGE_PRESETS.find((entry) => entry.size[0] === page.size[0] && entry.size[1] === page.size[1])
+  if (fill && rect) upscale = upscaleOf(fill, rect)
+  const paperName = page.print ? `${page.print.trim[0]} × ${page.print.trim[1]} ${t('mm')}` : sizeName(page.size)
   const paint = usePickedColour((background) => {
     if (background !== page.background) store.changePage({ background })
     setDraft({})
@@ -161,7 +252,8 @@ export function PageSection() {
       label={label}
       value={draft[key] ?? page[key]}
       min={0}
-      max={max}
+      // A page for print has more pixels: its gaps may be as wide as on a small one.
+      max={Math.max(max, Math.round((max * Math.min(...page.size)) / 1600))}
       step={1}
       onChange={(value) => setDraft({ ...draft, [key]: value })}
       onCommit={(value) => {
@@ -243,7 +335,7 @@ export function PageSection() {
                 }}
               />
               <p className={`text-2xs leading-snug ${upscale !== null && upscale > UPSCALE_WARN ? 'text-cl-warning' : 'text-cl-muted'}`}>
-                {fill.name}, {fill.width} × {fill.height}{t('. Upscale ×')}{upscale?.toFixed(2)}
+                {fill.name}, {fill.width} × {fill.height}{page.print && upscale !== null ? `, ${t('{0} dpi', realDpi(page.print, upscale))}` : ''}{t('. Upscale ×')}{upscale?.toFixed(2)}
                 {upscale !== null && upscale > UPSCALE_WARN ? t(': above 1.5x the panel looks soft. Zoom out or use a larger image.') : '.'}
               </p>
             </>
@@ -254,18 +346,9 @@ export function PageSection() {
       <Section id="cl-layout" title={t('Layout')} summary={t('{0} {0|panel|panels}', ids.length)} open={open.layout} onToggle={(value) => store.setOpen('layout', value)}>
         <Layouts />
       </Section>
-      <Section id="cl-page" title={t('Page')} summary={`${page.size[0]} × ${page.size[1]}`} open={open.page} onToggle={(value) => store.setOpen('page', value)}>
-      <div className="grid grid-cols-2 gap-2">
-        <Select
-          label={t('Size')}
-          value={preset?.label ?? `${page.size[0]} × ${page.size[1]}`}
-          options={PAGE_PRESETS.map((entry) => entry.label)}
-          onChange={(label) => {
-            const next = PAGE_PRESETS.find((entry) => entry.label === label)
-            if (next) store.changePage({ size: next.size })
-          }}
-        />
-        <label className="flex min-w-0 flex-col gap-0.5">
+      <Section id="cl-page" title={t('Page')} summary={paperName} open={open.page} onToggle={(value) => store.setOpen('page', value)}>
+      <Paper />
+        <label className="flex items-center justify-between gap-2">
           <Label>{t('Background')}</Label>
           <span className="flex h-7 items-center gap-2">
             <input
@@ -280,7 +363,6 @@ export function PageSection() {
             <span className="text-2xs text-cl-muted">{draft.background ?? page.background}</span>
           </span>
         </label>
-      </div>
       {page.font && (
         <div className="flex items-center justify-between gap-2 text-2xs text-cl-muted">
           <span className="truncate" title={t('This page\'s bubbles use the font its spec names; the editor\'s own font is not changed')}>

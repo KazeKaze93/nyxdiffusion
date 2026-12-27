@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use md5::Digest;
 use serde_json::{json, Value};
 
 use crate::pictures;
@@ -34,15 +35,57 @@ fn stem(number: i64) -> String {
     format!("page_{number:02}")
 }
 
+/// The least and the most a page is cut to on a side, and the most bleed, in millimetres: with them
+/// a page at 300 dots an inch stays within what the engine draws.
+const CUT: std::ops::RangeInclusive<f64> = 50.0..=600.0;
+const BLEED: std::ops::RangeInclusive<f64> = 0.0..=10.0;
+/// The quality of the JPEGs in a PDF for reading, and in one for print.
+const READ_QUALITY: u8 = 93;
+const PRINT_QUALITY: u8 = 95;
+const MM: f64 = 25.4;
+
 /// What went wrong, in the page's words, with the status it is answered with.
 pub type Refused = (u16, &'static str);
 const NOT_WRITTEN: Refused = (500, "The pages could not be written.");
+const NOT_READ: Refused = (500, "A page's picture could not be read. Save that page again.");
 const NO_PAGE: Refused = (404, "That page is not in the comic.");
 const CHANGED: Refused = (409, "The comic has changed meanwhile. Try again.");
 const FULL: Refused = (400, "A comic holds up to 999 pages.");
 
 pub struct Comic {
     folder: PathBuf,
+}
+
+/// The paper of a page made for print: what it is cut to and how far the picture goes past the
+/// cut on every side, in millimetres, and the dots an inch it is drawn at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Paper {
+    cut: (f64, f64),
+    bleed: f64,
+    dpi: f64,
+}
+
+impl Paper {
+    /// From a saved page (`page.print`); None for a page without a print size.
+    fn of(saved: &Value) -> Option<Paper> {
+        let print = saved.get("page")?.get("print")?;
+        let cut = print.get("trim")?.as_array()?;
+        let paper = Paper { cut: (cut.first()?.as_f64()?, cut.get(1)?.as_f64()?), bleed: print.get("bleed")?.as_f64()?, dpi: print.get("dpi")?.as_f64()? };
+        (CUT.contains(&paper.cut.0) && CUT.contains(&paper.cut.1) && BLEED.contains(&paper.bleed) && (72.0..=600.0).contains(&paper.dpi)).then_some(paper)
+    }
+
+    /// The picture of a page, in pixels, as the page of Letter works it out.
+    fn pixels(&self) -> (f64, f64) {
+        let side = |cut: f64| ((cut + 2.0 * self.bleed) / MM * self.dpi).round();
+        (side(self.cut.0), side(self.cut.1))
+    }
+}
+
+/// A comic written out for print: the file, and the pages whose pictures are too small for its
+/// dots an inch, each with what the smallest of them comes to.
+pub struct Printed {
+    pub pdf: Vec<u8>,
+    pub small: Vec<(usize, u32)>,
 }
 
 /// What became of the numbers: old to new.
@@ -206,15 +249,53 @@ impl Comic {
         crate::slices::made(pages, asked).map_err(|why| (500, why))
     }
 
+    /// The whole comic as a PDF for a printer: every page at the size it is cut to, with its bleed.
+    /// Pages without a print size, or of different ones, are named and nothing is made.
+    pub fn print(&self) -> Result<Printed, (u16, String)> {
+        let numbers = self.numbers();
+        if numbers.is_empty() {
+            return Err((404, "The comic has no pages yet.".into()));
+        }
+        let saved: Vec<Value> = numbers
+            .iter()
+            .map(|number| std::fs::read(self.edit(*number)).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default())
+            .collect();
+        let papers: Vec<Option<Paper>> = saved.iter().map(Paper::of).collect();
+        // Pages are told by their place in the strip.
+        let named = |wrong: &dyn Fn(&Option<Paper>) -> bool| {
+            let found: Vec<String> = papers.iter().enumerate().filter(|(_, paper)| wrong(paper)).map(|(at, _)| (at + 1).to_string()).collect();
+            found.join(", ")
+        };
+        let without = named(&|paper| paper.is_none());
+        if !without.is_empty() {
+            return Err((400, format!("No print size yet on these pages: {without}. Open each and choose one in Page, Size.")));
+        }
+        let first = papers[0].expect("every page has one");
+        let others = named(&|paper| *paper != Some(first));
+        if !others.is_empty() {
+            return Err((400, format!("These pages have another print size than page 1: {others}. A book is printed at one size.")));
+        }
+        let small = saved
+            .iter()
+            .enumerate()
+            .filter_map(|(at, page)| Some((at + 1, page.get("print_dpi")?.as_f64()?.round() as u32)))
+            .filter(|(_, dpi)| f64::from(*dpi) < first.dpi)
+            .collect();
+        let title = self.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let pages = numbers.iter().map(|number| std::fs::read(self.picture(*number)).map_err(|_| NOT_READ));
+        let pdf = pdf(pages, Some((&first, &title))).map_err(|(status, why)| (status, why.to_string()))?;
+        Ok(Printed { pdf, small })
+    }
+
     /// The whole comic as one file: "pdf", or its PNG pages in a "cbz" or a "zip".
     pub fn export(&self, format: &str) -> Result<Vec<u8>, Refused> {
         let files: Vec<PathBuf> = self.numbers().into_iter().map(|number| self.picture(number)).collect();
         if files.is_empty() {
             return Err((404, "The comic has no pages yet."));
         }
-        let read = |file: &PathBuf| std::fs::read(file).map_err(|_| -> Refused { (500, "A page's picture could not be read. Save that page again.") });
+        let read = |file: &PathBuf| std::fs::read(file).map_err(|_| NOT_READ);
         match format {
-            "pdf" => pdf(files.iter().map(read)),
+            "pdf" => pdf(files.iter().map(read), None),
             "cbz" | "zip" => {
                 let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
                 // A PNG does not get smaller packed again.
@@ -255,8 +336,16 @@ fn rename_all(pairs: &[(PathBuf, PathBuf)]) -> Result<(), Refused> {
     Ok(())
 }
 
-/// A PDF of whole-page pictures, each a JPEG at full colour.
-fn pdf(pages: impl ExactSizeIterator<Item = Result<Vec<u8>, Refused>>) -> Result<Vec<u8>, Refused> {
+/// A text of a PDF in any alphabet: UTF-16 in hexadecimal.
+fn pdf_text(text: &str) -> String {
+    let units: String = text.encode_utf16().map(|unit| format!("{unit:04X}")).collect();
+    format!("<FEFF{units}>")
+}
+
+/// A PDF of whole-page pictures, each a JPEG at full colour. `print`: the paper they are for and
+/// the title; the pages then have that size to the hundredth of a point, say where they are cut,
+/// and carry the sRGB profile.
+fn pdf(pages: impl ExactSizeIterator<Item = Result<Vec<u8>, Refused>>, print: Option<(&Paper, &str)>) -> Result<Vec<u8>, Refused> {
     let count = pages.len();
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut places = Vec::new();
@@ -274,16 +363,33 @@ fn pdf(pages: impl ExactSizeIterator<Item = Result<Vec<u8>, Refused>>) -> Result
     object(&mut out, "<< /Type /Catalog /Pages 2 0 R >>".into(), None);
     let kids: Vec<String> = (0..count).map(|at| format!("{} 0 R", 3 + at * 3)).collect();
     object(&mut out, format!("<< /Type /Pages /Count {count} /Kids [{}] >>", kids.join(" ")), None);
+    let profile = 3 + count * 3; // after the pages, and after it what the file says of itself
+    let colours = if print.is_some() { format!("[/ICCBased {profile} 0 R]") } else { "/DeviceRGB".into() };
     for (at, data) in pages.enumerate() {
-        let opened = pictures::open(&data?).ok_or((500, "A page's picture could not be read. Save that page again."))?;
-        let jpeg = pictures::jpeg_sampled(&opened.rgb, 93, true);
+        let opened = pictures::open(&data?).ok_or(NOT_READ)?;
+        let jpeg = pictures::jpeg_sampled(&opened.rgb, if print.is_some() { PRINT_QUALITY } else { READ_QUALITY }, true);
+        if jpeg.is_empty() {
+            return Err(NOT_WRITTEN);
+        }
         let (across, down) = (opened.rgb.width, opened.rgb.height);
-        let (width, height) = (f64::from(across) * 72.0 / DPI, f64::from(down) * 72.0 / DPI);
+        let (mut width, mut height) = (f64::from(across) * 72.0 / DPI, f64::from(down) * 72.0 / DPI);
+        let mut boxes = String::new();
+        if let Some((paper, _)) = print {
+            let asked = paper.pixels();
+            if (f64::from(across) - asked.0).abs() > 1.0 || (f64::from(down) - asked.1).abs() > 1.0 {
+                return Err((409, "A page's picture is not of the size chosen for it. Open that page and save it again."));
+            }
+            let points = |mm: f64| mm / MM * 72.0;
+            let bleed = points(paper.bleed);
+            let (right, top) = (bleed + points(paper.cut.0), bleed + points(paper.cut.1));
+            (width, height) = (right + bleed, top + bleed);
+            boxes = format!(" /BleedBox [0 0 {width:.2} {height:.2}] /TrimBox [{bleed:.2} {bleed:.2} {right:.2} {top:.2}]");
+        }
         let first = 3 + at * 3;
         object(
             &mut out,
             format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width:.2} {height:.2}] /Contents {} 0 R /Resources << /XObject << /Page {} 0 R >> >> >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width:.2} {height:.2}]{boxes} /Contents {} 0 R /Resources << /XObject << /Page {} 0 R >> >> >>",
                 first + 1,
                 first + 2
             ),
@@ -294,18 +400,29 @@ fn pdf(pages: impl ExactSizeIterator<Item = Result<Vec<u8>, Refused>>) -> Result
         object(
             &mut out,
             format!(
-                "<< /Type /XObject /Subtype /Image /Width {across} /Height {down} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>",
+                "<< /Type /XObject /Subtype /Image /Width {across} /Height {down} /ColorSpace {colours} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>",
                 jpeg.len()
             ),
             Some(&jpeg),
         );
+    }
+    let mut about = String::new();
+    if let Some((_, title)) = print {
+        let icc = crate::srgb::profile();
+        object(&mut out, format!("<< /N 3 /Alternate /DeviceRGB /Length {} >>", icc.len()), Some(&icc));
+        let now = chrono::Local::now();
+        let zone = now.format("%z").to_string(); // +0300, a PDF writes +03'00'
+        let date = format!("{}{}'{}'", now.format("D:%Y%m%d%H%M%S"), &zone[..3], &zone[3..]);
+        object(&mut out, format!("<< /Title {} /Producer (NyxDiffusion) /CreationDate ({date}) /Trapped /False >>", pdf_text(title)), None);
+        let id = format!("{:x}", md5::Md5::digest(&out));
+        about = format!(" /Info {} 0 R /ID [<{id}> <{id}>]", profile + 1);
     }
     let table = out.len();
     out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", places.len() + 1).as_bytes());
     for place in &places {
         out.extend_from_slice(format!("{place:010} 00000 n \n").as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n", places.len() + 1).as_bytes());
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R{about} >>\nstartxref\n{table}\n%%EOF\n", places.len() + 1).as_bytes());
     Ok(out)
 }
 
@@ -440,9 +557,68 @@ mod tests {
             let place: usize = row[..10].parse().unwrap();
             assert!(made[place..].starts_with(format!("{} 0 obj", at + 1).as_bytes()), "{row}");
         }
+        assert!(!text.contains("TrimBox") && !text.contains("ICCBased") && !text.contains("/Info"));
         assert_eq!(comic.export("exe").unwrap_err().0, 400);
         assert!(comic.thumb(3).is_some() && comic.thumb(2).is_none());
         std::fs::remove_file(comic.picture(1)).unwrap();
         assert_eq!(comic.export("zip").unwrap_err().0, 500);
+    }
+
+    /// A page saved with this print size, its picture drawn at it.
+    fn printed(comic: &Comic, number: i64, print: Value, dpi: Option<f64>) {
+        let mut saved = json!({"version": 1, "page": {"print": print}});
+        if let Some(dpi) = dpi {
+            saved["print_dpi"] = json!(dpi);
+        }
+        let (width, height) = Paper::of(&saved).map_or((30, 40), |paper| (paper.pixels().0 as u32, paper.pixels().1 as u32));
+        std::fs::write(comic.edit(number), saved.to_string()).unwrap();
+        std::fs::write(comic.picture(number), pictures::png(&pictures::Pixels::new(width, height, 3, vec![90; (width * height * 3) as usize]), &[])).unwrap();
+    }
+
+    #[test]
+    fn a_comic_for_print_has_the_size_it_is_cut_to_and_its_bleed() {
+        // The canvas of each common size, as the page works it out too (pageLayout.ts).
+        for (cut, bleed, pixels) in [((168.275, 260.35), 3.175, (2063.0, 3150.0)), ((148.0, 210.0), 3.0, (1819.0, 2551.0)), ((182.0, 257.0), 3.0, (2220.0, 3106.0)), ((210.0, 297.0), 3.0, (2551.0, 3579.0)), ((210.0, 210.0), 3.0, (2551.0, 2551.0))] {
+            assert_eq!(Paper { cut, bleed, dpi: 300.0 }.pixels(), pixels);
+        }
+        let (_kept, comic) = comic("print", &[1, 2]);
+        let a5 = json!({"trim": [148, 210], "bleed": 3, "dpi": 300});
+        printed(&comic, 1, a5.clone(), Some(187.4));
+        printed(&comic, 2, a5.clone(), Some(300.0));
+        let made = comic.print().unwrap_or_else(|why| panic!("{why:?}"));
+        assert_eq!(made.small, [(1, 187)]);
+        let text = String::from_utf8_lossy(&made.pdf);
+        assert_eq!(text.matches("/MediaBox [0 0 436.54 612.28] /BleedBox [0 0 436.54 612.28] /TrimBox [8.50 8.50 428.03 603.78]").count(), 2);
+        assert_eq!(text.matches("/ColorSpace [/ICCBased 9 0 R]").count(), 2);
+        assert!(text.contains("/Info 10 0 R") && text.contains("/Title <FEFF004D0079005F0062006F006F006B>"));
+        let table: usize = text.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
+        let rows = String::from_utf8_lossy(&made.pdf[table..]).into_owned();
+        for (at, row) in rows.lines().skip(3).take(10).enumerate() {
+            let place: usize = row[..10].parse().unwrap();
+            assert!(made.pdf[place..].starts_with(format!("{} 0 obj", at + 1).as_bytes()), "{row}");
+        }
+    }
+
+    #[test]
+    fn pages_without_a_print_size_or_of_another_are_named() {
+        let (_kept, comic) = comic("mixed", &[1, 2, 3]);
+        assert_eq!(Comic::new(&comic.folder, "none").print().map(|_| ()).unwrap_err().0, 404);
+        let a5 = json!({"trim": [148, 210], "bleed": 3, "dpi": 300});
+        printed(&comic, 1, a5.clone(), None);
+        printed(&comic, 3, Value::Null, None);
+        let why = comic.print().map(|_| ()).unwrap_err(); // page 2 holds no page at all
+        assert!(why.0 == 400 && why.1.contains(": 2, 3."), "{why:?}");
+        // Numbers no paper has are no print size.
+        for wrong in [json!({"trim": [148], "bleed": 3, "dpi": 300}), json!({"trim": [0, 210], "bleed": 3, "dpi": 300}), json!({"trim": [148, 9000], "bleed": 3, "dpi": 300}), json!({"trim": [148, 210], "bleed": -3, "dpi": 300}), json!({"trim": [148, 210], "bleed": 3, "dpi": 0})] {
+            assert_eq!(Paper::of(&json!({"page": {"print": wrong}})), None);
+        }
+        printed(&comic, 2, a5.clone(), None);
+        printed(&comic, 3, json!({"trim": [148, 210], "bleed": 5, "dpi": 300}), None);
+        let why = comic.print().map(|_| ()).unwrap_err();
+        assert!(why.0 == 400 && why.1.contains(": 3."), "{why:?}");
+        // The picture on the disk is not the one the page speaks of.
+        printed(&comic, 3, a5, None);
+        std::fs::write(comic.picture(3), pictures::png(&pictures::Pixels::new(30, 40, 3, vec![90; 3600]), &[])).unwrap();
+        assert_eq!(comic.print().map(|_| ()).unwrap_err().0, 409);
     }
 }

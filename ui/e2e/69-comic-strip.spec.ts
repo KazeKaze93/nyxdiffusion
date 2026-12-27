@@ -210,7 +210,7 @@ test('exported: a page into the tray, followed when it moves; the whole comic as
       .map((entry) => entry.params.page!.number)
   const exported = async (what: string) => {
     await page.getByRole('button', { name: 'Export', exact: true }).click()
-    await page.getByRole('menuitem', { name: what }).click()
+    await page.getByRole('menuitem', { name: what, exact: true }).click()
   }
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled()
   await exported('Into the tray')
@@ -359,6 +359,148 @@ test('the comic as webtoon slices: the settings go to the server, are remembered
   await expect(page.getByText(/^The comic was exported: \d+ slices?\./).first()).toBeVisible()
   await ask()
   await expect(dialog.getByRole('radio', { name: 'PNG' })).toBeChecked()
+})
+
+/** A saved page as the server holds it. */
+const held = async (page: Page, project: string, number = 1) =>
+  (await (await page.request.post('/nyxdiffusion/letter/page/load', { data: { project, number } })).json()) as {
+    page: { size: [number, number]; margin: number; gutter: number; border: number; print?: { trim: number[]; bleed: number; own?: boolean }; panels: Record<string, { width: number; height: number }> }
+    lettering: { regions: { id: string; text: string; template?: { box: number[] } }[] }
+  }
+const paper = async (page: Page, name: string) => {
+  // The page's settings are with the panels tool.
+  await page.getByRole('navigation', { name: 'Tools' }).getByRole('button', { name: /^Panels/ }).click()
+  const section = page.locator('[aria-controls="cl-page-body"]')
+  await expect(section).toBeVisible()
+  if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click()
+  await page.locator('#cl-page-body').getByRole('combobox', { name: 'Size' }).click()
+  await page.getByRole('option', { name }).click()
+}
+/** The page as it stands in the window, once it is built at this size. */
+const built = (page: Page, across: number, down: number) =>
+  expect.poll(() => page.locator('[data-letter-canvas] img').first().evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight]), { timeout: 30_000 }).toEqual([across, down])
+const store = async (page: Page) => {
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+}
+
+test('[LETTER-027] on paper of another size the bubbles stay on the same place of the art, and Undo brings all back', async ({ page }) => {
+  await comic(page, 'Paper', 1)
+  await put(page, 0)
+  await page.keyboard.press('b')
+  const canvas = (await page.locator('[data-letter-canvas] img').first().boundingBox())!
+  // In the lower right of the first panel: from its right side a narrower page would cut it off.
+  await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.35)
+  await page.mouse.move(canvas.x + canvas.width * 0.94, canvas.y + canvas.height * 0.42)
+  await page.mouse.up()
+  await page.keyboard.type('Here')
+  await page.keyboard.press('Enter')
+  await store(page)
+  const before = await held(page, 'Paper')
+  expect(before.page.print).toBeUndefined()
+  const body = before.lettering.regions[0].template!.box
+  /** The first panel, and where in its picture the middle of the bubble is, 0 to 1. */
+  const seen = (saved: typeof before) => {
+    const { size, margin, gutter, panels } = saved.page
+    const [wide, tall] = [size[0] - 2 * margin, Math.round((size[1] - 2 * margin - gutter) / 2)]
+    const picture = Object.values(panels)[0]
+    const grown = Math.max(wide / picture.width, tall / picture.height)
+    const [x0, y0, x1, y1] = saved.lettering.regions[0].template!.box
+    const on = [((x0 + x1) / 2 - margin - wide / 2) / grown / picture.width, ((y0 + y1) / 2 - margin - tall / 2) / grown / picture.height]
+    return { on, inside: x0 >= margin - 1 && x1 <= margin + wide + 1 && y0 >= margin - 1 && y1 <= margin + tall + 1, share: (x1 - x0) / grown }
+  }
+  const first = seen(before)
+  expect(first.inside).toBe(true)
+  for (const [name, across, down] of [['1200 × 1700 (portrait)', 1200, 1700], ['A4, 210 × 297 mm', 2551, 3579], ['US comic, 6.625 × 10.25 in', 2063, 3150]] as const) {
+    await paper(page, name)
+    await built(page, across, down)
+    await store(page)
+    const now = await held(page, 'Paper')
+    expect(now.page.size).toEqual([across, down])
+    const there = seen(now)
+    expect(there.inside, name).toBe(true)
+    // On the same place of the picture, and as large on it, wherever the panel still shows that place.
+    expect(Math.abs(there.on[1] - first.on[1]), name).toBeLessThan(0.02)
+    expect(Math.abs(there.on[0] - first.on[0]), name).toBeLessThan(0.06)
+    expect(there.share / first.share, name).toBeCloseTo(1, 1)
+  }
+  await page.keyboard.press('v')
+  for (let at = 0; at < 3; at += 1) await page.keyboard.press('Control+z')
+  await built(page, 1600, 2100)
+  await store(page)
+  const after = await held(page, 'Paper')
+  expect(after.lettering.regions[0].template!.box).toEqual(body)
+  expect(after.page).toMatchObject({ size: [1600, 2100], margin: before.page.margin, gutter: before.page.gutter, border: before.page.border })
+  expect(after.page.print).toBeUndefined()
+})
+
+test('a page for print: its lines are seen and never saved, a small picture is told by its dots, the PDF has its boxes', async ({ page }) => {
+  await comic(page, 'Press', 1)
+  await put(page, 0)
+  const lines = page.locator('[data-print-lines]')
+  await expect(lines).toHaveCount(0)
+  await paper(page, 'A5, 148 × 210 mm')
+  await built(page, 1819, 2551)
+  await expect(lines.locator('rect')).toHaveCount(4)
+  const settings = page.locator('#cl-page-body')
+  await expect(settings.getByText('Here the page is cut. 3 mm past it is bleed.')).toBeVisible()
+  await expect(settings.getByText(/^Too small for 300 dpi, panels: 1 \(\d+ dpi\)/)).toBeVisible()
+  await expect(filled(page).first()).toContainText(/1 · \d+ dpi/)
+  await page.keyboard.press('f')
+  await expect(lines).toHaveCount(0)
+  await page.keyboard.press('f')
+  await expect(lines).toHaveCount(1)
+  await store(page)
+  expect((await held(page, 'Press')).page.print).toEqual({ trim: [148, 210], bleed: 3, dpi: 300 })
+  // The file is white along the cut of the empty second panel's margin: no line is in it.
+  const inked = await page.evaluate(async () => {
+    const image = document.querySelector<HTMLImageElement>('[data-letter-canvas] img')!
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const pen = canvas.getContext('2d')!
+    pen.drawImage(image, 0, 0)
+    const side = pen.getImageData(30, 0, 12, canvas.height).data // 3 mm are 35 pixels
+    return side.filter((value) => value < 250).length
+  })
+  expect(inked).toBe(0)
+
+  const print = async () => {
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'PDF for print' }).click()
+  }
+  // A new page has the paper of the one before it; a page without a print size is named.
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await built(page, 1819, 2551)
+  await expect(lines).toHaveCount(1)
+  const file = page.waitForEvent('download')
+  await print()
+  expect((await file).suggestedFilename()).toBe('Press_print.pdf')
+  await expect(page.getByText(/^The comic was exported: Press_print\.pdf · Pictures under 300 dpi: page 1 \(\d+ dpi\)$/)).toBeVisible()
+  const answer = await page.request.get('/nyxdiffusion/letter/comic/export?project=Press&as=print')
+  expect((await answer.body()).toString('latin1').match(/\/TrimBox \[8\.50 8\.50 428\.03 603\.78\]/g)).toHaveLength(2)
+  await paper(page, '1200 × 1700 (portrait)')
+  await built(page, 1200, 1700)
+  await expect(lines).toHaveCount(0)
+  await print()
+  await expect(page.getByText('No print size yet on these pages: 2. Open each and choose one in Page, Size.')).toBeVisible()
+
+  // A size of one's own, typed; it is there after the page was left and opened again.
+  await paper(page, 'Size of my own')
+  await page.getByRole('spinbutton', { name: 'Width, mm' }).fill('100')
+  await page.getByRole('spinbutton', { name: 'Height, mm' }).fill('150')
+  await page.getByRole('spinbutton', { name: 'Bleed, mm' }).fill('5')
+  await built(page, 1299, 1890)
+  await tile(page, 1).click()
+  await built(page, 1819, 2551)
+  await tile(page, 2).click()
+  await built(page, 1299, 1890)
+  await expect(page.getByRole('spinbutton', { name: 'Width, mm' })).toHaveValue('100')
+  await print()
+  await expect(page.getByText('These pages have another print size than page 1: 2. A book is printed at one size.')).toBeVisible()
 })
 
 /** The engine started anew while the page is kept in the browser: none of its pictures are held any more. */

@@ -1,4 +1,5 @@
-import type { LayoutNode, PageDoc, PanelFill } from './types'
+import { movedTo, type Move, type Placed } from './geometry'
+import type { LayoutNode, PageDoc, PanelFill, PrintSize } from './types'
 import { t } from '@/lib/i18n'
 
 /** x0, y0, x1, y1 in page pixels. */
@@ -16,6 +17,97 @@ export const PAGE_PRESETS: { label: string; size: [number, number] }[] = [
   { label: t('1200 × 1700 (portrait)'), size: [1200, 1700] },
   { label: t('2100 × 1600 (landscape)'), size: [2100, 1600] },
 ]
+
+const MM = 25.4
+/** What is printed at, dots an inch. */
+export const PRINT_DPI = 300
+/** How far from the cut words are safe, in millimetres. */
+export const SAFE = 5
+/** The least and the most a page is cut to, and the most bleed; the server refuses others (comics.rs). */
+export const TRIM_ENDS: [number, number] = [50, 600]
+export const MOST_BLEED = 10
+
+/** The common sizes a page is printed at. */
+export const PRINT_SIZES: { id: string; label: string; trim: [number, number]; bleed: number }[] = [
+  { id: 'us', label: t('US comic, 6.625 × 10.25 in'), trim: [168.275, 260.35], bleed: 3.175 },
+  { id: 'b5', label: t('Manga B5, 182 × 257 mm'), trim: [182, 257], bleed: 3 },
+  { id: 'a5', label: t('A5, 148 × 210 mm'), trim: [148, 210], bleed: 3 },
+  { id: 'a4', label: t('A4, 210 × 297 mm'), trim: [210, 297], bleed: 3 },
+  { id: 'square', label: t('Square, 210 × 210 mm'), trim: [210, 210], bleed: 3 },
+]
+
+/** The page of a print size in pixels, bleed on every side included. */
+export function printPixels({ trim, bleed, dpi }: PrintSize): [number, number] {
+  const side = (cut: number) => Math.round(((cut + 2 * bleed) / MM) * dpi)
+  return [side(trim[0]), side(trim[1])]
+}
+
+/** Where a page for print is cut, and what is safe from the knife, in page pixels. */
+export function printLines(size: [number, number], { bleed, dpi }: PrintSize): { cut: Rect; safe: Rect } {
+  const inside = (mm: number): Rect => {
+    const by = (mm / MM) * dpi
+    return [by, by, size[0] - by, size[1] - by]
+  }
+  return { cut: inside(bleed), safe: inside(bleed + SAFE) }
+}
+
+const bleedOf = (print?: PrintSize) => (print ? (print.bleed / MM) * print.dpi : 0)
+
+/** The page on another paper, and what is lettered on it. The margin, the gutters and the frames
+ * keep their share of the page as it is cut; a margin goes in from the cut, not from the bleed.
+ * What stands on a panel stays on the same place of its picture, whatever part of the picture
+ * the panel shows now, and does not leave the panel; the rest keeps its place on the page. */
+export function onPaper(page: PageDoc, places: Placed, size: [number, number], print?: PrintSize): { page: Partial<PageDoc>; places: Placed } {
+  const [was, now] = [bleedOf(page.print), bleedOf(print)]
+  const area = (of: [number, number], bleed: number) => (of[0] - 2 * bleed) * (of[1] - 2 * bleed)
+  const share = Math.sqrt(area(size, now) / area(page.size, was))
+  const paper = {
+    size,
+    print,
+    margin: page.margin && Math.round(Math.max(0, page.margin - was) * share + now),
+    gutter: Math.round(page.gutter * share),
+    border: page.border && Math.max(1, Math.round(page.border * share)),
+  }
+  const before = layoutRects(page).rects
+  const after = layoutRects({ ...page, ...paper }).rects
+  const whole = (of: [number, number]): Rect => [0, 0, of[0], of[1]]
+  const wide = (rect: Rect) => rect[2] - rect[0]
+  const tall = (rect: Rect) => rect[3] - rect[1]
+  const where = (box: Rect | null): Move => {
+    if (!box) return { point: (at) => at, by: share }
+    const middle: [number, number] = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+    const has = (rect: Rect, [x, y]: [number, number]) => rect[0] <= x && x < rect[2] && rect[1] <= y && y < rect[3]
+    const id = Object.keys(before).find((one) => has(before[one], middle))
+    const [from, to] = id ? [before[id], after[id]] : [whole(page.size), whole(size)]
+    const fill = id ? page.panels[id] : undefined
+    let by = Math.min(wide(to) / wide(from), tall(to) / tall(from))
+    let at: [number, number] = [to[0] + ((middle[0] - from[0]) / wide(from)) * wide(to), to[1] + ((middle[1] - from[1]) / tall(from)) * tall(to)]
+    if (fill) {
+      const image: [number, number] = [fill.width, fill.height]
+      const [old, next] = [viewCrop(image, [wide(from), tall(from)], fill), viewCrop(image, [wide(to), tall(to)], fill)]
+      const [grownWas, grownNow] = [wide(from) / wide(old), wide(to) / wide(next)]
+      by = grownNow / grownWas
+      at = [0, 1].map((axis) => to[axis] + (old[axis] + (middle[axis] - from[axis]) / grownWas - next[axis]) * grownNow) as [number, number]
+    }
+    // What was whole inside its panel is so still.
+    for (const axis of [0, 1]) {
+      const inside = box[axis] >= from[axis] && box[axis + 2] <= from[axis + 2]
+      const half = inside ? Math.min((box[axis + 2] - box[axis]) * by, to[axis + 2] - to[axis]) / 2 : 0
+      at[axis] = Math.min(to[axis + 2] - half, Math.max(to[axis] + half, at[axis]))
+    }
+    return { point: ([x, y]) => [at[0] + (x - middle[0]) * by, at[1] + (y - middle[1]) * by], by }
+  }
+  return { page: paper, places: movedTo(places, where) }
+}
+
+/** Panel pixels per source pixel of a filled panel. */
+export function upscaleOf(fill: PanelFill, rect: Rect, view: Pick<PanelFill, 'cx' | 'cy' | 'zoom'> = fill): number {
+  const crop = viewCrop([fill.width, fill.height], [rect[2] - rect[0], rect[3] - rect[1]], view)
+  return (rect[2] - rect[0]) / (crop[2] - crop[0])
+}
+
+/** The dots an inch a picture really has on paper, when it is enlarged this many times. */
+export const realDpi = (print: PrintSize, upscale: number) => Math.round(print.dpi / upscale)
 
 const leaf = (id: string): LayoutNode => ({ panel: id })
 const rows = (sizes: number[], children: LayoutNode[]): LayoutNode => ({ split: 'rows', sizes, children })

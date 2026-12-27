@@ -371,20 +371,37 @@ export function placeKnob(args: {
 
 export const BUBBLE_SHAPES: BubbleShape[] = ['oval', 'box', 'label', 'torn', 'message', 'soft', 'cloud', 'burst', 'thought', 'wavy', 'jagged', 'drip']
 
-/** What was placed on a picture, for the same picture larger or smaller (hires fix): each place where it stood in it. */
-export function scaledTo(places: { pins: Record<string, Pin>; regions: Region[] }, fx: number, fy: number): { pins: Record<string, Pin>; regions: Region[] } {
-  const by = Math.sqrt(fx * fy)
-  const point = ([x, y]: [number, number]): [number, number] => [Math.round(x * fx * 10) / 10, Math.round(y * fy * 10) / 10]
-  const shape = (one: Shape): Shape => ({ ...one, points: one.points.map(point), ...(one.type === 'polygon' ? {} : { width: one.width * by }) }) as Shape
+/** What is placed by hand on a picture. */
+export interface Placed {
+  pins: Record<string, Pin>
+  regions: Region[]
+}
+
+/** Where a thing goes: its points, and how many times larger it gets. */
+export interface Move {
+  point: (at: [number, number]) => [number, number]
+  by: number
+}
+
+/** What was placed on a picture, each thing moved by itself: `where` is asked with the box a thing
+ * takes up, or a point for one that has a middle alone; null for one placed by the server, of which
+ * only the size was set. */
+export function movedTo(places: Placed, where: (box: Box | null) => Move): Placed {
+  const round = ([x, y]: [number, number]): [number, number] => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]
   return {
     pins: Object.fromEntries(
-      Object.entries(places.pins).map(([key, pin]) => [
-        key,
-        { ...pin, ...(pin.cx === undefined ? {} : { cx: pin.cx * fx }), ...(pin.cy === undefined ? {} : { cy: pin.cy * fy }), ...(pin.size === undefined ? {} : { size: Math.round(pin.size * by) }) },
-      ]),
+      Object.entries(places.pins).map(([key, pin]) => {
+        const { cx, cy, size } = pin
+        const move = where(cx === undefined || cy === undefined ? null : [cx, cy, cx, cy])
+        const [x, y] = move.point([cx ?? 0, cy ?? 0])
+        return [key, { ...pin, ...(cx === undefined ? {} : { cx: x }), ...(cy === undefined ? {} : { cy: y }), ...(size === undefined ? {} : { size: Math.round(size * move.by) }) }]
+      }),
     ),
     regions: places.regions.map((region) => {
       const { template } = region
+      const { point: to, by } = where(template?.box ?? boxOf(region.shapes))
+      const point = (at: [number, number]) => round(to(at))
+      const shape = (one: Shape): Shape => ({ ...one, points: one.points.map(point), ...(one.type === 'polygon' ? {} : { width: one.width * by }) }) as Shape
       const box = template && ([...point([template.box[0], template.box[1]]), ...point([template.box[2], template.box[3]])] as [number, number, number, number])
       return {
         ...region,
@@ -393,4 +410,10 @@ export function scaledTo(places: { pins: Record<string, Pin>; regions: Region[] 
       }
     }),
   }
+}
+
+/** What was placed on a picture, for the same picture larger or smaller (hires fix): each place where it stood in it. */
+export function scaledTo(places: Placed, fx: number, fy: number): Placed {
+  const move: Move = { point: ([x, y]) => [x * fx, y * fy], by: Math.sqrt(fx * fy) }
+  return movedTo(places, () => move)
 }

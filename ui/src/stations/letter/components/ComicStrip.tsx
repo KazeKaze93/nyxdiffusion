@@ -7,6 +7,7 @@ import { t } from '@/lib/i18n'
 import { useStore as useWorks } from '@/store'
 
 import { api, type SliceSettings } from '../api'
+import { PRINT_DPI } from '../pageLayout'
 import { comicPages, folderName, pageChanged, useStore } from '../store'
 import type { ComicPageEntry } from '../types'
 import { Button } from './controls'
@@ -281,6 +282,16 @@ function ExportMenu() {
       download(await api.exportComic(project, as), `${project}.${as}`)
       useStore.setState({ status: t('The comic was exported: {0}', `${project}.${as}`), warning: false, error: null })
     })
+  const print = run(async () => {
+    if (!(await useStore.getState().keepOpen())) return
+    const project = folderName(useStore.getState().page.project)
+    const { blob, small } = await api.exportPrint(project)
+    const name = `${project}_print.pdf`
+    download(blob, name)
+    const made = t('The comic was exported: {0}', name)
+    const low = small.map(([page, dpi]) => t('page {0} ({1} dpi)', page, dpi)).join(', ')
+    useStore.setState({ status: low ? `${made} · ${t('Pictures under {0} dpi: {1}', PRINT_DPI, low)}` : made, warning: small.length > 0, error: null })
+  })
   const slices = (settings: SliceSettings) =>
     run(async () => {
       if (!(await useStore.getState().keepOpen())) return
@@ -312,6 +323,7 @@ function ExportMenu() {
           <MenuItem onClick={toFile}>{t('PNG file')}</MenuItem>
           <span className={`${head} mt-1 border-t border-border`}>{t('The whole comic, {0} {0|page|pages}', count)}</span>
           <MenuItem disabled={!count} onClick={whole('pdf')}>{t('PDF')}</MenuItem>
+          <MenuItem disabled={!count} onClick={print} title={t('Pages at the size they are cut to, with their bleed, in RGB. Choose the size in Page.')}>{t('PDF for print')}</MenuItem>
           <MenuItem disabled={!count} onClick={whole('cbz')}>{t('CBZ, for comic readers')}</MenuItem>
           <MenuItem disabled={!count} onClick={whole('zip')}>{t('PNG pages in a ZIP')}</MenuItem>
           <MenuItem disabled={!count} onClick={() => { setOpen(false); setSlicing(true) }}>{t('Webtoon slices…')}</MenuItem>

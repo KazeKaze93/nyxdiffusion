@@ -191,6 +191,17 @@ export interface PanelFill extends PageImage {
   kept?: string
 }
 
+/** The paper of a page made for print. */
+export interface PrintSize {
+  /** What the page is cut to, in millimetres, across and down. */
+  trim: [number, number]
+  /** How far the picture goes past the cut on every side, in millimetres. */
+  bleed: number
+  dpi: number
+  /** A size of one's own, not of the list. */
+  own?: boolean
+}
+
 /** A comic page being built: its paper, how it is cut, what each panel shows, and where it is exported. */
 export interface PageDoc {
   size: [number, number]
@@ -208,6 +219,8 @@ export interface PageDoc {
   lost?: string[]
   /** The bubbles' font on this page only (a spec's font): the editor's own font is left as it is. */
   font?: string
+  /** Set on a page for print: `size` is then worked out from it. */
+  print?: PrintSize
 }
 
 /** The words that are not in areas: a line per bubble found in the art, the caption, the effects. */

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type PointerEvent as React
 import { api } from '../api'
 import { bodyOf, boxOf, bubbleShapes, draggedBox, extraShapes, fitted, placeKnob, tailEnd, tailStart, tailTo, textless, turned, type Box, type KnobSide, type Side } from '../geometry'
 import { areaKey, areaOf, numberIn } from '../objects'
+import { printLines } from '../pageLayout'
 import { useStore, worded } from '../store'
 import type { Pin, Region, SceneItem, Shape, Slot } from '../types'
 import { Button } from './controls'
@@ -996,6 +997,35 @@ function TailGrip({ region, scale }: { region: Region; scale: number }) {
   )
 }
 
+/** Where a page for print is cut, and the area words are safe in: seen while one works, never in
+ * the picture. Each line is drawn twice, dark over light, to be seen on any art. */
+function PrintLines({ slot }: { slot: Slot }) {
+  const print = useStore((state) => state.page.print)
+  if (!print) return null
+  const { cut, safe } = printLines([slot.width, slot.height], print)
+  return (
+    <svg viewBox={`0 0 ${slot.width} ${slot.height}`} className="pointer-events-none absolute inset-0 h-full w-full" data-print-lines="" aria-hidden="true">
+      {[cut, safe].map(([x0, y0, x1, y1], index) =>
+        ['#fff', '#000'].map((stroke) => (
+          <rect
+            key={`${index}${stroke}`}
+            x={x0}
+            y={y0}
+            width={x1 - x0}
+            height={y1 - y0}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={stroke === '#fff' ? 3 : 1}
+            strokeOpacity={stroke === '#fff' ? 0.6 : 1}
+            strokeDasharray={index ? '6 5' : undefined}
+            vectorEffect="non-scaling-stroke"
+          />
+        )),
+      )}
+    </svg>
+  )
+}
+
 function Picture({ slot }: { slot: Slot }) {
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
@@ -1004,6 +1034,7 @@ function Picture({ slot }: { slot: Slot }) {
   const editing = useStore((state) => state.editing)
   // A comic page with the panels tool: its panels are worked on, not its lettering.
   const panels = useStore((state) => state.source === 'page' && state.tool === 'panels')
+  const onPage = useStore((state) => state.source === 'page')
   const [drawing, setDrawing] = useState<Shape | null>(null)
   // A stroke under way when the tool changes (a key pressed, C held) would never get its pointer-up.
   useEffect(() => setDrawing(null), [tool, showOriginal])
@@ -1052,6 +1083,7 @@ function Picture({ slot }: { slot: Slot }) {
             draggable={false}
           />
           {panels && !showOriginal && <PagePanels slot={slot} scale={scale} />}
+          {showFrames && !showOriginal && onPage && <PrintLines slot={slot} />}
           {showFrames && !showOriginal && !panels && (
             <>
               <FoundBubbles slot={slot} scale={scale} />

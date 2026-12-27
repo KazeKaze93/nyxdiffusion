@@ -709,6 +709,21 @@ class LetterTest(Both):
             self.assertEqual(self.raw("GET", "/letter/comic/" + path)[0], status, path)
         status, headers, body = self.raw("GET", "/letter/comic/export?project=Book&as=pdf")
         self.assertEqual((status, headers["content-type"], body[:5]), (200, "application/pdf", b"%PDF-"))
+        # For a printer: only pages with a print size, all with one, and the small pictures named.
+        ask = "/letter/comic/export?project=Book&as=print"
+        status, _headers, body = self.raw("GET", ask)
+        self.assertEqual((status, "1, 2, 3, 4" in json.loads(body)["error"]), (400, True), body)
+        paper = {"trim": [50, 50], "bleed": 3, "dpi": 72}
+        side = round(56 / 25.4 * 72)
+        folder = os.path.join(self.server_folder, "letter", "comic-pages", "Book")
+        for number in (1, 2, 3, 4):
+            with io.open(os.path.join(folder, "_edit", "page_%02d.json" % number), "w") as handle:
+                json.dump(dict({"page": {"size": [side, side], "print": paper}}, **({"print_dpi": 41.4} if number == 3 else {})), handle)
+            Image.new("RGB", (side, side), (number * 60, 0, 0)).save(os.path.join(folder, "page_%02d.png" % number))
+        status, headers, body = self.raw("GET", ask)
+        self.assertEqual(status, 200, body[:300])
+        self.assertEqual((status, headers["content-type"], headers["x-nyxd-small"]), (200, "application/pdf", "3:41"))
+        self.assertEqual((body.count(b"/TrimBox"), body.count(b"/BleedBox"), body.count(b"/ICCBased")), (4, 4, 4))
         # Slices for reading by scrolling: one width for all, none higher than asked, nothing lost.
         ask = "export?project=Book&as=slices&width=320&height=400"
         status, headers, body = self.raw("GET", "/letter/comic/" + ask)
