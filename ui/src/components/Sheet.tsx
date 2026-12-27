@@ -29,6 +29,8 @@ import { pointAt, pointAway } from '@/lib/pointedKeys'
 import { keyOf } from '@/lib/keyOf'
 import { newestOf, savePictures } from '@/lib/saving'
 import { cn } from '@/lib/utils'
+import { TourHint, TourOffer } from '@/components/Tour'
+import { useTour } from '@/lib/tour'
 import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, resetHidden, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
@@ -976,8 +978,11 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
     event.preventDefault()
   }
   const checked = checkTitle(picture)
+  // The newcomer's tour points at its Download: the actions stand on it without the pointer.
+  const toured = useTour((state) => state.phase === 'on' && state.at === 'save' && state.picture === picture.id)
   return (
     <div
+      data-tour-tile={picture.id}
       className="tile-box group relative"
       onContextMenu={menuOf(picture.id)}
       onPointerMove={(event) => {
@@ -1018,7 +1023,7 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
       {/* The check of a picture made with regions; the corner buttons are at the top right. */}
       {/* Under the actions' bar while the tile is pointed at. */}
       {!picture.early && (
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-start gap-1 group-focus-within:opacity-0 group-hover:opacity-0">
+        <div className={cn('pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-start gap-1 group-focus-within:opacity-0 group-hover:opacity-0', toured && 'opacity-0')}>
           <ControlChip picture={picture} className="max-w-full" />
           <RegionChip picture={picture} fit />
         </div>
@@ -1053,7 +1058,7 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
         </button>
       ) : (
         // The three quick actions on glass along the foot, each with its key.
-        <div data-acts className="absolute inset-x-2 bottom-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
+        <div data-acts className={cn('absolute inset-x-2 bottom-2 items-center gap-1 group-focus-within:flex group-hover:flex', toured ? 'flex' : 'hidden')}>
           <button type="button" aria-label={t('Seed {0}: view large', seed)} title={t('View large (V)')} onClick={open} className={GLASS}>
             <Maximize2 className="size-3.5" aria-hidden />
             <span className="glass-label whitespace-nowrap">{t('Large')}</span>
@@ -1077,7 +1082,7 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
             <Kbd glass>M</Kbd>
           </button>
           {!early && (
-            <button type="button" aria-label={t('Seed {0}: download', seed)} title={t('Download')} onClick={() => void savePictures([{ ...picture, final: newest.final }])} className={GLASS}>
+            <button type="button" data-tour-save aria-label={t('Seed {0}: download', seed)} title={t('Download')} onClick={() => void savePictures([{ ...picture, final: newest.final }])} className={GLASS}>
               <Download className="size-3.5" aria-hidden />
               <span className="glass-label whitespace-nowrap">{t('Download')}</span>
             </button>
@@ -1337,7 +1342,13 @@ function NothingYet() {
       <EmptyState
         icon={Images}
         title={t('There is no model yet')}
-        action={<Button onClick={() => useStore.getState().openCatalog('start')}>{t('Choose a model')}</Button>}
+        action={
+          <div className="flex flex-col items-center gap-1.5">
+            <Button data-tour="model" onClick={() => useStore.getState().openCatalog('start')}>{t('Choose a model')}</Button>
+            <TourHint steps={['model']} />
+            <TourOffer quiet />
+          </div>
+        }
       >
         {t('Pictures are made by a model. Download one to start with, or choose the folder of yours in the settings of the tray icon.')}
       </EmptyState>
@@ -1355,6 +1366,7 @@ function NothingYet() {
       icon={Images}
       title={ready ? t('Ready to generate') : t('No pictures yet')}
       action={
+        <div className="flex flex-col items-center gap-6">
         <div className="flex flex-wrap justify-center gap-2">
           {ready ? (
             <Button className={DISABLED} disabled={!!blocked} onClick={() => void makeSheet()} title={t('Generate (Ctrl+Enter)')}>
@@ -1365,6 +1377,8 @@ function NothingYet() {
             <Button onClick={() => document.getElementById('compose-prompt')?.focus()}>{t('Write a prompt')}</Button>
           )}
           {toStyles}
+        </div>
+        <TourOffer />
         </div>
       }
     >
@@ -1559,6 +1573,7 @@ export function Sheets() {
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <TourHint steps={['making', 'save', 'end']} />
       {above.length > 0 && (
         <button
           type="button"

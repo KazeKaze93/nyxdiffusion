@@ -127,6 +127,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   const tokenRow = useRef<HTMLButtonElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const newest = useRef(0)
+  const foundFor = useRef('') // the search `next` goes on with
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAsked(words.trim()), 400)
@@ -156,6 +157,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
       .then((found) => {
         setItems(found.models)
         setNext(found.next)
+        foundFor.current = key
         if (!named) return
         const there = found.models.find((item) => item.id.toLowerCase() === named.toLowerCase())
         if (there || !found.models.length) setSelected(there?.id ?? named)
@@ -172,7 +174,8 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   }, [key])
 
   const more = async () => {
-    if (!next) return
+    // The end of the list may be reached before a new search has begun to show: `next` is the old one's.
+    if (!next || foundFor.current !== key) return
     const mine = newest.current
     setSearching(true)
     setGoing(true)

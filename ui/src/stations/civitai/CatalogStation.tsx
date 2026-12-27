@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { TourHint } from '@/components/Tour'
 import { StarterCards } from '@/stations/compose/Starters'
 import { useStore } from '@/store'
 
@@ -111,6 +112,7 @@ export function CatalogStation() {
         <section aria-label={t('Where to start')} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
           <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
             <p className="text-sm text-muted-foreground">{t('Models to make pictures with, one for each kind of work. Each is ready to use once downloaded: its settings are filled in by themselves.')}</p>
+            <TourHint steps={['model']} inline />
             <StarterCards tall />
           </div>
         </section>

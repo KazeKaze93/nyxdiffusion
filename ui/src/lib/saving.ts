@@ -18,6 +18,8 @@ export interface SavedFile {
   lost?: string | null
 }
 const SAVED = 'nyx-saved'
+/** Pictures were handed to a browser, which does not say what became of them. */
+export const SENT = 'nyx-sent'
 /** How long several files of one press are waited for, to be told in one message. */
 const TOGETHER_MS = 500
 
@@ -90,7 +92,9 @@ export async function savePictures(pictures: Picture[], version?: string) {
     // Asked for in the same moment, a browser keeps only the last.
     if (whole.length > 1) await new Promise((then) => window.setTimeout(then, 120))
   }
-  if (!shell()) useStore.setState({ error: '', notice: t('{0} {0|picture|pictures} sent to the browser’s downloads.', whole.length), noticeUndo: null })
+  if (shell()) return
+  useStore.setState({ error: '', notice: t('{0} {0|picture|pictures} sent to the browser’s downloads.', whole.length), noticeUndo: null })
+  window.dispatchEvent(new Event(SENT))
 }
 
 /** Why no folder can be chosen here, or '' where one can. */

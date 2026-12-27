@@ -424,6 +424,11 @@
 .nx-enter {
   animation: nx-fade var(--duration-base) var(--ease-out);
 }
+/* The control a hint of the newcomer's tour is about: a thin line round it, nothing else dimmed. */
+[data-toured] {
+  outline: 2px solid hsl(var(--chosen)) !important;
+  outline-offset: 2px !important;
+}
 .nx-show {
   animation: nx-fade var(--duration-quick) var(--ease-out);
 }
