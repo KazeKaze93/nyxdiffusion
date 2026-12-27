@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test'
 
 import { BrushMap } from '../src/stations/adjust/masks'
-import { frameSlot, goTo, makeSheet, notice, open, results, settled, sheets, splitFrame, tab } from './helpers'
+import { frameSlot, goTo, makeSheet, notice, open, ownSettings, results, settled, sheets, splitFrame, tab } from './helpers'
 
 /* Small things of the page that lost something without a word: an Undo that took more than its own
  * change, a key that went to the picture under a window, an answer for what is no longer open. */
@@ -309,7 +309,11 @@ test('[CN-013] a figure pulled against the edge of the frame keeps its shape', a
 test('[VIDEO-038] the end of a clip whose film is not in the list can be put back', async ({ page, request }) => {
   expect((await request.post('/nyxdiffusion/video', { data: { prompt: 'a slow river', model: 'fake-video.safetensors', count: 1, seed: 108, seconds: 1 } })).ok()).toBe(true)
   await settled(request)
-  await page.addInitScript(() => localStorage.setItem('nyxdiffusion.video.edit', JSON.stringify({ clips: [{ id: 'gone108', from: 0, to: 4, speed: 1 }] })))
+  // One the library knows and the list of films does not have, as an earlier version of a film is.
+  await makeSheet(request, 'an earlier version', 1)
+  const id = (await sheets(request))[0].pictures[0].id
+  await ownSettings(page)
+  await page.addInitScript((id) => localStorage.setItem('nyxdiffusion.video.edit', JSON.stringify({ clips: [{ id, from: 0, to: 4, speed: 1 }] })), id)
   await open(page)
   await goTo(page, 'Video')
   await page.getByRole('button', { name: 'Edit video' }).click()

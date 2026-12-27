@@ -431,6 +431,8 @@ test('[GEN-057] the weight of a LoRA goes into its note once, when the slider is
   await written.fill('')
   await written.blur()
   await expect(written).toHaveValue('0@0,1@0.5')
+  // The tests after this one find the LoRA as it was.
+  await page.request.post('/nyxdiffusion/models/note', { data: { kind: 'loras', file: 'detail_slider.safetensors', weight: null, triggers: null } })
 })
 
 test('[UI-075] no English word is left inside a sentence of another language', async ({ page, request }) => {
