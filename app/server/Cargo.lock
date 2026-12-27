@@ -990,6 +990,7 @@ dependencies = [
  "tower-http",
  "ttf-parser",
  "unicode-general-category",
+ "windows-sys 0.61.2",
  "winreg",
  "zip",
 ]

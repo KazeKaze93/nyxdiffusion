@@ -319,6 +319,11 @@ button.small {
   display: none;
 }
 
+/* Installing again (splash.js, watch): no step of a start is going on. */
+#start.waiting :is(.stages, .step-of, .now-name) {
+  display: none;
+}
+
 .stages {
   list-style: none;
   margin: 12px 0 14px;

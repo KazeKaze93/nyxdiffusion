@@ -90,6 +90,16 @@ pub struct AppState {
     splash: Mutex<Option<Url>>,
     words: Words,
     downloads: Arc<nyxd_server::downloads::Downloads>,
+    repair: Mutex<Repair>,
+}
+
+/// Whether the user has still to be asked about an install that did not get to its end.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Repair {
+    ToAsk,
+    /// Asked, or being installed again: the engine waits.
+    Going,
+    Settled,
 }
 
 impl AppState {
@@ -340,12 +350,74 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
 
 #[tauri::command]
 fn start_engine(app: AppHandle, state: tauri::State<AppState>) {
-    state.engine.start(&app);
+    let repair = {
+        let mut repair = state.repair.lock().unwrap();
+        let was = *repair;
+        if was == Repair::ToAsk {
+            *repair = Repair::Going;
+        }
+        was
+    };
+    match repair {
+        Repair::ToAsk => ask_to_repair(&app),
+        Repair::Going => {}
+        Repair::Settled => state.engine.start(&app),
+    }
+}
+
+/// The last install stopped halfway, so files of two versions are mixed: installing again is
+/// offered before anything runs on them.
+fn ask_to_repair(app: &AppHandle) {
+    let words = &app.state::<AppState>().words;
+    let text = [
+        words.tr("Something stopped the last installation halfway, so files of two versions are mixed and NyxDiffusion may not work properly. Your pictures, settings and models are not affected."),
+        words.tr("Download the installer and install again?"),
+    ].join("\n\n");
+    let buttons = MessageDialogButtons::OkCancelCustom(words.tr("Install again"), words.tr("Start as it is"));
+    let handle = app.clone();
+    dialog(app, words.tr("The installation did not finish"), text, MessageDialogKind::Warning, buttons, move |go| {
+        tauri::async_runtime::spawn(async move {
+            if go {
+                install_again(&handle).await;
+            }
+            // Here only when it was not installed: the engine runs on what there is.
+            let state = handle.state::<AppState>();
+            *state.repair.lock().unwrap() = Repair::Settled;
+            state.engine.start(&handle);
+        });
+    });
+}
+
+async fn install_again(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let mut view = look_for_update(app).await;
+    if view.found.is_some() && view.trouble.is_empty() {
+        view = install_update(app.clone(), state.at_work()).await;
+    }
+    state.places.note(&format!("update: not installed again ({}): {}", view.trouble, view.error));
+    let words = &state.words;
+    let why = if view.trouble.is_empty() { "There is no version to install on GitHub yet." } else { install_trouble(&view.trouble) };
+    let how = words.tr("NyxDiffusion starts as it is. Install again from Settings > Updates, or run the installer into the same folder.");
+    tell(app, words.tr("The new version was not installed"), format!("{}\n\n{how}", words.tr(why)));
 }
 
 #[tauri::command]
-fn engine_status(state: tauri::State<AppState>) -> Status {
-    state.engine.status()
+fn engine_status(state: tauri::State<AppState>, updates: tauri::State<update::Updates>) -> Status {
+    let mut status = state.engine.status();
+    if *state.repair.lock().unwrap() == Repair::Going {
+        status.message = repairing(&updates.view());
+    }
+    status
+}
+
+/// What the start page says while the program is installed again.
+fn repairing(view: &update::View) -> String {
+    let mb = |bytes: u64| bytes.div_ceil(1 << 20);
+    match view.total {
+        Some(total) if view.installing => format!("Downloading the installer: {} of {} MB.", mb(view.done), mb(total)),
+        _ if view.installing || view.checking => "Looking for the installer on GitHub.".into(),
+        _ => "The installation did not finish.".into(),
+    }
 }
 
 #[tauri::command]
@@ -842,7 +914,11 @@ fn main() {
             let saved = settings::load(&places.settings).unwrap_or_default();
             let wanted = saved.engine.port;
             let can = update::can_update(&update::pubkey_of(&serde_json::to_value(&app.config().plugins).unwrap_or_default()));
-            app.manage(update::Updates::new(&app.package_info().version.to_string(), can, saved.updates.look));
+            let unfinished = std::env::current_exe().ok().and_then(|program| update::unfinished(program.parent()?));
+            if let Some(version) = &unfinished {
+                places.note(&format!("update: the install of {version} did not get to its end"));
+            }
+            app.manage(update::Updates::new(&app.package_info().version.to_string(), can, saved.updates.look, unfinished.is_some()));
             if can && saved.updates.look {
                 // A little after the start, so the engine and the page come first.
                 let handle = app.handle().clone();
@@ -879,6 +955,7 @@ fn main() {
                 splash: Mutex::new(None),
                 words,
                 downloads,
+                repair: Mutex::new(if unfinished.is_some() { Repair::ToAsk } else { Repair::Settled }),
             });
             app.manage(downloads::Downloads::default());
             // Made here, not by Tauri from the settings, so that it can say where a file was saved.
@@ -942,7 +1019,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted, install_trouble, look_of, zoom_of, AtWork, Loss, PageState, Phase};
+    use super::{fitted, install_trouble, look_of, repairing, update, zoom_of, AtWork, Loss, PageState, Phase};
 
     #[test]
     fn shell_009_what_stopping_the_engine_loses_is_asked_about() {
@@ -970,6 +1047,18 @@ mod tests {
         assert_eq!(work(&["a", "b"], false, &["f"]).since(&work(&["a"], false, &["f"])).losses(), [Loss::Job]);
         assert_eq!(work(&[], false, &["f", "g"]).since(&work(&["a"], false, &["f"])).losses(), [Loss::Download]);
         assert_eq!(work(&[], true, &[]).since(&work(&[], true, &[])).losses(), [Loss::Work], "it may have grown");
+    }
+
+    #[test]
+    fn shell_019_installing_again_says_how_far_it_is() {
+        let updates = update::Updates::new("0.1.2", true, false, true);
+        let mut view = updates.view();
+        assert!(view.unfinished);
+        assert_eq!(repairing(&view), "The installation did not finish.");
+        view.checking = true;
+        assert_eq!(repairing(&view), "Looking for the installer on GitHub.");
+        (view.checking, view.installing, view.done, view.total) = (false, true, 3 << 20, Some(82 << 20));
+        assert_eq!(repairing(&view), "Downloading the installer: 3 of 82 MB.");
     }
 
     #[test]

@@ -12,7 +12,7 @@ const SPLASH = new URL('../../app/splash/index.html', import.meta.url).href
 const styleOf = (locator: import('@playwright/test').Locator, name: string) =>
   locator.evaluate((element, name) => (globalThis as unknown as { getComputedStyle: (of: unknown) => Record<string, string> }).getComputedStyle(element)[name], name)
 
-type Fake = { look?: string[]; failed?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown>; words?: Record<string, string> }
+type Fake = { look?: string[]; failed?: string; waits?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown>; words?: Record<string, string> }
 
 async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
@@ -31,7 +31,7 @@ async function withShell(page: Page, fake: Fake) {
           }
           if (command === 'words') return { code: fake.words ? 'ru' : 'en', strings: fake.words ?? {} }
           if (command === 'engine_lines') return lines
-          if (command === 'engine_status') return fake.failed ? { phase: 'failed', message: fake.failed, lines } : { phase: 'starting', message: '', lines }
+          if (command === 'engine_status') return fake.failed ? { phase: 'failed', message: fake.failed, lines } : fake.waits ? { phase: 'stopped', message: fake.waits, lines: [] } : { phase: 'starting', message: '', lines }
           if (command === 'setup_info') {
             return { root: 'D:/Nyx', settings: { models: { root: 'D:/Models' } }, nvidia: true, cards: 'a card', small: 0, models: ['D:/Models'], comfyui: [], old_data: [], library_has_data: true, configured: !!fake.configured, ...fake.setup }
           }
@@ -217,6 +217,14 @@ test('an install about to begin shows its steps before its first line', async ({
   await expect(steps(page)).toHaveCount(4)
   await expect(steps(page)).toHaveCount(9, { timeout: 4000 })
   await expect(page.locator('#stages li.now .name')).toHaveText("NyxDiffusion's own Python")
+})
+
+test('[SHELL-019] while the app is installed again the page says how far, whole in its language, and shows no steps of a start', async ({ page }) => {
+  const words = { 'Downloading {0}': 'Скачивание {0}', '{0} of {1} MB downloaded': 'Скачано {0} из {1} МБ', 'Downloading the installer: {0} of {1} MB.': 'Скачивается установщик: {0} из {1} МБ.' }
+  await withShell(page, { waits: 'Downloading the installer: 32 of 83 MB.', configured: true, words })
+  await page.goto(SPLASH + '#start')
+  await expect(page.locator('#start-title')).toHaveText('Скачивается установщик: 32 из 83 МБ.')
+  await expect(page.locator('#stages')).toBeHidden()
 })
 
 test('a shell that cannot say the look leaves the start page dark', async ({ page }) => {

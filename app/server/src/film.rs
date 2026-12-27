@@ -4,7 +4,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 use crate::pictures::Pixels;
 
@@ -69,6 +69,39 @@ pub fn arguments(format: Format, size: (u32, u32), fps: u32, out: &Path) -> Vec<
     args
 }
 
+/// The Windows job object of every ffmpeg started here. The system closes it when the app ends,
+/// however it ends, and that ends what is in it.
+#[cfg(windows)]
+fn job() -> windows_sys::Win32::Foundation::HANDLE {
+    use windows_sys::Win32::System::JobObjects as jobs;
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *JOB.get_or_init(|| unsafe {
+        let job = jobs::CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let mut limits: jobs::JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = jobs::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        jobs::SetInformationJobObject(job, jobs::JobObjectExtendedLimitInformation, (&raw const limits).cast(), std::mem::size_of_val(&limits) as u32);
+        job as usize
+    }) as _
+}
+
+/// A started ffmpeg that ends with the app: one left running holds its files in the app's folder,
+/// and an update then cannot put the new ones there.
+#[cfg(windows)]
+fn held(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    unsafe { windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(job(), child.as_raw_handle() as _) };
+}
+
+#[cfg(not(windows))]
+fn held(_child: &Child) {}
+
+/// The command run to its end (`held`), what it wrote kept.
+pub(crate) fn finished(command: &mut Command) -> std::io::Result<Output> {
+    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    held(&child);
+    child.wait_with_output()
+}
+
 pub(crate) fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
@@ -94,6 +127,7 @@ pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    held(&child);
     let mut count = 0;
     let mut wrong = None;
     {
@@ -130,7 +164,7 @@ pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32
 /// `filter` runs first (a scale, `reverse`), then the frames are cropped to `size` (a film of
 /// odd size is padded to even). ffmpeg is stopped when the stream is dropped.
 pub struct Frames {
-    child: std::process::Child,
+    child: Child,
     out: std::process::ChildStdout,
     size: (u32, u32),
 }
@@ -150,6 +184,7 @@ impl Frames {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+        held(&child);
         let out = child.stdout.take().ok_or("ffmpeg gave no frames.")?;
         Ok(Frames { child, out, size })
     }
@@ -187,7 +222,7 @@ pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Opti
 
 /// A GIF of `film` made into `out` (see `gif_arguments`).
 pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>) -> Result<(), String> {
-    let done = quiet(&mut Command::new(ffmpeg)).args(gif_arguments(film, out, side, fps, seconds)).stdin(Stdio::null()).output();
+    let done = finished(quiet(&mut Command::new(ffmpeg)).args(gif_arguments(film, out, side, fps, seconds)).stdin(Stdio::null()));
     match done {
         Ok(done) if done.status.success() && out.is_file() => Ok(()),
         _ => {
@@ -199,12 +234,11 @@ pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds:
 
 /// A film's frames read back as RGB of `size` (for checks).
 pub fn read(ffmpeg: &Path, film: &Path, size: (u32, u32)) -> Result<Vec<Vec<u8>>, String> {
-    let done = quiet(&mut Command::new(ffmpeg))
+    let done = finished(quiet(&mut Command::new(ffmpeg))
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(film)
         .args(["-vf", &format!("format=rgb24,crop={}:{}:0:0", size.0, size.1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
-        .stdin(Stdio::null())
-        .output()
+        .stdin(Stdio::null()))
         .map_err(|error| format!("ffmpeg could not start: {error}"))?;
     if !done.status.success() {
         return Err(String::from_utf8_lossy(&done.stderr).trim().to_string());
@@ -220,6 +254,25 @@ mod tests {
     fn ffmpeg() -> PathBuf {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         find(&repo).expect("app/ffmpeg is missing: run `node app/scripts/ffmpeg.mjs` first")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn shell_020_ffmpeg_ends_with_the_app() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::*;
+        let mut child = quiet(&mut Command::new(ffmpeg())).args(["-loglevel", "error", "-re", "-f", "lavfi", "-i", "color=s=16x16", "-f", "null", "-"]).stdin(Stdio::null()).spawn().unwrap();
+        held(&child);
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        let mut inside = 0;
+        unsafe {
+            IsProcessInJob(child.as_raw_handle() as _, job(), &mut inside);
+            QueryInformationJobObject(job(), JobObjectExtendedLimitInformation, (&raw mut limits).cast(), std::mem::size_of_val(&limits) as u32, std::ptr::null_mut());
+        }
+        assert_ne!(inside, 0, "in the job the system closes with the app");
+        assert_ne!(limits.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 0);
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 
     /// A grey field with a red square that moves right by 4 pixels a frame.

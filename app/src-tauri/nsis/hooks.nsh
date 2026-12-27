@@ -5,6 +5,26 @@
 
 !include LogicLib.nsh
 
+; Beside the program from before the first file to after the last one: with it there, the install
+; did not get to its end, and the program says so and offers to install again (src/update.rs).
+!define UNFINISHED "install-unfinished"
+; A file held by another program can be tried again or the install stopped, never left out: that
+; would be a mix of two versions too.
+AllowSkipFiles off
+
+!macro NSIS_HOOK_PREINSTALL
+  ; The template asks this right after; asked here first, a "no" leaves no mark of an install that
+  ; changed nothing.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  FileOpen $0 "$INSTDIR\${UNFINISHED}" w
+  FileWrite $0 "${VERSION}"
+  FileClose $0
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  Delete "$INSTDIR\${UNFINISHED}"
+!macroend
+
 ; By number: this file is read before the languages are loaded. English first, it is the default.
 LangString nyxStays 1033 "The program will be removed. What is yours stays in the folder below: Library (pictures, styles, keys of the sites), Engine, Logs and the settings. Models are not touched. The box removes only the data of the program's window."
 LangString nyxStays 1049 "Программа будет удалена. Всё ваше останется в папке ниже: Library (картинки, стили, ключи сайтов), Engine, Logs и настройки. Модели не затрагиваются. Галочка удаляет только данные окна программы."
@@ -56,6 +76,7 @@ FunctionEnd
       MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(nyxPython)" /SD IDNO IDNO +2
       StrCpy $RemovePython 1
     ${EndIf}
+    Delete "$INSTDIR\${UNFINISHED}"
     Push "$INSTDIR\core"
     Call un.RemoveCompiled
     Push "$INSTDIR\nyxdiffusion"

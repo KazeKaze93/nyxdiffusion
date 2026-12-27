@@ -539,7 +539,7 @@ pub fn probed(said: &str) -> Probed {
 
 /// What ffmpeg reads of the film at `path` (nothing for a film it cannot read).
 pub fn probe(ffmpeg: &Path, path: &Path) -> Probed {
-    match crate::film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(path).stdin(Stdio::null()).output() {
+    match crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(path).stdin(Stdio::null())) {
         Ok(done) => probed(&String::from_utf8_lossy(&done.stderr)),
         Err(_) => Probed { seconds: None, sound: false },
     }
@@ -578,13 +578,12 @@ pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sour
         let graph = graph(edit, &sources.sounds, size, fps, &font_name);
         std::fs::write(work.join("graph.txt"), &graph.text).map_err(|error| error.to_string())?;
         let args = arguments(edit, sources, "graph.txt", graph.audio, size, fps, out);
-        let done = crate::film::quiet(&mut Command::new(ffmpeg))
+        let done = crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg))
             .args(args)
             .current_dir(work)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
+            .stderr(Stdio::piped()))
             .map_err(|error| format!("ffmpeg could not start: {error}"))?;
         if !done.status.success() || !out.is_file() {
             let said = String::from_utf8_lossy(&done.stderr);
@@ -613,7 +612,7 @@ pub fn webm_arguments(film: &Path, out: &Path) -> Vec<String> {
 
 /// A film of the library written into `out` as a WebM.
 pub fn webm(ffmpeg: &Path, film: &Path, out: &Path) -> Result<(), String> {
-    let done = crate::film::quiet(&mut Command::new(ffmpeg)).args(webm_arguments(film, out)).stdin(Stdio::null()).output();
+    let done = crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg)).args(webm_arguments(film, out)).stdin(Stdio::null()));
     match done {
         Ok(done) if done.status.success() && out.is_file() => Ok(()),
         _ => {

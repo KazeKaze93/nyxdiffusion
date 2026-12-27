@@ -2820,6 +2820,7 @@ dependencies = [
  "tower-http",
  "ttf-parser",
  "unicode-general-category",
+ "windows-sys 0.61.2",
  "winreg 0.55.0",
  "zip",
 ]
@@ -2831,6 +2832,7 @@ dependencies = [
  "libc",
  "nyxd-server",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
