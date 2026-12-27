@@ -4,9 +4,9 @@ import { tellHost, type NodeState } from './bridge'
 import { bodyOf, boxOf, bubbleShapes, extraShapes, fitted, tailTo, textless, turned, type Box } from './geometry'
 import { lineFates, putLine, readLine, writeLine } from './lines'
 import { areaKey, areaOf, numberIn } from './objects'
-import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, splitPanel, TEMPLATES } from './pageLayout'
+import { applyTemplate, layoutRects, mergePanel, onPaper, readingOrder, settledView, splitPanel, TEMPLATES } from './pageLayout'
 import { firstLook, LOOKS } from './regionKinds'
-import type { BubbleTemplate, ComicPageEntry, Flags, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, Pin, Region, RegionKind, RegionLook, RenderInfo, SectionId, Settings, Shape, Slot, Source, Texts, Stamp, Tool } from './types'
+import type { BubbleTemplate, ComicPageEntry, Flags, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, Pin, PrintSize, Region, RegionKind, RegionLook, RenderInfo, SectionId, Settings, Shape, Slot, Source, Texts, Stamp, Tool } from './types'
 import { fromServer, t } from '@/lib/i18n'
 import { isGone, Refused } from '@/lib/refused'
 import { useStore as useWorks } from '@/store'
@@ -162,6 +162,8 @@ interface State {
 
   /** Change the page's paper or layout and build it again. */
   changePage: (change: Partial<PageDoc>) => void
+  /** Put the page on other paper: with what is lettered on it, which stays where it stood on the pictures. */
+  resizePage: (size: [number, number], print?: PrintSize) => void
   pickPanel: (id: string | null) => void
   /** Show another part of a panel's image: its middle in source pixels and its zoom. */
   setPanelView: (id: string, view: Pick<PanelFill, 'cx' | 'cy' | 'zoom'>) => void
@@ -840,8 +842,8 @@ export const useStore = create<State>((set, get) => {
 
   /** An empty page on the same paper, cut as the open one, not saved yet; undo takes it back. */
   const blankPage = async (project: string, number: number) => {
-    const { size, margin, gutter, border, background, layout } = get().page
-    await openPage({ page: { size, margin, gutter, border, background, layout, project, number, panels: {} }, lettering: { pins: {}, regions: [] }, tray: [], warnings: [] }, false, true)
+    const { size, margin, gutter, border, background, layout, print } = get().page
+    await openPage({ page: { size, margin, gutter, border, background, layout, print, project, number, panels: {} }, lettering: { pins: {}, regions: [] }, tray: [], warnings: [] }, false, true)
   }
 
   /** Ask the server for a change of the comic's pages. The open page is saved first, and everything
@@ -1637,6 +1639,17 @@ export const useStore = create<State>((set, get) => {
     },
 
     changePage: (change) => changePageDoc(change),
+
+    resizePage: (size, print) => {
+      const { page, slots } = get()
+      if (stable([page.size, page.print]) === stable([size, print])) return
+      const before = liveEntry()
+      const made = onPaper(page, slots.page ?? savedLettering ?? { pins: {}, regions: [] }, size, print)
+      // At once with the paper: the page on the screen is stretched to it until the new one is built.
+      if (slots.page) set({ slots: { ...slots, page: { ...slots.page, ...made.places, width: size[0], height: size[1] } } })
+      else if (savedLettering) savedLettering = { ...savedLettering, ...made.places }
+      changePageDoc(made.page, before)
+    },
 
     pickPanel: (id) => set({ panel: id }),
 

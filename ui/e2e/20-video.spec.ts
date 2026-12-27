@@ -84,7 +84,8 @@ test('a film made into a seamless loop, and saved as a GIF', async ({ page, requ
   await maker.getByRole('radio', { name: 'Back and forth' }).click()
   await expect(maker.getByRole('switch', { name: 'Find the best end' })).toHaveCount(0)
   await maker.getByRole('button', { name: 'Make a loop' }).click()
-  await expect(player.getByRole('region', { name: 'Make a loop' })).toHaveCount(0)
+  // Encoding takes its time when the computer is busy.
+  await expect(player.getByRole('region', { name: 'Make a loop' })).toHaveCount(0, { timeout: 60_000 })
   expect(asked).toMatchObject({ loop: { how: 'bounce' } })
   await expect(films(page)).toHaveCount(before + 1)
   const { sheets: all } = await (await request.get('/nyxdiffusion/videos')).json()

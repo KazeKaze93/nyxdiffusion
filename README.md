@@ -367,7 +367,7 @@ The editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-letter
 - `Keep` puts the lettered picture into the tray. Lettering always starts from the newest version with no lettering, so keeping again replaces the letters.
 - What was placed is kept in the browser for the last 40 pictures.
 
-**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. A page can also be built from a text spec in a folder.
+**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
 
 Fonts come with the program (`fonts/bundled/`); put your own into `fonts/`, or install Google's in `Settings` › `Fonts`.
 

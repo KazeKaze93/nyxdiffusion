@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '../api'
-import { dragGutter, layoutRects, MAX_ZOOM, readingOrder, UPSCALE_WARN, viewCrop, type Gutter, type Rect } from '../pageLayout'
+import { dragGutter, layoutRects, MAX_ZOOM, readingOrder, realDpi, UPSCALE_WARN, upscaleOf, viewCrop, type Gutter, type Rect } from '../pageLayout'
 import { useStore, viewSoon } from '../store'
 import type { LayoutNode, PageImage, PanelFill, Slot } from '../types'
 import { t } from '@/lib/i18n'
@@ -27,16 +27,11 @@ function capture(event: ReactPointerEvent) {
   }
 }
 
-/** How many panel pixels each source pixel becomes. */
-function upscaleOf(fill: PanelFill, rect: Rect, view: View) {
-  const crop = viewCrop([fill.width, fill.height], [rect[2] - rect[0], rect[3] - rect[1]], view)
-  return (rect[2] - rect[0]) / (crop[2] - crop[0])
-}
-
 /** One panel: a click picks it, a drag moves its image, the wheel zooms it, an image file dropped on it fills it. */
 function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; number: number; rect: Rect; fill: PanelFill | undefined; scale: number; picked: boolean }) {
   const revision = useStore((state) => state.slots.page?.revision ?? 0)
   const background = useStore((state) => state.page.background)
+  const print = useStore((state) => state.page.print)
   const { pickPanel, setPanelView } = useStore.getState()
   // What a drag or the wheel shows at once, before the page is built again.
   const [draft, setDraft] = useState<View | null>(null)
@@ -194,10 +189,10 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
         className={`pointer-events-none absolute left-1 top-1 rounded px-1.5 text-2xs leading-5 ${
           soft ? 'bg-cl-warning text-cl-bg' : 'bg-cl-bg/80 text-cl-text'
         }`}
-        title={soft ? t('Each source pixel becomes {0} panel pixels: the panel will look soft. Zoom out or use a larger image.', upscale?.toFixed(2)) : undefined}
+        title={soft && !print ? t('Each source pixel becomes {0} panel pixels: the panel will look soft. Zoom out or use a larger image.', upscale?.toFixed(2)) : undefined}
       >
         {number}
-        {upscale !== null && ` · ×${upscale.toFixed(2)}${soft ? ` ${t('soft')}` : ''}`}
+        {upscale !== null && ` · ${print ? t('{0} dpi', realDpi(print, upscale)) : `×${upscale.toFixed(2)}`}${soft ? ` ${t('soft')}` : ''}`}
       </span>
     </div>
   )

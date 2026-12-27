@@ -1256,6 +1256,25 @@ class FixTest(Temp):
         self.assertEqual((code, list(saved["kept"])), (200, ["1"]))
         self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": saved["kept"]["1"]})[0], 200)
         self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": saved["path"]})[0], 404)
+        # A page without a print size is kept as the tool writes it; one with it says it, and the
+        # dots an inch its smallest picture comes to: as many as it has across its panel.
+        with open(saved["edit"], encoding="utf-8") as handle:
+            plain = json.load(handle)
+        self.assertNotIn("print", plain["page"])
+        self.assertNotIn("print_dpi", plain)
+        page_panel = lettering.get_session(page)["page"]["panels"][0]
+        with Image.open(saved["kept"]["1"]) as art:
+            sides = art.size
+        paper = {"trim": [48, 65], "bleed": 3, "dpi": 300}
+        code, saved = by_path[("POST", "/letter/page/export")]({"session": page, "project": "Kept", "number": 1, "doc": dict(doc, **{"print": paper})})
+        self.assertEqual(code, 200)
+        with open(saved["edit"], encoding="utf-8") as handle:
+            printed = json.load(handle)
+        self.assertEqual(printed["page"]["print"], paper)
+        self.assertEqual(printed["page"]["panels"], plain["page"]["panels"])
+        panel = page_panel["rect"]
+        self.assertAlmostEqual(printed["print_dpi"], 300 / max((panel[2] - panel[0]) / sides[0], (panel[3] - panel[1]) / sides[1]), delta=1)
+        self.assertFalse(os.path.exists(saved["edit"] + ".part"))
         # Only these files open: nothing from elsewhere on the disk.
         outside = os.path.join(self.folder, "outside.png")
         Image.new("RGB", (64, 64)).save(outside)

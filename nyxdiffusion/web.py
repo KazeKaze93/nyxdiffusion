@@ -5631,6 +5631,22 @@ def routes(works, tools):
     return found
 
 
+def keep_print_size(path, kept, size, session):
+    """The print size of a page written into the file that opens it again, with the dots an inch
+    its smallest picture comes to there: the tool's own page knows pixels alone. A page without
+    one keeps the file the tool wrote."""
+    if not isinstance(size, dict):
+        return
+    kept["page"]["print"] = size
+    grown = [entry["upscale"] for entry in ((session or {}).get("page") or {}).get("panels", []) if entry.get("upscale")]
+    if grown and isinstance(size.get("dpi"), (int, float)):
+        kept["print_dpi"] = round(size["dpi"] / max(grown), 1)
+    beside = path + ".part"
+    with open(beside, "w", encoding="utf-8") as handle:
+        json.dump(kept, handle, ensure_ascii=False, indent=1)
+    os.replace(beside, path)
+
+
 def lettering_routes(lettering, works):
     """The routes of the Letter station, in the same form as routes(), each answered by the
     tool's own function. No /ui, /save or /session/last: those are the tool's own page.
@@ -5653,7 +5669,9 @@ def lettering_routes(lettering, works):
         status, done = lettering.answer_page_export(body, pages_root)
         if status == 200 and done.get("edit"):
             with open(done["edit"], encoding="utf-8") as handle:
-                panels = json.load(handle)["page"]["panels"]
+                kept = json.load(handle)
+            panels = kept["page"]["panels"]
+            keep_print_size(done["edit"], kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
             folder = os.path.dirname(done["edit"])
             done["kept"] = dict((ident, os.path.normpath(os.path.join(folder, fill["source"]))) for ident, fill in panels.items())
         return status, done

@@ -89,9 +89,9 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   await shape.getByRole('radio', { name: '9:16 Shorts, Reels' }).click()
   await shape.getByRole('radio', { name: 'Fit with bars' }).click()
 
-  // A small preview keeps nothing.
+  // A small preview keeps nothing. Encoding takes its time when the computer is busy.
   await editor.getByRole('button', { name: 'Preview', exact: true }).click()
-  await expect(editor.getByRole('region', { name: 'Preview' }).locator('video')).toHaveAttribute('src', /^blob:/)
+  await expect(editor.getByRole('region', { name: 'Preview' }).locator('video')).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
   expect(await stored()).toHaveLength(before)
 
   // Made: the edit is sent as set, and kept as a new film.

@@ -88,6 +88,7 @@ pub mod references;
 pub mod setups;
 pub mod slices;
 pub mod sound_import;
+pub mod srgb;
 pub mod storage;
 pub mod strokes;
 pub mod tags;
@@ -1167,7 +1168,8 @@ async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
 
 /// The whole comic as a file to save (?project=, ?as=pdf, cbz, zip, or slices with their
 /// ?width=, height=, space=, colour=, format=: how many there are and how many cuts went through
-/// a drawing are in `x-nyxd-slices` and `x-nyxd-through`).
+/// a drawing are in `x-nyxd-slices` and `x-nyxd-through`; or print, a PDF for a printer: the
+/// pages with a picture too small for its dots are in `x-nyxd-small`, 1:187,4:210).
 async fn comic_export(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let mut asked = card_answers::query_of(pairs);
     let (project, format) = (asked.remove("project").unwrap_or_default(), asked.remove("as").unwrap_or_default());
@@ -1188,6 +1190,21 @@ async fn comic_export(State(shared): State<Shared>, Query(pairs): Query<Vec<(Str
                     (header::HeaderName::from_static("x-nyxd-through"), made.through.to_string()),
                 ],
                 made.zip,
+            )
+                .into_response(),
+            Err((status, why)) => answered(status, json!({"error": why})),
+        };
+    }
+    if format == "print" {
+        return match on_files(move || comic.print()).await {
+            Ok(made) => (
+                [
+                    (header::CONTENT_TYPE, "application/pdf".to_string()),
+                    (header::CACHE_CONTROL, "no-store".to_string()),
+                    (header::CONTENT_DISPOSITION, "attachment; filename=\"print.pdf\"".to_string()),
+                    (header::HeaderName::from_static("x-nyxd-small"), made.small.iter().map(|(page, dpi)| format!("{page}:{dpi}")).collect::<Vec<_>>().join(",")),
+                ],
+                made.pdf,
             )
                 .into_response(),
             Err((status, why)) => answered(status, json!({"error": why})),
