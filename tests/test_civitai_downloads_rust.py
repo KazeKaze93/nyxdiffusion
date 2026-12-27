@@ -670,8 +670,8 @@ class DownloadsTest(CivitaiRig):
             return "written"
         return answer
 
-    def test_model_032_what_came_stays_when_the_site_does_not_answer(self):
-        # [MODEL-032] Four refusals: the first asking and the three after the pauses.
+    def test_model_033_what_came_stays_when_the_site_does_not_answer(self):
+        # [MODEL-033] Four refusals: the first asking and the three after the pauses.
         for status in (503, 429):
             asked = []
             self.leftover(CONTENT[:7000])
@@ -685,7 +685,7 @@ class DownloadsTest(CivitaiRig):
         self.assertEqual((jobs[0]["state"], asked[4:]), ("done", ["bytes=7000-"]))
         self.assertEqual(files[self.MODEL], CONTENT)
 
-    def test_model_032_a_short_outage_after_a_break_is_waited_out(self):
+    def test_model_033_a_short_outage_after_a_break_is_waited_out(self):
         asked = []
         whole = self.store(asked, cuts=[5000])
 
@@ -703,7 +703,7 @@ class DownloadsTest(CivitaiRig):
         self.assertEqual(asked, [None] + ["bytes=5000-"] * 3)
         self.assertEqual(files[self.MODEL], CONTENT)
 
-    def test_model_032_a_refusal_ends_it_and_keeps_what_came(self):
+    def test_model_033_a_refusal_ends_it_and_keeps_what_came(self):
         for status, said in ((401, "Civitai asks for an API key for this."), (403, "Civitai "), (404, "Civitai has no such thing.")):
             asked = []
             self.leftover(CONTENT[:7000])
@@ -713,7 +713,7 @@ class DownloadsTest(CivitaiRig):
             self.assertTrue(jobs[0]["error"].startswith(said), jobs[0]["error"])
             self.assertEqual(files, {self.PART: CONTENT[:7000]})
 
-    def test_model_032_a_leftover_longer_than_the_file_starts_over_once(self):
+    def test_model_033_a_leftover_longer_than_the_file_starts_over_once(self):
         asked = []
         self.leftover(CONTENT + b"more")
         self.script(12, file_answer=self.store(asked))

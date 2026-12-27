@@ -198,7 +198,7 @@ test('[VIDEO-021] lines move and speed up with their clip; one mostly cut off go
     .toBe('1\n01:01:01,500 --> 01:01:02,000\nlate\n')
 })
 
-test('[VIDEO-035] what is taken off the line comes back by Undo; a line put right by hand is not written over', async ({ page, request }) => {
+test('[VIDEO-039] what is taken off the line comes back by Undo; a line put right by hand is not written over', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.edit'))
   await open(page)
   await goTo(page, 'Video')
@@ -243,7 +243,7 @@ test('[VIDEO-035] what is taken off the line comes back by Undo; a line put righ
   expect(said).toEqual(['Hello there', 'and by'])
 })
 
-test('[VIDEO-036] titles past the end of the film are left out, and it is said', async ({ page, request }) => {
+test('[VIDEO-040] titles past the end of the film are left out, and it is said', async ({ page, request }) => {
   const [film] = await filmIds(request)
   const title = (text: string, from: number, to: number) => ({ text, from, to, place: 'bottom', size: 'small' })
   await page.addInitScript((edit) => localStorage.setItem('nyxdiffusion.video.edit', edit), JSON.stringify({
