@@ -6,10 +6,10 @@
 //!   for each address), no scraping of its catalogue (only what the user searches and picks is
 //!   asked for), and an app must say it is made using Openverse but not endorsed or certified by
 //!   it: the page says so where it searches.
-//! - The rights are each picture's own licence: only those that allow changes and any use are
-//!   asked for (CC0, public domain, BY, BY-SA; Openverse's own "modification" filter lets
-//!   non-commercial ones through). The card keeps the title, creator, licence and source page,
-//!   and the page shows them under it.
+//! - The rights are each picture's own licence, whichever it is: the page says it on every result
+//!   and finds pictures by it (`licence`: one of LICENCES, or `free` for those that allow changes
+//!   and any use); what is done with the picture is the user's to decide. The card keeps the title,
+//!   creator, licence and source page, and the page shows them under it.
 //! - The thumbnails go by way of this server: Openverse's site turns away the page's own requests
 //!   (403, found 2026-12-22) and answers an app that says its name. It has none for most pictures
 //!   of Wikimedia (424): those are asked of the picture's own site, small where the site has it.
@@ -32,14 +32,16 @@ const NAME: &str = "Openverse";
 const PAGE: usize = 20;
 /// Pages asked for at most.
 const MOST_PAGES: u64 = 50;
-/// The licences whose pictures may be changed: a reference is followed, not copied, but the
-/// picture made from it is a change of it.
-const CHANGEABLE: [&str; 4] = ["cc0", "pdm", "by", "by-sa"];
+/// The licences Openverse knows.
+const LICENCES: [&str; 10] = ["cc0", "pdm", "by", "by-sa", "by-nc", "by-nc-sa", "by-nd", "by-nc-nd", "sampling+", "nc-sampling+"];
+/// Those that allow changes and any use, asked for together as `free`. Openverse's own
+/// "modification" filter lets non-commercial ones through.
+const FREE: [&str; 4] = ["cc0", "pdm", "by", "by-sa"];
 const UNREADABLE: &str = "Openverse's answer could not be read.";
 const WORDS: &str = "Say what to look for.";
 const PAGE_WRONG: &str = "That page cannot be asked for.";
 const WHICH: &str = "Which picture? Give its Openverse id.";
-const NOT_FREE: &str = "This picture's licence does not let it be changed; it is not taken.";
+const LICENCE_WRONG: &str = "Openverse has no such licence.";
 
 fn base() -> String {
     std::env::var(API_ENV).ok().filter(|one| !one.is_empty()).unwrap_or_else(|| API.into()).trim_end_matches('/').to_string()
@@ -75,7 +77,8 @@ async fn fetch_json(url: String) -> Done<Value> {
 fn shown(one: &Value) -> Option<Value> {
     let id = one["id"].as_str().filter(|id| id_ok(id))?;
     let licence = one["license"].as_str()?.to_lowercase();
-    if !CHANGEABLE.contains(&licence.as_str()) || one["mature"] == json!(true) {
+    // One that Openverse adds later is shown by its name too.
+    if !(1..=40).contains(&licence.len()) || !licence.chars().all(|c| c.is_ascii_alphanumeric() || "+-. ".contains(c)) || one["mature"] == json!(true) {
         return None;
     }
     let url = one["url"].as_str().filter(|url| url.starts_with("https://") || url.starts_with("http://"))?;
@@ -89,7 +92,7 @@ fn shown(one: &Value) -> Option<Value> {
     }))
 }
 
-/// GET /openverse/search?q&page: twenty pictures a page.
+/// GET /openverse/search?q&page&licence: twenty pictures a page.
 pub async fn answer_search(query: &std::collections::HashMap<String, String>) -> (u16, Value) {
     let words = query.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
     if words.is_empty() || words.chars().count() > 200 {
@@ -99,7 +102,13 @@ pub async fn answer_search(query: &std::collections::HashMap<String, String>) ->
         Ok(page) if (1..=MOST_PAGES).contains(&page) => page,
         _ => return (400, json!({"error": PAGE_WRONG})),
     };
-    let url = format!("{}/v1/images/?q={}&page={page}&page_size={PAGE}&license={}&mature=false", base(), crate::hf::quote(&words), CHANGEABLE.join(","));
+    let licences = match query.get("licence").map(String::as_str).unwrap_or("") {
+        "" => String::new(),
+        "free" => format!("&license={}", FREE.join(",")),
+        one if LICENCES.contains(&one) => format!("&license={}", crate::hf::quote(one)),
+        _ => return (400, json!({"error": LICENCE_WRONG})),
+    };
+    let url = format!("{}/v1/images/?q={}&page={page}&page_size={PAGE}{licences}&mature=false", base(), crate::hf::quote(&words));
     let found = match fetch_json(url).await {
         Ok(found) => found,
         Err(trouble) => return trouble.answer(),
@@ -218,7 +227,7 @@ async fn take(data: &Path, body: &Map<String, Value>) -> Done<Value> {
         return Err(Trouble::Bad("This picture is marked mature; it is not taken.".into()));
     }
     let Some(Value::Object(mut source)) = shown(&about) else {
-        return Err(if about["id"].is_string() && about["url"].is_string() { Trouble::Bad(NOT_FREE.into()) } else { Trouble::Remote(UNREADABLE.into()) });
+        return Err(Trouble::Remote(UNREADABLE.into()));
     };
     let url = source["url"].as_str().unwrap_or("").to_string();
     let provider = { let named = text_or(source.get("provider")); if named.is_empty() { "The picture's site".to_string() } else { named } };
@@ -282,10 +291,10 @@ mod tests {
         }
         let one = |licence: &str, mature: bool| json!({"id": "94f51e61-f870-47f7-bdec-49cd2eb5f173", "license": licence, "mature": mature,
                                                        "url": "https://x/y.jpg", "creator_url": "javascript:alert(1)"});
-        for free in ["cc0", "pdm", "by", "by-sa", "BY"] {
-            assert!(shown(&one(free, false)).is_some(), "{free}");
+        for licence in LICENCES.into_iter().chain(["BY", "by-new"]) {
+            assert_eq!(shown(&one(licence, false)).unwrap()["license"], json!(licence.to_lowercase()));
         }
-        for not in ["by-nd", "by-nc", "by-nc-sa", "by-nc-nd", "sampling+", "nc-sampling+", ""] {
+        for not in ["", "<b>", "by\nby"] {
             assert!(shown(&one(not, false)).is_none(), "{not}");
         }
         assert!(shown(&one("by", true)).is_none());

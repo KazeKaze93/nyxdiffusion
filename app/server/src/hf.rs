@@ -5,7 +5,8 @@
 //!
 //! - The token is optional: from the environment (HF_TOKEN), else the data folder's
 //!   hf-token.json. Only its last four characters are ever shown. It goes only to the Hub's own
-//!   host, never to the file store a download is redirected to (its addresses are signed).
+//!   host, never to the file store a download is redirected to (its addresses are signed), nor to
+//!   another address set in the Hub's place (civitai::key_for).
 //! - A gated repository lists its files to anyone but gives them only with a token whose owner
 //!   was let in, on the repository's page: without one it is refused before it starts.
 //! - A file is checked by the sha256 its listing gives (Git LFS); a small file has none and is
@@ -30,6 +31,7 @@ pub const KEY_ENV: &str = "HF_TOKEN";
 pub const KEY_FILE: &str = "hf-token.json";
 const NAME: &str = "Hugging Face";
 pub(crate) const AGENT: &str = "NyxDiffusion (+https://github.com/KazeKaze93/nyxdiffusion)";
+const ELSEWHERE: &str = "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.";
 const UNREADABLE: &str = "Hugging Face's answer could not be read.";
 pub const GATED: &str = "This model needs access: request it on its Hugging Face page, then give NyxDiffusion your token.";
 /// Models on a page of the search.
@@ -62,9 +64,16 @@ fn host_of(base: &str) -> String {
     base.parse::<axum::http::Uri>().ok().and_then(|uri| uri.authority().map(|one| one.as_str().to_string())).unwrap_or_default()
 }
 
+/// Whether the token is kept from the address in use: one set in the Hub's place.
+fn withheld() -> bool {
+    civitai::key_for(&base(), API, "key").is_empty()
+}
+
 /// The Hub as the server asks it, with the token of this moment.
 pub(crate) fn site(data: &Path) -> Site {
-    Site { name: NAME.into(), host: host_of(&base()), key: token_of(data), json: true, agent: AGENT, locked: GATED.into(), locked_403: true, gzip: false }
+    let base = base();
+    let locked = if withheld() { ELSEWHERE } else { GATED };
+    Site { name: NAME.into(), host: host_of(&base), key: civitai::key_for(&base, API, &token_of(data)), json: true, agent: AGENT, locked: locked.into(), locked_403: true, gzip: false, leads: None }
 }
 
 pub fn token_of(data: &Path) -> String {
@@ -311,6 +320,9 @@ pub async fn answer_filters(data: &Path) -> (u16, Value) {
 
 /// GET /hf/account: whose the token in use is.
 pub async fn answer_account(data: &Path) -> (u16, Value) {
+    if withheld() {
+        return Trouble::Remote("The token was not checked: it goes only to Hugging Face, and another address is set.".into()).answer();
+    }
     civitai::account_said(civitai::whose(format!("{}/api/whoami-v2", base()), &site(data), "name").await)
 }
 
@@ -318,7 +330,7 @@ pub async fn answer_account(data: &Path) -> (u16, Value) {
 /// no token by its form is not sent.
 pub async fn refused_key(data: &Path, body: &Map<String, Value>) -> bool {
     let key = py::strip(&text_or(body.get("key"))).to_string();
-    if !key_form().is_match(&key) {
+    if !key_form().is_match(&key) || withheld() {
         return false;
     }
     let site = Site { key, ..site(data) };
@@ -477,6 +489,9 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
     let Some(file) = files.iter().find(|file| file["path"] == json!(path)) else {
         return (404, json!({"error": "Hugging Face's listing of this model has no such file."}));
     };
+    if gated(info.get("gated")) && withheld() {
+        return (400, json!({"error": ELSEWHERE}));
+    }
     if gated(info.get("gated")) && token_of(data).is_empty() {
         return (400, json!({"error": GATED}));
     }

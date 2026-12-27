@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Star } from 'lucide-react'
 
-import { api } from '@/api'
+import { Answered, api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, Slider } from '@/components/ui/controls'
 import { counted } from '@/components/Shell'
@@ -14,8 +14,8 @@ import type { CatalogFont } from '@/types'
 
 import { CHIP, chipLook } from '../civitai/CivitaiStation'
 
-/* Fonts for text put on a picture: Google's collection, as Fontsource lists it,
- * each family fetched whole with its licence into the data folder's fonts, where Letter and the
+/* Fonts for text put on a picture: Fontsource's list, Google's collection and others, each with
+ * its licence said on it and to find by; each family fetched whole with its licence into the data folder's fonts, where Letter and the
  * text tool find it. */
 
 const KINDS = [
@@ -26,6 +26,7 @@ const KINDS = [
   { value: 'serif', label: t('Serif') },
   { value: 'monospace', label: t('Monospace') },
 ]
+const KIND_WORDS: Record<string, string> = { other: t('Other'), icons: t('Icons') }
 const SCRIPTS = ['', 'latin', 'cyrillic', 'greek', 'vietnamese', 'japanese', 'korean', 'chinese-simplified', 'arabic', 'hebrew', 'thai', 'devanagari']
 const SCRIPT_WORDS: Record<string, string> = {
   '': t('Any script'),
@@ -49,6 +50,8 @@ const SCRIPT_WORDS: Record<string, string> = {
   bengali: t('Bengali'),
   cherokee: t('Cherokee'),
   ethiopic: t('Ethiopic'),
+  extra: t('More letters'),
+  icons: t('Icons'),
   georgian: t('Georgian'),
   gujarati: t('Gujarati'),
   gurmukhi: t('Gurmukhi'),
@@ -65,6 +68,9 @@ const SCRIPT_WORDS: Record<string, string> = {
   telugu: t('Telugu'),
   tibetan: t('Tibetan'),
 }
+/** The page of a licence with its text, for a name SPDX has; not for several put together. */
+const licencePage = (licence: string) => (/^[A-Za-z0-9.-]+$/.test(licence) ? `https://spdx.org/licenses/${licence}.html` : '')
+
 type Tab = 'all' | 'installed' | 'favourites'
 const TABS: [Tab, string][] = [
   ['all', t('All')],
@@ -127,6 +133,10 @@ export function FontsSection() {
   const [asked, setAsked] = useState('')
   const [kind, setKind] = useState('')
   const [script, setScript] = useState('')
+  const [licence, setLicence] = useState('')
+  const [licences, setLicences] = useState<string[]>([])
+  /** A font whose licence's text could not be fetched, and what was said of it. */
+  const [unlicensed, setUnlicensed] = useState({ id: '', said: '' })
   const [tab, setTab] = useState<Tab>('all')
   const [sample, setSample] = useState('')
   const [size, setSize] = useState(24)
@@ -147,7 +157,7 @@ export function FontsSection() {
 
   // Only the tab of favourites is read again when one is marked.
   const starred = tab === 'favourites' ? stars.join(',') : ''
-  const query = JSON.stringify({ q: asked, category: kind, subset: script, ...(tab === 'installed' ? { fetched: '1' } : tab === 'favourites' ? { ids: starred } : {}) })
+  const query = JSON.stringify({ q: asked, category: kind, subset: script, licence, ...(tab === 'installed' ? { fetched: '1' } : tab === 'favourites' ? { ids: starred } : {}) })
   const seen = useRef({ query: '', count: 0 })
   useEffect(() => {
     const control = new AbortController()
@@ -166,6 +176,7 @@ export function FontsSection() {
       seen.current = { query, count: all.length }
       setFonts(all)
       setTotal(found.total)
+      setLicences(found.licences ?? [])
     }
     read().catch((error: Error) => !control.signal.aborted && (setFonts([]), setProblem(error.message)))
     return () => control.abort()
@@ -224,12 +235,16 @@ export function FontsSection() {
     }
   }, [anyBusy])
 
-  const fetchFont = async (font: CatalogFont) => {
+  const fetchFont = async (font: CatalogFont, without = false) => {
+    setUnlicensed({ id: '', said: '' })
     try {
-      await api.fetchFont(font.id)
+      const answer = await api.fetchFont(font.id, without)
       useStore.setState({ error: '' })
+      // Only the licence's text was missing.
+      if (!answer.jobs.length) setNonce((count) => count + 1)
     } catch (error) {
-      useStore.setState({ error: (error as Error).message })
+      if (error instanceof Answered && error.body.unlicensed) setUnlicensed({ id: font.id, said: error.message })
+      else useStore.setState({ error: (error as Error).message })
     }
     await useStore.getState().readDownloads()
   }
@@ -238,7 +253,7 @@ export function FontsSection() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted-foreground">
-        {t('Google’s fonts, free to use in pictures and to share. A family comes whole, with its licence beside it, into the fonts folder of the data folder; Letter and the text tool draw with it.')}</p>
+        {t('Each font shows its licence: read it before you use the font in work for others or share it. A family comes whole, with the text of its licence beside it, into the fonts folder of the data folder; Letter and the text tool draw with it.')}</p>
       <div data-fonts-head className="sticky -top-4 z-10 -mx-1 flex flex-col gap-2 border-b bg-background px-1 pb-2 pt-1">
       <div role="tablist" aria-label={t('Fonts shown')} className="flex gap-4 border-b">
         {TABS.map(([id, label]) => (
@@ -267,6 +282,14 @@ export function FontsSection() {
         <button type="button" aria-pressed={script === 'cyrillic'} onClick={() => setScript(script === 'cyrillic' ? '' : 'cyrillic')} className={cn(CHIP, chipLook(script === 'cyrillic'))}>
           {t('With Cyrillic')}
         </button>
+        <Select
+          label={t('Licence')}
+          className="h-8 w-40 text-xs"
+          value={licence || 'any'}
+          options={['any', ...licences]}
+          renderOption={(value) => (value === 'any' ? t('Any licence') : value)}
+          onValueChange={(value) => setLicence(value === 'any' ? '' : value)}
+        />
         <input
           aria-label={t('Sample text')}
           placeholder={PANGRAM}
@@ -300,7 +323,7 @@ export function FontsSection() {
       ) : fonts === null ? (
         <p className="text-xs text-muted-foreground">{t('Reading the list…')}</p>
       ) : fonts.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{tab === 'favourites' && !stars.length ? t('Mark a font with the star and it will be here.') : tab === 'installed' && !asked && !kind && !script ? t('No font installed from here yet.') : t('No font matches.')}</p>
+        <p className="text-xs text-muted-foreground">{tab === 'favourites' && !stars.length ? t('Mark a font with the star and it will be here.') : tab === 'installed' && !asked && !kind && !script && !licence ? t('No font installed from here yet.') : t('No font matches.')}</p>
       ) : (
         <>
           <p className="text-2xs text-muted-foreground">
@@ -327,9 +350,30 @@ export function FontsSection() {
                     </span>
                     {cuts === font.id && <span className="text-xs text-muted-foreground">{cutsOf(font).join(', ')}{font.variable && ` · ${t('variable')}`}</span>}
                     <Sample font={font} words={!sample.trim() && missing(font, PANGRAM).length ? LATIN_PANGRAM : shownWords} size={size} />
-                    <span className="truncate text-2xs text-muted-foreground">
-                      {[KINDS.find((one) => one.value === font.category)?.label ?? font.category, font.subsets.map((one) => SCRIPT_WORDS[one] ?? one).join(', '), font.license].join(' · ')}
+                    <span className="flex min-w-0 gap-1 text-2xs text-muted-foreground">
+                      {licencePage(font.license) ? (
+                        <a href={licencePage(font.license)} target="_blank" rel="noreferrer" title={t('The licence of this font')} className="shrink-0 text-foreground underline-offset-2 hover:underline">{font.license}</a>
+                      ) : (
+                        <span title={t('The licence of this font')} className="shrink-0 text-foreground">{font.license}</span>
+                      )}
+                      <span aria-hidden>·</span>
+                      <span className="truncate">
+                        {[KINDS.find((one) => one.value === font.category)?.label ?? KIND_WORDS[font.category] ?? font.category, font.subsets.map((one) => SCRIPT_WORDS[one] ?? one).join(', ')].join(' · ')}</span>
                     </span>
+                    {font.fetched && font.licenceHere === false && !coming && unlicensed.id !== font.id && (
+                      <span className="flex flex-wrap items-center gap-x-2 text-2xs text-warning">
+                        {t('The text of its licence is not here.')}
+                        <button type="button" onClick={() => void fetchFont(font)} className="rounded text-foreground underline underline-offset-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                          {t('Fetch it')}</button>
+                      </span>
+                    )}
+                    {unlicensed.id === font.id && (
+                      <span role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-destructive">
+                        {font.fetched ? t('The text of its licence could not be fetched.') : unlicensed.said}
+                        <Button variant="outline" className="h-6 px-2 text-2xs text-foreground" onClick={() => void fetchFont(font)}>{t('Try again')}</Button>
+                        {!font.fetched && <Button variant="outline" className="h-6 px-2 text-2xs text-foreground" onClick={() => void fetchFont(font, true)}>{t('Install without it')}</Button>}
+                      </span>
+                    )}
                     {broke && <span className="text-2xs text-destructive">{broke.error}</span>}
                   </div>
                   <button
@@ -355,7 +399,7 @@ export function FontsSection() {
           <div ref={end} className="h-6 text-xs text-muted-foreground">{left && t('Reading the list…')}</div>
         </>
       )}
-      <p className="text-2xs text-muted-foreground">{t('The list is Fontsource’s; the files come from Google’s fonts repository on GitHub.')}</p>
+      <p className="text-2xs text-muted-foreground">{t('The list is Fontsource’s. The files of Google’s fonts come from their repository on GitHub, those of the others from Fontsource.')}</p>
     </div>
   )
 }

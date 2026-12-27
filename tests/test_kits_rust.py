@@ -18,7 +18,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from test_civitai_read_rust import CivitaiRig, Stand  # noqa: E402
+from test_civitai_read_rust import CivitaiRig, Stand, mirror  # noqa: E402
 from test_library_rust import setUpModule  # noqa: E402,F401
 
 from nyxdiffusion import web  # noqa: E402
@@ -235,6 +235,149 @@ class KitsTest(CivitaiRig):
         self.assertEqual(self.ask("POST", "/kits/folder", {"id": "colour"}), (200, {}))
         with open(self.opened, encoding="utf-8") as handle:
             self.assertEqual(os.path.normcase(handle.read().strip()), os.path.normcase(os.path.realpath(self.colours)))
+
+    # ------------------------------------------------------------ ModelScope, the second source
+
+    THERE = "/models/maker/look/resolve/master/in/big%20file.pth"
+    THERE_CONFIG = "/models/maker/look/resolve/master/config.json"
+
+    def mirrored(self, hub="http://127.0.0.1:1", web=True):
+        """A server whose Hub is away (or `hub`), with ModelScope at 127.0.0.2 and one set that is
+        there: a large file, a small one and a package of PyPI's."""
+        here = "http://127.0.0.1:%d" % self.stand.server_address[1]
+        files = [file_of("in/big file.pth", "colorization", LARGE, name="colours.pth"),
+                 file_of("config.json", "sams/one", SMALL, sha256=hashlib.sha256(SMALL).hexdigest())]
+        if web:
+            files.append({"url": here + "/pypi/pack.whl", "path": "pack.whl", "folder": "sams", "size": len(SMALL), "sha256": hashlib.sha256(SMALL).hexdigest()})
+        with open(os.environ["NYXD_KITS"], "w", encoding="utf-8") as handle:
+            json.dump([dict(KITS[0], mirror=True, files=files), KITS[1]], handle)
+        self.modelscope = mirror(self)
+        Stand.script[("GET", "/pypi/pack.whl")] = (200, {}, SMALL)
+        Stand.script[("GET", self.THERE)] = (302, {"Location": "/store/big?sign=1"}, b"")
+        Stand.script[("GET", "/store/big")] = (200, {}, LARGE)
+        Stand.script[("GET", self.THERE_CONFIG)] = (200, {}, SMALL)
+        self.port = self.serve({"NYXD_HF": hub, "NYXD_MODELSCOPE": "http://" + self.modelscope, "HF_TOKEN": "hf_" + "a1B2" * 9, "CIVITAI_API_KEY": "abcdef0123456789"})
+        Stand.seen[:] = []
+
+    def colours_there(self):
+        made = {}
+        for name in os.listdir(self.colours) if os.path.isdir(self.colours) else []:
+            with open(os.path.join(self.colours, name), "rb") as handle:
+                made[name] = handle.read()
+        return made
+
+    def fetched(self, body):
+        """The jobs of this one request, once they have ended, by their file."""
+        status, answer = self.ask("POST", "/kits/install", body)
+        self.assertEqual(status, 200, answer)
+        ids = [job["id"] for job in answer["jobs"]]
+        return {job["file"]: job for job in self.ended() if job["id"] in ids}
+
+    def test_modelscope_is_asked_only_when_told(self):
+        """[KITS-003] The Hub is away: the job says so, and nobody else is asked until the page is told to."""
+        self.mirrored()
+        self.assertEqual([kit["mirror"] for kit in self.ask("GET", "/kits")[1]["kits"]], [True, False])
+        jobs = self.fetched({"id": "colour"})
+        self.assertEqual((jobs["colours.pth"]["state"], jobs["colours.pth"].get("unreached"), jobs["colours.pth"]["source"]), ("failed", True, "huggingface"))
+        self.assertEqual([path for _method, path, *_ in Stand.seen], ["/pypi/pack.whl"])
+        Stand.seen[:] = []
+        jobs = self.fetched({"id": "colour", "from": "modelscope"})
+        self.assertEqual({name: (job["state"], job["source"], job["from"]) for name, job in jobs.items()},
+                         {"colours.pth": ("done", "modelscope", "modelscope"), "config.json": ("done", "modelscope", "modelscope")})
+        self.assertEqual(self.colours_there(), {"colours.pth": LARGE})
+        self.assertTrue(self.kit("colour")["ready"])
+        self.assertEqual(sorted(path for _method, path, *_ in Stand.seen), sorted([self.THERE, "/store/big?sign=1", self.THERE_CONFIG]))
+        self.assertEqual([one for one in Stand.seen if one[2]], [], "no key goes there, neither the Hub's nor Civitai's")
+
+    def test_a_package_of_a_mirrored_set_keeps_its_own_source(self):
+        """[KITS-003]"""
+        self.mirrored()
+        jobs = self.fetched({"id": "colour", "from": "modelscope"})
+        self.assertEqual((jobs["pack.whl"]["state"], jobs["pack.whl"]["source"], jobs["pack.whl"]["from"]), ("done", "pypi", "modelscope"))
+        self.assertIn("/pypi/pack.whl", [path for _method, path, *_ in Stand.seen])
+
+    def test_a_source_that_cannot_be_is_refused(self):
+        """[KITS-003] A set that is not there, or a site nobody named: nothing is asked."""
+        self.mirrored()
+        self.assertEqual(self.ask("POST", "/kits/install", {"id": "face", "from": "modelscope"}), (400, {"error": "These models are not on ModelScope."}))
+        for other in ("huggingface.co", "https://evil.org", 5):
+            self.assertEqual(self.ask("POST", "/kits/install", {"id": "colour", "from": other}), (400, {"error": "There is no such source of models."}), other)
+        self.assertEqual(Stand.seen, [])
+
+    def test_modelscope_leads_nowhere_else(self):
+        """[KITS-003] A redirect to a site that is not its own is not followed."""
+        self.mirrored(web=False)
+        for place in ("http://127.0.0.1:%d/store/big" % self.stand.server_address[1], "https://modelscope.cn.evil.invalid/x"):
+            Stand.script[("GET", self.THERE)] = (302, {"Location": place}, b"")
+            Stand.seen[:] = []
+            job = self.fetched({"id": "colour", "from": "modelscope"})["colours.pth"]
+            self.assertEqual((job["state"], job["error"]), ("failed", "The download from ModelScope led to another site; it was not followed."))
+            self.assertNotIn("/store/big", [path for _method, path, *_ in Stand.seen])
+            self.assertEqual(self.colours_there(), {})
+
+    def test_what_came_from_the_hub_is_gone_on_from(self):
+        """[KITS-003] Half of a file from one site, the rest from the other: one whole file."""
+        self.mirrored(web=False)
+        os.makedirs(self.colours)
+        with open(os.path.join(self.colours, "colours.pth.part"), "wb") as handle:
+            handle.write(LARGE[:70000])
+        job = self.fetched({"id": "colour"})["colours.pth"]
+        self.assertEqual((job["state"], job.get("unreached")), ("failed", True))
+        self.assertEqual(self.colours_there(), {"colours.pth.part": LARGE[:70000]}, "kept")
+        ranges = []
+
+        def rest(handler):
+            ranges.append(handler.headers.get("Range"))
+            return (206, {"Content-Range": "bytes 70000-%d/%d" % (len(LARGE) - 1, len(LARGE)), "x-linked-etag": '"%s"' % hashlib.sha256(LARGE).hexdigest()}, LARGE[70000:])
+        Stand.script[("GET", "/store/big")] = rest
+        job = self.fetched({"id": "colour", "from": "modelscope"})["colours.pth"]
+        self.assertEqual((job["state"], job["error"]), ("done", ""))
+        self.assertEqual((ranges, self.colours_there()), (["bytes=70000-"], {"colours.pth": LARGE}))
+
+    def test_the_rest_of_a_file_with_a_200(self):
+        """[MODEL-035] ModelScope gives the rest of a small file with a 200 and its Content-Range:
+        it is added to what came. A 200 with the whole file starts it over."""
+        whole = {"in": False}
+
+        def rest(handler):
+            start = int(handler.headers["Range"][6:-1])
+            if whole["in"]:
+                return (200, {"Content-Range": "bytes 0-%d/%d" % (len(LARGE) - 1, len(LARGE))}, LARGE)
+            return (200, {"Content-Range": "bytes %d-%d/%d" % (start, len(LARGE) - 1, len(LARGE))}, LARGE[start:])
+        for whole["in"] in (False, True):
+            self.script(big=rest)
+            os.makedirs(self.colours, exist_ok=True)
+            with open(os.path.join(self.colours, "colours.pth.part"), "wb") as handle:
+                handle.write(LARGE[:5000])
+            job = self.fetched({"id": "colour"})["colours.pth"]
+            self.assertEqual((job["state"], job["error"], job["size"]), ("done", "", len(LARGE)), whole)
+            self.assertEqual(self.colours_there(), {"colours.pth": LARGE})
+            os.remove(os.path.join(self.colours, "colours.pth"))
+
+    def test_another_file_from_modelscope_is_not_kept(self):
+        """[KITS-003] Of the same size, found by its sha256; said by the site beforehand, not even read."""
+        self.mirrored(web=False)
+        wrong = "The file from ModelScope is not the published one (its sha256 differs); it was not saved."
+        other = LARGE[:-1] + b"x"
+        Stand.script[("GET", "/store/big")] = (200, {}, other)
+        job = self.fetched({"id": "colour", "from": "modelscope"})["colours.pth"]
+        self.assertEqual((job["state"], job["error"], self.colours_there()), ("failed", wrong, {}))
+        Stand.script[("GET", "/store/big")] = (200, {"x-linked-etag": hashlib.sha256(other).hexdigest()}, other)
+        job = self.fetched({"id": "colour", "from": "modelscope"})["colours.pth"]
+        self.assertEqual((job["state"], job["error"], job["done"], self.colours_there()), ("failed", wrong, 0, {}))
+        # What came of the right one stays: the Hub may give the rest another day.
+        with open(os.path.join(self.colours, "colours.pth.part"), "wb") as handle:
+            handle.write(LARGE[:5000])
+        job = self.fetched({"id": "colour", "from": "modelscope"})["colours.pth"]
+        self.assertEqual((job["state"], self.colours_there()), ("failed", {"colours.pth.part": LARGE[:5000]}))
+
+    def test_only_a_site_that_gave_no_answer_is_said_to_be_away(self):
+        """[KITS-003] A refusal, a limit or a wrong file is not what another source is for."""
+        self.mirrored(hub="http://127.0.0.1:%d" % self.stand.server_address[1], web=False)
+        for answer, away in (((503, {}, b""), True), ((403, {}, b""), None), ((404, {}, b""), None), ((429, {}, b""), None), ((200, {}, LARGE[:-1] + b"x"), None)):
+            self.script(big=answer)
+            job = self.fetched({"id": "colour"})["colours.pth"]
+            self.assertEqual((job["state"], job.get("unreached")), ("failed", away), answer[0])
 
 
 class FoldersTest(unittest.TestCase):

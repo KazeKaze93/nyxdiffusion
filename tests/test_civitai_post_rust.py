@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image, PngImagePlugin  # noqa: E402
 
 from test_library_rust import BINARY, REPO, free_port, setUpModule  # noqa: E402,F401
+from test_civitai_read_rust import mirror  # noqa: E402
 from nyxdiffusion import civitai, civitai_post, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
@@ -206,7 +207,7 @@ class PostRig(unittest.TestCase):
             picture = self.works.library.add(Image.new("RGB", (8, 6), colour), {"prompt": "a red kite, sky", "seed": 3}, "sheet")
             self.ids.append(picture["id"])
         self.port = free_port()
-        env = dict(os.environ, NYXD_WORKER_KEY="worker", NYXD_CIVITAI_MCP=self.url)
+        env = dict(os.environ, NYXD_WORKER_KEY="worker", NYXD_CIVITAI_MCP=self.address())
         env.pop(civitai.KEY_ENV, None)
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.folder, "--code", REPO],
                                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -218,6 +219,9 @@ class PostRig(unittest.TestCase):
             except (urllib.error.URLError, OSError):
                 time.sleep(0.05)
         self.fail("nyxd-serve did not start")
+
+    def address(self):
+        return self.url
 
     def tearDown(self):
         self.process.kill()
@@ -302,6 +306,18 @@ class PostRig(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ the cases
+
+class ElsewhereTest(PostRig):
+    def address(self):
+        return "http://%s/mcp" % mirror(self, Mcp)
+
+    def test_nothing_is_posted_to_another_address(self):
+        """[MODEL-034] Neither the key nor the pictures."""
+        body = {"ids": self.ids[:1], "title": "Kites"}
+        token = self.ask("/civitai/post/preview", body)[1]["token"]
+        self.assertEqual(self.ask("/civitai/post", dict(body, token=token)), (502, {"error": "Posting to Civitai works only with Civitai's own address."}))
+        self.assertEqual(Mcp.seen, [])
+
 
 class PreviewTest(PostRig):
     def test_what_a_request_becomes(self):

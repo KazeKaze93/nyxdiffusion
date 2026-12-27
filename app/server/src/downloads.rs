@@ -25,6 +25,9 @@
 //! - The jobs live as long as the server does. An engine restart leaves them alone.
 //! - The same line takes the other sources' files (`Source`): Hugging Face's (hf.rs) are checked
 //!   by the sha256 Hugging Face lists, or by their size where it lists none, and get no sidecar.
+//! - A set's file from ModelScope (`Source::Mirror`, kits.rs) is held to the sha256 of our own
+//!   list, never to what that site says; no key goes there, and a redirect may lead nowhere else.
+//!   What came of it from the Hub is gone on from: the .part is of the file, not of the site.
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -42,12 +45,17 @@ use crate::{models, py};
 
 /// How long a download may go without a byte coming (urllib's timeout=120).
 const WAIT: Duration = Duration::from_secs(120);
+/// How long the first answer for a set's file is waited for: a site that is blocked and says
+/// nothing is told of in half a minute, not in two.
+const WAIT_FIRST: Duration = Duration::from_secs(30);
+/// Where a site says the sha256 of the file it is about to send.
+const LISTED: &str = "x-linked-etag";
 const PREVIEW_MOST: usize = 20 * 1024 * 1024;
 /// The pauses before the rest of a file is asked for again after a break, one per try.
 const BREAK_PAUSES: [u64; 3] = [1, 3, 10];
 const PREVIEWS: [&str; 4] = [".preview.png", ".preview.jpeg", ".preview.jpg", ".preview.webp"];
 
-fn unwritten(error: impl std::fmt::Display) -> String {
+pub(crate) fn unwritten(error: impl std::fmt::Display) -> String {
     format!("The file could not be written: {error}.")
 }
 
@@ -131,8 +139,12 @@ pub enum Source {
     Civitai(Value),
     /// A file of a Hugging Face repository.
     Hub,
+    /// The same file on ModelScope, held to the sha256 of our own list.
+    Mirror,
     /// A file of another public site, asked for with no key: its name for the messages.
     Web(&'static str),
+    /// A font of Fontsource's cuts by script, put into one file (fontjoin.rs): their addresses.
+    Cuts(Vec<String>),
 }
 
 impl Source {
@@ -143,7 +155,9 @@ impl Source {
                 Site::civitai(&civitai.key, &civitai.host, true)
             }
             Source::Hub => crate::hf::site(data),
+            Source::Mirror => crate::kits::mirror(),
             Source::Web(name) => Site::web(name),
+            Source::Cuts(_) => Site::web(crate::fontsource::NAME),
         }
     }
 }
@@ -430,6 +444,15 @@ impl Downloads {
         self.state().jobs.iter().any(|job| job.shown["id"] == json!(id) && job.stop)
     }
 
+    /// Said of a job whose site gave no answer: the page may offer another source.
+    fn unreached(&self, id: &str, source: &Source) {
+        if *source == Source::Hub {
+            self.set(id, |job| {
+                job.insert("unreached".into(), json!(true));
+            });
+        }
+    }
+
     /// The pause before the rest is asked for again; `why` ends the download once all are spent.
     async fn pause(&self, id: &str, breaks: &mut usize, why: String) -> Result<(), Ended> {
         let Some(pause) = BREAK_PAUSES.get(*breaks) else { return Err(Ended::Broke(why)) };
@@ -444,6 +467,42 @@ impl Downloads {
         Ok(())
     }
 
+    /// The cuts of a font one after another, and the one font of them.
+    async fn joined(&self, id: &str, cuts: &[String], site: &Site, target: &Path, part: &Path) -> Result<(), Ended> {
+        let (mut came, mut done, mut breaks) = (Vec::new(), 0, 0);
+        while came.len() < cuts.len() {
+            if self.stopped(id) {
+                return Err(Ended::Stopped);
+            }
+            match crate::fontsource::fetch(cuts[came.len()].clone(), site, crate::fontsource::CUT_MOST).await {
+                Ok(cut) => {
+                    done += cut.len();
+                    came.push(cut);
+                    self.set(id, |job| {
+                        job.insert("done".into(), json!(done));
+                    });
+                }
+                Err(Trouble::Away(why) | Trouble::Busy(why)) => self.pause(id, &mut breaks, why).await?,
+                Err(trouble) => return Err(Ended::Failed(trouble.said())),
+            }
+        }
+        let font = tokio::task::block_in_place(|| crate::fontjoin::join(&came)).map_err(|why| Ended::Failed(why.into()))?;
+        let written = tokio::task::block_in_place(|| {
+            std::fs::create_dir_all(target.parent().unwrap_or(target))?;
+            std::fs::write(part, &font)?;
+            std::fs::rename(part, target)
+        });
+        written.map_err(|error| {
+            let _ = std::fs::remove_file(part);
+            Ended::Failed(unwritten(error))
+        })?;
+        self.set(id, |job| {
+            job.insert("size".into(), json!(done));
+            job.insert("path".into(), json!(target.to_string_lossy()));
+        });
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, size: Option<u64>, source: &Source, replaces: Option<Replaces>) -> Result<(), Ended> {
         let site = source.site(&self.data);
@@ -454,6 +513,9 @@ impl Downloads {
         let mut part = target.clone().into_os_string();
         part.push(".part");
         let part = PathBuf::from(part);
+        if let Source::Cuts(cuts) = source {
+            return self.joined(id, cuts, &site, &target, &part).await;
+        }
         let came = async {
             std::fs::create_dir_all(&folder).map_err(|error| Ended::Failed(unwritten(error)))?;
             // What an earlier download of this file left, when the sha256 can tell at the end
@@ -489,11 +551,12 @@ impl Downloads {
             }
             let mut breaks = 0;
             let mut anew = false;
+            let first = if shown["kind"] == json!("kit") { WAIT_FIRST } else { WAIT };
             loop {
                 if self.stopped(id) {
                     return Err(Ended::Stopped);
                 }
-                let answer = match civitai::open_at(url.clone(), None, &site, WAIT, written).await {
+                let answer = match civitai::open_at(url.clone(), None, &site, first, written).await {
                     Ok(answer) => answer,
                     Err(Trouble::NoRest(_)) if written > 0 && !anew => {
                         // The site has no rest of what was left (416: the file changed): once,
@@ -505,18 +568,36 @@ impl Downloads {
                         continue;
                     }
                     // Nothing came of it before: there is nothing to go on with.
-                    Err(trouble) if written == 0 => return Err(Ended::Failed(trouble.said())),
-                    Err(Trouble::Away(why)) => {
+                    Err(trouble) if written == 0 => {
+                        if matches!(trouble, Trouble::Away(_)) {
+                            self.unreached(id, source);
+                        }
+                        return Err(Ended::Failed(trouble.said()));
+                    }
+                    Err(Trouble::Busy(why)) => {
                         self.pause(id, &mut breaks, why).await?;
+                        continue;
+                    }
+                    Err(Trouble::Away(why)) => {
+                        self.pause(id, &mut breaks, why).await.inspect_err(|ended| if matches!(ended, Ended::Broke(_)) { self.unreached(id, source) })?;
                         continue;
                     }
                     Err(trouble) => return Err(Ended::Broke(trouble.said())),
                 };
+                if *source == Source::Mirror && !sha.is_empty() {
+                    let listed = answer.headers().get(LISTED).and_then(|value| value.to_str().ok()).map(|value| value.trim_matches('"').to_ascii_lowercase());
+                    if listed.is_some_and(|one| one.len() == 64 && one.bytes().all(|byte| byte.is_ascii_hexdigit()) && one != sha) {
+                        // Known before a byte of it came; what is here of the right one stays.
+                        return Err(if written > 0 { Ended::Broke(other_file(&said)) } else { Ended::Failed(other_file(&said)) });
+                    }
+                }
                 let declared = answer.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()).and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
                 let mut size = declared;
-                let resumed = written > 0 && answer.status() == hyper::StatusCode::PARTIAL_CONTENT;
+                let range = answer.headers().get(header::CONTENT_RANGE).and_then(|value| value.to_str().ok()).and_then(range_start);
+                // ModelScope gives the rest of a small file with a 200 and a Content-Range.
+                let rest = range.is_some_and(|(start, whole)| start == written && whole.is_some_and(|whole| whole == written + declared));
+                let resumed = written > 0 && (answer.status() == hyper::StatusCode::PARTIAL_CONTENT || rest);
                 if resumed {
-                    let range = answer.headers().get(header::CONTENT_RANGE).and_then(|value| value.to_str().ok()).and_then(range_start);
                     match range {
                         Some((start, whole)) if start == written => size = whole.unwrap_or(if declared > 0 { written + declared } else { 0 }),
                         _ => return Err(Ended::Failed(format!("{said} gave the rest of the file from another place; it is not kept."))),
@@ -556,13 +637,16 @@ impl Downloads {
                 if resumed && written > from {
                     breaks = 0;
                 }
-                self.pause(id, &mut breaks, why).await?;
+                self.pause(id, &mut breaks, why).await.inspect_err(|ended| if matches!(ended, Ended::Broke(_)) { self.unreached(id, source) })?;
             }
             drop(out);
             Ok((hex(&digest.finalize()), written))
         };
         let kept = async {
             let (found, written) = came.await?;
+            if !sha.is_empty() && found != sha && *source == Source::Mirror {
+                return Err(Ended::Failed(other_file(&said)));
+            }
             if !sha.is_empty() && found != sha {
                 return Err(Ended::Failed(format!("The downloaded file differs from the one {said} lists (its sha256 differs); it was not saved.")));
             }
@@ -621,6 +705,10 @@ impl Downloads {
         preview(version, &stem).await;
         held.map_err(|held| Ended::Failed(in_use(&held)))
     }
+}
+
+fn other_file(said: &str) -> String {
+    format!("The file from {said} is not the published one (its sha256 differs); it was not saved.")
 }
 
 /// Whether two paths are one file: on Windows the case of the letters does not matter.

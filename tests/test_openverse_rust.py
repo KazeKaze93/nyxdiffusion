@@ -2,9 +2,8 @@
 Openverse and a stand-in picture site: GET /openverse/search, GET /openverse/thumb and POST /openverse/take, whose card
 is listed by GET /references with where it came from.
 
-Held: what is asked (the words quoted, twenty a page, only the licences that allow changes and
-any use, never mature ones), results whose licence or
-marks do not fit left out, odd answers, refusals that ask nothing, and a picture taken: its
+Held: what is asked (the words quoted, twenty a page, any licence, one of them or those
+that allow changes and any use, never mature ones), odd or mature results left out, odd answers, refusals that ask nothing, and a picture taken: its
 card, its attribution kept in it, its picture read from the provider's site.
 """
 import io
@@ -83,7 +82,7 @@ class OpenverseTest(CivitaiRig):
     def test_the_search(self):
         status, answer = self.ask("GET", "/openverse/search?q=" + urllib.parse.quote("red lighthouse & sea"))
         self.assertEqual(status, 200, answer)
-        self.assertEqual(self.queries, [{"q": "red lighthouse & sea", "page": "1", "page_size": "20", "license": "cc0,pdm,by,by-sa", "mature": "false"}])
+        self.assertEqual(self.queries, [{"q": "red lighthouse & sea", "page": "1", "page_size": "20", "mature": "false"}])
         self.assertEqual(self.agents, [AGENT])
         self.assertEqual((answer["page"], answer["pages"], answer["count"]), (1, 50, 240))
         self.assertEqual(answer["pictures"], [{
@@ -92,16 +91,26 @@ class OpenverseTest(CivitaiRig):
             "attribution": "\"Lighthouse\" by Kenneth Moore is licensed under CC BY 2.0.", "provider": "flickr",
             "url": self.place + "/pictures/lighthouse.png", "thumbnail": self.place + "/v1/images/%s/thumb/" % ID, "width": 40, "height": 30}])
         self.assertEqual(self.ask("GET", "/openverse/search?q=sea&page=3&use=anything")[0], 200)
-        self.assertEqual(self.queries[-1], {"q": "sea", "page": "3", "page_size": "20", "license": "cc0,pdm,by,by-sa", "mature": "false"})
+        self.assertEqual(self.queries[-1], {"q": "sea", "page": "3", "page_size": "20", "mature": "false"})
+
+    def test_found_by_licence(self):
+        for asked, given in (("free", "cc0,pdm,by,by-sa"), ("by-nc-nd", "by-nc-nd"), ("nc-sampling%2B", "nc-sampling+")):
+            self.assertEqual(self.ask("GET", "/openverse/search?q=sea&licence=" + asked)[0], 200)
+            self.assertEqual(self.queries[-1], {"q": "sea", "page": "1", "page_size": "20", "license": given, "mature": "false"})
+        before = len(Stand.seen)
+        for wrong in ("BY", "gpl", "by,by-nd"):
+            self.assertEqual(self.ask("GET", "/openverse/search?q=sea&licence=" + wrong), (400, {"error": "Openverse has no such licence."}), wrong)
+        self.assertEqual(len(Stand.seen), before)
 
     def test_results_that_do_not_fit_are_left_out(self):
-        fits = [self.result("%08d-0000-0000-0000-%012d" % (n, n), license=licence) for n, licence in enumerate(["cc0", "pdm", "by-sa", "BY"])]
-        unfit = [self.result(OTHER, license="by-nd"), self.result(OTHER, license="by-nc"), self.result(OTHER, license="by-nc-sa"),
+        fits = [self.result("%08d-0000-0000-0000-%012d" % (n, n), license=licence)
+                for n, licence in enumerate(["cc0", "pdm", "by-sa", "BY", "by-nc", "by-nd", "by-nc-nd", "sampling+"])]
+        unfit = [self.result(OTHER, license=""), self.result(OTHER, license=7),
                  self.result(OTHER, mature=True), self.result("not-an-id"), self.result(OTHER, url="file:///etc/passwd"),
                  self.result(OTHER, url=None), {"id": OTHER}, "not an object", self.result(OTHER, creator_url="javascript:x", foreign_landing_url=7)]
         self.script(fits + unfit)
         status, answer = self.ask("GET", "/openverse/search?q=sea")
-        self.assertEqual([one["license"] for one in answer["pictures"]], ["cc0", "pdm", "by-sa", "by", "by"])
+        self.assertEqual([one["license"] for one in answer["pictures"]], ["cc0", "pdm", "by-sa", "by", "by-nc", "by-nd", "by-nc-nd", "sampling+", "by"])
         self.assertEqual((answer["pictures"][-1]["creatorUrl"], answer["pictures"][-1]["landing"]), ("", ""))
 
     def test_refusals_ask_nothing(self):
@@ -176,9 +185,9 @@ class OpenverseTest(CivitaiRig):
         Stand.seen[:] = []
         self.assertEqual(self.thumb("?id=" + ID)[0], 200)
         self.assertEqual(self.paths(), [path[1], "/pictures/lighthouse.png"])
-        # A picture whose licence does not fit is not fetched.
-        self.script(about=self.result(OTHER, license="by-nd"))
-        Stand.script[("GET", "/v1/images/%s/" % OTHER)] = ok(self.result(OTHER, license="by-nd"))
+        # A mature picture is not fetched.
+        self.script(about=self.result(OTHER, mature=True))
+        Stand.script[("GET", "/v1/images/%s/" % OTHER)] = ok(self.result(OTHER, mature=True))
         Stand.script[("GET", "/v1/images/%s/thumb/" % OTHER)] = (424, {}, b"")
         Stand.seen[:] = []
         self.assertEqual(self.thumb("?id=" + OTHER)[0], 502)
@@ -203,14 +212,19 @@ class OpenverseTest(CivitaiRig):
         self.assertTrue(os.path.isfile(os.path.join(folder, card["id"] + ".png")))
         self.assertTrue(os.path.isfile(os.path.join(folder, card["id"] + "-thumb.jpg")))
 
+    def test_a_picture_under_any_licence_is_taken_with_its_name(self):
+        for licence in ("by-nd", "by-nc", "by-nc-nd"):
+            self.script(about=self.result(license=licence))
+            status, answer = self.ask("POST", "/openverse/take", {"id": ID})
+            self.assertEqual((status, answer["card"]["source"]["license"]), (200, licence), answer)
+            self.assertEqual(self.ask("GET", "/references")[1]["cards"][0]["source"]["license"], licence)
+
     def test_pictures_that_are_not_taken(self):
         for body in ({}, {"id": ""}, {"id": "x"}, {"id": ID + "0"}, {"id": 7}, "odd"):
             self.assertEqual(self.ask("POST", "/openverse/take", body), (400, {"error": "Which picture? Give its Openverse id."}), body)
         self.assertEqual(Stand.seen, [])
         self.assertEqual(self.ask("POST", "/openverse/take", {"id": OTHER}), (404, {"error": "Openverse has no such picture."}))
-        for about, said in ((self.result(license="by-nd"), (400, {"error": "This picture's licence does not let it be changed; it is not taken."})),
-                            (self.result(license="by-nc"), (400, {"error": "This picture's licence does not let it be changed; it is not taken."})),
-                            (self.result(mature=True), (400, {"error": "This picture is marked mature; it is not taken."})),
+        for about, said in ((self.result(mature=True), (400, {"error": "This picture is marked mature; it is not taken."})),
                             ({"detail": "odd"}, (502, {"error": "Openverse's answer could not be read."}))):
             Stand.seen[:] = []
             self.script(about=about)

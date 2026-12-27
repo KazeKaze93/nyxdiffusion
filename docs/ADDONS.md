@@ -47,6 +47,9 @@ A file of any other kind, or a link, and the whole archive is refused.
 These run Python in the engine, with the rights of the app. The manifest must say
 `"permissions": ["code"]`, and the user is asked to trust the add-on; when its code changes, they are asked again.
 
+The app gives the engine neither the Hugging Face token nor the Civitai key, and `HF_TOKEN` and
+`CIVITAI_API_KEY` are taken out of its environment: code that needs a key asks for its own.
+
 **A step of Adjust**: `adjust/posterise.json` and the `.py` it names.
 
 ```json

@@ -246,14 +246,15 @@ export const api = {
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
   fontCatalog: (query: Record<string, string>, signal?: AbortSignal) =>
-    fetch(`${BASE}/fonts/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ fonts: CatalogFont[]; total: number }>(response)),
-  fetchFont: (id: string) => post<{ family: string; folder: string; jobs: CivitaiDownload[] }>('/fonts/download', { id }),
+    fetch(`${BASE}/fonts/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ fonts: CatalogFont[]; total: number; licences: string[] }>(response)),
+  /** `unlicensed`: also when the text of its licence cannot be fetched. */
+  fetchFont: (id: string, unlicensed = false) => post<{ family: string; folder: string; jobs: CivitaiDownload[] }>('/fonts/download', { id, ...(unlicensed ? { unlicensed } : {}) }),
   hdriCatalog: (query: { q: string; category: string }, signal?: AbortSignal) =>
     fetch(`${BASE}/hdri/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ hdris: HdriItem[]; total: number }>(response)),
   fetchHdri: (id: string, resolution: string) => post<CivitaiDownload>('/hdri/download', { id, resolution }),
   hdriList: () => get<{ hdris: { id: string; resolution: string; file: string }[] }>('/hdri/list'),
   hdriUrl: (file: string) => `${BASE}/hdri/file?name=${encodeURIComponent(file)}`,
-  openverseSearch: (query: { q: string; page: string }, signal?: AbortSignal) =>
+  openverseSearch: (query: { q: string; page: string; licence: string }, signal?: AbortSignal) =>
     fetch(`${BASE}/openverse/search?${new URLSearchParams(query)}`, { signal }).then((response) =>
       unwrap<{ pictures: OpenversePicture[]; page: number; pages: number; count: number }>(response),
     ),
@@ -783,7 +784,7 @@ export const api = {
   transferTake: (folder: string, parts: TransferPart[]) => post<Partial<Record<TransferPart, number>> & { leftOut: number }>('/transfer/take', { folder, parts }),
   transferDisconnect: (folder: string) => post<Record<string, never>>('/transfer/disconnect', { folder }),
   kits: () => get<{ kits: Kit[]; free: number | null; memory?: number }>('/kits'),
-  installKit: (id: KitId) => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id }),
+  installKit: (id: KitId, from?: 'modelscope') => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id, from }),
   checkKit: (id: KitId) => post<{ files: { name: string; state: 'whole' | 'broken' | 'own' }[] }>('/kits/check', { id }),
   mendKit: (id: KitId) => post<{ deleted: number; bytes: number }>('/kits/mend', { id }),
   removeKit: (id: KitId, paths: string[]) => post<{ deleted: number; bytes: number }>('/kits/remove', { id, paths }),

@@ -78,6 +78,9 @@ def placeholders(text):
 RUST_SENTENCE = re.compile(r'(?:\(|,|=>|:|\{|return)\s*"((?:[^"\\\n]|\\.)*)"')
 # Words of the server told to a model, not to a person.
 RUST_TOLD = ("character_sheet.rs",)
+# Sentences of one source said about several sites. Each site gets its own: a pattern that opens
+# with a value would also catch the user's own words ("She answered softly.").
+RUST_SITES = {"civitai.rs": ("Civitai", "Hugging Face", "ModelScope")}
 
 
 def rust_errors():
@@ -91,6 +94,9 @@ def rust_errors():
                 source = handle.read().split("#[cfg(test)]")[0]
             for text in RUST_SENTENCE.findall(source):
                 text = text.replace('\\"', '"')
+                if text.startswith("{name} ") and name in RUST_SITES and text.endswith(".") and not text.endswith((" refused.", " 416.")):
+                    found.update(placeholders(re.sub(r"\{\w+\}", "%s", text.replace("{name}", site))) for site in RUST_SITES[name])
+                    continue
                 if name in RUST_TOLD and not text.startswith("A character sheet"):
                     continue
                 if 12 <= len(text) <= 1200 and SENTENCE.match(text) and "\\" not in text and text not in DATA and not CODE.search(text) and not SQL.match(text):

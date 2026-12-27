@@ -369,10 +369,14 @@ fn start_engine(app: AppHandle, state: tauri::State<AppState>) {
 /// offered before anything runs on them.
 fn ask_to_repair(app: &AppHandle) {
     let words = &app.state::<AppState>().words;
-    let text = [
+    let mut text = vec![
         words.tr("Something stopped the last installation halfway, so files of two versions are mixed and NyxDiffusion may not work properly. Your pictures, settings and models are not affected."),
         words.tr("Download the installer and install again?"),
-    ].join("\n\n");
+    ];
+    if app.state::<update::Updates>().view().password {
+        text.push(words.tr("Linux will ask for the administrator’s password."));
+    }
+    let text = text.join("\n\n");
     let buttons = MessageDialogButtons::OkCancelCustom(words.tr("Install again"), words.tr("Start as it is"));
     let handle = app.clone();
     dialog(app, words.tr("The installation did not finish"), text, MessageDialogKind::Warning, buttons, move |go| {
@@ -814,6 +818,9 @@ fn ask_to_update(app: &AppHandle) {
     if found.packages {
         text.push(words.tr("Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has."));
     }
+    if updates.password {
+        text.push(words.tr("Linux will ask for the administrator’s password."));
+    }
     let asked = state.at_work();
     text.extend(state.install_loses(&asked));
     let handle = app.clone();
@@ -844,6 +851,8 @@ fn install_trouble(trouble: &str) -> &'static str {
     match trouble {
         "offline" => "Could not reach GitHub. Check the connection and try again.",
         "refused" => "GitHub answered with an error. Try again later.",
+        "package" => "This release has no package for your system.",
+        "denied" => "The package was not installed: Linux did not get the administrator’s password or refused the package.",
         "signature" => "The download is not signed by the author, so nothing was installed.",
         _ => "Could not install the new version.",
     }
@@ -1063,9 +1072,9 @@ mod tests {
 
     #[test]
     fn each_failure_of_an_install_is_said_in_words() {
-        let said = ["offline", "refused", "signature", "other", "unreadable"].map(install_trouble);
+        let said = ["offline", "refused", "signature", "other", "unreadable", "package", "denied"].map(install_trouble);
         assert_eq!(said[3], said[4]);
-        assert_eq!(said.iter().collect::<std::collections::HashSet<_>>().len(), 4);
+        assert_eq!(said.iter().collect::<std::collections::HashSet<_>>().len(), 6);
     }
 
     #[test]

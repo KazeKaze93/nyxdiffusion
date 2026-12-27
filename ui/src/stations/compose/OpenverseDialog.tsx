@@ -4,6 +4,7 @@ import { Check, ImageOff, Plus, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -15,6 +16,14 @@ import type { OpenversePicture, ReferenceCard } from '@/types'
  * an app to say it is made using Openverse and is not endorsed or certified by it. */
 
 const TILES = { gridTemplateColumns: 'repeat(auto-fill, minmax(min(190px, 100%), 1fr))' }
+
+const LICENCES = ['any', 'free', 'cc0', 'pdm', 'by', 'by-sa', 'by-nc', 'by-nc-sa', 'by-nd', 'by-nc-nd']
+
+/** What a licence forbids, in plain words. */
+export function licenceLimits(licence: string) {
+  const parts = licence.split('-')
+  return [parts.includes('nc') && t('not for commercial use'), parts.includes('nd') && t('no changed versions')].filter(Boolean).join(', ')
+}
 
 /** "CC BY 2.0", "CC0", "Public domain". */
 export function licenceName(licence: string, version: string) {
@@ -39,10 +48,10 @@ export function Attribution({ card, className }: { card: ReferenceCard; classNam
       )}
       <span aria-hidden>·</span>
       {source.licenseUrl ? (
-        <a href={source.licenseUrl} target="_blank" rel="noreferrer" className="shrink-0 underline-offset-2 hover:underline">
+        <a href={source.licenseUrl} target="_blank" rel="noreferrer" title={licenceLimits(source.license)} className="shrink-0 underline-offset-2 hover:underline">
           {licence}</a>
       ) : (
-        <span className="shrink-0">{licence}</span>
+        <span className="shrink-0" title={licenceLimits(source.license)}>{licence}</span>
       )}
     </span>
   )
@@ -95,6 +104,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
   const [words, setWords] = useState('')
   const [asked, setAsked] = useState('')
   const [page, setPage] = useState(1)
+  const [licence, setLicence] = useState('any')
   const [found, setFound] = useState<{ pictures: OpenversePicture[]; pages: number; count: number } | null>(null)
   const [problem, setProblem] = useState('')
   const [again, setAgain] = useState(0)
@@ -120,11 +130,11 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
     // The tiles of the last page do not stay for the next one.
     setFound(null)
     api
-      .openverseSearch({ q: asked, page: String(page) }, control.signal)
+      .openverseSearch({ q: asked, page: String(page), licence: licence === 'any' ? '' : licence }, control.signal)
       .then(setFound)
       .catch((error: Error) => !control.signal.aborted && (setFound(null), setProblem(error.message)))
     return () => control.abort()
-  }, [open, asked, page, again])
+  }, [open, asked, page, licence, again])
 
   const take = async (picture: OpenversePicture) => {
     setTaking(picture.id)
@@ -160,8 +170,21 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
             </Dialog.Close>
           </div>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything. The reference image keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
-            <SearchField aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words} onChange={setWords} wrapClass="w-full shrink-0" className="h-10" autoFocus />
+            {t('Openly licensed pictures from Flickr, Wikimedia and other sites. Each shows its licence: NC means not for commercial use, ND that changed versions may not be shared. The reference image keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <SearchField aria-label={t('Search Openverse')} placeholder={t('What should the picture show?')} value={words} onChange={setWords} wrapClass="min-w-0 flex-1" className="h-10" autoFocus />
+            <Select
+              label={t('Licence')}
+              className="h-10 w-52 text-xs"
+              value={licence}
+              options={LICENCES}
+              renderOption={(value) => (value === 'any' ? t('Any licence') : value === 'free' ? t('For any use, changes too') : licenceName(value, ''))}
+              onValueChange={(value) => {
+                setLicence(value)
+                setPage(1)
+              }}
+            />
+          </div>
           {problem && (
             <p role="alert" className="flex shrink-0 items-center gap-2 text-xs text-destructive">
               {problem}
@@ -193,8 +216,9 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
                       <span className="flex min-w-0 gap-1 whitespace-nowrap text-2xs text-muted-foreground">
                         <span className="min-w-0 truncate">{picture.creator || t('Unknown')}</span>
                         <span aria-hidden>·</span>
-                        <span className="shrink-0">{licenceName(picture.license, picture.licenseVersion)}</span>
+                        <span className="shrink-0 text-foreground">{licenceName(picture.license, picture.licenseVersion)}</span>
                       </span>
+                      {licenceLimits(picture.license) && <span className="truncate text-2xs text-warning">{licenceLimits(picture.license)}</span>}
                       <Button size="sm" variant={kept ? 'secondary' : 'outline'} className="mt-auto h-7 w-full min-w-0 gap-1 text-xs" disabled={kept || taking === picture.id}
                         title={t('Add to the reference images')} onClick={() => void take(picture)}>
                         {kept ? <Check className="size-3.5" aria-hidden /> : <Plus className="size-3.5" aria-hidden />}

@@ -25,6 +25,7 @@ pub mod comics;
 pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
+pub mod fontjoin;
 pub mod fontsource;
 pub mod export;
 pub mod film;

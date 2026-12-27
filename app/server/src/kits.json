@@ -18,6 +18,7 @@
   "id": "face",
   "name": "LivePortrait",
   "license": "MIT",
+  "mirror": true,
   "files": [
    {
     "repo": "Kijai/LivePortrait_safetensors",
@@ -121,7 +122,8 @@
     "path": "languages/english/dict.txt",
     "folder": "textfix",
     "size": 1416,
-    "name": "rec_en_v5_dict.txt"
+    "name": "rec_en_v5_dict.txt",
+    "sha256": "e025a66d31f327ba0c232e03f407ae8d105e1e709e7ccb3f408aa778c24e70d6"
    }
   ]
  },
@@ -154,7 +156,8 @@
     "path": "languages/english/dict.txt",
     "folder": "textfix",
     "size": 1416,
-    "name": "rec_en_v5_dict.txt"
+    "name": "rec_en_v5_dict.txt",
+    "sha256": "e025a66d31f327ba0c232e03f407ae8d105e1e709e7ccb3f408aa778c24e70d6"
    }
   ]
  },
@@ -163,6 +166,7 @@
   "name": "FLUX.2 klein 4B",
   "license": "Apache-2.0",
   "memory": 12,
+  "mirror": true,
   "files": [
    {
     "repo": "Comfy-Org/z_image_turbo",
@@ -216,6 +220,7 @@
   "id": "cutout",
   "name": "BiRefNet",
   "license": "MIT",
+  "mirror": true,
   "files": [
    {
     "repo": "Comfy-Org/BiRefNet",
@@ -231,6 +236,7 @@
   "id": "masks",
   "name": "SAM 2.1 small",
   "license": "Apache-2.0",
+  "mirror": true,
   "files": [
    {
     "repo": "facebook/sam2.1-hiera-small",
@@ -245,28 +251,32 @@
     "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
     "path": "config.json",
     "folder": "sams/sam2.1-hiera-small",
-    "size": 5698
+    "size": 5698,
+    "sha256": "97ff9f65b76d107acda4247885f0a5555d0048850ae3c5f97183df289aaecde9"
    },
    {
     "repo": "facebook/sam2.1-hiera-small",
     "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
     "path": "preprocessor_config.json",
     "folder": "sams/sam2.1-hiera-small",
-    "size": 683
+    "size": 683,
+    "sha256": "6ebf229ee259368ce4a8d4f2fe893a72b053023710853e257253939e601f583d"
    },
    {
     "repo": "facebook/sam2.1-hiera-small",
     "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
     "path": "processor_config.json",
     "folder": "sams/sam2.1-hiera-small",
-    "size": 95
+    "size": 95,
+    "sha256": "f8a68e865cfad115c1c2763f3d93eca7b1c622da06da2a9273eb437fb2389b6d"
    },
    {
     "repo": "facebook/sam2.1-hiera-small",
     "rev": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
     "path": "video_preprocessor_config.json",
     "folder": "sams/sam2.1-hiera-small",
-    "size": 705
+    "size": 705,
+    "sha256": "9fccfe5f464ec38c2f236d0e6a68e95511c80c22132fc2fa4b9f7b65f24fad95"
    }
   ]
  },
@@ -274,6 +284,7 @@
   "id": "erase",
   "name": "LaMa",
   "license": "Apache-2.0",
+  "mirror": true,
   "files": [
    {
     "repo": "fashn-ai/LaMa",
@@ -303,7 +314,8 @@
     "rev": "627aef95638667ddcaa3ac8ae625e88ea5b02f51",
     "path": "selected_tags.csv",
     "folder": "taggers/wd-swinv2-tagger-v3",
-    "size": 308468
+    "size": 308468,
+    "sha256": "298633d94d0031d2081c0893f29c82eab7f0df00b08483ba8f29d1e979441217"
    }
   ]
  },
@@ -312,6 +324,7 @@
   "name": "VoxCPM2",
   "license": "Apache-2.0",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "repo": "openbmb/VoxCPM2",
@@ -351,6 +364,7 @@
   "id": "speech-supertonic",
   "name": "Supertonic 3",
   "license": "OpenRAIL-M",
+  "mirror": true,
   "files": [
    {
     "repo": "Supertone/supertonic-3",
@@ -487,6 +501,7 @@
   "name": "OmniVoice",
   "license": "CC-BY-NC-4.0",
   "memory": 4,
+  "mirror": true,
   "files": [
    {
     "url": "https://files.pythonhosted.org/packages/63/68/862ac66ab83a28e43400c8bf608ac5f1d6d16a0b583540d8bd9d4297b663/omnivoice-0.2.1-py3-none-any.whl",
@@ -580,6 +595,7 @@
   "name": "Qwen3-TTS 1.7B CustomVoice",
   "license": "Apache-2.0",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "url": "https://files.pythonhosted.org/packages/b3/e5/074b3ca7bb05f2d3564a456bc7620c24e65edeb1288c118a4b0506d55f11/faster_qwen3_tts-0.5.4-py3-none-any.whl",
@@ -770,6 +786,7 @@
   "name": "Qwen3-TTS 1.7B Base",
   "license": "Apache-2.0",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "url": "https://files.pythonhosted.org/packages/b3/e5/074b3ca7bb05f2d3564a456bc7620c24e65edeb1288c118a4b0506d55f11/faster_qwen3_tts-0.5.4-py3-none-any.whl",
@@ -960,6 +977,7 @@
   "name": "KittenTTS 2 Mini",
   "license": "Apache-2.0",
   "memory": 2,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1064,6 +1082,7 @@
   "name": "Kokoro 82M",
   "license": "Apache-2.0",
   "memory": 2,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1128,6 +1147,7 @@
   "name": "PocketTTS",
   "license": "CC-BY-4.0",
   "memory": 1,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1304,6 +1324,7 @@
   "name": "Ming 3.0 TTS 0.5B",
   "license": "MIT",
   "memory": 4,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1344,6 +1365,7 @@
   "name": "ZONOS3 Mini",
   "license": "Apache-2.0",
   "memory": 2,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1400,6 +1422,7 @@
   "name": "CosyVoice 3",
   "license": "Apache-2.0",
   "memory": 3,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1447,6 +1470,7 @@
   "name": "Chatterbox Multilingual",
   "license": "MIT",
   "memory": 4,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1487,6 +1511,7 @@
   "name": "VibeVoice 1.5B",
   "license": "MIT",
   "memory": 5,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1527,6 +1552,7 @@
   "name": "dots.tts SOAR",
   "license": "Apache-2.0",
   "memory": 10,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1574,6 +1600,7 @@
   "name": "IndexTTS 2.5",
   "license": "bilibili Model License",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1614,6 +1641,7 @@
   "name": "Higgs Audio v3 4B",
   "license": "Boson Higgs Audio 3 Research and Non-Commercial License",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1654,6 +1682,7 @@
   "name": "Fish Audio S2 Pro",
   "license": "Fish Audio Research License (non-commercial)",
   "memory": 9,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1701,6 +1730,7 @@
   "name": "Kitten TTS 2",
   "license": "Stellon Labs Community License",
   "memory": 8,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1748,6 +1778,7 @@
   "name": "Voxtral 4B TTS",
   "license": "CC-BY-NC-4.0",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1788,6 +1819,7 @@
   "name": "Breeze TTS 2",
   "license": "BreezeBlue Research and Non-Commercial License",
   "memory": 6,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1828,6 +1860,7 @@
   "name": "Qwen3-ASR 1.7B",
   "license": "Apache-2.0",
   "memory": 5,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1876,6 +1909,7 @@
   "name": "MOSS-SoundEffect v2",
   "license": "Apache-2.0",
   "memory": 8,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1916,6 +1950,7 @@
   "name": "MOSS-TTS-Local v1.5",
   "license": "Apache-2.0",
   "memory": 12,
+  "mirror": true,
   "files": [
    {
     "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-lib-windows-x64-vulkan-portable.zip",
@@ -1986,6 +2021,7 @@
   "name": "Wan 2.2 T2V 14B",
   "license": "Apache-2.0",
   "memory": 16,
+  "mirror": true,
   "files": [
    {
     "repo": "Comfy-Org/Wan-2.2",
@@ -2042,6 +2078,7 @@
   "name": "Wan 2.2 I2V 14B",
   "license": "Apache-2.0",
   "memory": 16,
+  "mirror": true,
   "files": [
    {
     "repo": "Comfy-Org/Wan-2.2",
@@ -2097,6 +2134,7 @@
   "id": "anime",
   "name": "Animagine XL 4.0",
   "license": "OpenRAIL++",
+  "mirror": true,
   "files": [
    {
     "repo": "cagliostrolab/animagine-xl-4.0",
@@ -2112,6 +2150,7 @@
   "id": "photo",
   "name": "Z-Image Turbo",
   "license": "Apache-2.0",
+  "mirror": true,
   "files": [
    {
     "repo": "Comfy-Org/z_image_turbo",

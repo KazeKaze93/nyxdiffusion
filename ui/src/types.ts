@@ -381,7 +381,7 @@ export interface OpenverseSource {
   title: string
   creator: string
   creatorUrl: string
-  /** cc0, pdm, by or by-sa. */
+  /** cc0, pdm, by, by-sa, by-nc, by-nc-sa, by-nd, by-nc-nd, sampling+ or nc-sampling+. */
   license: string
   licenseVersion: string
   licenseUrl: string
@@ -1366,7 +1366,11 @@ export interface CivitaiDownload {
   done: number
   path: string
   /** Set for a file not from Civitai. */
-  source?: 'huggingface' | 'fonts' | 'polyhaven'
+  source?: 'huggingface' | 'modelscope' | 'pypi' | 'github' | 'fonts' | 'polyhaven'
+  /** The second source the set was asked of; `Try again` asks the same. */
+  from?: 'modelscope'
+  /** Its site gave no answer: another source may help. */
+  unreached?: boolean
   /** The file's path in its Hugging Face repository, or a font family's file name. */
   remote?: string
 }
@@ -1421,6 +1425,8 @@ export interface Kit {
   files: KitFile[]
   /** Gigabytes of video memory it asks for; 0: not known. */
   memory?: number
+  /** Its files are on ModelScope too. */
+  mirror?: boolean
 }
 
 /** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */
@@ -1432,7 +1438,7 @@ export interface HdriItem {
   fetched: string[]
 }
 
-/** A font of Google's collection, as GET /fonts/catalog lists it. */
+/** A font of Fontsource's catalogue, as GET /fonts/catalog lists it. */
 export interface CatalogFont {
   id: string
   family: string
@@ -1444,6 +1450,8 @@ export interface CatalogFont {
   license: string
   /** Its files are in the data folder's fonts. */
   fetched: boolean
+  /** Its licence's text lies beside them. */
+  licenceHere: boolean
 }
 
 /** Where a file from Hugging Face can go: the host's folder of each kind. */

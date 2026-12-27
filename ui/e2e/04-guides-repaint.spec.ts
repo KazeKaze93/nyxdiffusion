@@ -255,11 +255,11 @@ test('a reference picture found on Openverse is kept as a card with who made it 
   await expect(found).toHaveCount(2)
   await expect(found.nth(0)).toContainText('Kenneth Moore·CC BY 2.0')
   await expect(found.nth(1)).toContainText('Kenneth Moore·CC0')
-  expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '1' })
+  expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '1', licence: '' })
   await expect(dialog).toContainText('Page 1 of 3')
   await dialog.getByRole('button', { name: 'Next' }).click()
   await expect(dialog).toContainText('Page 2 of 3')
-  expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '2' })
+  expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '2', licence: '' })
 
   await found.nth(0).getByRole('button', { name: 'Add', exact: true }).click()
   await expect(found.nth(0).getByRole('button', { name: 'Added' })).toBeDisabled()
