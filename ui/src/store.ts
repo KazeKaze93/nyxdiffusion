@@ -1,4 +1,4 @@
-import type { Outfit } from '@/types'
+import type { Box, Outfit } from '@/types'
 import { create } from 'zustand'
 
 import { api } from './api'
@@ -244,7 +244,7 @@ interface State {
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; face?: string; mask?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
@@ -1290,7 +1290,7 @@ ${one.name}`, one])) } }))
           ...(extra?.blur ? { blur: extra.blur } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
           ...(extra?.take ? { take: true } : {}),
-          ...(extra?.face ? { face: extra.face } : {}),
+          ...(extra?.face ? { face: extra.face, ...(extra.faceBox ? { face_box: extra.faceBox } : {}) } : {}),
           ...(extra?.mask ? { mask: extra.mask } : {}),
           ...(get().turbo ? { turbo: true } : {}),
         })

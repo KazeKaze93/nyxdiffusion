@@ -2916,6 +2916,10 @@ class ComfyPartsTest(Temp):
             self.assertTrue(torch.equal(early[half + 2, 5:10], q[half]))            # the first reference
             self.assertTrue(torch.equal(early[half + 2, 10:], q[half + 1]))         # the second
             self.assertTrue(torch.equal(early[half, 5:10], k[half]))                # a reference looks at itself alone
+        # A pass over a picture does the last part of the steps: a weight of 0.5 is the half of those.
+        partly = host._like(Model(), Vae(), looks, own, 64, 64, denoise=0.4)[0].patch
+        self.assertTrue(torch.equal(partly(q, k, k, {"sigmas": torch.tensor([3.5])})[1][2, 10:], q[1]))
+        self.assertTrue(torch.equal(partly(q, k, k, {"sigmas": torch.tensor([1.5])})[1][2, 10:], k[2]))
         # Past the half of the steps the reference of weight 0.5 is no longer followed.
         late = model.patch(q, k, k, {"sigmas": torch.tensor([3.0])})[1]
         self.assertTrue(torch.equal(late[2, 5:10], q[0]))

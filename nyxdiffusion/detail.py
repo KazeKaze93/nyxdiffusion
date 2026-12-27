@@ -146,8 +146,14 @@ def grown(mask, pixels):
     return mask.filter(ImageFilter.MaxFilter(2 * int(pixels) + 1)) if pixels > 0 else mask
 
 
-def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_step=lambda name: None):
-    # type: (Image.Image, Dict[str, Any], Callable[..., Any], List[Dict[str, Any]], Callable[..., Any], Callable[[], bool], Callable[[str], None]) -> Tuple[Image.Image, List[Dict[str, Any]]]
+def of_faces(step):
+    # type: (Dict[str, Any]) -> bool
+    """Whether a step goes over faces (name_of() names it so)."""
+    return str(step["name"]).split(" ")[0] == "face"
+
+
+def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_step=lambda name: None, looks=None):
+    # type: (Image.Image, Dict[str, Any], Callable[..., Any], List[Dict[str, Any]], Callable[..., Any], Callable[[], bool], Callable[[str], None], Optional[Callable[[], List[Dict[str, Any]]]]) -> Tuple[Image.Image, List[Dict[str, Any]]]
     """Go over a picture step by step: (the picture, what was done as [{"name", "model",
     "found", "done"}]).
 
@@ -156,7 +162,9 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_st
     A picture made with regions (params["regions"]) gives each place the words of the base and
     of the region the place lies in: two faces get the words of their own characters.
     repaint is host.repaint. Ends early when stopped() says so. on_step(name) is told of each
-    step before it looks for its places."""
+    step before it looks for its places. looks() gives the character the picture was made to
+    follow, [{"image", "weight"}]: its faces are gone over with that followed again (repaint's
+    how["looks"]), its hands and parts are not. Asked for once, when there is a face."""
     from . import regions as regional
 
     given = params.get("regions") if isinstance(params.get("regions"), dict) else None
@@ -175,6 +183,9 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_st
         places = places[:step["top"] or MAX_PLACES]
         entry = {"name": step["name"], "model": os.path.basename(step["model"]), "found": len(places), "done": 0}
         report.append(entry)
+        followed = looks() if looks is not None and places and of_faces(step) and not stopped() else []
+        if followed:
+            entry["look"] = True
         for _, mask in places:
             if stopped():
                 break
@@ -185,7 +196,10 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_st
                 prompt, negative = regional.words_for(given, number, str(params.get("prompt") or ""), str(params.get("negative") or ""))
                 mine = dict(params, prompt=prompt, negative=negative)
                 entry.setdefault("regions", []).append(number)
-            image = repaint(image, grown(mask, step["grow"]), mine, repaint_how(step, mine, seed + turn, image.size))[0]
+            how = repaint_how(step, mine, seed + turn, image.size)
+            if followed:
+                how.update(looks=followed, looks_own=True)
+            image = repaint(image, grown(mask, step["grow"]), mine, how)[0]
             entry["done"] += 1
     return image, report
 

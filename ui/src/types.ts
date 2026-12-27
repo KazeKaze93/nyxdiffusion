@@ -310,6 +310,9 @@ export interface GuideKind {
   settings: Record<string, GuideSetting[]>
 }
 
+/** A part of a picture: x0, y0, x1, y1 as shares of its sides. */
+export type Box = [number, number, number, number]
+
 export type RefKind = 'pose' | 'character' | 'style'
 
 /** A reference card in a request: which picture, what of it is followed, and how strongly. */
@@ -547,6 +550,9 @@ export interface FinishHow {
   tiles?: boolean
   /** In a finished picture's record: why it was finished the plain way though tiles were asked. */
   tiles_not?: string
+  /** In a finished picture's record: the character reference it was made with was followed again, or why not. */
+  look?: boolean
+  look_not?: string
 }
 
 /** One step of going over the details: whether it is done, how sure its detector must be, and how strongly a place is repainted. */
@@ -1373,7 +1379,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'anime' | 'photo' | 'light'
+export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

@@ -241,6 +241,10 @@ REPAINT = {"strength": 0.75, "count": 1}
 # Soft edges in Repaint: how wide the edge over which the repaint fades into the picture is,
 # in pixels; without soft edges it is the host's usual 8.
 SOFT_EDGE = 24
+# Why a finish did not follow the character reference its picture was made with (how["look_not"]).
+LOOK_TILES = "Tiled Hires fix cannot follow a character reference: each tile would take the whole of it."
+LOOK_MODEL = "This checkpoint cannot follow a character reference."
+LOOK_GONE = "The character reference is not here any more."
 # The widest soft edge the page may ask for.
 MOST_EDGE = 64
 REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 64)}
@@ -2001,7 +2005,8 @@ class Works(object):
             record = dict(record, params=dict(given, seed=random.randrange(0, 2 ** 31)))
             given = record["params"]
         # What was not set by hand follows the picture's checkpoint's own defaults.
-        how = self.finish_for(asked, given.get("model"))
+        how = dict(self.finish_for(asked, given.get("model")))
+        looks, not_followed = self._looks_of(given, job)
         if how.get("pose"):
             poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
             # Pose guides too, each as it was in the request: its card, reader, model,
@@ -2010,7 +2015,7 @@ class Works(object):
             guides = [unit for unit in given.get("controls") or [] if unit.get("type") == "pose"]
             given = self._with_references(dict(given, refs=poses, controls=guides), job)
             if (poses or guides) and not given.get("_references") and not given.get("_controls"):
-                how = dict(how, pose=False)  # their cards are gone: the record does not say it was kept
+                how["pose"] = False  # their cards are gone: the record does not say it was kept
         if how.get("enlarge_only"):
             out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
         else:
@@ -2025,8 +2030,18 @@ class Works(object):
                     if why not in reasons:
                         reasons.append(why)
             given = dict(given, turbo=True) if job.request.get("turbo") else dict((key, value) for key, value in given.items() if key != "turbo")
+            if looks and how.get("tiles"):
+                not_followed = LOOK_TILES
+            elif looks:
+                # The character it was made to follow is followed in this pass too.
+                given["_references"] = list(given.get("_references") or []) + looks
+                how["look"] = True
+            if not_followed:
+                how["look_not"] = not_followed
             self.live.stage("hires")
             out, infotext = self.host.finish(image, given, how)
+            if how.get("look_not"):
+                how.pop("look", None)  # the host may have had to go without it
             if job.request.get("turbo") and not how.get("tiles"):
                 finished.append(dict((key, value) for key, value in given.items() if not key.startswith("_")))
         if job.stop or self.live.dropped():
@@ -2038,7 +2053,8 @@ class Works(object):
                 sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
                 out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
                                                      stopped=lambda: job.stop or bool(self.live.dropped()),
-                                                     on_step=lambda name: self.live.stage("detail", name))
+                                                     on_step=lambda name: self.live.stage("detail", name),
+                                                     looks=(lambda: self._face_looks(looks)) if looks else None)
             except Exception as error:
                 if job.stop or self.live.dropped():
                     return
@@ -2055,6 +2071,42 @@ class Works(object):
         self.library.finished(picture_id)
         job.pictures.append(final["id"])
         job.done += 1
+
+    def _looks_of(self, given, job):
+        # type: (Dict[str, Any], Job) -> Tuple[List[Dict[str, Any]], str]
+        """The character references a picture was made with, opened to be followed again when it
+        is gone over, and "" or why they are not (kept in its record as how["look_not"])."""
+        picks = [pick for pick in given.get("refs") or [] if pick.get("kind") == "character"]
+        if not picks:
+            return [], ""
+        if "character" not in [way["kind"] for way in self.host.references(given.get("model"))]:
+            return [], LOOK_MODEL
+        opened = self._with_references({"refs": picks}, job).get("_references") or []
+        return opened, "" if opened else LOOK_GONE
+
+    def _face_detectors(self):
+        # type: () -> List[str]
+        return segment.detectors_for(self.host.detectors(), "face") if detail.available() else []
+
+    def _face_looks(self, looks):
+        # type: (List[Dict[str, Any]]) -> List[Dict[str, Any]]
+        """References for going over a face: the largest face of each, or the whole of one on
+        which none is found, as the picture itself was made from it."""
+        paths = self._face_detectors()
+        made = []
+        for one in looks:
+            found = segment.face_boxes(one["image"], paths, detail.find)
+            made.append(dict(one, image=segment.boxed(one["image"], found[0]) if found else one["image"]))
+        return made
+
+    def answer_reference_faces(self, given):
+        """The faces on a reference card, ?ref=: {"faces": [[x0, y0, x1, y1], ...], the largest
+        first, as shares of the picture's sides, "detector": whether there is one to find them}."""
+        image = self.references.open(str((given or {}).get("ref") or ""))
+        if image is None:
+            return 404, {"error": "That reference image is not here any more."}
+        paths = self._face_detectors()
+        return 200, {"faces": segment.face_boxes(image, paths, detail.find), "detector": bool(paths)}
 
     def _with_checkpoint(self, job, record):
         # type: (Job, Dict[str, Any]) -> Dict[str, Any]
@@ -4305,6 +4357,9 @@ class Works(object):
             request["mask"] = body["mask"]
         if face is not None:
             request["face"] = face
+            box = segment.clean_box(body.get("face_box"))
+            if box:
+                request["face_box"] = box
         if take:
             request["take"] = True
             if not request["strength"]:
@@ -4358,8 +4413,8 @@ class Works(object):
             donor = self.references.open(request["face"])
             if donor is None:
                 raise RuntimeError("The reference picture of the face is gone.")
-            paths = segment.detectors_for(self.host.detectors(), "face") if detail.available() else []
-            looks = [{"image": segment.face_crop(donor, paths, detail.find) or donor.convert("RGB"), "weight": 1.0}]
+            looks = [{"image": segment.one_face(donor, self.references.name_of(request["face"]), request.get("face_box"),
+                                                self._face_detectors(), detail.find), "weight": 1.0}]
         for index in range(job.total):
             if job.stop:
                 return
@@ -5542,6 +5597,7 @@ def routes(works, tools):
         ("GET", "/live", "json", works.answer_live),
         ("POST", "/live/skip", "json", works.answer_live_skip),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
+        ("GET", "/references/faces", "json", works.answer_reference_faces),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
         ("POST", "/words/write-out", "json", works.answer_write_out),

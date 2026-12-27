@@ -742,6 +742,8 @@ class _NoisePerPicture(object):
         return made
 
 
+# A finish that had to go without the character reference (how["look_not"], beside web.py's reasons).
+LOOK_MEMORY = "The graphics card has not enough memory to follow the character reference at this size."
 SEAMLESS_ONLY = "A seamless tile is made with SD 1.5 and SDXL checkpoints only."
 
 
@@ -4450,9 +4452,10 @@ class ComfyHost(Host):
         pixels = torch.from_numpy(piece.astype(np.float32) / 255.0)[None]
         noise_mask = torch.from_numpy(mask.astype(np.float32) / 255.0).reshape(1, 1, *mask.shape)
         latent = {"samples": vae.encode(pixels[:, :, :, :3]), "noise_mask": noise_mask}
-        if looks:
+        adapted = model if looks and self.family(self._checkpoint_for(checkpoint)) == "anima" else None
+        if looks and adapted is None:
             # The reference pictures beside the piece in one batch (_like), each kept as it is.
-            model, batch = self._like(model, vae, looks, {"samples": latent["samples"]}, fit[0], fit[1])
+            model, batch = self._like(model, vae, looks, {"samples": latent["samples"]}, fit[0], fit[1], denoise=float(strength))
             kept = torch.zeros((len(looks),) + tuple(noise_mask.shape[1:]))
             latent = {"samples": batch["samples"], "noise_mask": torch.cat([kept, noise_mask])}
         if guide is not None:
@@ -4479,7 +4482,13 @@ class ComfyHost(Host):
             positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(
                 positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
                 float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
-        samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength), turns=turns)
+        try:
+            if adapted is not None:
+                model = self._like_anima(model, looks)
+            samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength), turns=turns)
+        finally:
+            if adapted is not None:
+                self._unlike_anima(adapted)
         painted = np.asarray(self._picture(vae, samples[-1:]))  # the last of the batch: references stand before it
         return P.paste(image, painted, area, box, float(blur))
 
@@ -4628,7 +4637,7 @@ class ComfyHost(Host):
                 if type(layer).__name__ == "_LoRALinear":
                     setattr(reading, name, layer.base)
 
-    def _like(self, model, vae, looks, latent, width, height):
+    def _like(self, model, vae, looks, latent, width, height, denoise=1.0):
         """(model, latent) made to follow the ones in the reference pictures `looks`.
 
         The reference pictures go through the model beside the picture being made, in one
@@ -4638,13 +4647,15 @@ class ComfyHost(Host):
         reference_only.py of ComfyUI_experiments by comfyanonymous; see SOURCES.md.
 
         The weight of a reference is the share of the steps it is followed for, from the
-        first: 0.5 is the first half, 1 and above all of them."""
+        first: 0.5 is the first half, 1 and above all of them. A pass that starts from a picture
+        does the last `denoise` of the way: its weight is the share of that."""
         import torch
 
         shown = [vae.encode(self._fitted(one["image"], width, height)[:, :, :, :3]) for one in looks]
         count, batch = len(shown), len(shown) + 1
         sampling = model.get_model_object("model_sampling")
-        until = [float(sampling.percent_to_sigma(max(0.0, min(1.0, float(one["weight"]))))) for one in looks]
+        begun = 1.0 - max(0.0, min(1.0, float(denoise)))
+        until = [float(sampling.percent_to_sigma(begun + (1.0 - begun) * max(0.0, min(1.0, float(one["weight"]))))) for one in looks]
 
         def follow(q, k, v, extra_options):
             sigmas = extra_options.get("sigmas")
@@ -5398,6 +5409,7 @@ class ComfyHost(Host):
             tiles = tiled.Tiles(on_tile=self.live.box) if how.get("tiles") else None
             if tiles is not None:
                 model = tiles.apply(model.clone())
+            looks = [one for one in params.get("_references") or [] if one["kind"] == "character"] if tiles is None else []
             # Turbo, when asked for and built: the engine of the picture's sheet takes its finish
             # too (never in tiles).
             # A seamless tile is finished seamless (its edges wrap round), never in tiles nor by Turbo.
@@ -5408,14 +5420,38 @@ class ComfyHost(Host):
             with Seamless([model, vae] if seamless else [], across):
                 # Enlarged and taken in by the VAE: worked out ahead while the sheet was looked at, or now.
                 latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
-                samples = self._sample(model, positive, negative, latent, request,
-                                       seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
-                                       denoise=float(how["denoise"]), last_text=True)
+                plain, adapted = model, bool(looks) and self.family(self._checkpoint_for(params.get("model"))) == "anima"
+                try:
+                    # The character it was made to follow, followed again at this size.
+                    if adapted:
+                        model = self._like_anima(model, looks)
+                    elif looks:
+                        model, latent = self._like(model, vae, looks, latent, width, height, denoise=float(how["denoise"]))
+                    samples = self._sample(model, positive, negative, latent, request,
+                                           seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
+                                           denoise=float(how["denoise"]), last_text=True)
+                    if looks and not adapted:
+                        samples = samples[-1:]  # the references stand before the picture
+                finally:
+                    if adapted:
+                        self._unlike_anima(plain)
                 if tiles is not None and not tiles.seen:
                     raise RuntimeError("Hires fix did not use tiles.")
                 return self._picture(vae, samples)
 
-        return self._run(work), ""
+        try:
+            return self._run(work), ""
+        except Exception as error:  # noqa: BLE001 - only running out of memory is taken
+            looks = [one for one in params.get("_references") or [] if one["kind"] == "character"]
+            if not looks or how.get("tiles") or not _out_of_memory(error):
+                raise
+            # Each reference is as much again for the card as the picture: the pass that fitted
+            # before without it is made, and the record says so.
+            logging.warning("[NyxDiffusion] Not enough memory to follow the character reference in Hires fix: going on without it.")
+            _free_memory()
+        how["look_not"] = LOOK_MEMORY
+        kept = [one for one in params["_references"] if one["kind"] != "character"]
+        return self.finish(image, dict(params, _references=kept), how)
 
     def repaint(self, image, mask, params, how):
         """The spot repainted large and put back, with the checkpoint the picture was made
@@ -5439,10 +5475,11 @@ class ComfyHost(Host):
         guide = {"model": str(how["inpaint"]), "kind": "repaint", "weight": 1.0, "end": 1.0} if how.get("inpaint") else None
         # Turbo: the engine of the picture's sheet, when the words of the pass load the same LoRAs.
         sheet = dict(params, prompt=how["prompt"]) if params.get("turbo") else None
-        # A face put on from another picture: followed inside the spot by the model's own attention.
+        # A face put on from another picture, or (how["looks_own"]) the character the picture was
+        # made to follow: followed inside the spot by the model's own attention, or by Anima's adapter.
         looks = how.get("looks") or None
         if looks:
-            if self.family(self._checkpoint_for(params.get("model"))):
+            if self.family(self._checkpoint_for(params.get("model"))) not in ((None, "anima") if how.get("looks_own") else (None,)):
                 raise RuntimeError("Face replacement works with SD 1.5 and SDXL checkpoints only.")
             sheet = None  # turbo's engine does not take the reference beside the picture
 
@@ -5452,11 +5489,11 @@ class ComfyHost(Host):
             turns = around.TURNS.get(self.family(self._checkpoint_for(params.get("model"))) or "", 0)
             if not turns:
                 raise RuntimeError("Fit what is around does not work with this checkpoint: turn it off.")
-        # The sampling options the picture was made with, as in its Hires fix; not beside a face's
-        # reference, which takes the same attention. What keeps the answers of the steps before
+        # The sampling options the picture was made with, as in its Hires fix; not beside a face put on
+        # from elsewhere, which takes the same attention (the picture's own went with them). What keeps the answers of the steps before
         # would take the turns between two steps for steps.
         kept = dict((name, given) for name, given in (params.get("sampling") or {}).items() if not (turns and name in sampling.CACHES))
-        if kept and not looks:
+        if kept and (not looks or how.get("looks_own")):
             settings["sampling"] = kept
             self._check_sampling(dict(params, regions=None, prompt=how["prompt"]))
 

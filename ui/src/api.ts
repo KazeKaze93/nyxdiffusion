@@ -2,7 +2,7 @@ import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
-import type { Outfit } from '@/types'
+import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
   TransferLook,
@@ -346,6 +346,8 @@ export const api = {
     take?: boolean
     /** A reference card whose face is put on in the spot. */
     face?: string
+    /** Which part of the card is the face; not given: the one found on it. */
+    face_box?: Box
     /** A mask from /fix/mask, as it came. */
     mask?: string
   }) => post<{ job: Job }>('/fix/repaint', body),
@@ -560,6 +562,8 @@ export const api = {
   /** A picture of the library kept as a reference card. */
   referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
   deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),
+  /** The faces on a reference card, the largest first. */
+  referenceFaces: (id: string) => get<{ faces: Box[]; detector: boolean }>(`/references/faces?ref=${encodeURIComponent(id)}`),
   referenceUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/reference/${id}/${size}`,
   /** Regions made from the figures of a Pose reference: the map at a quarter
    * of the frame, how many parts, the bones at half the frame (PNG, base64) and maybe a note. */
