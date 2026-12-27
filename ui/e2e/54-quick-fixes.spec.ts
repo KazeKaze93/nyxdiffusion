@@ -212,6 +212,8 @@ test('tags are offered in the prompt fields of the Fix tools, as in Compose', as
     // Text's model pass is folded until there is a text to blend in.
     if (name === 'Text') await page.locator('aside').getByRole('button', { name: 'Model pass' }).click()
     const field = page.locator('aside textarea[aria-autocomplete="list"]').first()
+    // Text takes the picture's prompt once the picture is open: typed at that very moment, the words go after it.
+    if (name === 'Text') await expect(field).toHaveValue('a lighthouse')
     await field.fill('1girl, ')
     await field.pressSequentially('red')
     await expect(offered.getByRole('option').first(), name).toHaveText(/^red hair/)

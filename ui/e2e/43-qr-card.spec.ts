@@ -59,5 +59,6 @@ test('A picture drawn round a QR code says whether the code reads, and is checke
   text = 'https://example.com/a-garden'
   await said.getByRole('button', { name: 'Check again' }).click()
   await expect(said).toContainText('The QR code reads: https://example.com/a-garden')
-  expect(new Set(asked)).toEqual(new Set([id]))
+  // Once for the tile and what is told of it, once more when asked again.
+  expect(asked.filter((one) => one === id)).toHaveLength(2)
 })
