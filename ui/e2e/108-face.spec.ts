@@ -18,7 +18,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 async function picture(request: APIRequestContext, more = {}) {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
-  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a portrait', count: 1, width: 512, height: 768, seed: 77, cards: [], refs: [], controls: [], ...more } } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a portrait', count: 1, width: 512, height: 768, seed: 77, cards: [], refs: [], controls: [], regions: null, ...more } } })).ok()).toBe(true)
   await settled(request)
   const id = (await sheets(request))[0].pictures[0].id
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
