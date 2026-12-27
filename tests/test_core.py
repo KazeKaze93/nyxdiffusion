@@ -1986,7 +1986,7 @@ class ReferencesTest(Temp):
         self.assertEqual((card["name"], card["width"], card["height"]), ("a pose", 300, 400))
         listed = works.answer_references()[1]
         self.assertEqual([entry["id"] for entry in listed["cards"]], [card["id"]])
-        self.assertEqual([way["kind"] for way in listed["ways"]], ["pose", "character", "style"])
+        self.assertEqual([way["kind"] for way in listed["ways"]], ["pose", "character", "style", "face"])
         self.assertEqual(works.reference_file(card["id"], "thumb")[1], "image/jpeg")
         self.assertIsNone(works.reference_file("../index", "full"))
         # It is there after a restart.
@@ -2021,6 +2021,40 @@ class ReferencesTest(Temp):
         self.assertEqual((like["params"]["refs"], corner(like)), (cleaned, (200, 30, 30)))
         works.answer_reference_delete({"id": card["id"]})
         self.assertEqual(works.clean({"refs": refs})["refs"], [])
+
+    def test_a_face_reference_is_the_chosen_face_and_never_a_guess(self):
+        """[GEN-070] The host gets the face cut out of the card; none or several stop the batch
+        before anything is drawn, with the card's name, unless the request says which."""
+        works = Works(FakeHost(), self.folder)
+        card = self.card(works)  # 300 x 400
+        two = [[0.0, 0.0, 0.5, 0.5], [0.5, 0.5, 1.0, 1.0]]
+        asked = []
+        works.host.generate = lambda request, count, on_image, stopped: asked.append(request["_references"])
+
+        def made(faces, **pick):
+            del asked[:]
+            works._face_detectors = lambda: ["face.pt"]
+            with mock.patch("nyxdiffusion.segment.face_boxes", lambda *_: faces):
+                job = works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 3, "refs": [dict({"id": card["id"], "kind": "face"}, **pick)]}})[1]["job"]
+                self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return next(one for one in works.answer_jobs()[1]["jobs"] if one["id"] == job["id"])
+
+        self.assertEqual(made(two[:1])["state"], "done")
+        self.assertEqual([(one["kind"], one["image"].size) for one in asked[0]], [("face", (150, 200))])
+        for faces, words in ((two, "There are 2 faces"), ([], "No face")):
+            job = made(faces)
+            self.assertEqual((job["state"], asked), ("failed", []))
+            self.assertIn(words, job["error"])
+            self.assertIn(card["name"], job["error"])
+        self.assertEqual(made(two, box=[0.5, 0.5, 1, 1])["state"], "done")
+        self.assertEqual(asked[0][0]["image"].size, (150, 200))
+        made([], box=[0, 0, 1, 1])  # the whole picture, by the user's word
+        self.assertEqual(asked[0][0]["image"].size, (300, 400))
+        # The part goes with the picture's record; it is a face's alone, and one that is a part.
+        clean = lambda **pick: works.clean({"refs": [dict({"id": card["id"]}, **pick)]})["refs"][0]  # noqa: E731
+        self.assertEqual(clean(kind="face", box=[0.5, 0.5, 2, 1])["box"], [0.5, 0.5, 1.0, 1.0])
+        self.assertNotIn("box", clean(kind="character", box=[0, 0, 1, 1]))
+        self.assertNotIn("box", clean(kind="face", box=[0.5, 0.5, 0.5, 1]))
 
     def test_a_host_that_cannot_follow_a_kind_is_not_asked_to(self):
         class PoseOnly(FakeHost):

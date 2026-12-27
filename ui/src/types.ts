@@ -313,13 +313,15 @@ export interface GuideKind {
 /** A part of a picture: x0, y0, x1, y1 as shares of its sides. */
 export type Box = [number, number, number, number]
 
-export type RefKind = 'pose' | 'character' | 'style'
+export type RefKind = 'pose' | 'character' | 'face' | 'style'
 
 /** A reference card in a request: which picture, what of it is followed, and how strongly. */
 export interface RefPick {
   id: string
   kind: RefKind
   weight: number
+  /** Of a face: which part of the picture it is. */
+  box?: Box
 }
 
 /** A picture kept to be followed. */
@@ -415,6 +417,10 @@ export interface PoseFigure {
 export interface RefWay {
   kind: RefKind
   with: string
+  /** false where a reference is read whole: there is nothing to weigh. */
+  weight?: boolean
+  /** What the model is told of it, after the prompt. */
+  words?: string
 }
 
 /** A card is known by its pack and its name together: the same name can be in several packs. */

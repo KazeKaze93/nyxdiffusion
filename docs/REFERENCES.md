@@ -19,6 +19,7 @@ Things to know, from trying it with an SDXL checkpoint and `OpenPoseXL2`:
 - The weight of a character reference is the share of the steps it is followed for: 0.5 is the first half, 1 and above all of them. At 0.5 the hair came over paler, the dress still did.
 - Pose and character together work: the pose of one picture, the one in another.
 - A character reference makes a picture take about twice as long, and each further one adds as much.
+- Face was tried as a square cut out around the face, handed to the same Character way, and is not offered. With a drawn SDXL checkpoint 30 of 40 pictures were the same character by the CCIP measure, against 45 of 48 with the whole picture. The cut also hands over its framing: heads were cut off at the edge.
 
 ## Anima models
 
@@ -35,14 +36,34 @@ Things to know, from trying it with `anima-base-v1.0`:
 - The adapter writes its own weights into the loaded model. NyxDiffusion takes them out again after each picture: a picture made without a reference afterwards was the same as before.
 - The adapter is by LuciferTC; its nodes are a part of NyxDiffusion, copied unchanged, see [SOURCES.md](../SOURCES.md).
 - Both parts were made for Anima as it was published, a model of 28 blocks. A model trained further from it can have more (`oneObsession_anima29BV1` has 40): it ignored the control patch, and the adapter turned its picture into a flat color. So a model whose file has another number of blocks is offered no references.
+- Face was tried here too, as a square cut out around the face, and is not offered: it did no better than the whole picture. Both gave the same character in all 24 pictures of 3 drawn ones (CCIP). A photographed person is drawn anew by both: 2 of 24 pictures were over the line of AuraFace with the cut, none with the whole picture.
 
-## Z-Image and FLUX.2
+## FLUX.2 Klein
+
+| Followed for | How | Needs |
+|---|---|---|
+| Character | The model reads the whole reference beside the picture being made (ComfyUI's ReferenceLatent), and a sentence is added to the prompt: `The person is the one in the reference image.` | Nothing |
+| Face | The same, with a square cut out around the face | A face detector to find it; with none, or no face found, the whole picture can be taken |
+| Pose, Style | Not offered | |
+
+There is no weight: the model reads the reference in every step.
+
+From trying Face with `flux-2-klein-4b`, on 6 photographed and 3 drawn people who do not exist, 4 scenes (close, half figure, whole figure, watercolor), 2 seeds:
+
+- Likeness was over the line in all 72 pictures: the drawn ones by CCIP (0.11 at most, 0.178 is the line), the photographs by AuraFace (0.35 to 0.79; 0.31 is reached by 1 in 100 pairs of different people). Character did as well where it was tried.
+- The hair comes with the face. So do the clothes at the edge of the cut, when the prompt names none: `wearing a bright red raincoat` gave the raincoat in all 24 pictures tried.
+- The dark skin of two drawn characters came out lighter, and the measure does not see it. Named in the prompt (`with dark brown skin`) it stayed dark in all 8 pictures tried, against none of 8 without the words; in one the hair turned dark too. The page says so beside the reference.
+- With one person in the reference, Face and Character differ little. Face is for a reference with several people, or with a scene that must not come over.
+
+## Z-Image
 
 No reference pictures.
 
 ## Qwen-Image 2.1
 
-No reference cards while drawing. In Change (`POST /fix/instruct`) the picture and up to two other pictures of the library go to its text encoder (Qwen3-VL 8B), which sees them, and their latents are its references (TextEncodeQwenImage21): tried live with the int8 model on 16 GB, a person kept while the season changed (9 s), and put into the room of a second picture (12 s).
+The same as FLUX.2 Klein in Generate: Character and Face, no weight. Tried with `qwen_image_2.1_turbo` (int8), 8 steps, on 3 photographed and 3 drawn people who do not exist: all 48 pictures of Face were over the line of likeness, and all 48 of Character (CCIP 0.07 at most; AuraFace 0.58 to 0.94). It kept the color of the skin, which Klein made lighter, and took 8 to 27 s a picture on 16 GB. The clothes at the edge of the cut come with the face when the prompt names none.
+
+In Change (`POST /fix/instruct`) the picture and up to two other pictures of the library go to its text encoder (Qwen3-VL 8B), which sees them, and their latents are its references (TextEncodeQwenImage21): tried live with the int8 model on 16 GB, a person kept while the season changed (9 s), and put into the room of a second picture (12 s).
 
 ## Ming-Image
 

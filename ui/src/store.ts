@@ -167,7 +167,7 @@ interface State {
   deleteReference: (id: string) => Promise<void>
   /** Put a reference card into the request, or take it out. */
   toggleRef: (id: string) => void
-  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight'>>) => void
+  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight' | 'box'>>) => void
   /** A reference of the request swapped for another card (a pose set by hand), as it was chosen. */
   replaceRef: (id: string, next: string, cards: ReferenceCard[]) => void
   /** Put a guide into the request, at the end; gives its place, or -1 when there is no room. */
@@ -782,6 +782,8 @@ export function requestBlock(state: Pick<State, 'request' | 'options'> & { model
   if (regions) return regions
   const chips = chipsBlock(request)
   if (chips) return chips
+  // Which face is meant is said before anything is drawn: the engine never guesses it.
+  if (request?.refs.some((pick) => pick.kind === 'face' && !pick.box)) return t('Reference images: choose the face to follow.')
   if (request?.switch && goOnBlock(state)) return t('Going on with {0}: {1}', shortName(request.switch.model), goOnBlock(state))
   return samplingBlock(state.options, request)
 }

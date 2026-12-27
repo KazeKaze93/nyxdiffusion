@@ -211,7 +211,7 @@ Where a pass differs from ComfyUI's own nodes:
 
 ![A reference image in use: what of it is followed, and its weight](docs/images/references.jpg)
 
-A reference image is a picture the model is asked to follow. Add one from your disk under `Reference images`, or press `Use as a reference` in the large view. Three at most are in use at once, each with a weight.
+A reference image is a picture the model is asked to follow. Add one from your disk under `Reference images`, or press `Use as a reference` in the large view. Three at most are in use at once, each with a weight where the model takes one.
 
 `Find on Openverse` searches openly licensed pictures, says each one's licence (NC: not for commercial use, ND: no changed versions) and finds by it, and keeps the author, licence and page with the one you take: give credit where the licence asks for it.
 
@@ -219,15 +219,19 @@ A reference image is a picture the model is asked to follow. Add one from your d
 |---|---|
 | Pose | The pose of the body. Who it is and where comes from the prompt |
 | Character | Who is in the picture: the hair, the face, how they are drawn. The prompt sets the scene |
+| Face | The face found in the picture and the hair around it. The scene comes from the prompt, and the clothes when it names them. The likeness is close, not exact |
 | Style | The palette and the light |
 
 What a model can follow, and with what:
 
-| | Pose | Character | Style |
-|---|---|---|---|
-| SD and SDXL | DWPose with an `openpose` ControlNet | The model's own attention, needs no model | Not offered |
-| Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered |
-| Z-Image and FLUX.2 | Not offered | Not offered | Not offered |
+| | Pose | Character | Face | Style |
+|---|---|---|---|---|
+| SD and SDXL | DWPose with an `openpose` ControlNet | The model's own attention, needs no model | Not offered | Not offered |
+| Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered | Not offered |
+| FLUX.2 Klein and Qwen-Image 2.1 | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
+| Z-Image | Not offered | Not offered | Not offered | Not offered |
+
+With several faces in a reference, the page shows them and you choose one. Where none is found, it says so and offers the whole picture.
 
 What the model cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
@@ -546,7 +550,7 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 ## Limits
 
 - Style packs are not edited here.
-- Reference pictures: no style; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Reference pictures: no style; the face alone only with FLUX.2 Klein and Qwen-Image 2.1; nothing with Z-Image; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image 2.1, and Qwen-Image-Edit for editing). They are not listed.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 14B, 5B and S2V, Wan Animate 2 and LTX-Video 0.9.x only; not LTX-2, HunyuanVideo, Wan VACE, Wan Fun or AnimateDiff. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.

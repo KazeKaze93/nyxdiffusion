@@ -305,7 +305,7 @@ class Host(object):
     def references(self, model=None):
         # type: (Any) -> List[Dict[str, str]]
         """The ways this host can follow a reference picture, as [{"kind", "with"}]: kind is
-        "pose", "character" or "style" (references.KINDS), "with" says in a few words what does
+        "pose", "character", "face" or "style" (references.KINDS), "with" says in a few words what does
         it here. A kind that is not listed cannot be asked for.
         model: the model the pictures will be made with, where the ways depend on it; None or
         "" is the loaded one."""
@@ -750,7 +750,8 @@ class FakeHost(Host):
         return {"shifts": {}, "prediction": True}
 
     def references(self, model=None):
-        return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
+        return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"},
+                {"kind": "face", "with": "fake"}]
 
     # A video model of the fake host: its films are a few frames of the picture of their seed,
     # the circles moving, or of the first picture blended into the last, without sound

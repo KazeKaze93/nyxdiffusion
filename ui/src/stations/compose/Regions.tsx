@@ -206,12 +206,12 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           label={t('Regional Prompter')}
           count={t('off')}
           action={t('Open Regional Prompter')}
-          why={blocked ? (goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the Character or Style reference first.')) : undefined}
+          why={blocked ? (goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the other references first.')) : undefined}
           onClick={onOpen}
         />
         {blocked && (
           <p className="text-xs leading-snug text-muted-foreground">
-            {goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the Character or Style reference first.')}
+            {goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the other references first.')}
           </p>
         )}
       </div>

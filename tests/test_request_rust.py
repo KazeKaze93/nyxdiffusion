@@ -78,7 +78,7 @@ HOSTS = {
         "batches": True, "transparent": True, "merges": True, "can_detail": True,
         "detectors": ["C:\\m\\face_yolov8s.pt", "D:/x/Hand_yolov8s.ONNX", "ntd11_anime_nsfw.pt", "person.txt", "C:face2.pt"],
         "controls": CONTROL_TYPES, "added": ADDED,
-        "references": {"": [{"kind": "pose"}, {"kind": "character"}], "a.safetensors": [{"kind": "pose"}, {"kind": "style"}],
+        "references": {"": [{"kind": "pose"}, {"kind": "character"}, {"kind": "face"}], "a.safetensors": [{"kind": "pose"}, {"kind": "style"}],
                        "sub\\b [abcd1234]": [{"kind": "character"}], u"ё модель.safetensors": [], "c.safetensors": [{"kind": "pose"}, {"kind": "character"}, {"kind": "style"}]},
     },
     "bare": {
@@ -93,7 +93,7 @@ HOSTS = {
         "defaults": {"sampler": "Euler a", "scheduler": "bogus", "batch": 3, "width": 1003.0, "steps": 30, "extra": [1, 2], "model": "c.safetensors"},
         "batches": True, "transparent": False, "merges": True, "can_detail": True, "detectors": ["models/hands.pt"],
         "controls": {"edges": CONTROL_TYPES["edges"]}, "added": {"pack:late": ADDED["pack:late"]},
-        "references": {"": [{"kind": "style"}], "c.safetensors": [{"kind": "style"}], "d.safetensors": [{"kind": "pose"}]},
+        "references": {"": [{"kind": "style"}], "c.safetensors": [{"kind": "style"}, {"kind": "face"}], "d.safetensors": [{"kind": "pose"}]},
     },
     # Detectors on disk but nothing to read them with.
     "nodetail": {
@@ -396,7 +396,10 @@ class Maker(object):
         made = []
         for _ in range(self.pick([0, 1, 2, 3, 4, 6])):
             pick = {"id": self.pick(REF_LIST + ["missing", 5, None, [REF_LIST[0]], {"a": 1}]) if self.chance(0.9) else REF_LIST[0],
-                    "kind": self.pick(kinds + ["pose", "character", "style", "Pose", None, 1])}
+                    "kind": self.pick(kinds + ["pose", "character", "style", "face", "Pose", None, 1])}
+            if self.chance(0.5):
+                pick["box"] = self.pick([[0.1, 0.2, 0.5, 0.6], [0, 0, 1, 1], [-1, 0.33335, 2, 0.7], [0.5, 0.5, 0.5, 0.9], [0.1, 0.2, 0.3],
+                                         [0.1, True, 0.5, 0.6], ["0", 0, 1, 1], None, "box", {"0": 1}])
             if self.chance(0.7):
                 pick["weight"] = self.pick([0, 0.05, 0.1, 0.105, 0.115, 0.125, 1, 1.005, 1.015, 2, 2.01, -1, True, None, "1", 1e300])
             made.append(pick if self.chance(0.95) else self.pick([REF_LIST[0], 5]))

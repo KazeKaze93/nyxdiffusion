@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { open, results, settled, sheets } from './helpers'
+import { goTo, open, results, settled, sheets } from './helpers'
 
 /* A face taken from a reference image: which one is followed is always shown, and nothing else is
  * taken for the face without the user's word. The fake engine has no detector: what it would find
@@ -18,7 +18,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 async function picture(request: APIRequestContext, more = {}) {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
-  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a portrait', count: 1, width: 512, height: 768, seed: 77, cards: [], refs: [], controls: [], ...more } } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a portrait', count: 1, width: 512, height: 768, seed: 77, cards: [], refs: [], controls: [], regions: null, ...more } } })).ok()).toBe(true)
   await settled(request)
   const id = (await sheets(request))[0].pictures[0].id
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
@@ -120,4 +120,91 @@ test('[GEN-068] a finished picture says whether its character reference was foll
   } finally {
     await request.post('/nyxdiffusion/finish/settings', { data: { how: kept } })
   }
+})
+
+test('[GEN-070] Face among the reference images: the face found is followed and shown, one of several is chosen, none waits for a word', async ({ page, request }) => {
+  const [two, none] = [await card(request, 'both-of-them'), await card(request, 'empty-street')]
+  const sent: { refs: unknown[] }[] = []
+  await page.route('**/nyxdiffusion/sheet', async (route) => {
+    sent.push(route.request().postDataJSON().request)
+    await route.fulfill({ status: 400, json: { error: 'enough' } })
+  })
+  await page.route('**/nyxdiffusion/references/faces*', (route) =>
+    route.fulfill({ json: { faces: new URL(route.request().url()).searchParams.get('ref') === two ? [LEFT, RIGHT] : [], detector: true } }))
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.getByRole('button', { name: /^Reference images/ }).click()
+  const panel = page.locator('[data-chosen-references]')
+  const kind = (name: string) => panel.getByRole('combobox', { name: `What of ${name} is followed` })
+  await page.getByRole('button', { name: 'both-of-them: press to use it' }).click()
+  await kind('both-of-them').click()
+  await page.getByRole('option', { name: 'Face', exact: true }).click()
+  const which = panel.getByRole('radiogroup', { name: 'Which face of both-of-them' })
+  await expect(which.getByRole('radio', { name: 'Face 1' })).toBeChecked()
+  await which.getByRole('radio', { name: 'Face 2' }).click()
+  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('in a cafe')
+  const go = page.getByRole('button', { name: /^Generate / })
+  await go.click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0].refs).toEqual([{ id: two, kind: 'face', weight: 1, box: RIGHT }])
+
+  // The kind changed: no part of the picture is left behind.
+  await kind('both-of-them').click()
+  await page.getByRole('option', { name: 'Character', exact: true }).click()
+  await go.click()
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1].refs).toEqual([{ id: two, kind: 'character', weight: 1 }])
+
+  await page.getByRole('button', { name: 'empty-street: press to use it' }).click()
+  await kind('empty-street').click()
+  await page.getByRole('option', { name: 'Face', exact: true }).click()
+  await expect(panel).toContainText('No face was found on this picture.')
+  await expect(go).toBeDisabled()
+  await panel.getByRole('button', { name: 'Use the whole picture' }).click()
+  await go.click()
+  await expect.poll(() => sent.length).toBe(3)
+  expect(sent[2].refs[1]).toEqual({ id: none, kind: 'face', weight: 1, box: [0, 0, 1, 1] })
+})
+
+test('[GEN-071] a model that reads the reference itself has no weight, and the words it is told are shown; one with no way says which have', async ({ page, request }) => {
+  const one = await card(request, 'a-neighbour')
+  let family = 'flux2klein'
+  let ways: unknown[] = ['character', 'face'].map((kind) => ({ kind, with: 'itself', weight: false, words: 'The person is the one in the reference image.' }))
+  await page.route(/\/nyxdiffusion\/references(\?|$)/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), ways } })
+  })
+  await page.route('**/nyxdiffusion/references/faces*', (route) => route.fulfill({ json: { faces: [LEFT], detector: true } }))
+  await page.route('**/nyxdiffusion/options*', async (route) => {
+    const response = await route.fetch()
+    const options = await response.json()
+    options.modelDefaults = { ...options.modelDefaults, [options.model]: { family, steps: 8, cfg: 1, sampler: 'euler', scheduler: 'simple', width: 1024, height: 1024 } }
+    await route.fulfill({ response, json: options })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.getByRole('button', { name: /^Reference images/ }).click()
+  await page.getByRole('button', { name: 'a-neighbour: press to use it' }).click()
+  const panel = page.locator('[data-chosen-references]')
+  await expect(panel).toContainText('Added to the prompt: “The person is the one in the reference image.”')
+  await expect(panel.getByRole('slider')).toHaveCount(0)
+  const skin = 'Dark skin of a drawn character can come out lighter: name its color in the prompt.'
+  await expect(panel).toContainText(skin)
+  const others = 'To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.'
+  await expect(panel).not.toContainText(others)
+  // A model with a Character way and none for the face says which models have one.
+  ways = [{ kind: 'character', with: 'its own attention' }]
+  family = 'zimage'
+  await page.reload()
+  await goTo(page, 'Generate')
+  await expect(panel).toContainText(others)
+  await expect(panel).not.toContainText(skin)
+  await expect(panel.getByRole('slider')).toHaveCount(1)
+  ways = []
+  await page.reload()
+  await goTo(page, 'Generate')
+  await page.getByRole('button', { name: /^Reference images/ }).click()
+  await expect(page.getByText(/^This model cannot follow reference images/)).toBeVisible()
+  expect(one).toBeTruthy()
 })

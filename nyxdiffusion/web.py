@@ -1801,6 +1801,8 @@ class Works(object):
             if image is None:
                 lost = True
                 continue
+            if pick["kind"] == "face":
+                image = segment.one_face(image, self.references.name_of(pick["id"]), pick.get("box"), self._face_detectors(), detail.find)
             one = {"kind": pick["kind"], "weight": pick["weight"], "image": image}
             # A pose set by hand: its figures fitted to the frame, and its skeleton drawn at the
             # frame's size, which the hosts follow as it is, with no pose read from it.
@@ -2081,12 +2083,14 @@ class Works(object):
 
     def _looks_of(self, given, job):
         # type: (Dict[str, Any], Job) -> Tuple[List[Dict[str, Any]], str]
-        """The character references a picture was made with, opened to be followed again when it
+        """The character and face references a picture was made with, opened to be followed again when it
         is gone over, and "" or why they are not (kept in its record as how["look_not"])."""
-        picks = [pick for pick in given.get("refs") or [] if pick.get("kind") == "character"]
+        picks = [pick for pick in given.get("refs") or [] if pick.get("kind") in ("character", "face")]
         if not picks:
             return [], ""
-        if "character" not in [way["kind"] for way in self.host.references(given.get("model"))]:
+        ways = [way["kind"] for way in self.host.references(given.get("model"))]
+        picks = [pick for pick in picks if pick["kind"] in ways]
+        if not picks:
             return [], LOOK_MODEL
         opened = self._with_references({"refs": picks}, job).get("_references") or []
         return opened, "" if opened else LOOK_GONE
@@ -2102,6 +2106,9 @@ class Works(object):
         paths = self._face_detectors()
         made = []
         for one in looks:
+            if one["kind"] == "face":
+                made.append(one)
+                continue
             found = segment.face_boxes(one["image"], paths, detail.find)
             made.append(dict(one, image=segment.boxed(one["image"], found[0]) if found else one["image"]))
         return made

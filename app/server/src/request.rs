@@ -372,6 +372,16 @@ fn clean_cards(given: Option<&Value>, has_card: &dyn Fn(&str, &str) -> bool) -> 
     picks
 }
 
+/// `segment.clean_box`: a part of a picture as shares of its sides; None for a part of nothing.
+fn clean_box(given: Option<&Value>) -> Option<Value> {
+    let sides = given?.as_array().filter(|sides| sides.len() == 4)?;
+    let mut part = Vec::with_capacity(4);
+    for side in sides {
+        part.push(py::round_to(clamp(number(Some(side))?, 0.0, 1.0), 4));
+    }
+    (part[2] - part[0] >= 0.005 && part[3] - part[1] >= 0.005).then(|| json!(part))
+}
+
 /// `References.clean`: cards that exist, in a way the host can follow, each card once.
 fn clean_refs(given: Option<&Value>, kinds: &[Value], has_ref: &dyn Fn(&str) -> bool) -> Vec<Value> {
     let kinds = Value::Array(kinds.to_vec());
@@ -385,6 +395,11 @@ fn clean_refs(given: Option<&Value>, kinds: &[Value], has_ref: &dyn Fn(&str) -> 
         }
         let weight = number(pick.get("weight")).unwrap_or(1.0);
         picks.push(json!({"id": id, "kind": pick["kind"], "weight": py::round_to(clamp(weight, REF_WEIGHT.0, REF_WEIGHT.1), 2)}));
+        if pick["kind"] == "face" {
+            if let Some(part) = clean_box(pick.get("box")) {
+                picks.last_mut().expect("just pushed")["box"] = part;
+            }
+        }
         seen.insert(id.clone());
         if picks.len() >= MAX_REFS {
             break;

@@ -378,6 +378,11 @@ REGION_FAMILIES = ("anima", "zimage", "flux2klein")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "qwenimage21")
+# The kinds of a reference that follow someone: all of the picture, or the face cut out of it.
+LOOKS = ("character", "face")
+# What the models of EDIT_FAMILIES are told of the pictures they read beside a drawing: without
+# it they may take them for pictures to change. The page shows it under the reference.
+LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
 SHIFTS = {"anima": 3.0, "zimage": 3.0}
@@ -1892,6 +1897,7 @@ class ComfyHost(Host):
         (_posed_anima), and the one in the picture, with Anima's IP-Adapter (_like_anima). Both
         parts were made for Anima as it was published; a model with another number of blocks
         ignores them, so it is offered nothing.
+        FLUX.2 Klein and Qwen-Image 2.1 read pictures themselves, as in Change (_reading).
         Any other model loaded in parts: nothing."""
         mappings = _node_mappings()
         if mappings is None:
@@ -1907,6 +1913,10 @@ class ComfyHost(Host):
             if adapter:
                 ways.append({"kind": "character", "with": "Anima's IP-Adapter, %s" % adapter[0]})
             return ways
+        if family in EDIT_FAMILIES:
+            # Read whole, beside the drawing: there is no share of the steps to weigh.
+            told = {"with": "the model's own reading of reference pictures", "weight": False, "words": LOOK_WORDS[1]}
+            return [dict(told, kind=kind) for kind in LOOKS]
         if family:
             return []
         ways = []
@@ -3888,18 +3898,43 @@ class ComfyHost(Host):
                     clip.add_patches(patches, weight * share)
         return model, clip
 
-    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None):
+    def _reading(self, looks, clip, vae, prompt, negative, positive, negative_c, family):
+        """(positive, negative) with the reference pictures `looks` read beside the drawing, the way
+        the family's own template does: FLUX.2 Klein as latents; Qwen-Image 2.1 by its text
+        encoder too, so its words are encoded anew. Each at about a million pixels."""
+        import node_helpers
+
+        if family == "qwenimage21":
+            from comfy_extras import nodes_qwen
+
+            images = dict(("image_%d" % (place + 1), edit_pixels(one["image"], *one["image"].size)) for place, one in enumerate(looks))
+            return _v3(nodes_qwen.TextEncodeQwenImage21, clip, prompt, negative, vae, 1024, images)[:2]
+        read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size))) for one in looks]
+        return tuple(node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True) for one in (positive, negative_c))
+
+    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None):
         """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
         tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
         (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
         the model as a wrapper that adds it at each step's weight. A second checkpoint (`mix`) is
-        mixed in before the LoRAs: after them it would thin them out by its share."""
+        mixed in before the LoRAs: after them it would thin them out by its share.
+        `looks`: the references a model of EDIT_FAMILIES reads itself; the other models follow
+        theirs elsewhere (_like, _like_anima)."""
         checkpoint = self._checkpoint_for(request_model)
+        family = self.family(checkpoint)
+        looks = (looks or []) if family in EDIT_FAMILIES else []
+        if looks:
+            prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
         model = self._mixed(model, mix)
-        model, (positive, negative) = self._worded(model, clip, prompt, negative, steps)
-        return model, vae, positive, negative
+        bare = clip
+        model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
+        if looks:
+            if family == "qwenimage21":  # its encoder reads the pictures with the words, under the same LoRAs
+                bare = self._with_loras(None, clip, split_loras(prompt)[1])[1]
+            positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
+        return model, vae, positive, negative_c
 
     def _worded(self, model, clip, prompt, negative, steps):
         """(the model with the LoRAs of the words on it, (positive, negative) encoded)."""
@@ -4444,7 +4479,9 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix)
+        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        if self.family(self._checkpoint_for(checkpoint)) in EDIT_FAMILIES:
+            looks = None  # read with the words
         if settings.get("sampling"):
             model = sampling.apply(model, settings["sampling"], node=self._node, empty=lambda: self._empty(checkpoint),
                                    helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(checkpoint)), cfg=settings.get("cfg"))
@@ -5098,8 +5135,11 @@ class ComfyHost(Host):
                "checkpoint": self._checkpoint_for(request.get("model"))}
         ctx["family"] = self.family(ctx["checkpoint"])
         words = sampling.run_pass("prompt", chosen, {"prompt": request["prompt"], "negative": request["negative"]}, ctx)
+        looks = [one for one in references if one["kind"] in LOOKS]
         model, vae, positive, negative = self._conditioning(request.get("model"), words["prompt"], words["negative"],
-                                                            request.get("steps") or 25, request.get("mix"))
+                                                            request.get("steps") or 25, request.get("mix"), looks)
+        if family in EDIT_FAMILIES:
+            looks = []  # read with the words
         model, positive, negative = self._regional(model, positive, negative, request, width, height)
         encoded = sampling.run_pass("conditioning", chosen, {"positive": positive, "negative": negative}, ctx)
         positive, negative = encoded["positive"], encoded["negative"]
@@ -5120,7 +5160,6 @@ class ComfyHost(Host):
         across = request.get("seamless") == "across"
         if seamless and self.family(self._checkpoint_for(request.get("model"))) is not None:
             raise RuntimeError(SEAMLESS_ONLY)
-        looks = [one for one in references if one["kind"] == "character"]
         plain = model
         try:
             if looks and family == "anima":
@@ -5394,8 +5433,11 @@ class ComfyHost(Host):
             import torch
 
             self._for_pass(params)
+            looks = [one for one in params.get("_references") or [] if one["kind"] in LOOKS] if not how.get("tiles") else []
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
-                                                                str(params.get("negative") or ""), request["steps"], params.get("mix"))
+                                                                str(params.get("negative") or ""), request["steps"], params.get("mix"), looks)
+            if self.family(self._checkpoint_for(params.get("model"))) in EDIT_FAMILIES:
+                looks = []  # read with the words
             # A picture made with regions is finished with them.
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
             # The sampling options it was made with go on in finishing too.
@@ -5421,7 +5463,6 @@ class ComfyHost(Host):
             tiles = tiled.Tiles(on_tile=self.live.box) if how.get("tiles") else None
             if tiles is not None:
                 model = tiles.apply(model.clone())
-            looks = [one for one in params.get("_references") or [] if one["kind"] == "character"] if tiles is None else []
             # Turbo, when asked for and built: the engine of the picture's sheet takes its finish
             # too (never in tiles).
             # A seamless tile is finished seamless (its edges wrap round), never in tiles nor by Turbo.
@@ -5454,7 +5495,7 @@ class ComfyHost(Host):
         try:
             return self._run(work), ""
         except Exception as error:  # noqa: BLE001 - only running out of memory is taken
-            looks = [one for one in params.get("_references") or [] if one["kind"] == "character"]
+            looks = [one for one in params.get("_references") or [] if one["kind"] in LOOKS]
             if not looks or how.get("tiles") or not _out_of_memory(error):
                 raise
             # Each reference is as much again for the card as the picture: the pass that fitted
@@ -5462,7 +5503,7 @@ class ComfyHost(Host):
             logging.warning("[NyxDiffusion] Not enough memory to follow the character reference in Hires fix: going on without it.")
             _free_memory()
         how["look_not"] = LOOK_MEMORY
-        kept = [one for one in params["_references"] if one["kind"] != "character"]
+        kept = [one for one in params["_references"] if one["kind"] not in LOOKS]
         return self.finish(image, dict(params, _references=kept), how)
 
     def repaint(self, image, mask, params, how):
@@ -5491,7 +5532,7 @@ class ComfyHost(Host):
         # made to follow: followed inside the spot by the model's own attention, or by Anima's adapter.
         looks = how.get("looks") or None
         if looks:
-            if self.family(self._checkpoint_for(params.get("model"))) not in ((None, "anima") if how.get("looks_own") else (None,)):
+            if self.family(self._checkpoint_for(params.get("model"))) not in ((None, "anima") + EDIT_FAMILIES if how.get("looks_own") else (None,)):
                 raise RuntimeError("Face replacement works with SD 1.5 and SDXL checkpoints only.")
             sheet = None  # turbo's engine does not take the reference beside the picture
 

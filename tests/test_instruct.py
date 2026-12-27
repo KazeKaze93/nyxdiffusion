@@ -7,6 +7,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -502,6 +503,53 @@ class ComfyEditTest(unittest.TestCase):
         wanted = {"reference_latents": ["reference", "reference2", "reference3"]}
         self.assertEqual(self.seen["set"], [("positive", wanted, True), ("negative", wanted, True)])
         self.assertEqual(self.seen["sample"][3], (1, 4, 144, 114))
+
+    def test_a_drawing_reads_its_reference_pictures_beside_the_words(self):
+        """[GEN-071] FLUX.2 Klein and Qwen-Image 2.1 in Generate follow a reference the way Change
+        reads one, and are told that it is the person, not the picture to change."""
+        torch, host = self.torch, self.host
+        del host.__dict__["_conditioning"]
+        host._in_parts = lambda: {"flux-2-klein-4b.safetensors": "flux2klein", "z.safetensors": "zimage", "qwen.safetensors": "qwenimage21"}
+        host._checkpoint_for = lambda name: name
+        host._shift = host._prediction = None
+        encoded = []
+
+        class Vae(object):
+            def encode(self, pixels):
+                encoded.append(tuple(pixels.shape))
+                return "read %d" % len(encoded)
+
+        vae = Vae()
+        host._models = lambda name: ("model", "clip", vae)
+        host._mixed = lambda model, mix: model
+        said = []
+        host._worded = lambda model, clip, prompt, negative, steps: said.append(prompt) or (model, ("positive", "negative"))
+        host._with_loras = lambda model, clip, tags, blocks=None: (model, "%s with %d" % (clip, len(tags)))
+        face = {"kind": "face", "weight": 1.0, "image": Image.new("RGB", (300, 300))}
+        whole = {"kind": "character", "weight": 1.0, "image": Image.new("RGB", (512, 640))}
+        with mock.patch.object(comfy, "sampled_as", lambda model, *_: model):
+            out = host._conditioning("flux-2-klein-4b.safetensors", "in a cafe", "blurry", looks=[face])
+            self.assertEqual(said, ["in a cafe The person is the one in the reference image."])
+            self.assertEqual(encoded, [(1, 1024, 1024, 3)])
+            self.assertEqual(out[2:], (["positive", {"reference_latents": ["read 1"]}], ["negative", {"reference_latents": ["read 1"]}]))
+            host._conditioning("flux-2-klein-4b.safetensors", "in a cafe", "", looks=[face, whole])
+            self.assertTrue(said[-1].endswith("The person is the one in the reference images."))
+            self.assertEqual(encoded[1:], [(1, 1024, 1024, 3), (1, 1152, 912, 3)])
+            # With no reference, and with a model that follows them elsewhere, the words are as they were.
+            for name, looks in (("flux-2-klein-4b.safetensors", None), ("z.safetensors", [face])):
+                self.assertEqual(host._conditioning(name, "in a cafe", "", looks=looks)[2:], ("positive", "negative"))
+                self.assertEqual(said[-1], "in a cafe")
+            asked = []
+            with mock.patch.dict(sys.modules, {"comfy_extras": types.SimpleNamespace(nodes_qwen=types.SimpleNamespace(TextEncodeQwenImage21="node")),
+                                               "comfy_extras.nodes_qwen": types.ModuleType("nodes_qwen")}), \
+                    mock.patch.object(comfy, "_v3", lambda node, *given: asked.append(given) or ("seen", "unseen", "its own start")):
+                out = host._conditioning("qwen.safetensors", "in a cafe <lora:ink:1>", "blurry", looks=[face])
+            clip, words, negative, given, resolution, pictures = asked[0]
+            self.assertEqual((clip, words, negative, resolution), ("clip with 1", "in a cafe  The person is the one in the reference image.", "blurry", 1024))
+            self.assertIs(given, vae)
+            self.assertEqual([(name, tuple(one.shape)) for name, one in pictures.items()], [("image_1", (1, 300, 300, 3))])
+            self.assertEqual(out[2:], ("seen", "unseen"))
+        self.assertTrue(torch)
 
     def test_a_picture_at_the_working_size_is_not_resized(self):
         out, _ = self.host.edit(Image.new("RGB", (1024, 1024)), "x", {"model": "flux-2-klein-4b.safetensors", "seed": 1})

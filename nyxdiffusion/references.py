@@ -16,9 +16,10 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image
 
+from .segment import clean_box
 from .shared import Guard, read_kept, settled
 
-KINDS = ("pose", "character", "style")
+KINDS = ("pose", "character", "style", "face")
 MAX_IN_REQUEST = 3
 MAX_SIDE = 2048            # a larger picture is made smaller when it is taken in
 THUMB_SIDE = 320
@@ -179,7 +180,8 @@ class References(object):
     def clean(self, given, kinds):
         # type: (Any, List[str]) -> List[Dict[str, Any]]
         """The references of a request as [{"id", "kind", "weight"}]: cards that exist, in a
-        way the host can follow, each card once, in the order given."""
+        way the host can follow, each card once, in the order given. A face has its "box" too
+        (segment.clean_box), where one was chosen."""
         picks = []
         seen = set()
         for pick in given if isinstance(given, list) else []:
@@ -193,6 +195,9 @@ class References(object):
                 weight = 1.0
             seen.add(card_id)
             picks.append({"id": card_id, "kind": kind, "weight": round(max(WEIGHT[0], min(WEIGHT[1], float(weight))), 2)})
+            box = clean_box(pick.get("box")) if kind == "face" else None
+            if box:
+                picks[-1]["box"] = box
             if len(picks) >= MAX_IN_REQUEST:
                 break
         return picks
