@@ -394,7 +394,7 @@ The Video station makes short videos from text or pictures with a video model of
 - `Save as a wallpaper` and `Save as a scene wallpaper` make a folder for Wallpaper Engine; the scene has layers that move with the mouse.
 - `Voice`, with Wan 2.1 image to video (14B) and InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, a `wav2vec2` encoder in `audio_encoders`), makes the picture speak or sing; `wan2.1_infiniteTalk_multi` lets two people of it speak in turn.
 - `Edit video` opens the editor: clips on a timeline, trimmed, sped up or slowed, with cuts or crossfades, music, titles, and a shape for Shorts or Reels. `Subtitles from speech` writes down what is said in the clips, in 30 languages, each line at its time; they can be mended, drawn into the video and saved as `.srt`. It is a download of 3.7 GB in `Settings › Optional models › Audio`.
-- On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s.
+- On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s. Wan 2.2 14B at 640×640: 5 s in about 65 s with the pair of LoRAs, in 8 to 9 minutes with 20 steps.
 
 ## Audio
 

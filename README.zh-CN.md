@@ -386,7 +386,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 - `保存为壁纸` 和 `保存为场景壁纸` 生成 Wallpaper Engine 文件夹；场景壁纸的图层会随鼠标移动。
 - `语音` 配合 Wan 2.1 图生视频（14B）和 InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）让图片说话或唱歌；有 `wan2.1_infiniteTalk_multi` 时两个人可以轮流说话。
 - `剪辑视频` 打开剪辑器：时间线上的片段可修剪、加速或减速，直接切换或叠化，加音乐、字幕，以及适合 Shorts 或 Reels 的画幅。
-- 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。
+- 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。Wan 2.2 14B 以 640×640：使用一对 LoRA 时 5 秒约用 65 秒，20 步时用 8 到 9 分钟。
 
 ## Audio
 
