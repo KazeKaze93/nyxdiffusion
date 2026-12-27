@@ -564,6 +564,10 @@ const storedTiles = (): TileSize => {
 }
 
 /** The next reading of Civitai's downloads, while one waits or runs. */
+/** The marks of models still on their way to the server (noteModel): a list picked by them waits. */
+let noting: Promise<unknown> = Promise.resolve()
+export const notesKept = () => noting
+
 let downloadTimer: number | null = null
 let downloadsRead = 0
 
@@ -2486,7 +2490,9 @@ ${one.name}`, one])) } }))
 
     noteModel: async (kind, file, changes) => {
       try {
-        const { mine } = await api.modelNote(kind, file, changes)
+        const sent = api.modelNote(kind, file, changes)
+        noting = Promise.allSettled([noting, sent])
+        const { mine } = await sent
         const list = get().models[kind]
         if (list) set({ models: { ...get().models, [kind]: list.map((entry) => (entry.file === file ? { ...entry, mine } : entry)) } })
         return mine
