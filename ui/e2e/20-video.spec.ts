@@ -218,3 +218,21 @@ for (const [code, make, says] of [
     await page.getByRole('button', { name: make }).click()
     await expect(page.getByText(says, { exact: true })).toBeVisible()
   })
+
+test('[VIDEO-037] a film being made says how far it is', async ({ page }) => {
+  let share = 0
+  await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [
+    { id: 'film', kind: 'video', state: 'running', total: 2, done: share ? 1 : 0, progress: share, error: '', pictures: [], sheet: '', label: '' }] } }))
+  await open(page)
+  await goTo(page, 'Video')
+  const line = page.getByRole('main', { name: 'Videos' }).getByRole('status').first()
+  await expect(line).toContainText('getting ready')
+  await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+  share = 0.62
+  await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '62', { timeout: 15_000 })
+  await expect(line).toContainText('62%')
+  if (process.env.NYXD_SHOT) for (const [w, h] of [[1280, 800], [960, 520]]) {
+    await page.setViewportSize({ width: w, height: h })
+    await page.screenshot({ path: `${process.env.NYXD_SHOT}/bar-${w}.png` })
+  }
+})

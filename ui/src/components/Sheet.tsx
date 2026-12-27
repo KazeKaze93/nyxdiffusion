@@ -1127,6 +1127,16 @@ const time = (seconds: number) => {
 /** The jobs that make a batch: how far they are is said on the tile being made. */
 export const onTiles = (job: Job) => !!job.sheet && (job.kind === 'sheet' || job.kind === 'like' || job.kind === 'matrix')
 
+/** How far a job at work has got, as a bar. */
+export function JobBar({ job, className }: { job: Job; className?: string }) {
+  const share = Math.round(job.progress * 100)
+  return (
+    <span role="progressbar" aria-label={t('Generating')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className={cn('h-1 overflow-hidden rounded-full bg-input', className)}>
+      <span className="nx-fill block h-full bg-progress" style={{ transform: `scaleX(${share / 100})` }} />
+    </span>
+  )
+}
+
 /** How far a batch has got, on the tile being made: which picture, the step, the share of it all. */
 function Making({ job }: { job: Job }) {
   if (job.state !== 'running') return <>{t('Waiting')}</>
@@ -1140,9 +1150,7 @@ function Making({ job }: { job: Job }) {
   return (
     <>
       <span className="text-foreground">{said.filter(Boolean).join(' · ')}</span>
-      <span role="progressbar" aria-label={t('Generating')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className="h-1 w-full max-w-60 overflow-hidden rounded-full bg-input">
-        <span className="nx-fill block h-full bg-progress" style={{ transform: `scaleX(${share / 100})` }} />
-      </span>
+      <JobBar job={job} className="w-full max-w-60" />
     </>
   )
 }

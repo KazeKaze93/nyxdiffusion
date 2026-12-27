@@ -15,6 +15,7 @@ import { WordsField } from '@/components/WordsField'
 import { useStationChoice } from '@/components/ModelPart'
 import { t } from '@/lib/i18n'
 import { VIDEO_KITS } from '@/lib/kits'
+import { JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
 import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
@@ -629,7 +630,14 @@ export function VideoStation() {
     <main aria-label={t('Videos')} className="min-w-0 p-4">
       {now && (
         <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
-          <span className="flex-1">{jobLine(now, jobs)}</span>
+          <span>{jobLine(now, jobs)}</span>
+          {now.state === 'running' && (
+            <>
+              <span aria-hidden className="text-muted-foreground">{now.progress > 0 ? `${Math.round(now.progress * 100)}%` : t('getting ready')}</span>
+              <JobBar job={now} className="min-w-0 max-w-60 flex-1" />
+            </>
+          )}
+          <span className="flex-1" />
           <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
         </div>
       )}
