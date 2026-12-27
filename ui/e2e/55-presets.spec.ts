@@ -15,7 +15,10 @@ const preset = (page: Page, name: string) => list(page).locator(`[data-preset="$
 /** The tile itself: a press puts its styles in, or takes them out. */
 const use = (page: Page, name: string) => preset(page, name).getByRole('button', { name, exact: true })
 
-test('a preset: saved from the chosen cards, put back in one click, Undo, renamed, deleted and back', async ({ page }) => {
+test('a preset: saved from the chosen cards, put back in one click, Undo, renamed, deleted and back', async ({ page, request }) => {
+  // What the files before this one saved on the same server.
+  const { presets } = (await (await request.get('/nyxdiffusion/cards/presets')).json()) as { presets: { name: string }[] }
+  for (const { name } of presets) await request.post('/nyxdiffusion/cards/presets/delete', { data: { name } })
   await open(page)
   await goTo(page, 'Generate')
   await nav(page).getByRole('button', { name: /^Presets \d+$/ }).click()

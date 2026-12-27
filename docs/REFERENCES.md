@@ -61,7 +61,7 @@ Each picture of the new batch follows one of the picked pictures, in turn, as a 
 
 - Followed from the first step, the batch was the picked pictures over again: the same pose and frame. With Klein and Qwen the layout was as good as a copy (0.98 likeness of the layout to the picked one).
 - From 20% on the poses and the frames differed about as much as without references, and the character stayed nearer to the picked one. From 30% on the SDXL checkpoint began to lose the color of the hair.
-- Two references in one picture were read by Qwen-Image 2.1 as two people. One in each picture gave one person in every picture. A picture that begins to follow later takes Qwen longer: 17 to 21 seconds against 3 without a reference on a card with 16 GB.
+- Two references in one picture were read by Qwen-Image 2.1 as two people. One in each picture gave one person in every picture. A batch that follows takes longer than a usual one.
 
 ## Z-Image
 
