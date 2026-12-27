@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 import time
 import unittest
 
@@ -1113,6 +1114,27 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(job.state, "failed")
         self.assertIn("not in the library", job.error)
 
+    def test_a_half_that_vanished_is_named_by_its_file(self):
+        """[VIDEO-036] Asked for anew or made in full, a pair with one file left says which other one is missing."""
+        host = FilmHost()
+        pair, high, low = "sub/wan2.2_t2v_14B (high + low noise)", "sub\\wan2.2_t2v_high_noise_14B.safetensors", "sub\\wan2.2_t2v_low_noise_14B.safetensors"
+        here = {pair: "wan22_t2v"}
+        host.video_models, host.video_later = lambda: here, lambda: later
+        later = {}
+        works = self.works(host)
+        status, answer = works.answer_video({"prompt": "x", "model": pair, "seed": 4})
+        self.assertEqual(status, 200, answer)
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        for left, missing, half in ((high, low, "high"), (low, high, "low")):
+            here, later = {"h3.safetensors": "minimax_h3"}, {left: "Wan 2.2 14B, %s noise" % half, "vace.safetensors": "Wan VACE"}
+            said = "The model %s is one of the two files of Wan 2.2 14B. The other one is missing: %s." % (left, missing)
+            self.assertEqual(works.answer_video({"prompt": "x", "model": pair}), (400, {"error": said}))
+            self.assertEqual(works.answer_video_finish({"id": film}), (400, {"error": said}))
+        # Another pair's half does not explain this one; nor does a film model that is simply gone.
+        later = {"wan2.2_i2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise"}
+        self.assertEqual(works.answer_video_finish({"id": film}), (400, {"error": "The video model %s is not here any more." % pair}))
+        self.assertEqual(works.answer_video({"prompt": "x", "model": pair}), (400, {"error": "There is no video model named %s here." % pair}))
+
     def test_a_film_with_a_step_cache_keeps_it_and_is_finished_without(self):
         host = FilmHost()
         plain = host.make_video
@@ -1683,9 +1705,28 @@ class ComfyPairTest(unittest.TestCase):
         os.remove(os.path.join(self.root, "diffusion_models", "wan2.2_t2v_low_noise_14B.safetensors"))
         self.host.video_models = lambda: family
         del self.calls[:]
-        with self.assertRaisesRegex(RuntimeError, "is not here any more"):
+        with self.assertRaisesRegex(RuntimeError, r"The other one is missing: wan2\.2_t2v_low_noise_14B\.safetensors\."):
             self.made(self.T2V)
         self.assertEqual(self.calls, [])  # said before the long first leg, not after it
+        # Both gone: there is no file left to name the other by.
+        os.remove(os.path.join(self.root, "diffusion_models", "wan2.2_t2v_high_noise_14B.safetensors"))
+        with self.assertRaisesRegex(RuntimeError, "is not here any more"):
+            self.made(self.T2V)
+
+    def test_a_second_file_gone_during_the_first_leg_is_named(self):
+        """[VIDEO-036]"""
+        low = os.path.join(self.root, "diffusion_models", "wan2.2_t2v_low_noise_14B.safetensors")
+        load = sys.modules["nodes"].UNETLoader().load_unet
+
+        def loads(name, kind):
+            if os.path.isfile(low):
+                os.remove(low)
+            return load(name, kind)
+
+        sys.modules["nodes"].UNETLoader = lambda: types.SimpleNamespace(load_unet=loads)
+        with self.assertRaisesRegex(RuntimeError, r"The model file wan2\.2_t2v_low_noise_14B\.safetensors is not here"):
+            self.made(self.T2V)
+        self.assertEqual((len(self.calls), self.host._part), (1, 0.0))
 
 if __name__ == "__main__":
     unittest.main()

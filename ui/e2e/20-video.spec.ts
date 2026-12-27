@@ -200,3 +200,21 @@ for (const others of [true, false]) {
     await expect(page.locator('[data-kit="video-words"], [data-kit="video-picture"]')).toHaveCount(others ? 0 : 2)
   })
 }
+
+for (const [code, make, says] of [
+  ['en', /^Generate 1 video/, 'The model wan_high_noise.safetensors is one of the two files of Wan 2.2 14B. The other one is missing: wan_low_noise.safetensors.'],
+  ['ru', /^Создать 1 видео/, 'wan_high_noise.safetensors — один из двух файлов Wan 2.2 14B. Не хватает второго: wan_low_noise.safetensors.'],
+  ['zh-CN', /^生成 1 个视频/, 'wan_high_noise.safetensors 是 Wan 2.2 14B 两个文件之一，缺少另一个：wan_low_noise.safetensors。'],
+] as const)
+  test(`[VIDEO-036] the file of a pair that vanished is named: ${code}`, async ({ page }) => {
+    await page.addInitScript((code) => {
+      localStorage.setItem('nyxdiffusion.language', code)
+      localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'video' }))
+      localStorage.setItem('nyxdiffusion.video.form', JSON.stringify({ model: 'fake-wan-t2v.safetensors', prompt: 'a boat' }))
+    }, code)
+    await page.route((url) => url.pathname.endsWith('/nyxdiffusion/video'), (route) => route.fulfill({
+      status: 400, json: { error: 'The model wan_high_noise.safetensors is one of the two files of Wan 2.2 14B. The other one is missing: wan_low_noise.safetensors.' } }))
+    await page.goto('/nyxdiffusion/ui')
+    await page.getByRole('button', { name: make }).click()
+    await expect(page.getByText(says, { exact: true })).toBeVisible()
+  })

@@ -316,6 +316,17 @@ def why_not_yet(name, called):
     return "The model %s is a %s model: such models are not supported yet." % (name, called)
 
 
+def why_gone(name, later):
+    # type: (str, Dict[str, str]) -> str
+    """Why a video model asked for by name makes no films, from what else is here ({name: what it
+    is}, video_later): the file itself is one of those, or the name is a pair's and one of its two
+    files is left, so the other can be named. "" when nothing here says."""
+    if name in later:
+        return why_not_yet(name, later[name])
+    left = next((one for one, called in sorted(later.items()) if half_of(one) and called == half_called(one) and pair_name(one) == name), None)
+    return why_not_yet(left, later[left]) if left else ""
+
+
 def family_of_names(names, checkpoint=False):
     # type: (Any, bool) -> Optional[str]
     """The video family of a model by its tensors (the header of its file: their names, or

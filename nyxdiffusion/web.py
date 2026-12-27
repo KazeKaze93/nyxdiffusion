@@ -3559,8 +3559,9 @@ class Works(object):
         body = body or {}
         models = self.host.video_models()
         name = str(body.get("model") or "")
-        if name and name not in models and name in self._video_later():
-            return 400, {"error": video.why_not_yet(name, self._video_later()[name])}
+        gone = video.why_gone(name, self._video_later()) if name and name not in models else ""
+        if gone:
+            return 400, {"error": gone}
         if not models:
             return 400, {"error": "There is no video model here: put one in the diffusion_models folder."}
         if name not in models:
@@ -3763,10 +3764,9 @@ class Works(object):
             return 404, {"error": "That video is not in the library."}
         models = self.host.video_models()
         params = record["params"]
-        if params.get("model") not in models and params.get("model") in self._video_later():
-            return 400, {"error": video.why_not_yet(params["model"], self._video_later()[params["model"]])}
         if params.get("model") not in models:
-            return 400, {"error": "The video model %s is not here any more." % params.get("model")}
+            gone = video.why_gone(str(params.get("model") or ""), self._video_later())
+            return 400, {"error": gone or "The video model %s is not here any more." % params.get("model")}
         asked = dict(params, fast=False, count=1, steps=None, sampling=None)
         asked.pop("lora", None)
         request = video.clean(asked, models[params["model"]], seed=int(params.get("seed") or 0))

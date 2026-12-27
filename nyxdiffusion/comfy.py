@@ -2176,9 +2176,10 @@ class ComfyHost(Host):
             else:
                 vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
                 if parts.get("pair"):
-                    files = self._video_files()[2].get(name)
+                    _found, later, pairs = self._video_files()
+                    files = pairs.get(name)
                     if files is None:
-                        raise RuntimeError("The video model %s is not here any more." % name)
+                        raise RuntimeError(video.why_gone(name, later) or "The video model %s is not here any more." % name)
                     model = _Halves(files)
                 else:
                     model = nodes.UNETLoader().load_unet(name, "default")[0]
