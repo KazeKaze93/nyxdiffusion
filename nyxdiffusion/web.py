@@ -39,7 +39,7 @@ from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
 from .shared import Guard, read_kept, settled
-from .library import ADJUSTED, LETTERED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
+from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxdiffusion"
@@ -1489,6 +1489,13 @@ class Works(object):
 
     def _run_kind(self, job):
         # type: (Job) -> None
+        if job.request.get(WATCHED):
+            with self.host.aside():
+                return self._run_kind_of(job)
+        return self._run_kind_of(job)
+
+    def _run_kind_of(self, job):
+        # type: (Job) -> None
         if job.kind == "finish":
             return self._run_finish(job)
         if job.kind == "repaint":
@@ -2111,12 +2118,13 @@ class Works(object):
     def _with_checkpoint(self, job, record):
         # type: (Job, Dict[str, Any]) -> Dict[str, Any]
         """The record of a picture gone over again, with its checkpoint by the name it has here now.
-        One that is gone: the one in use, which the job's notes say ("gone") and the new version's
-        record tells."""
+        One that is gone: the one in use, or the one kept with the watched folder for its pictures,
+        which the job's notes say ("gone") and the new version's record tells."""
         wanted = str(record["params"].get("model") or "")
         found = self._host_checkpoint(wanted) if wanted else ""
         if found is None and self.host.models():
-            found = self.host.model()
+            found = self._host_checkpoint(str(job.request.get("model") or "")) if job.request.get(WATCHED) else None
+            found = found or self.host.model()
             job.notes["gone"] = recipes.model_file(wanted)
         return dict(record, params=dict(record["params"], model=found)) if found else record
 

@@ -16,7 +16,7 @@ const count = (page: Page, key: 'waiting' | 'done' | 'failed') => block(page).lo
 const field = (page: Page) => block(page).getByRole('group', { name: 'Folder', exact: true })
 
 /** A small picture of one colour, unlike the others made here. */
-function png(seed: number, side = 64) {
+function png(seed: number, side = 64, words = '') {
   const row = Buffer.alloc(1 + side * 3)
   for (let x = 0; x < side; x++) row.set([(seed * 53) % 256, (seed * 97 + x) % 256, 120], 1 + x * 3)
   const chunk = (type: string, data: Buffer) => {
@@ -31,7 +31,7 @@ function png(seed: number, side = 64) {
   head.writeUInt32BE(side, 0)
   head.writeUInt32BE(side, 4)
   head.set([8, 2, 0, 0, 0], 8)
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(side).fill(row)))), chunk('IEND', Buffer.alloc(0))])
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), ...(words ? [chunk('tEXt', Buffer.from(`parameters\0${words}`, 'latin1'))] : []), chunk('IDAT', deflateSync(Buffer.concat(Array(side).fill(row)))), chunk('IEND', Buffer.alloc(0))])
 }
 
 // Outside the repository: its own folder and all in it are refused.
@@ -126,6 +126,19 @@ test('those already there too, one that cannot be read named with its reason, an
   expect((await watched(page)).total).toBe(before + 1)
 })
 
+test('[GEN-081] a picture whose checkpoint is not here is done with the one of the watch, and that is said', async ({ page }) => {
+  await open(page)
+  await setUp(page)
+  await chooseFolder(page, field(page), folder)
+  await block(page).getByRole('button', { name: 'Turn on' }).click()
+  await expect(sign(page)).toHaveAttribute('data-watched', 'on')
+  writeFileSync(join(folder, 'theirs.png'), png(++seed, 64, 'a pier\nSteps: 20, Sampler: Euler a, CFG scale: 6, Seed: 5, Size: 64x64, Model: someones_xl'))
+  await expect(count(page, 'done')).toHaveText('1', { timeout: 30_000 })
+  const said = block(page).getByRole('region', { name: 'Done otherwise' })
+  await expect(said).toContainText('theirs.png')
+  await expect(said).toContainText('The checkpoint someones_xl is not here: fake-a was used.')
+})
+
 test('a preset of Adjust; the pause is one press in the bar, and the watch goes on from there', async ({ page, request }) => {
   const stack = { v: 1, steps: [{ op: 'grain', amount: 40, size: 1 }], parts: [] }
   expect((await request.post('/nyxdiffusion/adjust/looks/save', { data: { name: 'Brighter 107', stack } })).ok()).toBe(true)
@@ -172,12 +185,16 @@ test('a folder of the program and one that is not there are refused in words', a
 // How each state looks, the answers of the server being given here.
 const TOLD = {
   state: 'on', why: '', folder: 'D:\\Pictures\\Incoming from the camera and the phone\\2026', kind: 'finish', look: '', how: { scale: 1.5, denoise: 0.35, upscaler: '', detail: false, steps: {} }, model: 'one.safetensors',
-  waiting: 18, done: 42, failed: 0, left: [], leftAll: 0, now: { name: 'portrait_024.png', progress: 0.46 }, held: false, engine: true, loaded: '',
+  waiting: 18, done: 42, failed: 0, left: [], leftAll: 0, now: { name: 'portrait_024.png', progress: 0.46 }, held: false, engine: true,
 }
 const FAILED = [
   { name: 'portrait_027.png', why: 'The engine ran out of memory on the graphics card.', failed: true },
   { name: 'portrait_026.png', why: 'unread', failed: true },
   { name: 'scan.tiff.png', why: 'large', failed: false },
+]
+const NOTED = [
+  { name: 'from another computer.png', notes: { gone: 'someones_model_xl.safetensors' } },
+  { name: 'two people.png', notes: { why: ['The picture has regions, which cannot go in tiles.'] } },
 ]
 const STATES: [string, Record<string, unknown>, string, string[]][] = [
   ['work', {}, 'Watching', ['46%', 'portrait_024.png']],
@@ -188,6 +205,7 @@ const STATES: [string, Record<string, unknown>, string, string[]][] = [
   ['folder', { state: 'stopped', why: 'folder', now: null }, 'Stopped', ['The folder is not available', 'Then press Resume.']],
   ['disk', { state: 'stopped', why: 'disk', now: null }, 'Stopped', ['Not enough disk space']],
   ['model', { state: 'stopped', why: 'model', now: null }, 'Stopped', ['Hires fix has no model', 'one.safetensors is not here any more.']],
+  ['noted', { noted: NOTED, notedAll: 2 }, 'Watching', ['Done otherwise', 'The checkpoint someones_model_xl.safetensors is not here: one was used.', 'Not in tiles: regions.']], // [GEN-081]
   ['errors', { state: 'stopped', why: 'errors', now: null, failed: 2, left: FAILED, leftAll: 203 }, 'Stopped', ['Three pictures failed in a row', 'ran out of memory', 'Cannot be opened as a picture', 'Larger than 64 MB', 'and 200 more']],
 ]
 const answers = async (page: Page, told: Record<string, unknown>) => {
@@ -217,6 +235,19 @@ for (const [name, told, word, said] of STATES)
     await expect(block(page).getByRole('button', { name: word === 'Watching' ? 'Pause' : 'Resume', exact: true })).toBeEnabled()
     if (process.env.SHOTS) await page.waitForTimeout(500).then(() => page.screenshot({ path: `${process.env.SHOTS}/small-${name}.png` }))
   })
+
+test('[GEN-080] the checkpoint of a picture of the folder is not taken for the one in use', async ({ page }) => {
+  // An older server told it so: the page keeps to its own.
+  await answers(page, { loaded: 'fake-b.safetensors' })
+  await open(page)
+  const model = page.getByRole('combobox', { name: 'Model', exact: true })
+  await expect(model).toContainText('fake-a')
+  // Asked twice more with the page all there: the answers were taken in.
+  for (const _ of [1, 2]) await page.waitForResponse('**/nyxdiffusion/watching')
+  await opener(page).click()
+  await expect(block(page)).toContainText('46%')
+  await expect(model).toContainText('fake-a')
+})
 
 test('by the keyboard alone: opened, paused, gone on, closed with the focus back on its sign', async ({ page }) => {
   await answers(page, {})
@@ -258,7 +289,7 @@ test('the settings of Hires fix are reached from the block and what was chosen i
 if (process.env.SHOTS)
   for (const theme of ['dark', 'light'] as const)
     for (const language of ['en', 'ru', 'zh-CN'])
-      for (const [name, told] of [...STATES.map(([name, told]) => [name, told] as const), ['setup', { state: 'off' }] as const].filter(([name]) => ['work', 'errors', 'model', 'setup'].includes(name)))
+      for (const [name, told] of [...STATES.map(([name, told]) => [name, told] as const), ['setup', { state: 'off' }] as const].filter(([name]) => ['work', 'errors', 'model', 'noted', 'setup'].includes(name)))
         test(`shot ${theme} ${language} ${name}`, async ({ page }) => {
           await page.addInitScript((theme) => localStorage.setItem('nyxdiffusion.theme', theme), theme)
           await page.addInitScript((language) => localStorage.setItem('nyxdiffusion.language', language), language)

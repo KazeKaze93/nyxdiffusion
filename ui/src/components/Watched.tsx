@@ -7,6 +7,7 @@ import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/b
 import { Select } from '@/components/ui/controls'
 import { FolderField } from '@/components/ui/folder'
 import { t } from '@/lib/i18n'
+import { plainWhy, shortName } from '@/lib/loras'
 import { noFolders, openFolder } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { doWatching, takeWatching, useWatching, type WatchSetup } from '@/lib/watching'
@@ -28,6 +29,15 @@ const REASONS: Record<string, string> = {
   same: t('The same picture has been done already'),
   deleted: t('Its copy was deleted from the library'),
 }
+
+/** What was done otherwise than asked for a picture: the checkpoint in place of its own, no tiles. */
+const notedSaid = (notes: { gone?: string; why?: string[] } | null, model?: string) =>
+  [
+    notes?.gone && (model ? t('The checkpoint {0} is not here: {1} was used.', notes.gone, shortName(model)) : t('The checkpoint {0} is not here: the one that is loaded was used.', notes.gone)),
+    notes?.why?.length && t('Not in tiles: {0}.', [...new Set(notes.why.map(plainWhy))].join(', ')),
+  ]
+    .filter(Boolean)
+    .join(' ')
 
 /** What stands in the way or what is going on, in a title and a sentence; none while all goes well. */
 function message(told: WatchTold): { title?: string; text: string; bad?: boolean } | null {
@@ -102,10 +112,26 @@ export function WatchedSign() {
   )
 }
 
+/** The files something is to be said of, each with it. */
+function Files({ label, files, all }: { label: string; files: { name: string; said: string; bad?: boolean }[]; all: number }) {
+  return (
+    <ul className="scroll-thin max-h-36 overflow-y-auto rounded-md border border-divider text-xs" tabIndex={0} aria-label={label}>
+      {files.map((one) => (
+        <li key={one.name} className="flex flex-col border-b border-divider px-2.5 py-1.5 last:border-b-0">
+          <span className="truncate" title={one.name}>{one.name}</span>
+          <span className={cn('break-words leading-snug', one.bad ? 'text-destructive' : 'text-muted-foreground')}>{one.said}</span>
+        </li>
+      ))}
+      {all > files.length && <li className="px-2.5 py-1.5 text-muted-foreground">{t('and {0} more', all - files.length)}</li>}
+    </ul>
+  )
+}
+
 /** How the watch stands: the folder, its work, the counts, the picture at work and those left out. */
 function Standing({ told }: { told: WatchTold }) {
   const said = message(told)
   const left = told.left ?? []
+  const noted = told.noted ?? []
   const [asked, setAsked] = useState(false)
   // The button pressed may go with the state it belonged to: the focus stays in the block.
   const box = useRef<HTMLDivElement>(null)
@@ -162,15 +188,13 @@ function Standing({ told }: { told: WatchTold }) {
             <h3 className="text-xs font-semibold">{t('Left out')} <span className="font-normal tabular-nums text-muted-foreground">{told.leftAll}</span></h3>
             {!!told.failed && <button type="button" className={QUIET_LINK} disabled={asked} onClick={() => act('retry')}>{t('Try the failed ones again')}</button>}
           </div>
-          <ul className="scroll-thin max-h-36 overflow-y-auto rounded-md border border-divider text-xs" tabIndex={0} aria-label={t('Left out')}>
-            {left.map((one) => (
-              <li key={one.name} className="flex flex-col border-b border-divider px-2.5 py-1.5 last:border-b-0">
-                <span className="truncate" title={one.name}>{one.name}</span>
-                <span className={cn('break-words leading-snug', one.failed ? 'text-destructive' : 'text-muted-foreground')}>{REASONS[one.why] ?? one.why}</span>
-              </li>
-            ))}
-            {(told.leftAll ?? 0) > left.length && <li className="px-2.5 py-1.5 text-muted-foreground">{t('and {0} more', (told.leftAll ?? 0) - left.length)}</li>}
-          </ul>
+          <Files label={t('Left out')} files={left.map((one) => ({ name: one.name, said: REASONS[one.why] ?? one.why, bad: one.failed }))} all={told.leftAll ?? 0} />
+        </section>
+      )}
+      {noted.length > 0 && (
+        <section aria-label={t('Done otherwise')} className="flex flex-col gap-1">
+          <h3 className="text-xs font-semibold">{t('Done otherwise')} <span className="font-normal tabular-nums text-muted-foreground">{told.notedAll}</span></h3>
+          <Files label={t('Done otherwise')} files={noted.map((one) => ({ name: one.name, said: notedSaid(one.notes, told.model) }))} all={told.notedAll ?? 0} />
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2">

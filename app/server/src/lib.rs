@@ -1392,6 +1392,8 @@ impl watching::World for WatchWorld {
         } else {
             request.insert("ids".into(), json!([picture]));
             request.insert("how".into(), watch.work.get("how").cloned().unwrap_or(Value::Null));
+            // In place of a checkpoint that a picture names and that is not here.
+            request.insert("model".into(), json!(watch.text("model")));
             "finish"
         };
         importing::text_or_empty(self.shared.line.submit(kind, request, 1).get("id"))
@@ -1408,6 +1410,10 @@ impl watching::World for WatchWorld {
             "failed" => Stands::Failed(error),
             _ => Stands::Going,
         }
+    }
+
+    fn notes(&self, id: &str) -> Value {
+        self.shared.line.get(id).and_then(|job| job.describe().get("notes").cloned()).unwrap_or(Value::Null)
     }
 
     fn made_of(&self, picture: &str) -> Option<std::path::PathBuf> {
@@ -1452,28 +1458,22 @@ fn own_folders(shared: &Shared) -> Vec<std::path::PathBuf> {
     own
 }
 
-/// GET /watching: how the watched folder stands, with the progress of the file in the engine's
-/// hands and the checkpoint loaded.
+/// GET /watching: how the watched folder stands, with the progress of the file in the engine's hands.
 async fn watching_told(State(shared): State<Shared>) -> Response {
     engine_gone(&shared);
     let id = shared.watching.job();
     if !id.is_empty() {
         if let Some(live) = ask_engine(&shared, axum::http::Method::GET, "/worker/jobs/live", None, std::time::Duration::from_secs(2)).await {
             shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
-            if let Some(model) = live.get("model") {
-                *shared.line.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(model.clone());
-            }
         }
     }
     let progress = shared.line.get(&id).and_then(|job| job.describe().get("progress").cloned());
-    let model = shared.line.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone().unwrap_or(json!(""));
     let engine = shared.worker.port().is_some();
     let mut told = on_files(move || shared.watching.told()).await;
     if let (Some(progress), Some(Value::Object(now))) = (progress, told.get_mut("now")) {
         now.insert("progress".into(), progress);
     }
     told.insert("engine".into(), json!(engine));
-    told.insert("loaded".into(), model);
     answered(200, Value::Object(told))
 }
 

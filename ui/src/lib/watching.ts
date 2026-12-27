@@ -40,9 +40,6 @@ let timer: number | null = null
 /** Takes in what the server said, and asks again in a moment while a folder is watched. */
 export function takeWatching(told: WatchTold) {
   useWatching.setState({ told })
-  // A picture may have been made with another checkpoint than the one loaded before it.
-  const { options } = useStore.getState()
-  if (told.now && told.loaded && options && options.model !== told.loaded) useStore.setState({ options: { ...options, model: told.loaded } })
   if (timer !== null) window.clearTimeout(timer)
   timer = null
   if (told.state === 'off') return
