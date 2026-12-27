@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
 
@@ -67,24 +67,31 @@ const keyOf = (card: CardRef) => `${card.source}\n${card.name}`
 /** A style as each pack that has it names it: one tile stands for all of them. */
 const copiesOf = (card: Card): CardRef[] => (card.copies ?? [card.source]).map((source) => ({ source, name: card.name }))
 
-/** The pack and the category last chosen, kept in the browser: the list works in that pack until
- * another is chosen. */
+/** A category of the list: its name, '' for all of them, null while none is chosen: no style is listed then. */
+type Chosen = string | null
+/** The pack last chosen, kept in the browser: the list works in it until another is chosen. Its
+ * category is kept for this window alone: a start of the program opens none. */
 const PACK_KEY = 'nyxdiffusion.pack'
-const keptPack = (): { source: string; category: string } => {
+const CATEGORY_KEY = 'nyxdiffusion.category'
+const keptPack = (): { source: string; category: Chosen } => {
   try {
-    const kept = JSON.parse(window.localStorage.getItem(PACK_KEY) ?? 'null') as { source?: unknown; category?: unknown } | null
-    return { source: typeof kept?.source === 'string' ? kept.source : '', category: typeof kept?.category === 'string' ? kept.category : '' }
+    const kept = JSON.parse(window.localStorage.getItem(PACK_KEY) ?? 'null') as { source?: unknown } | null
+    return { source: typeof kept?.source === 'string' ? kept.source : '', category: window.sessionStorage.getItem(CATEGORY_KEY) }
   } catch {
-    return { source: '', category: '' }
+    return { source: '', category: null }
   }
 }
-const keepPack = (source: string, category: string) => {
+const keepPack = (source: string, category: Chosen) => {
   try {
-    window.localStorage.setItem(PACK_KEY, JSON.stringify({ source, category }))
+    window.localStorage.setItem(PACK_KEY, JSON.stringify({ source }))
+    if (category === null) window.sessionStorage.removeItem(CATEGORY_KEY)
+    else window.sessionStorage.setItem(CATEGORY_KEY, category)
   } catch {
     // A browser that keeps nothing: the choice holds until the page is left.
   }
 }
+/** Where the list was left for another station: which one, how far down, and how many of its styles were read. */
+let leftAt = { place: '', top: 0, count: 0 }
 /** In place of a pack's file name: the middle shows none of the list (the results, an editor). */
 const ELSEWHERE = '\u0000elsewhere'
 /** In place of a pack's name in the choice of packs: every pack. */
@@ -175,7 +182,7 @@ function PackList({
   /** The pack worked in, '' for all of them; `source` is what the grid shows, which may be none. */
   pack: string
   source: string
-  category: string
+  category: Chosen
   choose: (source: string, category: string) => void
   /** Make pictures for a pack or for the favourites. */
   make: (ask: MakeAsk) => void
@@ -746,13 +753,16 @@ export function ComposeStation() {
   const [packs, setPacks] = useState<Pack[] | null>(null)
   const [together, setTogether] = useState<Together>({ total: 0, categories: [] })
   const [source, setSource] = useState(() => keptPack().source)
-  const [category, setCategory] = useState(() => keptPack().category)
+  const [category, setCategory] = useState<Chosen>(() => keptPack().category)
   // The pack worked in: it stays while the models, the favourites or the presets are looked at.
   const [pack, setPack] = useState(() => keptPack().source)
   const [query, setQuery] = useState('')
   // The styles listed; null until the first answer.
   const [answered, setFound] = useState<Found | null>(null)
-  const found = answered ?? NOTHING
+  // Nothing chosen to list: neither a category nor all of them, and nothing is searched.
+  const listed = source !== REFERENCES && source !== PRESETS && !shelfKind(source)
+  const empty = listed && source !== FAVOURITES && category === null && !query.trim()
+  const found = (!empty && answered) || NOTHING
   // Among all packs, the pack each category is narrowed to.
   const [within, setWithin] = useState<Record<string, string>>({})
   // Other styles are on their way: those shown stay, dimmed.
@@ -782,7 +792,7 @@ export function ComposeStation() {
   const made = useShownSheets().reduce((sum, sheet) => sum + sheet.pictures.length, 0)
   const { setMiddle } = useStore.getState()
   // Where the grid of cards was left when the results (or an editor) took the middle.
-  const gridTop = useRef(0)
+  const gridTop = useRef(leftAt.place === `${source}\n${category ?? ''}\n` ? leftAt.top : 0)
   const gridBox = useRef<HTMLDivElement | null>(null)
   const placeGrid = useCallback((grid: HTMLDivElement | null) => {
     gridBox.current = grid
@@ -843,7 +853,7 @@ export function ComposeStation() {
   /** A kind of model on the shelf, in the middle column. */
   const goShelf = (kind: ModelKind) => {
     setSource(MODELS + kind)
-    setCategory('')
+    setCategory((now) => now && '')
     setShelfSelect('')
     setMiddle('styles')
     gridTop.current = 0
@@ -874,10 +884,6 @@ export function ComposeStation() {
     setMiddle('styles')
     setRegionsOpen(false)
     setGuideView({ mode: 'none' })
-  }
-  const goPresets = () => {
-    goStyles()
-    setSource(PRESETS)
   }
   /** An editor (ControlNet, its picker, Regional Prompter) lies over the middle. */
   const editing = regionsOpen || guideView.mode !== 'none'
@@ -965,8 +971,8 @@ export function ComposeStation() {
             setPack('')
             setSource((now) => (now === kept.source ? '' : now))
           }
-          setCategory((now) => (now === kept.category ? '' : now))
-          keepPack(lost ? '' : kept.source, '')
+          setCategory((now) => (now === kept.category ? now && '' : now))
+          keepPack(lost ? '' : kept.source, kept.category && '')
         }
       })
       .catch((error: Error) => setFailed(error.message))
@@ -974,7 +980,6 @@ export function ComposeStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const listed = source !== REFERENCES && source !== PRESETS && !shelfKind(source)
   const liked = source === FAVOURITES
   // Each category of all packs narrowed to one of them; a pack open is a filter already.
   const narrowed = useMemo(() => (source === '' || source === FAVOURITES ? within : {}), [source, within])
@@ -982,14 +987,14 @@ export function ComposeStation() {
   const folds = useFolds('styles', query.trim() || category ? `${query.trim()}\n${category}` : '')
   const shut = folds.folded
   const shutKey = [...shut].sort().join('\n')
-  const ask = (offset: number) => api.findCards(liked ? '' : source, liked ? '' : category, query, offset, liked, narrowed, false, shut).then((answer) => ({ ...answer, shut }))
+  const ask = (offset: number) => api.findCards(liked ? '' : source, liked ? '' : (category ?? ''), query, offset, liked, narrowed, false, shut).then((answer) => ({ ...answer, shut }))
   /** /cards/find gives 200 cards a page: as many pages as are shown. */
-  const askShown = () =>
-    Promise.all(Array.from({ length: Math.max(1, Math.ceil(found.cards.length / 200)) }, (_, index) => ask(index * 200)))
+  const askShown = (count = found.cards.length) =>
+    Promise.all(Array.from({ length: Math.max(1, Math.ceil(count / 200)) }, (_, index) => ask(index * 200)))
       .then((answers): Found => ({ total: answers[0].total, cards: answers.flatMap((answer) => answer.cards), groups: answers[0].groups, shut }))
   // The cards shown follow the pack, the category and the search: at once, or a moment after the
   // last key while a search is typed.
-  const place = `${source}\n${category}\n${query}`
+  const place = `${source}\n${category ?? ''}\n${query}`
   const last = useRef({ query, place })
   const notFound = useRef('')
   const [adding, setAdding] = useState(false)
@@ -998,12 +1003,17 @@ export function ComposeStation() {
     const mine = ++asked.current
     setStopped(false)
     if (!listed) return
+    if (empty) {
+      setFound(null)
+      last.current = { query, place }
+      return
+    }
     const typing = query !== last.current.query && !!query.trim()
     const dim = window.setTimeout(() => setWaiting(true), DIM_AFTER + (typing ? TYPING : 0))
     const timer = window.setTimeout(
       () => {
         const first = last.current.place !== place
-        ;(first ? ask(0) : askShown())
+        ;(first ? ask(0) : askShown(answered ? undefined : leftAt.place === place ? leftAt.count : 0))
           .then((answer) => {
             if (mine !== asked.current) return
             setFound({ total: answer.total, cards: answer.cards, groups: answer.groups, shut: answer.shut })
@@ -1034,6 +1044,20 @@ export function ComposeStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, category, query, narrowed, reread, shutKey])
 
+  // Another station and back: the list is where it was, once its styles are there again.
+  const listing = !!answered
+  useLayoutEffect(() => {
+    if (listing && gridBox.current) gridBox.current.scrollTop = gridTop.current
+  }, [listing])
+  const shown = useRef({ place, count: 0 })
+  shown.current = { place, count: found.cards.length }
+  useEffect(
+    () => () => {
+      leftAt = { ...shown.current, top: gridTop.current }
+    },
+    [],
+  )
+
   // A card's picture changed (here, in the large view, or a run made one): the pages shown are
   // read again.
   const runStep = run ? `${run.id}:${run.state}:${run.done}` : ''
@@ -1041,7 +1065,7 @@ export function ComposeStation() {
   useEffect(() => {
     if (seen.current.stamp === stamp && seen.current.runStep === runStep) return
     seen.current = { stamp, runStep }
-    if (!listed) return
+    if (!listed || empty) return
     const mine = asked.current
     void askShown()
       .then((answer) => {
@@ -1358,8 +1382,10 @@ export function ComposeStation() {
           askCategory={setCategoryAsk}
           choose={(nextSource, nextCategory) => {
             setSource(nextSource)
-            setCategory(nextCategory)
-            if (![REFERENCES, FAVOURITES, PRESETS].includes(nextSource) && !shelfKind(nextSource)) {
+            // The models, the favourites or the presets choose no category.
+            const styles = ![REFERENCES, FAVOURITES, PRESETS].includes(nextSource) && !shelfKind(nextSource)
+            setCategory((now) => (styles ? nextCategory : now && ''))
+            if (styles) {
               setPack(nextSource)
               keepPack(nextSource, nextCategory)
             }
@@ -1398,7 +1424,7 @@ export function ComposeStation() {
         onSaved={() => {
           packsChanged()
           // A new one is shown where it lies, unless its place is on show already.
-          if (!styleAsk?.name && source !== '' && source !== OWN_PACK) showPack(OWN_PACK)
+          if (!styleAsk?.name && (empty || (source !== '' && source !== OWN_PACK))) showPack(OWN_PACK)
         }}
       />
       <input
@@ -1519,7 +1545,7 @@ export function ComposeStation() {
                   run ? 'shrink-0 whitespace-nowrap' : searching || onePack ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
                 )}
               >
-                {t('{0} {0|style|styles} · {1} chosen', found.total, cards.length)}</span>
+                {t('{0} {0|style|styles} · {1} chosen', empty ? (packs?.find((entry) => entry.source === source)?.count ?? together.total) : found.total, cards.length)}</span>
               {onePack && !searching && !run && (
                 <>
                   <MakeChip without={0} making={false} label={t('Make previews for the pack…')} onClick={() => setMakeAsk({ kind: 'pack', source, name: packName(source) })} />
@@ -1537,7 +1563,7 @@ export function ComposeStation() {
                         kind: 'search',
                         words: query.trim(),
                         source: source === FAVOURITES ? '' : source,
-                        category,
+                        category: category ?? '',
                         favourites: source === FAVOURITES,
                       })
                     }
@@ -1597,7 +1623,9 @@ export function ComposeStation() {
                 useStore.getState().setCardTarget(place)
               }}
             >
-              {!answered ? (
+              {empty ? (
+                packs && <p className="p-8 text-center text-sm text-muted-foreground">{t('Choose a category or type a search.')}</p>
+              ) : !answered ? (
                 waiting && <p className="p-8 text-center text-sm text-muted-foreground">{t('Reading the styles…')}</p>
               ) : packs && !cells.length ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">
@@ -1653,7 +1681,7 @@ export function ComposeStation() {
             const block: Record<string, ReactNode> = {
               cards: (
                 <>
-                <ChipsBlock titleOf={title} randomOf={randomOf} onStyles={goStyles} onLoras={() => goShelf('loras')} onPresets={goPresets}>
+                <ChipsBlock titleOf={title} randomOf={randomOf} onStyles={goStyles} onLoras={() => goShelf('loras')}>
                   {!!composed?.conflicts?.length && (
                     <ul aria-label={t('Styles that do not go together')} className="flex flex-col gap-0.5 text-xs leading-snug text-warning">
                       {composed.conflicts.slice(0, 3).map(([one, other]) => (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { ChevronDown, Layers, MoreHorizontal, Plus } from 'lucide-react'
+import { Layers, MoreHorizontal, Plus } from 'lucide-react'
 import { create } from 'zustand'
 
 import { api, type CardPreset } from '@/api'
@@ -16,7 +16,7 @@ import type { CardRef, TransferLook } from '@/types'
 /* Presets of cards, as in Style Grid: a named set of chosen cards, put into the
  * request in one click; no model or settings (that is a recipe). Kept by the server
  * (card-presets.json); a card is (pack, name). Style Grid's presets.json can be read in.
- * They are tiles in the middle of Generate and a short list at the prompt. */
+ * They are tiles in the middle of Generate. */
 
 const NONE: CardRef[] = []
 
@@ -75,15 +75,15 @@ function usedOf(preset: CardPreset): string {
 }
 
 /** A picture made with the preset, else the previews of its styles, up to four; else a sign. */
-function Shown({ preset, small }: { preset: CardPreset; small?: boolean }) {
+function Shown({ preset }: { preset: CardPreset }) {
   const [failed, setFailed] = useState<string[]>([])
   const made = preset.picture && api.imageUrl(preset.picture, 'thumb')
   const all = made && !failed.includes(made) ? [made] : here(preset).filter((card) => card.picture).map((card) => api.cardPictureUrl(card, card.pv)).filter((url) => !failed.includes(url))
-  const some = all.slice(0, small || all.length < 4 ? 1 : 4)
+  const some = all.slice(0, all.length < 4 ? 1 : 4)
   if (!some.length)
     return (
       <span className="flex size-full items-center justify-center text-faint">
-        <Layers className={small ? 'size-4' : 'size-7'} aria-hidden />
+        <Layers className="size-7" aria-hidden />
       </span>
     )
   return (
@@ -400,65 +400,5 @@ function PresetTile({ preset, chosen }: { preset: CardPreset; chosen: CardRef[] 
         )}
       </div>
     </li>
-  )
-}
-
-/** `Presets` at the prompt: the same sets in a short list, without leaving what is on the page.
- * `onAll`: show them as tiles. */
-export function PresetMenu({ onAll }: { onAll: () => void }) {
-  const chosen = useStore((state) => state.request?.cards) ?? NONE
-  const presets = usePresets((state) => state.presets)
-  const [open, setOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [find, setFind] = useState('')
-  const shown = holding(presets ?? [], find, wordsOf)
-  const row = cn('flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:text-disabled-foreground', FOCUS)
-  return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) return
-        setFind('')
-        setSaving(false)
-        void changed()
-      }}
-    >
-      <Popover.Trigger className={cn('flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground', FOCUS)}>
-        {t('Presets')}
-        <ChevronDown className="size-3" aria-hidden />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content align="end" sideOffset={4} aria-label={t('Presets')} className="z-50 flex w-80 flex-col gap-1.5 rounded-lg border bg-popover p-2 text-popover-foreground shadow-elevation-3 outline-none">
-          {saving ? (
-            <SaveForm cards={chosen} taken={(presets ?? []).map((one) => one.name)} onDone={() => setSaving(false)} />
-          ) : (
-            <>
-              {(presets?.length ?? 0) > 5 && <SearchField autoFocus value={find} onChange={setFind} aria-label={t('Find a preset')} placeholder={t('Find a preset')} />}
-              {presets?.length === 0 && <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('No presets yet.')}</p>}
-              {!!presets?.length && !shown.length && <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('Nothing matches.')}</p>}
-              <ul aria-label={t('Presets')} className="scroll-thin flex max-h-[min(360px,50vh)] flex-col overflow-y-auto">
-                {shown.map((preset) => {
-                  const on = isOn(preset, chosen)
-                  const count = here(preset).length
-                  return (
-                    <li key={preset.name}>
-                      <button type="button" aria-label={preset.name} aria-pressed={on} disabled={!count} title={preset.cards.map((card) => card.title).join(', ')} onClick={() => toggle(preset)} className={row}>
-                        <span className="size-9 shrink-0 overflow-hidden rounded bg-secondary"><Shown preset={preset} small /></span>
-                        <span className="min-w-0 flex-1 truncate font-medium">{preset.name}</span>
-                        <span className={cn('shrink-0 text-xs tabular-nums', on ? 'text-chosen-text' : 'text-muted-foreground')}>{on ? t('in the prompt') : count}</span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-              <hr />
-              <button type="button" className={row} disabled={!chosen.length} title={chosen.length ? undefined : t('Choose styles first: a preset keeps the chosen styles.')} onClick={() => setSaving(true)}>{t('Save the chosen styles…')}</button>
-              <button type="button" className={row} onClick={() => (setOpen(false), onAll())}>{t('All presets')}</button>
-            </>
-          )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
   )
 }

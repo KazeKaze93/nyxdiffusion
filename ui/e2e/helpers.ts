@@ -11,11 +11,16 @@ export const current = (page: Page) => page.getByRole('navigation', { name: 'Sta
 /** One of the two tabs over the middle of Generate: Styles or Results. */
 export const tab = (page: Page, name: 'Styles' | 'Results') => page.getByLabel('What the middle shows').getByRole('radio', { name: new RegExp(`^${name}`) })
 
-/** Go to a station; Generate is opened with the styles in its middle. */
+/** Go to a station; Generate is opened with the styles in its middle, all of them where none was
+ * chosen yet (a start lists none: [STYLE-029]). */
 export async function goTo(page: Page, name: string) {
   await station(page, name).click()
   await expect(current(page)).toHaveText(name)
-  if (name === 'Generate') await tab(page, 'Styles').click()
+  if (name !== 'Generate') return
+  await tab(page, 'Styles').click()
+  const list = page.getByRole('navigation', { name: 'Style packs' })
+  await expect(list).toBeVisible()
+  if (!(await list.locator('[aria-pressed="true"]').count())) await list.getByRole('button', { name: /^All categories \d+$/ }).click()
 }
 
 /** Regional Prompter switched on from the panel: its row opens it, the button in the middle splits the frame. */

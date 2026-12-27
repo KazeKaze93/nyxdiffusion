@@ -44,6 +44,7 @@ test('no pictures yet: two ways to begin, then what will be made and its button'
   await words.fill('')
   await empty.getByRole('button', { name: 'Choose styles' }).click()
   await expect(tab(page, 'Styles')).toBeChecked()
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All categories \d+$/ }).click()
   await page.locator('main').getByRole('button', { name: 'Knight', exact: true }).click()
   await results(page)
   await expect(empty).toContainText(/knight.*1 style/)

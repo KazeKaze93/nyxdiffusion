@@ -124,7 +124,7 @@ The middle shows the `Styles` to choose from or the `Results`; the prompt and se
 
 ### Styles
 
-- A style is one row of a styles CSV of the A1111 family. **Style pack** at the left chooses one pack or `All packs`; the choice is remembered, the categories under it and the search work inside it. Drag the edge of the list to make it wider.
+- A style is one row of a styles CSV of the A1111 family. **Style pack** at the left chooses one pack or `All packs`; the choice is remembered (a start opens no category of it), the categories under it and the search work inside it. Drag the edge of the list to make it wider.
 - A click adds a style, one more removes it. The number on a chosen tile is its place in the prompt. The star makes it a favourite.
 - `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported, and those it has deleted are found in its backups.
 - A preview is one you chose, one made for the style, or the thumbnail Style Grid already has. `Make previews…` on a pack, a category, the favourites or a search makes the missing ones in the background; a generation asked for meanwhile goes first.
