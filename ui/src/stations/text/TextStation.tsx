@@ -119,15 +119,21 @@ export function TextStation() {
   }, [textKey, lookKey])
 
   // The tool's settings are kept between sessions.
+  const unsaved = useRef<(() => void) | null>(null)
   const settingsKey = JSON.stringify({ look, model, reach, showFound, search, readOld })
   useEffect(() => {
     if (!ready) return
-    const timer = window.setTimeout(() => {
+    const save = () => {
+      unsaved.current = null
       void api.saveSettings({ look, model, reach, showFound, search, readOld }).catch(() => undefined)
-    }, 800)
+    }
+    unsaved.current = save
+    const timer = window.setTimeout(save, 800)
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsKey, ready])
+  // Left before that: kept at once.
+  useEffect(() => () => unsaved.current?.(), [])
 
   // Keys: Esc goes back, Ctrl+Enter blends, O shows the original and the result in turn.
   useEffect(() => {

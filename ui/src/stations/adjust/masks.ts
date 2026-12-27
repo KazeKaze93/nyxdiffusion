@@ -46,13 +46,18 @@ export class BrushMap {
     this.context = this.canvas.getContext('2d', { willReadFrequently: true })!
   }
 
-  /** Read a map the core gave back (a grey PNG as base64); nothing for ''. */
+  private asked = 0
+
+  /** Read a map the core gave back (a grey PNG as base64); nothing for ''. False when another
+   * was asked for before this one could be read: that one is shown. */
   async load(map: string) {
+    const mine = ++this.asked
     this.context.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    if (!map) return
+    if (!map) return true
     const image = new Image()
     image.src = map.startsWith('data:') ? map : `data:image/png;base64,${map}`
     await image.decode()
+    if (mine !== this.asked) return false
     this.context.drawImage(image, 0, 0, this.canvas.width, this.canvas.height)
     const data = this.context.getImageData(0, 0, this.canvas.width, this.canvas.height)
     const pixels = data.data
@@ -64,6 +69,7 @@ export class BrushMap {
       pixels[at + 3] = grey
     }
     this.context.putImageData(data, 0, 0)
+    return true
   }
 
   clear() {

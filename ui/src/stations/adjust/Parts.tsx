@@ -17,7 +17,7 @@ import { t } from '@/lib/i18n'
 /* Parts: local changes, each with its own mask and its own seven sliders. */
 
 export const KIND_ICONS = { brush: Brush, gradient: Blend, luminance: SunMedium, depth: Layers } as const
-export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: t('by brightness'), depth: t('by depth') }
+export const KIND_NAMES: Record<MaskKind, string> = { brush: t('brush'), gradient: t('gradient'), luminance: t('by brightness'), depth: t('by depth') }
 
 const SLIDER_NAMES: Record<PartSlider, string> = {
   brightness: t('Brightness'),
@@ -52,8 +52,7 @@ export async function mapOf(part: Part, width: number, height: number) {
     maps.set(part.id, held)
   }
   if (held.from !== part.mask.map) {
-    await held.map.load(part.mask.map)
-    held.from = part.mask.map
+    if (await held.map.load(part.mask.map)) held.from = part.mask.map
   }
   return held.map
 }
@@ -104,7 +103,7 @@ export function useCoverage(part: Part | undefined, size: { width: number; heigh
 
 function newPart(kind: MaskKind, parts: Part[]): Part {
   let number = parts.length + 1
-  while (parts.some((part) => part.name === `Part ${number}`)) number += 1
+  while (parts.some((part) => part.name === t('Part {0}', number))) number += 1
   const mask: Mask =
     kind === 'brush'
       ? { kind, invert: false, map: '' }
@@ -477,7 +476,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   key={what}
                   type="button"
                   disabled={full || finding || !size}
-                  title={full ? t('Up to 8 parts') : t('A part on the {0}, found by {1}; paint on it to change it like a brush part', what, cutout)}
+                  title={full ? t('Up to 8 parts') : t('A part on the {0}, found by {1}; paint on it to change it like a brush part', what === 'figure' ? t('figure') : t('background'), cutout)}
                   onClick={() => void addFound(what)}
                   className={SMALL_OUTLINE}
                 >

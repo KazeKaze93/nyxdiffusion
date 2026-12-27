@@ -82,7 +82,10 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, orde
   onRemove: () => void
   ordering: Ordering
 }) {
-  const seconds = source?.seconds ?? clip.to
+  // A film that is not in the list is at least as long as the clip has been.
+  const longest = useRef(clip.to)
+  longest.current = Math.max(longest.current, clip.to)
+  const seconds = source?.seconds ?? longest.current
   return (
     <li
       {...ordering.item(index)}

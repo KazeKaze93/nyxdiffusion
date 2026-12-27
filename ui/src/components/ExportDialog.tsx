@@ -378,6 +378,12 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
         <Dialog.Content
           data-keeps-panels
           aria-describedby={undefined}
+          // While a preset is being named, Escape ends the naming alone.
+          onEscapeKeyDown={(event) => {
+            if (naming === null) return
+            event.preventDefault()
+            setNaming(null)
+          }}
           onKeyDown={(event) => {
             const from = event.target as HTMLElement
             // The arrows belong to a field, a slider or a group of choices while it has the focus.
@@ -446,10 +452,6 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       onBlur={keepPreset}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') keepPreset()
-                        if (event.key === 'Escape') {
-                          event.stopPropagation()
-                          setNaming(null)
-                        }
                       }}
                       className="h-7 text-xs"
                     />
@@ -543,7 +545,11 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       <button type="button" className={QUIET_LINK} onClick={() => void dropMark()}>
                         {t('Let go')}</button>
                     )}
-                    <input ref={file} type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(event) => void addMark(event.target.files?.[0])} />
+                    <input ref={file} type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(event) => {
+                      const picked = event.target.files?.[0]
+                      event.target.value = ''
+                      void addMark(picked)
+                    }} />
                   </div>
                 )}
                 {mark.kind !== 'none' && (

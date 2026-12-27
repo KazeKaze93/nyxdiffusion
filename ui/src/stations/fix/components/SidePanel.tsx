@@ -489,15 +489,20 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
   )
 }
 
+const POSE_NAMES: Record<string, string> = {
+  open: t('Open hand'), relaxed: t('Relaxed'), fist: t('Fist'), point: t('Pointing'), peace: t('Peace sign'), thumbs_up: t('Thumbs up'), grip: t('Grip'),
+  flat: t('Flat'), curled: t('Curled toes'), spread: t('Spread toes'),
+}
+
 /** The pose of a 3D model, its values described in the open list. */
 function PoseField({ model }: { model: { id: string; kind: 'hand' | 'foot'; pose: string } }) {
   const words = usePage((state) => state.options?.descriptions?.tools.anatomy?.[model.kind])
   const poses = Object.keys(POSES[model.kind])
   const value = model.pose in POSES[model.kind] ? model.pose : poses[0]
   return (
-    <Hinted hint={{ name: t('Pose'), value, entry: words?.[value] }}>
+    <Hinted hint={{ name: t('Pose'), value: POSE_NAMES[value] ?? value, entry: words?.[value] }}>
       <Field label={t('Pose')}>
-        <Select value={value} options={poses} onValueChange={(pose) => setPose(model.id, pose)} detail={(pose) => <ListDetail entry={words?.[pose]} />} />
+        <Select value={value} options={poses} renderOption={(pose) => POSE_NAMES[pose] ?? pose} onValueChange={(pose) => setPose(model.id, pose)} detail={(pose) => <ListDetail entry={words?.[pose]} />} />
       </Field>
     </Hinted>
   )

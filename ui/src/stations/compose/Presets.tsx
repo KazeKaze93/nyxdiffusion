@@ -53,15 +53,22 @@ function toggle(preset: CardPreset) {
   const before = state.request?.cards
   if (!before) return
   const found = here(preset)
-  const say = (notice: string) => useStore.setState({ notice, noticeUndo: { notice, run: () => useStore.getState().setRequest({ cards: before }) } })
+  // Undo takes back these styles alone: what was chosen after them stays.
+  const say = (notice: string, after: CardRef[]) => useStore.setState({ notice, noticeUndo: { notice, run: () => {
+    const now = useStore.getState().request?.cards ?? []
+    const has = (list: CardRef[], card: CardRef) => list.some((one) => same(one, card))
+    const untouched = now.length === after.length && now.every((card, index) => same(card, after[index]))
+    useStore.getState().setRequest({ cards: untouched ? before : [...now.filter((card) => has(before, card) || !has(after, card)), ...before.filter((card) => !has(after, card) && !has(now, card))] })
+  } } })
   if (isOn(preset, before)) {
-    state.setRequest({ cards: before.filter((one) => !found.some((card) => same(card, one))) })
-    return say(t('Took out the styles of {0}.', preset.name))
+    const left = before.filter((one) => !found.some((card) => same(card, one)))
+    state.setRequest({ cards: left })
+    return say(t('Took out the styles of {0}.', preset.name), left)
   }
   const added = found.filter((card) => !before.some((one) => same(one, card))).map(({ source, name }) => ({ source, name }))
   state.setRequest({ cards: [...before, ...added] })
   void api.usePreset(preset.name).then(changed, () => undefined)
-  say(t('Added {0} {0|style|styles} of {1}.', added.length, preset.name))
+  say(t('Added {0} {0|style|styles} of {1}.', added.length, preset.name), [...before, ...added])
 }
 
 /** When it was used last, in words. */

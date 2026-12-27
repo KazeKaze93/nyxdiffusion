@@ -613,6 +613,11 @@ export function Viewer() {
     const onKey = (event: KeyboardEvent) => {
       // A window over the viewer (Export and the like) has the keys to itself.
       if (document.querySelector(WINDOW_OVER)) return
+      // So has the panorama; Escape it hears itself, the rest is for nobody.
+      if (document.querySelector('[data-panorama]')) {
+        if (event.key !== 'Escape') event.stopPropagation()
+        return
+      }
       const state = useStore.getState()
       const now = state.viewing
       if (now && !state.pictureMenu && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && keyOf(event) === 's') {
@@ -625,6 +630,8 @@ export function Viewer() {
       const here = now.ids[now.index]
       const picture = state.draftOf(here)
       const key = keyOf(event)
+      // Space presses the button the keyboard stands on.
+      if (key === ' ' && (event.target as HTMLElement | null)?.matches?.('button:focus-visible, [role^="menuitem"]:focus-visible')) return
       if (key === 'escape') {
         // A panel over the picture closes first (it hears the key itself); the viewer on the next press.
         if (over.current) return

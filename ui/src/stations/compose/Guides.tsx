@@ -85,7 +85,7 @@ function lineOf(guide: Guide, modes: number, steps: number) {
 }
 
 /** The `Guides` block of the request panel: a compact row for each guide; a click opens one. */
-export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | null; onOpen: (index: number) => void; onClose: () => void; onAdd: () => void }) {
+export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: number | null; onOpen: (index: number) => void; onClose: () => void; onAdd: () => void; onRemove: (index: number) => void }) {
   const guides = useStore((state) => state.request?.controls ?? [])
   const controls = useStore((state) => state.options?.controls)
   const cards = useStore((state) => state.refCards)
@@ -157,7 +157,10 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd }: { open: number | n
               type="button"
               aria-label={t('Remove ControlNet {0}', index + 1)}
               title={t('Remove this ControlNet')}
-              onClick={() => removeGuide(index)}
+              onClick={() => {
+                removeGuide(index)
+                onRemove(index)
+              }}
               className={ICON_GHOST}
             >
               <X aria-hidden />

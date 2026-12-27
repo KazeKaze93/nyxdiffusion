@@ -1754,6 +1754,8 @@ export function ComposeStation() {
                   onOpen={(index) => openGuides({ mode: 'edit', index })}
                   onClose={() => setGuideView({ mode: 'none' })}
                   onAdd={() => openGuides({ mode: 'pick', what: 'new', index: guideCount })}
+                  // The one that is open stays open under its new number.
+                  onRemove={(gone) => setGuideView((view) => (view.mode === 'none' || (view.mode === 'pick' && view.what === 'new') || view.index < gone ? view : view.index === gone ? { mode: 'none' } : { ...view, index: view.index - 1 }))}
                 />
                 </>
               ),

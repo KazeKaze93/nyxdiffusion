@@ -44,6 +44,11 @@ const copy = (figures: PoseFigure[]): PoseFigure[] =>
     right: figure.right.map((point) => (point ? [...point] : null)),
     face: figure.face.map((point) => [...point]),
   }))
+/** A shift as far as the frame lets the points go together: each held by itself would squash them. */
+const within = (points: PosePoint[], axis: 0 | 1, by: number) => {
+  const at = points.flatMap((point) => (point ? [point[axis]] : []))
+  return at.length ? Math.min(Math.max(0, 1 - Math.max(...at)), Math.max(Math.min(0, -Math.min(...at)), by)) : by
+}
 const shifted = (points: PosePoint[], dx: number, dy: number): PosePoint[] =>
   points.map((point) => (point ? [clamp(point[0] + dx), clamp(point[1] + dy)] : null))
 
@@ -172,7 +177,9 @@ export function PoseEditor({
     let figure: PoseFigure
     if (now.joint === null) {
       // A bone moves the whole figure.
-      figure = { body: shifted(start.body, dx, dy), left: shifted(start.left, dx, dy), right: shifted(start.right, dx, dy), face: shifted(start.face, dx, dy) as [number, number][] }
+      const all = [...start.body, ...start.left, ...start.right, ...start.face]
+      const [x, y] = [within(all, 0, dx), within(all, 1, dy)]
+      figure = { body: shifted(start.body, x, y), left: shifted(start.left, x, y), right: shifted(start.right, x, y), face: shifted(start.face, x, y) as [number, number][] }
     } else {
       const body = [...start.body]
       body[now.joint] = [clamp(x), clamp(y)]

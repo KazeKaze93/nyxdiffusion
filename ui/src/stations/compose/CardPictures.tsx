@@ -372,13 +372,18 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
     setPictures(null)
     setChosen('')
     if (!card) return
+    let live = true // the answer for a style closed since is not for the next one
     api
       .madeWith(card)
       .then((answer) => {
+        if (!live) return
         setPictures(answer.pictures)
         setChosen(answer.pictures[0]?.id ?? '')
       })
-      .catch(fail)
+      .catch((error) => live && fail(error))
+    return () => {
+      live = false
+    }
   }, [card])
   return (
     <Dialog.Root open={!!card} onOpenChange={(open) => !open && onClose()}>
@@ -525,10 +530,15 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
         setModel(kept.model ?? requestModel())
         setWhich(found.some((card) => !card.picture) ? 'without' : 'all')
       })
-      .catch(fail)
+      .catch((error) => {
+        if (!live) return
+        fail(error)
+        onClose()
+      })
     return () => {
       live = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask])
 
   // The size and the measured speed follow the checkpoint chosen here.
@@ -637,7 +647,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
               </div>
               <div className={cn('rounded-[6px] px-3 py-2 text-xs', long ? 'border border-warning/50 bg-warning/10' : 'bg-secondary')}>
                 <p className="font-semibold">
-                  {counted(n)} {n === 1 ? 'picture' : 'pictures'} · {time ? t('about {0} at the last measured speed', time) : t('time unknown until the first one is made')}
+                  {t('{0} {0|picture|pictures}', n)} · {time ? t('about {0} at the last measured speed', time) : t('time unknown until the first one is made')}
                 </p>
                 {!one && (
                   <p className="mt-1 leading-snug text-muted-foreground">

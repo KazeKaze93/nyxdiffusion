@@ -151,11 +151,9 @@ function moved(draft: Draft, grip: Grip, start: Point, now: Point): Draft {
   if (grip === 'move') return { ...draft, corners: draft.corners.map(([x, y]) => [x + dx, y + dy] as Point) }
   if (grip === 'bend') {
     const down = downOf(draft.corners)
-    const [c0, c1] = draft.corners
-    const middle: Point = [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2]
-    return { ...draft, bend: -((now[0] - middle[0]) * down[0] + (now[1] - middle[1]) * down[1]) }
+    return { ...draft, bend: draft.bend - (dx * down[0] + dy * down[1]) }
   }
-  return { ...draft, corners: draft.corners.map((corner, i) => (i === grip ? now : corner)) }
+  return { ...draft, corners: draft.corners.map((corner, i) => (i === grip ? ([corner[0] + dx, corner[1] + dy] as Point) : corner)) }
 }
 
 /** The handles of the active line: four corners, the bend, and the middle to move it all. */
@@ -436,7 +434,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
     if (!done || !session) return
     if (done.kind === 'handle') {
       const final = moved(done.draft, done.grip, done.start, imagePoint(event))
-      const unchanged = final.bend === done.draft.bend && final.corners.every((c, i) => c === done.draft.corners[i])
+      const unchanged = final.bend === done.draft.bend && final.corners.every(([x, y], i) => x === done.draft.corners[i][0] && y === done.draft.corners[i][1])
       if (unchanged) {
         setDraft(null)
         return
@@ -690,7 +688,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
       {variants && (
         <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md bg-popover/90 p-1.5 shadow backdrop-blur">
           {Array.from({ length: variants.count }, (_, index) => (
-            <Tooltip key={index} content={`Variant ${index + 1}, seed ${variants.seeds[index] ?? '?'}`} side="top">
+            <Tooltip key={index} content={t('Variant {0}, seed {1}', index + 1, variants.seeds[index] ?? '?')} side="top">
               <button
                 type="button"
                 onClick={() => void choose(index)}

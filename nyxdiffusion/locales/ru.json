@@ -6274,6 +6274,23 @@
   "The pose took the place of the painted mask.": "Вместо нарисованной маски взята маска по позе.",
   "The timeline is cleared.": "Шкала времени очищена.",
   "Title {0} is removed.": "Титр {0} убран.",
-  "What was lettered on this picture at {0} × {1} px is not put on it: the picture has another shape now. It is kept until something else is lettered here.": "Надписи, сделанные на этой картинке при {0} × {1} px, не поставлены: у картинки теперь другие пропорции. Они сохранены, пока здесь не сделана другая надпись."
+  "What was lettered on this picture at {0} × {1} px is not put on it: the picture has another shape now. It is kept until something else is lettered here.": "Надписи, сделанные на этой картинке при {0} × {1} px, не поставлены: у картинки теперь другие пропорции. Они сохранены, пока здесь не сделана другая надпись.",
+  "{0} {0|part|parts} of the preset {0|was|were} left out: up to {1} on a picture.": "Не поместилось частей пресета: {0}. На картинке их может быть до {1}.",
+  "background": "фоне",
+  "figure": "фигуре",
+  "brush": "кисть",
+  "gradient": "градиент",
+  "Curled toes": "Поджатые пальцы",
+  "Fist": "Кулак",
+  "Flat": "Ровная стопа",
+  "Grip": "Хват",
+  "Open hand": "Открытая ладонь",
+  "Peace sign": "Знак «мир»",
+  "Pointing": "Указывает",
+  "Relaxed": "Расслабленная",
+  "Spread toes": "Растопыренные пальцы",
+  "Thumbs up": "Большой палец вверх",
+  "Variant {0}, seed {1}": "Вариант {0}, сид {1}",
+  "Wait until the pictures before are added.": "Дождитесь, пока добавятся предыдущие картинки."
  }
 }
