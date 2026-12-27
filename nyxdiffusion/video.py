@@ -48,7 +48,7 @@ FAMILIES = {
     "minimax_h3": {"graph": "minimax_h3", "tell": [("video_patch_proj.weight", "condition_proj.weight", "audio_patch_proj.weight")],
                    "encoder": ("minimax_h3", "qwen3vl_32b_minimax"), "clip_type": "minimax",
                    "vae": ("minimax_h3_video_vae",), "audio_vae": ("minimax_h3_audio_vae",),
-                   "fast": ("minimax_h3", "turbo"), "fps": 24, "grid": (17, 5), "sound": True, "cache": True, "first_frame": True, "last_frame": True,
+                   "fast": ("minimax_h3", "turbo"), "fps": 24, "grid": (17, 5), "sound": True, "first_frame": True, "last_frame": True,
                    "sampler": "res_multistep", "scheduler": "simple",
                    "defaults": {"steps": 20, "fast_steps": 8, "seconds": 5.0, "width": 1344, "height": 768}},
     # Wan 2.1 (1.3B and 14B) and the like that make a film from words alone: 16 channels in.
@@ -120,9 +120,11 @@ FAMILIES = {
 }  # type: Dict[str, Dict[str, Any]]
 
 # The step cache a film may be made with (nyxdiffusion.sampling), and the thresholds the page offers,
-# with the one it starts with.
+# with the one it starts with. Measured on Wan 2.1 1.3B, 30 steps, six films: 0.1 is 1.6 times as fast
+# with clean pictures, 0.2 blurs here and there, 0.3 breaks hands and faces. MiniMax H3 has none: at
+# 0.1 it skips next to nothing, at 0.2 coloured specks and ripples come at its usual size.
 CACHE = "easycache"
-CACHE_THRESHOLDS = (0.05, 0.3, 0.2)
+CACHE_THRESHOLDS = (0.05, 0.2, 0.1)
 SECONDS = (1.0, 15.0)    # the length a request may ask for
 MAX_COUNT = 64           # films of one sheet, as many as pictures
 MAX_BETWEEN = 4          # pictures a film passes through between its first and its last
@@ -337,8 +339,13 @@ def caching(family, request):
     the families it was tried on, and not beside a fast LoRA, whose few steps leave none to skip."""
     if not FAMILIES[family].get("cache") or request.get("fast"):
         return {}
-    kept = (sampling.clean(request.get("sampling")) or {}).get(CACHE)
-    return {CACHE: kept} if kept else {}
+    asked = request.get("sampling")
+    kept = (sampling.clean(asked) or {}).get(CACHE)
+    if not kept:
+        return {}
+    least, most, usual = CACHE_THRESHOLDS
+    told = isinstance(asked[CACHE], dict) and "reuse_threshold" in asked[CACHE]
+    return {CACHE: dict(kept, reuse_threshold=max(least, min(most, kept["reuse_threshold"])) if told else usual)}
 
 
 def words_of(request):

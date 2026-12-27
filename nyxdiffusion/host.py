@@ -753,7 +753,7 @@ class FakeHost(Host):
     def video_models(self):
         return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
                 "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
-                "fake-wan-s2v.safetensors": "wan_s2v"} if self.films else {}
+                "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v"} if self.films else {}
 
     # Video models of the fake host that are not supported yet; a test may put some here.
     films_later = {}  # type: Dict[str, str]
