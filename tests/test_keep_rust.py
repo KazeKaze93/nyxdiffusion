@@ -223,6 +223,21 @@ class KeepTest(Both):
             told = json.loads(answer.read().decode("utf-8"))["versions"]
         self.assertEqual([one.get("took") for one in told], [6.5, 1.25])
 
+    def test_what_a_watched_folder_brings_in_stands_outside_the_kept_batches(self):
+        usual = library_module.KEEP_SHEETS
+        for n in range(1, usual + 1):
+            self.add(noisy((8, 8), seed=n), {"prompt": "mine %d" % n}, "%032x" % n)
+        for n in range(1, usual + 4):
+            self.add(noisy((8, 8), seed=100 + n), {"prompt": "from the folder", "imported": True, "watched": True}, "%032x" % (100 + n))
+        self.same_records("the folder's batches")
+        # None of the user's own is pushed out by them, and none of theirs goes.
+        self.assertEqual([record["id"] for record in self.works.library.records() if record.get("gone")], [])
+        self.assertEqual([one["id"] for one in self.works.library.sheets()], ["%032x" % n for n in range(usual, 0, -1)])
+        # One more of the user's own throws away the oldest of the user's own alone.
+        self.add(noisy((8, 8), seed=99), {"prompt": "mine"}, "%032x" % 99)
+        self.same_records("one more of the user's own")
+        self.assertEqual([record["params"]["prompt"] for record in self.works.library.records() if record.get("gone")], ["mine 1"])
+
     def test_as_many_batches_are_kept_as_the_user_chose(self):
         """[STORAGE-003] Settings, Storage: the number stands in storage.json, which both read."""
         def rule(text):

@@ -72,6 +72,12 @@ impl Job {
                "notes": {}, "tiles": tiles, "cards": cards})
     }
 
+    /// A file of the watched folder (watching.rs): it goes after everything the user asked for,
+    /// and the page is not told of it among the jobs.
+    fn watched(&self) -> bool {
+        crate::library::truthy(self.request.get(crate::library::WATCHED))
+    }
+
     fn finished(&self) -> bool {
         matches!(self.state.as_str(), "done" | "failed" | "cancelled")
     }
@@ -133,8 +139,12 @@ impl Line {
         };
         let described = job.describe();
         self.with(|jobs| {
+            if job.watched() {
+                // The ledger of the folder has read how the last one ended.
+                jobs.retain(|one| !(one.watched() && one.finished()));
+            }
             jobs.push(job);
-            let finished: Vec<String> = jobs.iter().filter(|one| one.finished()).map(|one| one.id.clone()).collect();
+            let finished: Vec<String> = jobs.iter().filter(|one| one.finished() && !one.watched()).map(|one| one.id.clone()).collect();
             let over = finished.len().saturating_sub(KEEP);
             for id in &finished[..over] {
                 jobs.retain(|one| &one.id != id);
@@ -168,10 +178,13 @@ impl Line {
         }
     }
 
-    /// The oldest waiting job, marked running; None when there is none.
+    /// The oldest waiting job, marked running, one of the watched folder only when there is no
+    /// other; None when there is none.
     fn take_next(&self) -> Option<Value> {
         self.with(|jobs| {
-            let job = jobs.iter_mut().find(|one| one.state == "waiting")?;
+            let waits = |watched: bool| jobs.iter().position(|one| one.state == "waiting" && one.watched() == watched);
+            let at = waits(false).or_else(|| waits(true))?;
+            let job = &mut jobs[at];
             job.state = "running".into();
             let handed = job.handed();
             // What was made before the pass is the engine's now: not kept here as well.
@@ -200,7 +213,7 @@ impl Line {
         self.with(|jobs| {
             let at = jobs.iter().position(|one| one.id == id)?;
             let stop = jobs[at].stop;
-            let other = if stop { None } else { jobs.iter().position(|one| one.state == "waiting" && !YIELDING.contains(&one.kind.as_str())) };
+            let other = if stop { None } else { jobs.iter().position(|one| one.state == "waiting" && !one.watched() && !YIELDING.contains(&one.kind.as_str())) };
             match other {
                 None => {
                     if jobs[at].state == "paused" {
@@ -268,9 +281,10 @@ impl Line {
         })
     }
 
-    /// `Queue.state`: every remembered job, oldest first.
+    /// `Queue.state`: every remembered job, oldest first. Those of the watched folder are told by
+    /// GET /watching.
     pub fn state(&self) -> Vec<Value> {
-        self.with(|jobs| jobs.iter().map(|job| job.describe()).collect())
+        self.with(|jobs| jobs.iter().filter(|job| !job.watched()).map(|job| job.describe()).collect())
     }
 
     /// `Queue.busy`.
@@ -302,6 +316,24 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_of_the_watched_folder_goes_after_what_the_user_asked() {
+        let line = Line::default();
+        let mut watched = Map::new();
+        watched.insert("watched".into(), json!(true));
+        let file = line.submit("finish", watched.clone(), 1);
+        let previews = line.submit("card_pictures", Map::new(), 1);
+        let sheet = line.submit("sheet", Map::new(), 1);
+        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(previews["id"].clone()));
+        // The previews let the user's batch go first, not the folder's file.
+        let id = previews["id"].as_str().unwrap_or_default();
+        assert_eq!(line.yield_to(id).and_then(|(job, _)| job).map(|job| job["id"].clone()), Some(sheet["id"].clone()));
+        assert!(line.yield_to(id).is_some_and(|(job, _)| job.is_none()));
+        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(file["id"].clone()));
+        assert_eq!(line.state().len(), 2, "the page is not told of the folder's file among the jobs");
+        assert!(line.busy());
+    }
 
     #[test]
     fn what_was_prepared_goes_to_the_engine_once_and_is_not_kept() {

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 
+import { readWatching } from '@/lib/watching'
+
 import { keepOwnMenus } from './lib/ownMenus'
 import { PictureMenu } from './components/PictureMenu'
 import { Message, TopBar, Tray } from './components/Shell'
@@ -80,6 +82,7 @@ export default function App() {
     void useStore.getState().start()
     reportToApp()
     followSounds()
+    readWatching()
     const [saves, tour] = [followSaves(), followTour()]
     return () => {
       saves()

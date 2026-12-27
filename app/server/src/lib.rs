@@ -46,6 +46,7 @@ pub mod lockfile;
 pub mod making;
 pub mod models;
 pub mod motion;
+pub mod watching;
 pub mod warp;
 pub mod relight;
 pub mod looping;
@@ -239,6 +240,7 @@ struct Shared {
     addons: Arc<addon_store::Store>,
     copies: Arc<Copies>,
     edits: Arc<edits::Edits>,
+    watching: Arc<watching::Watching>,
     exports: Arc<export::Exports>,
 }
 
@@ -270,10 +272,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))) };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))) };
     if shared.edits.watched() {
         watch_edits(&shared);
     }
+    watch_folder(&shared);
     adjust::set_added(shared.addons.adjust_steps());
     Router::new()
         .route("/", get(page))
@@ -356,6 +359,13 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/pictures/settings"), get(cards_pictures_settings))
         .route(&format!("{PREFIX}/references"), get(references_list))
         .route(&format!("{PREFIX}/merge/blocks"), get(merge_blocks))
+        .route(&format!("{PREFIX}/watching"), get(watching_told))
+        .route(&format!("{PREFIX}/watching/look"), axum::routing::post(watching_look))
+        .route(&format!("{PREFIX}/watching/begin"), axum::routing::post(watching_begin))
+        .route(&format!("{PREFIX}/watching/pause"), axum::routing::post(|state| watching_do(state, WatchDo::Pause)))
+        .route(&format!("{PREFIX}/watching/resume"), axum::routing::post(|state| watching_do(state, WatchDo::Resume)))
+        .route(&format!("{PREFIX}/watching/retry"), axum::routing::post(|state| watching_do(state, WatchDo::Retry)))
+        .route(&format!("{PREFIX}/watching/end"), axum::routing::post(|state| watching_do(state, WatchDo::End)))
         .route(&format!("{PREFIX}/adjust/folder"), axum::routing::post(adjust_folder))
         .route(&format!("{PREFIX}/letter/page/recent"), get(letter_page_recent))
         .route(&format!("{PREFIX}/letter/page/saved"), get(letter_page_saved))
@@ -1310,6 +1320,212 @@ fn watch_edits(shared: &Shared) {
             .await;
         }
     });
+}
+
+/// The program as the watched folder sees it (watching.rs). `facts`: what the engine has, asked for
+/// before the look; None while there is no engine.
+struct WatchWorld {
+    shared: Shared,
+    facts: Option<Value>,
+}
+
+impl watching::World for WatchWorld {
+    fn free_to_work(&self) -> bool {
+        self.facts.is_some() && self.shared.worker.port().is_some() && !self.shared.line.busy()
+    }
+
+    fn models(&self) -> Vec<String> {
+        self.facts.as_ref().and_then(|facts| facts.get("models")).and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect()
+    }
+
+    fn room(&self) -> Option<u64> {
+        storage::free_space(&self.shared.config.data)
+    }
+
+    fn take(&self, watch: &watching::Watch, name: &str, data: &[u8]) -> Result<String, String> {
+        let (library, packs) = (&self.shared.library, self.shared.packs());
+        let facts = self.facts.clone().unwrap_or_default();
+        let clean = |given: &Value| request::clean_here(given, &facts, &library.cards, &packs);
+        let count = clean(&Value::Object(self.shared.settings.saved()))["count"].clone();
+        let (words, model) = (watch.text("prompt"), watch.text("model"));
+        let from = importing::Given { words: &words, model: &model, watched: true };
+        match importing::take_in(library, data, name, &watch.sheet(), &clean, count, &|source, name| library.cards.get(&packs, source, name), &from) {
+            Ok((200, made)) => Ok(made["picture"]["id"].as_str().unwrap_or_default().to_string()),
+            Ok((_, made)) => Err(importing::text_or_empty(made.get("error"))),
+            Err(library::Trouble::Database(why)) => Err(why),
+            Err(_) => Err("The library is not open yet: the engine opens it when it starts.".into()),
+        }
+    }
+
+    fn submit(&self, watch: &watching::Watch, picture: &str) -> String {
+        let mut request = serde_json::Map::new();
+        request.insert(library::WATCHED.into(), json!(true));
+        let kind = if watch.text("kind") == "adjust" {
+            request.insert("look".into(), json!(watch.text("look")));
+            request.insert("stack".into(), watch.work.get("stack").cloned().unwrap_or(Value::Null));
+            request.insert("pictures".into(), json!([[picture, picture]]));
+            "adjust"
+        } else {
+            request.insert("ids".into(), json!([picture]));
+            request.insert("how".into(), watch.work.get("how").cloned().unwrap_or(Value::Null));
+            "finish"
+        };
+        importing::text_or_empty(self.shared.line.submit(kind, request, 1).get("id"))
+    }
+
+    fn job(&self, id: &str) -> watching::Stands {
+        use watching::Stands;
+        let Some(job) = self.shared.line.get(id) else { return Stands::Unknown };
+        let error = importing::text_or_empty(job.describe().get("error"));
+        match job.state.as_str() {
+            "done" => Stands::Done,
+            "cancelled" => Stands::Cancelled,
+            "failed" if job.failed_here.is_some() => Stands::Dropped,
+            "failed" => Stands::Failed(error),
+            _ => Stands::Going,
+        }
+    }
+
+    fn made_of(&self, picture: &str) -> Option<std::path::PathBuf> {
+        let library = &self.shared.library;
+        let newest = library.latest(picture).ok().flatten().filter(|newest| newest != picture)?;
+        library.image(&newest, "full").ok().flatten().map(|(path, _)| path)
+    }
+}
+
+/// Looks at the watched folder from now on, while one is watched.
+fn watch_folder(shared: &Shared) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let watching = Arc::downgrade(&shared.watching);
+    let shared = shared.clone();
+    runtime.spawn(async move {
+        let mut pause = watching::LOOK_EVERY;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs_f64(pause)).await;
+            // The program itself holds one; the last other one gone, its router is no more.
+            if watching.strong_count() < 2 {
+                return;
+            }
+            pause = watching::LOOK_EVERY;
+            if !shared.watching.there() {
+                continue;
+            }
+            engine_gone(&shared);
+            let facts = if shared.watching.wants_work() { facts_of(&shared).await.ok() } else { None };
+            let world = WatchWorld { shared: shared.clone(), facts };
+            let _ = tokio::task::spawn_blocking(move || world.shared.watching.look(py::seconds_now(), &world)).await;
+            if shared.watching.at_work() {
+                pause = 0.25;
+            }
+        }
+    });
+}
+
+/// The folders no watch may be on: the data folder, the program's own, where it saves files.
+fn own_folders(shared: &Shared) -> Vec<std::path::PathBuf> {
+    let mut own = vec![shared.config.data.clone(), shared.config.code.clone()];
+    own.extend(watching::save_folders(&shared.config.data));
+    own
+}
+
+/// GET /watching: how the watched folder stands, with the progress of the file in the engine's
+/// hands and the checkpoint loaded.
+async fn watching_told(State(shared): State<Shared>) -> Response {
+    engine_gone(&shared);
+    let id = shared.watching.job();
+    if !id.is_empty() {
+        if let Some(live) = ask_engine(&shared, axum::http::Method::GET, "/worker/jobs/live", None, std::time::Duration::from_secs(2)).await {
+            shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
+            if let Some(model) = live.get("model") {
+                *shared.line.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(model.clone());
+            }
+        }
+    }
+    let progress = shared.line.get(&id).and_then(|job| job.describe().get("progress").cloned());
+    let model = shared.line.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone().unwrap_or(json!(""));
+    let engine = shared.worker.port().is_some();
+    let mut told = on_files(move || shared.watching.told()).await;
+    if let (Some(progress), Some(Value::Object(now))) = (progress, told.get_mut("now")) {
+        now.insert("progress".into(), progress);
+    }
+    told.insert("engine".into(), json!(engine));
+    told.insert("loaded".into(), model);
+    answered(200, Value::Object(told))
+}
+
+fn folder_given(given: &serde_json::Map<String, Value>) -> std::path::PathBuf {
+    std::path::PathBuf::from(py::strip(&importing::text_or_empty(given.get("folder"))).trim_matches('"'))
+}
+
+/// POST /watching/look {"folder"}: whether it can be watched, and how many pictures are in it.
+async fn watching_look(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let folder = folder_given(&object_of(&body));
+    let own = own_folders(&shared);
+    match on_files(move || watching::refused(&folder, &own).map_or_else(|| watching::Watching::count(&folder), Err)).await {
+        Ok(count) => answered(200, json!({"pictures": count})),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /watching/begin {"folder", "how", "prompt"} or {"folder", "look"}, "old": the pictures
+/// there already as well. The settings are kept as they are now.
+async fn watching_begin(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let mut work = serde_json::Map::new();
+    if given.contains_key("look") {
+        match look_to_put(given.get("look"), &shared.luts) {
+            Ok((name, stack)) => {
+                work.insert("kind".into(), json!("adjust"));
+                work.insert("look".into(), json!(name));
+                work.insert("stack".into(), stack);
+            }
+            Err(why) => return answered(400, json!({"error": why})),
+        }
+    } else {
+        let facts = match facts_of(&shared).await {
+            Ok(facts) => facts,
+            Err(response) => return response,
+        };
+        work.insert("kind".into(), json!("finish"));
+        work.insert("how".into(), request::clean_finish(given.get("how").unwrap_or(&Value::Null), &facts));
+        work.insert("prompt".into(), json!(py::text(given.get("prompt"), request::MAX_TEXT)));
+        // For the pictures that name no checkpoint: the one of this moment, not of a later one.
+        work.insert("model".into(), json!(importing::text_or_empty(facts.get("model"))));
+    }
+    let (folder, old, own) = (folder_given(&given), given.get("old") == Some(&Value::Bool(true)), own_folders(&shared));
+    let begun = on_files(move || match watching::refused(&folder, &own) {
+        Some(why) => Err(why.to_string()),
+        None => shared.watching.begin(&folder, work, old, py::seconds_now()).map(|()| shared.watching.told()),
+    })
+    .await;
+    match begun {
+        Ok(told) => answered(200, Value::Object(told)),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+enum WatchDo {
+    Pause,
+    Resume,
+    Retry,
+    End,
+}
+
+async fn watching_do(State(shared): State<Shared>, what: WatchDo) -> Response {
+    let own = own_folders(&shared);
+    let told = on_files(move || {
+        // Only a job the engine has not begun is taken out; one it has begun ends.
+        let drop = |id: &str| shared.line.get(id).is_some_and(|job| job.state == "waiting") && matches!(shared.line.cancel(id), jobs::Cancelled::Here(_));
+        match what {
+            WatchDo::Pause => shared.watching.pause(&drop),
+            WatchDo::Resume => shared.watching.resume(&own),
+            WatchDo::Retry => shared.watching.retry(py::seconds_now()),
+            WatchDo::End => shared.watching.end(&drop),
+        }
+        shared.watching.told()
+    })
+    .await;
+    answered(200, Value::Object(told))
 }
 
 /// The data folder's edits folder as os.path.realpath gives it.
@@ -4896,7 +5112,7 @@ async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 }
 
 /// Pictures a folder is taken from (`FOLDER_PICTURES`), and at most how many (`MAX_FINISH`).
-const FOLDER_PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
+const FOLDER_PICTURES: [&str; 4] = watching::PICTURES;
 const MAX_FINISH: usize = 64;
 
 /// POST /adjust/folder (Works.answer_adjust_folder): a look, body["look"], on every picture of

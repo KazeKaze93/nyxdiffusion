@@ -23,6 +23,17 @@ fn sheet_of(value: &str) -> Option<&str> {
     py::matches(&id, value).then_some(value)
 }
 
+/// What a picture from a folder is given besides what its file says.
+#[derive(Default)]
+pub struct Given<'a> {
+    /// The words of a picture that says none.
+    pub words: &'a str,
+    /// The checkpoint of a picture that names none.
+    pub model: &'a str,
+    /// Brought in by the watched folder (library::WATCHED).
+    pub watched: bool,
+}
+
 /// POST /import. `clean` is the engine's `Works.clean` on this host; `count` the form's count.
 /// (The engine's own `answer_import` stays for the folders it takes pictures from, with words
 /// that stand for a picture that says none.)
@@ -34,6 +45,21 @@ pub fn answer_import(
     clean: &dyn Fn(&Value) -> Value,
     count: Value,
     card_of: CardOf,
+) -> Result<(u16, Value), Trouble> {
+    take_in(library, data, name, sheet, clean, count, card_of, &Given::default())
+}
+
+/// `answer_import` with what a folder gives its pictures.
+#[allow(clippy::too_many_arguments)]
+pub fn take_in(
+    library: &Library,
+    data: &[u8],
+    name: &str,
+    sheet: &str,
+    clean: &dyn Fn(&Value) -> Value,
+    count: Value,
+    card_of: CardOf,
+    from: &Given,
 ) -> Result<(u16, Value), Trouble> {
     if data.is_empty() {
         return Ok((400, json!({"error": "no image"})));
@@ -52,6 +78,9 @@ pub fn answer_import(
     };
     found.entry("width").or_insert(json!(width));
     found.entry("height").or_insert(json!(height));
+    if !py::strip(from.words).is_empty() && py::strip(&text_or_empty(found.get("prompt"))).is_empty() {
+        found.insert("prompt".into(), json!(from.words.chars().take(crate::request::MAX_TEXT).collect::<String>()));
+    }
     let mut given = found.clone();
     given.insert("count".into(), count);
     let mut request = clean(&Value::Object(given));
@@ -60,8 +89,12 @@ pub fn answer_import(
     }
     let mut params: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
     params.shift_remove("count");
-    params.insert("model".into(), json!(text_or_empty(found.get("model"))));
+    let model = text_or_empty(found.get("model"));
+    params.insert("model".into(), json!(if model.is_empty() { from.model.to_string() } else { model }));
     params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
+    if from.watched {
+        params.insert(library::WATCHED.into(), json!(true));
+    }
     let sheet = match sheet_of(sheet) {
         Some(sheet) => sheet.to_string(),
         None => library::token(),

@@ -289,6 +289,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 - `Keep the pose` follows the pose references and pose ControlNet again.
 - Kandinsky ImageSR 2.0 is offered as an upscaler when its file is among the diffusion models and FLUX.1's `ae.safetensors` among the VAEs: 2× or 4× in one step, with fine detail drawn back.
 - `Hires fix a folder…` does the same for every picture of a folder.
+- `Watch the folder for new pictures…` (under `Hires fix for a folder…`, and where a preset of Adjust is put on a folder) goes on with it: each new picture that comes into the folder is put through Hires fix or the preset, after your own jobs. Its sign in the top bar opens how it stands and pauses it. The originals are only read; the results are in the Library, `Made with` › `Watched folder`, and push no batch of yours out of the kept ones. After a restart it waits, paused.
 
 `Details` is what ADetailer does: detectors find the places, and each is redrawn large with the picture's prompt.
 
