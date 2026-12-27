@@ -334,7 +334,8 @@ def kit_folders_of(host, data_dir):
     made["textfix"] = [neural.model_dir()]
     made.update(part_folders_of(host))
     listed = model_folders_of(host)
-    made["checkpoints"] = listed.get("checkpoints") or []
+    for kind in ("checkpoints", "loras"):
+        made[kind] = listed.get(kind) or []
     for kind, reader in (("inpaint", fill), ("sams", segment), ("taggers", tagger)):
         made[kind] = reader.folders_of(listed, data_dir)
         # Several names beside each model folder: the one that is there goes before the usual name,
@@ -3558,8 +3559,9 @@ class Works(object):
         body = body or {}
         models = self.host.video_models()
         name = str(body.get("model") or "")
-        if name and name not in models and name in self._video_later():
-            return 400, {"error": video.why_not_yet(name, self._video_later()[name])}
+        gone = video.why_gone(name, self._video_later()) if name and name not in models else ""
+        if gone:
+            return 400, {"error": gone}
         if not models:
             return 400, {"error": "There is no video model here: put one in the diffusion_models folder."}
         if name not in models:
@@ -3575,6 +3577,8 @@ class Works(object):
             return 400, {"error": "A picture to pass through is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
             return 400, {"error": "The video to continue is no longer in the library."}
+        if video.FAMILIES[request["family"]].get("picture_needed") and not (request["first"] or request["last"] or request["after"]):
+            return 400, {"error": "This model makes a video from a picture: choose a first or a last frame."}
         wrong = self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
@@ -3735,8 +3739,9 @@ class Works(object):
                 params["frames"] = made["frames"]
                 if made.get("lora"):
                     params["lora"] = made["lora"]
-                if "skipped" in made:
-                    params["skipped"] = made["skipped"]
+                for key in ("skipped", "files"):
+                    if key in made:
+                        params[key] = made[key]
                 about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),
                          "sound": made.get("sound")}
                 record = self.library.add_video(film, made["cover"], params, request["sheet"], about, video.describe(params),
@@ -3759,10 +3764,9 @@ class Works(object):
             return 404, {"error": "That video is not in the library."}
         models = self.host.video_models()
         params = record["params"]
-        if params.get("model") not in models and params.get("model") in self._video_later():
-            return 400, {"error": video.why_not_yet(params["model"], self._video_later()[params["model"]])}
         if params.get("model") not in models:
-            return 400, {"error": "The video model %s is not here any more." % params.get("model")}
+            gone = video.why_gone(str(params.get("model") or ""), self._video_later())
+            return 400, {"error": gone or "The video model %s is not here any more." % params.get("model")}
         asked = dict(params, fast=False, count=1, steps=None, sampling=None)
         asked.pop("lora", None)
         request = video.clean(asked, models[params["model"]], seed=int(params.get("seed") or 0))

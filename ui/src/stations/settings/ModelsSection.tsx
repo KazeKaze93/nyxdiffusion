@@ -6,7 +6,7 @@ import { fileSize } from '@/lib/fileSize'
 import { holding } from '@/lib/found'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, SPEECH_KITS, STARTERS, kitState } from '@/lib/kits'
+import { KIT_WORDS, SPEECH_KITS, STARTERS, VIDEO_KITS, kitState } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 import { useStore } from '@/store'
@@ -17,6 +17,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Editing pictures'), ids: ['colour', 'edit', 'cutout', 'masks', 'erase'] },
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags'] },
   { title: t('Animation'), ids: ['face'] },
+  { title: t('Video'), note: t('The two share a text encoder and a VAE, which are downloaded once.'), ids: [...VIDEO_KITS] },
   { title: t('Generation'), ids: ['control', 'transparent'] },
   { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-effects'] },
 ]
@@ -44,7 +45,7 @@ export function ModelsSection() {
     (which === 'all' || (which === 'installed' ? kit.ready : which === 'coming' ? coming.has(kit.id) : !kit.ready)) &&
     asked.has(kit.id)
   const rest = (kits ?? []).filter((kit) => !GROUPS.some((group) => group.ids.includes(kit.id))).map((kit) => kit.id)
-  const groups = GROUPS.map((group, index) => ({ ...group, kits: [...group.ids, ...(index === 3 ? rest : [])].map((id) => kits?.find((kit) => kit.id === id)).filter((kit): kit is Kit => !!kit && fits(kit)) })).filter((group) => group.kits.length)
+  const groups = GROUPS.map((group, index) => ({ ...group, kits: [...group.ids, ...(index === GROUPS.length - 2 ? rest : [])].map((id) => kits?.find((kit) => kit.id === id)).filter((kit): kit is Kit => !!kit && fits(kit)) })).filter((group) => group.kits.length)
   const tab = (value: Which, label: string, count: number) => ({ value, label: `${label} ${count}` })
   return (
     <div className="flex flex-col">

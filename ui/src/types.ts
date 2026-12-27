@@ -990,6 +990,8 @@ export interface VideoFamily {
   talkFps?: number
   /** Its films can be made with EasyCache, which skips steps. */
   cache?: boolean
+  /** It makes nothing from words alone (Wan 2.2 14B, image to video). */
+  pictureNeeded?: boolean
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
@@ -997,10 +999,17 @@ export interface VideoFamily {
 
 export type FitWay = 'control' | 'turns' | 'missing' | ''
 
+/** A video model on the disk no video is made with: what it is, and for half of a pair the file missing beside it. */
+export interface LaterModel {
+  name: string
+  is: string
+  missing?: string
+}
+
 export interface VideoOptions {
   models: { name: string; family: string }[]
   /** The video models here that cannot be used yet, and what each is (video.not_yet()). */
-  later?: { name: string; is: string }[]
+  later?: LaterModel[]
   families: Record<string, VideoFamily>
   sizes: { label: string; width: number; height: number }[]
   seconds: [number, number]
@@ -1362,7 +1371,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'anime' | 'photo' | 'light'
+export type KitId = 'colour' | 'face' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'anime' | 'photo' | 'light'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

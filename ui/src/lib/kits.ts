@@ -39,6 +39,8 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-breeze': { title: t('Say a text aloud: a described or recorded voice'), about: t('English and Chinese, in a voice described in words or that of a recording. Not for commercial use.') },
   'speech-words': { title: t('Subtitles from speech'), about: t('Writes down what is said in a video or a sound, with the time of each word. 30 languages. For Video › Edit video and for voice samples.') },
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
+  'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
+  'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },
@@ -49,6 +51,9 @@ export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', '
   'speech-kitten', 'speech-gigaedge', 'speech-kokoro', 'speech-pocket', 'speech-ming', 'speech-zonos',
   'speech-cosyvoice', 'speech-chatterbox', 'speech-vibevoice', 'speech-dots', 'speech-indextts',
   'speech-moss', 'speech-higgs', 'speech-kitten-full', 'speech-voxtral', 'speech-fish', 'speech-breeze'] as const satisfies readonly KitId[]
+
+/** The video models offered in the Video station while there is none. */
+export const VIDEO_KITS = ['video-words', 'video-picture'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'edit', 'light'] as const satisfies readonly KitId[]

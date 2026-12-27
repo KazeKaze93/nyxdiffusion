@@ -753,7 +753,8 @@ class FakeHost(Host):
     def video_models(self):
         return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
                 "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
-                "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v"} if self.films else {}
+                "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v",
+                "fake-wan2.2_i2v_14B (high + low noise)": "wan22_i2v"} if self.films else {}
 
     # Video models of the fake host that are not supported yet; a test may put some here.
     films_later = {}  # type: Dict[str, str]
@@ -841,7 +842,9 @@ class FakeHost(Host):
                 # Its films say they are as long as asked, though they are 6 frames (the film editor's
                 # tests count on it); a film from a first to a last picture says what it is.
                 "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": False,
-                **({"skipped": 7} if request.get("sampling") else {})}
+                **({"skipped": 7} if request.get("sampling") else {}),
+                **({"files": ["fake-wan2.2_i2v_%s_noise_14B.safetensors" % half for half in ("high", "low")]}
+                   if video.FAMILIES[request["family"]].get("pair") else {})}
 
     def video_upscalers(self):
         return {"fake-seedvr2.safetensors": "seedvr2"} if self.films else {}

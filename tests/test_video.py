@@ -1,8 +1,10 @@
 """Video: the families, the request, the films in the library and the routes (nyxdiffusion/video.py)."""
+import json
 import os
 import shutil
 import sys
 import tempfile
+import types
 import time
 import unittest
 
@@ -18,6 +20,12 @@ from nyxdiffusion.web import Works  # noqa: E402
 # The tensors of a MiniMax H3 file that tell it, as ComfyUI's model detection reads them.
 H3 = ["model.diffusion_model.video_patch_proj.weight", "model.diffusion_model.condition_proj.weight",
       "model.diffusion_model.audio_patch_proj.weight", "model.diffusion_model.blocks.0.attn.qkv.weight"]
+
+
+def wan(width, channels, **more):
+    """The header of a Wan model: its width, the channels its patches take, tensors besides."""
+    shapes = {"patch_embedding.weight": [width, channels, 1, 2, 2], "head.modulation": [1, 2, width], "blocks.0.self_attn.q.weight": [width, width]}
+    return dict((name.replace("__", "."), {"shape": shape}) for name, shape in dict(shapes, **more).items())
 
 
 class FilmHost(FakeHost):
@@ -126,25 +134,26 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 20, 1, 2, 2]}})))
 
     def test_wan_models_not_made_with_yet_are_not_taken_for_another(self):
-        """[VIDEO-034] Wan VACE and the halves of Wan 2.2 14B were offered as Wan 2.1 from words."""
-        def wan(width, channels, **more):
-            shapes = {"patch_embedding.weight": [width, channels, 1, 2, 2], "head.modulation": [1, 2, width], "blocks.0.self_attn.q.weight": [width, width]}
-            return dict((name.replace("__", "."), {"shape": shape}) for name, shape in dict(shapes, **more).items())
-
+        """[VIDEO-034] Wan VACE was offered as Wan 2.1 from words."""
         vace = {"vace_patch_embedding__weight": [1536, 96, 1, 2, 2]}
         self.assertIsNone(video.family_of_names(wan(1536, 16, **vace)))
         self.assertIsNone(video.family_of_names(dict(("model.diffusion_model." + name, one) for name, one in wan(5120, 16, **vace).items())))
         for name, header, called in (
                 ("wan2.1_vace_14B_fp16.safetensors", wan(5120, 16, **vace), "Wan VACE"),
-                ("wan2.2_t2v_high_noise_14B_fp16.safetensors", wan(5120, 16), "Wan 2.2 14B, high noise"),
-                ("wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", wan(5120, 36), "Wan 2.2 14B, low noise"),
-                ("Wan2_2-T2V-A14B-LOW_fp8.safetensors", wan(5120, 16), "Wan 2.2 14B, low noise"),
-                ("renamed.safetensors", wan(5120, 36), "Wan 2.2 14B"),
+                ("wan2.2_vace_high_noise_14B.safetensors", wan(5120, 16, **vace), "Wan VACE"),
+                ("Wan2.2-Fun-A14B-InP_high_noise.safetensors", wan(5120, 36), "Wan 2.2 Fun"),
+                ("wan2.2_fun_control_high_noise_14B.safetensors", wan(5120, 52, ref_conv__weight=[5120, 16, 2, 2]), "Wan Fun Control"),
+                ("wan2.1_fun_control_1.3B.safetensors", wan(1536, 48), "Wan Fun Control"),
+                # With the fast LoRA in it already: 20 steps at CFG 3.5 would burn it.
+                ("wan2.2_i2v_A14b_high_noise_scaled_lightx2v_4step.safetensors", wan(5120, 36), "Wan 2.2 14B, 4 steps"),
                 # Made with today, whatever a name has in it.
                 ("wan2.1_t2v_14B_fp16.safetensors", wan(5120, 16), ""),
                 ("wan2.1_t2v_14B_highres.safetensors", wan(5120, 16), ""),
                 ("wan2.1_t2v_1.3B_high_noise.safetensors", wan(1536, 16), ""),
                 ("wan2.2_ti2v_5B_fp16.safetensors", wan(3072, 48), ""),
+                ("wan2.1_t2v_14B_lightx2v_4steps.safetensors", wan(5120, 16), ""),
+                ("wan2.2_t2v_high_noise_14B_fp16.safetensors", wan(5120, 16), ""),
+                ("wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", wan(5120, 36), ""),
                 ("wan2.1_i2v_480p_14B_fp16.safetensors", wan(5120, 36, img_emb__proj__0__weight=[1280]), ""),
                 ("high_noise.safetensors", {"blocks.0.weight": {"shape": [1]}}, "")):
             self.assertEqual(video.not_yet(name, header), called, name)
@@ -155,15 +164,75 @@ class FamiliesTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
 
         class Later(FakeHost):
-            films_later = {"wan2.1_vace_14B.safetensors": "Wan VACE", "wan2.2_t2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise"}
+            films_later = {"wan2.1_vace_14B.safetensors": "Wan VACE", "wan2.2_t2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise",
+                           "wan_renamed.safetensors": "Wan 2.2 14B"}
 
         works = Works(Later(), root)
-        self.assertEqual([one["is"] for one in works.answer_options()[1]["video"]["later"]], ["Wan VACE", "Wan 2.2 14B, high noise"])
-        status, body = works.answer_video({"prompt": "x", "model": "wan2.1_vace_14B.safetensors"})
-        self.assertEqual((status, body["error"]), (400, "The model wan2.1_vace_14B.safetensors is a Wan VACE model: such models are not supported yet."))
-        status, body = works.answer_video({"prompt": "x", "model": "wan2.2_t2v_high_noise_14B.safetensors"})
-        self.assertEqual(status, 400)
-        self.assertIn("one of the two files of Wan 2.2 14B", body["error"])
+        self.assertEqual(works.answer_options()[1]["video"]["later"], [
+            {"name": "wan2.1_vace_14B.safetensors", "is": "Wan VACE"},
+            {"name": "wan2.2_t2v_high_noise_14B.safetensors", "is": "Wan 2.2 14B, high noise", "missing": "wan2.2_t2v_low_noise_14B.safetensors"},
+            {"name": "wan_renamed.safetensors", "is": "Wan 2.2 14B"}])
+        for name, said in (
+                ("wan2.1_vace_14B.safetensors", "The model wan2.1_vace_14B.safetensors is a Wan VACE model: such models are not supported yet."),
+                ("wan2.2_t2v_high_noise_14B.safetensors", "The other one is missing: wan2.2_t2v_low_noise_14B.safetensors."),
+                ("wan_renamed.safetensors", "its name does not say which")):
+            status, body = works.answer_video({"prompt": "x", "model": name})
+            self.assertEqual(status, 400)
+            self.assertIn(said, body["error"])
+
+    def test_the_two_files_of_wan22_are_one_model(self):
+        """[VIDEO-035] A half is told by its name, a pair by names that differ in the half alone."""
+        t2v, i2v = wan(5120, 16), wan(5120, 36)
+        for name, header, family, half in (
+                ("wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors", t2v, "wan22_t2v", "high"),
+                ("wan2.2_i2v_low_noise_14B_fp16.safetensors", i2v, "wan22_i2v", "low"),
+                ("Wan2_2-T2V-A14B-LOW_fp8.safetensors", t2v, "wan22_t2v", "low"),
+                ("Wan22/HighNoise/model.safetensors", t2v, "wan22_t2v", "high"),
+                ("renamed.safetensors", i2v, "wan22_i2v", ""),  # a picture's half, of which nobody knows
+                ("wan2.2_high_low_merge.safetensors", i2v, "wan22_i2v", ""),
+                ("wan2.1_t2v_14B_highres.safetensors", t2v, "", ""),
+                ("wan2.1_t2v_14B_high.safetensors", t2v, "", ""),
+                ("wan2.1_t2v_1.3B_high_noise.safetensors", wan(1536, 16), "", "high"),
+                ("wan2.1_i2v_high_noise.safetensors", wan(5120, 36, img_emb__proj__0__weight=[1280]), "", "high"),
+                ("wan2.2_s2v_high_noise.safetensors", wan(5120, 16, casual_audio_encoder__encoder__final_linear__weight=[1]), "", "high"),
+                ("wan2.2_vace_high_noise.safetensors", wan(5120, 16, vace_patch_embedding__weight=[1]), "", "high"),
+                ("high_noise.safetensors", {"blocks.0.weight": {"shape": [1]}}, "", "high")):
+            self.assertEqual((video.half_family(name, header), video.half_of(name)), (family, half), name)
+        for name, other, called in (
+                ("wan2.2_t2v_high_noise_14B_fp8.safetensors", "wan2.2_t2v_low_noise_14B_fp8.safetensors", "wan2.2_t2v_14B_fp8 (high + low noise)"),
+                ("Wan2_2-I2V-A14B-HIGH_fp8.safetensors", "Wan2_2-I2V-A14B-LOW_fp8.safetensors", "Wan2_2-I2V-A14B-fp8 (high + low noise)"),
+                ("wan\\high_noise\\High Noise-x.safetensors", "wan\\low_noise\\Low Noise-x.safetensors", "wan/x (high + low noise)"),
+                ("high_noise.safetensors", "low_noise.safetensors", "Wan 2.2 (high + low noise)")):
+            self.assertEqual((video.other_half(name), video.pair_name(name)), (other, called))
+        self.assertEqual(video.other_half("renamed.safetensors"), "")
+
+        high, low = "a_high_noise_fp8.safetensors", "a_low_noise_fp8.safetensors"
+        self.assertEqual(video.paired([low, high]), ({"a_fp8 (high + low noise)": (high, low)}, []))
+        # Another precision, or no half in the name, is not taken for the mate.
+        self.assertEqual(video.paired([high, "a_low_noise_fp16.safetensors", "a.safetensors"]),
+                         ({}, ["a.safetensors", high, "a_low_noise_fp16.safetensors"]))
+        # Two pairs of one name stay two.
+        pairs, alone = video.paired([high, low, "a_fp8_high_noise.safetensors", "a_fp8_low_noise.safetensors"])
+        self.assertEqual((len(pairs), alone), (2, []))
+
+    def test_wan22_samples_as_its_templates_do(self):
+        made = video.clean({"prompt": "x", "voice": "v", "first": "a", "sampling": {"easycache": {}}}, "wan22_t2v")
+        self.assertEqual((made["steps"], made["frames"], made["fps"], made["width"], made["height"], made["first"]), (20, 81, 16, 640, 640, ""))
+        made = video.clean({"prompt": "x", "first": "a", "last": "b", "between": ["c"]}, "wan22_i2v")
+        self.assertEqual((made["first"], made["last"], made["between"]), ("a", "b", ["c"]))
+
+        def asked(family, ends, fast):
+            parts = video.sampling_of({"family": family, "fast": fast}, ends)
+            return parts["sampler"], parts["scheduler"], parts["cfg"], parts["shift"], video.switched(parts["defaults"]["fast_steps" if fast else "steps"], parts["switch"])
+
+        self.assertEqual(asked("wan22_t2v", False, False), ("euler", "simple", 3.5, 5.0, 10))
+        self.assertEqual(asked("wan22_t2v", False, True), ("euler", "simple", 1.0, 5.0, 2))
+        self.assertEqual(asked("wan22_i2v", False, False), ("euler", "simple", 3.5, 5.0, 10))
+        self.assertEqual(asked("wan22_i2v", True, False), ("euler", "simple", 4.0, 8.0, 10))
+        self.assertEqual(asked("wan22_i2v", True, True), ("euler", "simple", 1.0, 5.0, 2))
+        self.assertEqual([video.switched(steps, 0.5) for steps in (1, 2, 3, 5, 30)], [1, 1, 2, 2, 15])
+        family = video.options({"a": "wan22_i2v"}, {})["families"]["wan22_i2v"]
+        self.assertEqual((family["firstFrame"], family["lastFrame"], family["pictureNeeded"], family["talk"]), (True, True, True, False))
 
     def test_wan_first_last_frame_takes_both_pictures(self):
         made = video.clean({"prompt": "x", "first": "a", "last": "b", "between": ["c"], "voice": "v", "motion_from": "m"}, "wan_flf2v")
@@ -503,6 +572,20 @@ class RoutesTest(unittest.TestCase):
                 return job
             time.sleep(0.02)
         self.fail("the job did not end")
+
+    def test_a_film_of_the_pair_says_its_files(self):
+        works = self.works(FakeHost())
+        name = "fake-wan2.2_i2v_14B (high + low noise)"
+        status, body = works.answer_video({"prompt": "x", "model": name})
+        self.assertEqual((status, "from a picture" in body["error"]), (400, True))
+        picture = works.library.add(Image.new("RGB", (64, 64), (200, 40, 40)), {"prompt": "p"}, "pictures")["id"]
+        for key in ("first", "last"):
+            status, body = works.answer_video({"prompt": "x", "model": name, key: picture})
+            self.assertEqual(status, 200, body)
+            film = works.library.get(self.wait(works, body["job"]["id"]).pictures[0])
+            self.assertEqual(film["params"]["files"], ["fake-wan2.2_i2v_high_noise_14B.safetensors", "fake-wan2.2_i2v_low_noise_14B.safetensors"])
+            self.assertIn("Model files: fake-wan2.2_i2v_high_noise_14B.safetensors + fake-wan2.2_i2v_low_noise_14B.safetensors",
+                          video.describe(film["params"]))
 
     def test_a_host_without_video_models_says_so(self):
         host = FakeHost()
@@ -1031,6 +1114,27 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(job.state, "failed")
         self.assertIn("not in the library", job.error)
 
+    def test_a_half_that_vanished_is_named_by_its_file(self):
+        """[VIDEO-036] Asked for anew or made in full, a pair with one file left says which other one is missing."""
+        host = FilmHost()
+        pair, high, low = "sub/wan2.2_t2v_14B (high + low noise)", "sub\\wan2.2_t2v_high_noise_14B.safetensors", "sub\\wan2.2_t2v_low_noise_14B.safetensors"
+        here = {pair: "wan22_t2v"}
+        host.video_models, host.video_later = lambda: here, lambda: later
+        later = {}
+        works = self.works(host)
+        status, answer = works.answer_video({"prompt": "x", "model": pair, "seed": 4})
+        self.assertEqual(status, 200, answer)
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        for left, missing, half in ((high, low, "high"), (low, high, "low")):
+            here, later = {"h3.safetensors": "minimax_h3"}, {left: "Wan 2.2 14B, %s noise" % half, "vace.safetensors": "Wan VACE"}
+            said = "The model %s is one of the two files of Wan 2.2 14B. The other one is missing: %s." % (left, missing)
+            self.assertEqual(works.answer_video({"prompt": "x", "model": pair}), (400, {"error": said}))
+            self.assertEqual(works.answer_video_finish({"id": film}), (400, {"error": said}))
+        # Another pair's half does not explain this one; nor does a film model that is simply gone.
+        later = {"wan2.2_i2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise"}
+        self.assertEqual(works.answer_video_finish({"id": film}), (400, {"error": "The video model %s is not here any more." % pair}))
+        self.assertEqual(works.answer_video({"prompt": "x", "model": pair}), (400, {"error": "There is no video model named %s here." % pair}))
+
     def test_a_film_with_a_step_cache_keeps_it_and_is_finished_without(self):
         host = FilmHost()
         plain = host.make_video
@@ -1405,6 +1509,224 @@ class ComfyTalkTest(unittest.TestCase):
         self.assertEqual(len(AAC_RATES), 12)
         self.assertIn(44100, AAC_RATES)
 
+
+
+class ComfyPairTest(unittest.TestCase):
+    """ComfyHost._made_video() with a model of two files (Wan 2.2 14B), ComfyUI's parts stubbed."""
+
+    def setUp(self):
+        import types
+
+        import torch
+
+        ComfyTalkTest.setUp(self)
+        from nyxdiffusion import comfy
+
+        self.comfy = comfy
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.free, self.loaded, self.calls, self.nodes = 1 << 40, [], [], []
+        self.stop_at = None
+
+        def ns(**parts):
+            return types.SimpleNamespace(**parts)
+
+        class Model(object):
+            def __init__(self, name):
+                self.name = name
+
+            def get_model_object(self, _name):
+                return self.name
+
+        test = self
+
+        class Guider(object):
+            def __init__(self, model):
+                self.model = model
+
+            def set_conds(self, *_):
+                pass
+
+            def set_cfg(self, cfg):
+                self.cfg = cfg
+
+            def sample(self, noise, samples, sampler, sigmas, denoise_mask=None, callback=None, disable_pbar=True, seed=0):
+                for at in range(len(sigmas) - 1):
+                    if test.stop_at is not None and len(test.calls) == test.stop_at:
+                        raise RuntimeError("stopped")
+                    callback(at)
+                    test.parts.append(round(test.host._part, 3))
+                test.calls.append((self.model.name, self.cfg, sampler, [float(one) for one in sigmas], float(noise.abs().max()), float(samples.max())))
+                return samples + 1
+
+        self.parts = []
+
+        def shifted(model, shift):
+            self.seen["shift"].append(shift)
+            return (model,)
+
+        def taken(which):
+            def execute(positive, negative, vae, width, height, length, batch, start_image=None, end_image=None):
+                self.nodes.append((which, start_image is not None, end_image is not None))
+                return ns(result=("p", "n", {"samples": torch.zeros(1, 16, (length - 1) // 4 + 1, 4, 4)}))
+            return ns(execute=execute)
+
+        sys.modules["comfy.samplers"].CFGGuider = Guider
+        sys.modules["comfy.samplers"].calculate_sigmas = lambda _sampling, _scheduler, steps: torch.linspace(1, 0, steps + 1)
+        sys.modules["comfy.model_management"].get_free_memory = lambda _device: self.free
+        sys.modules["comfy.model_management"].cleanup_models_gc = lambda: None
+        sys.modules["comfy_extras.nodes_custom_sampler"].Noise_RandomNoise = lambda seed: ns(generate_noise=lambda latent: torch.ones_like(latent["samples"]) * 5)
+        sys.modules["comfy_extras.nodes_model_advanced"].ModelSamplingSD3 = lambda: ns(patch=shifted)
+        sys.modules["comfy_extras.nodes_wan"].WanImageToVideo = taken("start")
+        sys.modules["comfy_extras.nodes_wan"].WanFirstLastFrameToVideo = taken("ends")
+        nodes = sys.modules["nodes"]
+        nodes.UNETLoader = lambda: ns(load_unet=lambda name, _kind: self.loaded.append(name) or (Model(name),))
+        nodes.LoraLoaderModelOnly = lambda: ns(load_lora_model_only=lambda model, name, strength: (Model(model.name + "+" + name),))
+        nodes.VAELoader = lambda: ns(load_vae=lambda name: (name,))
+        nodes.CLIPLoader = lambda: ns(load_clip=lambda name, kind, device: (name,))
+        sample = types.ModuleType("comfy.sample")
+        sample.fix_empty_latent_channels = lambda _model, samples, *_: samples
+        hunyuan = types.ModuleType("comfy_extras.nodes_hunyuan")
+        hunyuan.EmptyHunyuanLatentVideo = ns(execute=lambda width, height, length, batch: ns(result=({"samples": torch.zeros(1, 16, (length - 1) // 4 + 1, 4, 4)},)))
+        paths = types.ModuleType("folder_paths")
+        paths.get_full_path = lambda kind, name: os.path.join(self.root, kind, name) if os.path.isfile(os.path.join(self.root, kind, name)) else None
+        for name, one in (("comfy.sample", sample), ("comfy_extras.nodes_hunyuan", hunyuan), ("folder_paths", paths)):
+            was = sys.modules.get(name)
+            sys.modules[name] = one
+            self.addCleanup(lambda name=name, was=was: sys.modules.pop(name, None) if was is None else sys.modules.__setitem__(name, was))
+        sys.modules["comfy"].sample = sample
+        comfy._files = lambda kind: sorted(os.listdir(os.path.join(self.root, kind))) if os.path.isdir(os.path.join(self.root, kind)) else []
+        host = self.host = object.__new__(comfy.ComfyHost)
+        import threading
+
+        host._lock, host._video, host._part = threading.Lock(), None, 0.0
+        host._let_go_of_seconds = lambda: None
+        for kind, name in (("text_encoders", "umt5_xxl.safetensors"), ("vae", "wan_2.1_vae.safetensors")):
+            self.put(kind, name, {})
+        for half in ("high", "low"):
+            self.put("diffusion_models", "wan2.2_t2v_%s_noise_14B.safetensors" % half, wan(5120, 16))
+            self.put("diffusion_models", "wan2.2_i2v_%s_noise_14B.safetensors" % half, wan(5120, 36))
+
+    T2V, I2V = "wan2.2_t2v_14B (high + low noise)", "wan2.2_i2v_14B (high + low noise)"
+
+    def put(self, kind, name, header):
+        os.makedirs(os.path.join(self.root, kind), exist_ok=True)
+        about = json.dumps(header).encode("utf-8")
+        with open(os.path.join(self.root, kind, name), "wb") as out:
+            out.write(len(about).to_bytes(8, "little") + about)
+
+    def made(self, model, first=None, last=None, **more):
+        family = self.host.video_models()[model]
+        request = dict(video.clean(dict({"prompt": "x", "model": model, "seconds": 1, "seed": 1}, **more), family))
+        picture = lambda given: Image.new("RGB", (8, 8)) if given else None  # noqa: E731
+        return self.host._made_video(request, picture(first), picture(last), os.path.join(self.root, "out.mp4"))
+
+    def test_the_files_here_become_pairs_and_a_lone_half_is_named(self):
+        """[VIDEO-035] The pair is one entry; a file without its mate, or of an unknown half, is none."""
+        self.assertEqual(self.host.video_models(), {self.T2V: "wan22_t2v", self.I2V: "wan22_i2v"})
+        self.assertEqual(self.host.video_later(), {})
+        os.remove(os.path.join(self.root, "diffusion_models", "wan2.2_i2v_low_noise_14B.safetensors"))
+        self.put("diffusion_models", "renamed.safetensors", wan(5120, 36))
+        self.put("diffusion_models", "wan2.1_t2v_14B.safetensors", wan(5120, 16))
+        self.assertEqual(self.host.video_models(), {self.T2V: "wan22_t2v", "wan2.1_t2v_14B.safetensors": "wan_t2v"})
+        self.assertEqual(self.host.video_later(), {"wan2.2_i2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise", "renamed.safetensors": "Wan 2.2 14B"})
+
+    def test_two_legs_share_the_steps_and_one_progress(self):
+        done = self.made(self.T2V, steps=6)
+        high, low = self.calls
+        self.assertEqual((high[0], low[0]), ("wan2.2_t2v_high_noise_14B.safetensors", "wan2.2_t2v_low_noise_14B.safetensors"))
+        self.assertEqual((high[1], high[2], self.seen["shift"]), (3.5, "euler", [5.0, 5.0]))
+        # The second goes on from the first's latent, at the noise it left, with none of its own.
+        self.assertEqual((len(high[3]), len(low[3]), high[3][-1] == low[3][0], low[3][-1]), (4, 4, True, 0.0))
+        self.assertEqual((high[4], low[4], high[5], low[5]), (5.0, 0.0, 0.0, 1.0))
+        self.assertEqual(self.parts, [0.167, 0.333, 0.5, 0.667, 0.833, 1.0])
+        self.assertEqual((done["files"], done["lora"], self.host._part), ([high[0], low[0]], "", 0.0))
+        self.assertNotIn("skipped", done)
+        # One step is the first file's whole; the second is not even read again.
+        del self.calls[:], self.loaded[:]
+        self.made(self.T2V, steps=1)
+        self.assertEqual(([one[0] for one in self.calls], self.calls[0][3], self.loaded), (["wan2.2_t2v_high_noise_14B.safetensors"], [1.0, 0.0], []))
+
+    def test_the_fast_loras_are_a_pair_too(self):
+        lora = "wan2.2_%s_lightx2v_4steps_lora_%s%s_noise.safetensors"
+        self.put("loras", lora % ("t2v", "v1.1_", "high"), {})
+        self.assertEqual(self.host.video_fast("wan22_t2v"), "")  # one of two is none
+        self.put("loras", lora % ("t2v", "v1.1_", "low"), {})
+        self.put("loras", lora % ("t2v", "", "high"), {})
+        self.put("loras", lora % ("t2v", "", "low"), {})
+        both = [lora % ("t2v", "v1.1_", half) for half in ("high", "low")]
+        self.assertEqual(self.host.video_fast("wan22_t2v"), " + ".join(both))
+        self.assertEqual(self.host.video_fast("wan22_i2v"), "")
+        done = self.made(self.T2V, fast=True)
+        self.assertEqual([one[0] for one in self.calls], ["wan2.2_t2v_%s_noise_14B.safetensors+%s" % (half, name) for half, name in zip(("high", "low"), both)])
+        self.assertEqual(([len(one[3]) for one in self.calls], self.calls[0][1], done["lora"]), ([3, 3], 1.0, " + ".join(both)))
+        # A half of the 2.2 LoRA is not put on Wan 2.1, and still serves Wan S2V.
+        for half in ("high", "low"):
+            self.put("loras", lora % ("i2v", "", half), {})
+        self.assertEqual(self.host.video_fast("wan_i2v"), "")
+        self.assertIn("high_noise", self.host.video_fast("wan_s2v"))
+
+    def test_whole_models_with_the_lora_inside_are_no_lora(self):
+        for half in ("high", "low"):
+            self.put("diffusion_models", "wan2.2_t2v_%s_noise_lightx2v_4step.safetensors" % half, wan(5120, 16))
+        self.assertEqual(self.host.video_fast("wan22_t2v"), "")
+        self.assertEqual(set(self.host.video_later().values()), {"Wan 2.2 14B, 4 steps"})
+        for half in ("high", "low"):
+            self.put("diffusion_models", "wan2.2_t2v_lightx2v_%s_noise.safetensors" % half, {"blocks.0.lora_down.weight": {"shape": [1]}})
+        self.assertIn("wan2.2_t2v_lightx2v_high_noise.safetensors + ", self.host.video_fast("wan22_t2v"))
+
+    def test_from_a_first_picture_a_last_one_or_both(self):
+        for first, last, node, cfg, shift in ((True, False, ("start", True, False), 3.5, 5.0), (True, True, ("ends", True, True), 4.0, 8.0),
+                                              (False, True, ("ends", False, True), 4.0, 8.0)):
+            del self.nodes[:], self.calls[:], self.seen["shift"][:]
+            self.made(self.I2V, first, last)
+            self.assertEqual((self.nodes, self.calls[0][1], self.seen["shift"]), ([node], cfg, [shift, shift]))
+
+    def test_the_halves_stay_loaded_only_where_they_fit(self):
+        names = ["wan2.2_t2v_high_noise_14B.safetensors", "wan2.2_t2v_low_noise_14B.safetensors"]
+        self.made(self.T2V)
+        self.made(self.T2V)
+        self.assertEqual(self.loaded, names)
+        self.free = 0
+        self.host._video = None
+        del self.loaded[:]
+        self.made(self.T2V)
+        self.made(self.T2V)
+        self.assertEqual(self.loaded, names * 2)
+
+    def test_a_stop_in_the_second_leg_and_a_file_gone_end_cleanly(self):
+        self.stop_at = 1
+        with self.assertRaisesRegex(RuntimeError, "stopped"):
+            self.made(self.T2V)
+        self.assertEqual((len(self.calls), self.host._part), (1, 0.0))
+        self.stop_at = None
+        self.host._video = None
+        family = self.host.video_models()
+        os.remove(os.path.join(self.root, "diffusion_models", "wan2.2_t2v_low_noise_14B.safetensors"))
+        self.host.video_models = lambda: family
+        del self.calls[:]
+        with self.assertRaisesRegex(RuntimeError, r"The other one is missing: wan2\.2_t2v_low_noise_14B\.safetensors\."):
+            self.made(self.T2V)
+        self.assertEqual(self.calls, [])  # said before the long first leg, not after it
+        # Both gone: there is no file left to name the other by.
+        os.remove(os.path.join(self.root, "diffusion_models", "wan2.2_t2v_high_noise_14B.safetensors"))
+        with self.assertRaisesRegex(RuntimeError, "is not here any more"):
+            self.made(self.T2V)
+
+    def test_a_second_file_gone_during_the_first_leg_is_named(self):
+        """[VIDEO-036]"""
+        low = os.path.join(self.root, "diffusion_models", "wan2.2_t2v_low_noise_14B.safetensors")
+        load = sys.modules["nodes"].UNETLoader().load_unet
+
+        def loads(name, kind):
+            if os.path.isfile(low):
+                os.remove(low)
+            return load(name, kind)
+
+        sys.modules["nodes"].UNETLoader = lambda: types.SimpleNamespace(load_unet=loads)
+        with self.assertRaisesRegex(RuntimeError, r"The model file wan2\.2_t2v_low_noise_14B\.safetensors is not here"):
+            self.made(self.T2V)
+        self.assertEqual((len(self.calls), self.host._part), (1, 0.0))
 
 if __name__ == "__main__":
     unittest.main()

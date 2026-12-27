@@ -286,6 +286,19 @@ class FoldersTest(Both):
         self.assertEqual(self.engine_opened, [os.path.realpath(self.engine_folder)])
         self.assertEqual(self.server_opened(), [os.path.realpath(self.server_folder)] * 5)
 
+    def test_a_folder_is_opened_once_the_request_is_read(self):
+        """Answered in the middle of a body, Windows breaks the connection and the answer is lost."""
+        self.start()
+        for path in ("/folder/open", "/folder/open/themes"):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as line:
+                line.sendall(("POST /nyxdiffusion%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\nContent-Length: 2\r\n\r\n" % (path, self.port)).encode())
+                line.settimeout(0.3)
+                with self.assertRaises(socket.timeout, msg=path):
+                    line.recv(1)
+                line.settimeout(10)
+                line.sendall(b"{}")
+                self.assertIn(b" 200 ", line.recv(200), path)
+
     def test_a_folder_of_settings_by_its_name_only(self):
         self.start()
         for name in ("themes", "tags", "fonts", "locales"):

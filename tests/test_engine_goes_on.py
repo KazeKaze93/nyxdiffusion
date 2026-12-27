@@ -278,7 +278,7 @@ class PassTest(unittest.TestCase):
         """[VIDEO-024] A film that speaks ran at the few steps of a LoRA it had not loaded."""
         for kind in ("loras", "diffusion_models"):
             host = self.host()
-            host._video_fast = lambda family: ("fast.safetensors", kind)
+            host._video_fast = lambda family: (("fast.safetensors",), kind)
             given = modules(utils__load_torch_file=lambda path, safe_load: path,
                             sd__load_lora_for_models=lambda model, clip, weights, one, two: (model + "+" + weights, clip))
             # The one in the loras folder goes on by ComfyUI's own node.
@@ -286,7 +286,7 @@ class PassTest(unittest.TestCase):
             given["nodes"].LoraLoaderModelOnly = lambda: loader
             with mock.patch.dict(sys.modules, given):
                 self.assertEqual(host._fast("model", "wan"), ("model+%s/fast.safetensors" % kind, "fast.safetensors"))
-        host._video_fast = lambda family: ("", "")
+        host._video_fast = lambda family: ((), "")
         self.assertEqual(host._fast("model", "wan"), ("model", ""))
 
     def test_the_second_checkpoint_reads_the_words_as_the_first_does(self):

@@ -159,11 +159,15 @@ fn is_loopback(host: &str) -> bool {
     matches!(name.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1")
 }
 
-/// The refusal of a foreign request, once what it was still sending has been read: closed in the
-/// middle of a body, Windows breaks the connection and the refusal never arrives. A long or slow
-/// body is not waited for.
+/// Reads what a request is still sending and lets it go: closed in the middle of a body, Windows
+/// breaks the connection and the answer never arrives. A long or slow body is not waited for.
+async fn read_away(body: Body) {
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), axum::body::to_bytes(body, 64 << 10)).await;
+}
+
+/// The refusal of a foreign request, once it has been read.
 async fn turned_away(request: Request) -> Response {
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), axum::body::to_bytes(request.into_body(), 64 << 10)).await;
+    read_away(request.into_body()).await;
     error(StatusCode::FORBIDDEN, "Only this computer's own page may use NyxDiffusion.")
 }
 
@@ -712,14 +716,16 @@ fn opened(done: std::io::Result<()>) -> Response {
 }
 
 /// Opens the data folder, and only it: nothing in the request names a path.
-async fn open_data_folder(State(shared): State<Shared>) -> Response {
+async fn open_data_folder(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
     opened(on_files(move || open_folder(&shared.config.data)).await)
 }
 
 /// The folders of the data folder that Settings speaks of; one is made first when there is none.
 const NAMED_FOLDERS: [&str; 4] = ["themes", "tags", "fonts", "locales"];
 
-async fn open_named_folder(State(shared): State<Shared>, axum::extract::Path(which): axum::extract::Path<String>) -> Response {
+async fn open_named_folder(State(shared): State<Shared>, axum::extract::Path(which): axum::extract::Path<String>, body: Body) -> Response {
+    read_away(body).await;
     if !NAMED_FOLDERS.contains(&which.as_str()) {
         return answered(404, json!({"error": "No such folder."}));
     }

@@ -184,7 +184,8 @@ for (const [name, part, purpose, folder] of [
     })
     await open(page)
     await goTo(page, name)
-    await page.getByRole('button', { name: 'Open folder' }).click()
+    // The station's own; the sets to download have theirs below.
+    await page.getByRole('button', { name: 'Open folder' }).first().click()
     await expect.poll(() => opened).toEqual([folder])
     const search = page.waitForRequest((asked) => asked.url().includes('/hf/search?') && !asked.url().includes('purpose=&'))
     await page.getByRole('button', { name: 'Find it in Catalog' }).click()

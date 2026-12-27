@@ -183,11 +183,56 @@ for (const others of [true, false]) {
   test(`[VIDEO-034] a video model not supported yet is named, ${others ? 'beside the ones there are' : 'and alone'}`, async ({ page }) => {
     await page.route('**/nyxdiffusion/options', async (route) => {
       const answer = await (await route.fetch()).json()
-      answer.video = { ...answer.video, ...(others ? {} : { models: [], families: {} }), later: [{ name: 'wan2.1_vace_14B.safetensors', is: 'Wan VACE' }] }
+      answer.video = { ...answer.video, ...(others ? {} : { models: [], families: {} }), later: [
+        { name: 'wan2.1_vace_14B.safetensors', is: 'Wan VACE' },
+        { name: 'wan2.2_i2v_high_noise_14B.safetensors', is: 'Wan 2.2 14B, high noise', missing: 'wan2.2_i2v_low_noise_14B.safetensors' },
+        { name: 'renamed.safetensors', is: 'Wan 2.2 14B' }] }
       await route.fulfill({ json: answer })
     })
     await open(page)
     await goTo(page, 'Video')
-    await expect(page.locator('[data-later]')).toHaveText('Not supported yet: wan2.1_vace_14B.safetensors (Wan VACE)')
+    await expect(page.locator('[data-later] p')).toHaveText([
+      'wan2.2_i2v_high_noise_14B.safetensors is one of the two files of Wan 2.2 14B. The other one is missing: wan2.2_i2v_low_noise_14B.safetensors',
+      'renamed.safetensors is one of the two files of Wan 2.2 14B, but its name does not say which: it needs high_noise or low_noise in it.',
+      'Not supported yet: wan2.1_vace_14B.safetensors (Wan VACE)',
+    ])
+    // Where there is no model at all, the sets to download are offered in its place.
+    await expect(page.locator('[data-kit="video-words"], [data-kit="video-picture"]')).toHaveCount(others ? 0 : 2)
   })
 }
+
+for (const [code, make, says] of [
+  ['en', /^Generate 1 video/, 'The model wan_high_noise.safetensors is one of the two files of Wan 2.2 14B. The other one is missing: wan_low_noise.safetensors.'],
+  ['ru', /^Создать 1 видео/, 'wan_high_noise.safetensors — один из двух файлов Wan 2.2 14B. Не хватает второго: wan_low_noise.safetensors.'],
+  ['zh-CN', /^生成 1 个视频/, 'wan_high_noise.safetensors 是 Wan 2.2 14B 两个文件之一，缺少另一个：wan_low_noise.safetensors。'],
+] as const)
+  test(`[VIDEO-036] the file of a pair that vanished is named: ${code}`, async ({ page }) => {
+    await page.addInitScript((code) => {
+      localStorage.setItem('nyxdiffusion.language', code)
+      localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'video' }))
+      localStorage.setItem('nyxdiffusion.video.form', JSON.stringify({ model: 'fake-wan-t2v.safetensors', prompt: 'a boat' }))
+    }, code)
+    await page.route((url) => url.pathname.endsWith('/nyxdiffusion/video'), (route) => route.fulfill({
+      status: 400, json: { error: 'The model wan_high_noise.safetensors is one of the two files of Wan 2.2 14B. The other one is missing: wan_low_noise.safetensors.' } }))
+    await page.goto('/nyxdiffusion/ui')
+    await page.getByRole('button', { name: make }).click()
+    await expect(page.getByText(says, { exact: true })).toBeVisible()
+  })
+
+test('[VIDEO-037] a film being made says how far it is', async ({ page }) => {
+  let share = 0
+  await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [
+    { id: 'film', kind: 'video', state: 'running', total: 2, done: share ? 1 : 0, progress: share, error: '', pictures: [], sheet: '', label: '' }] } }))
+  await open(page)
+  await goTo(page, 'Video')
+  const line = page.getByRole('main', { name: 'Videos' }).getByRole('status').first()
+  await expect(line).toContainText('getting ready')
+  await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+  share = 0.62
+  await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '62', { timeout: 15_000 })
+  await expect(line).toContainText('62%')
+  if (process.env.NYXD_SHOT) for (const [w, h] of [[1280, 800], [960, 520]]) {
+    await page.setViewportSize({ width: w, height: h })
+    await page.screenshot({ path: `${process.env.NYXD_SHOT}/bar-${w}.png` })
+  }
+})

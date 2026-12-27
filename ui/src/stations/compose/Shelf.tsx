@@ -12,7 +12,7 @@ import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { FIT_WORDS, MAKES, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
-import { modelOf, useStore } from '@/store'
+import { modelOf, notesKept, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
 
 import { NO_CHIPS, TriggerChips } from './LoraChips'
@@ -566,7 +566,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     const plainList = !query && !favourites && !order
     const timer = window.setTimeout(
       () => {
-        const asking = plainList ? readModels(kind, true) : api.models(kind, { q: query, favourites, sort: order }).then((answer) => answer.models)
+        const asking = plainList ? readModels(kind, true) : (favourites ? notesKept() : Promise.resolve()).then(() => api.models(kind, { q: query, favourites, sort: order })).then((answer) => answer.models)
         asking
           .then((models) => {
             if (mine === asked.current) setFound(models)

@@ -183,7 +183,7 @@ test('[VIDEO-001] the newest video waits in the panel, a click plays another, th
   await station(page)
   const chosen = page.getByRole('complementary', { name: 'Chosen video' })
   const tiles = page.locator('[data-film]')
-  expect(await tiles.count()).toBeGreaterThan(1)
+  await expect.poll(() => tiles.count()).toBeGreaterThan(1) // the list comes after the station
   // The newest one is there and does not play by itself.
   await expect(tiles.first()).toHaveAttribute('aria-pressed', 'true')
   expect(await chosen.locator('video').evaluate((one: HTMLVideoElement) => one.autoplay)).toBe(false)

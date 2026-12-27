@@ -78,6 +78,20 @@ test('the shelf: three entries, folders, search by trigger words, favourites', a
   await expect(detail).toContainText('0.60')
 })
 
+test('[MODEL-032] a star still on its way counts among the favourites asked for at once', async ({ page, request }) => {
+  await compose(page)
+  await shelfOf(page, 'LoRAs')
+  await page.route('**/nyxdiffusion/models/note', async (route) => {
+    await new Promise((later) => setTimeout(later, 800))
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Star pony_look' }).click()
+  await page.getByRole('button', { name: 'Favourites only', exact: true }).click()
+  await expect(tile(page, 'pony_look')).toBeVisible()
+  await expect(tile(page, 'detail_slider')).toHaveCount(0)
+  await note(request, 'loras', 'styles/pony_look.safetensors', { favourite: null })
+})
+
 test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony goes to other bases', async ({ page, request }) => {
   await compose(page)
   await shelfOf(page, 'LoRAs')

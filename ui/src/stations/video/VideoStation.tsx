@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { ArrowRight, Download, Expand, Film, Gauge, Link2, Maximize2, Pencil, Scissors, Volume2, Waves, X } from 'lucide-react'
 import { api } from '@/api'
+import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
@@ -13,13 +14,15 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useStationChoice } from '@/components/ModelPart'
 import { t } from '@/lib/i18n'
+import { VIDEO_KITS } from '@/lib/kits'
+import { JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
 import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
 import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
 import { SOUND_FILES } from '../audio/AudioStation'
 import { soundTitle } from '../audio/SoundTable'
-import type { FilmEdit, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
+import type { FilmEdit, LaterModel, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
 
@@ -536,12 +539,20 @@ const left: {
 } = { form: {}, crops: {}, after: '', toJoin: [] }
 
 /** The video models on the disk that cannot be used yet, by name, so that none is looked for in vain. */
-function LaterModels({ later }: { later?: { name: string; is: string }[] }) {
+function LaterModels({ later }: { later?: LaterModel[] }) {
   if (!later?.length) return null
+  const halves = later.filter((one) => one.missing)
+  const unnamed = later.filter((one) => !one.missing && one.is === 'Wan 2.2 14B')
+  const others = later.filter((one) => !halves.includes(one) && !unnamed.includes(one))
+  const lines = [
+    ...halves.map((one) => t('{0} is one of the two files of Wan 2.2 14B. The other one is missing: {1}', one.name, one.missing!)),
+    ...unnamed.map((one) => t('{0} is one of the two files of Wan 2.2 14B, but its name does not say which: it needs high_noise or low_noise in it.', one.name)),
+    ...(others.length ? [t('Not supported yet: {0}', others.map((one) => `${one.name} (${one.is})`).join(', '))] : []),
+  ]
   return (
-    <p className="break-words text-xs leading-snug text-muted-foreground" data-later>
-      {t('Not supported yet: {0}', later.map((one) => `${one.name} (${one.is})`).join(', '))}
-    </p>
+    <div className="flex flex-col gap-1 break-words text-xs leading-snug text-muted-foreground" data-later>
+      {lines.map((line) => <p key={line}>{line}</p>)}
+    </div>
   )
 }
 
@@ -619,7 +630,14 @@ export function VideoStation() {
     <main aria-label={t('Videos')} className="min-w-0 p-4">
       {now && (
         <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
-          <span className="flex-1">{jobLine(now, jobs)}</span>
+          <span>{jobLine(now, jobs)}</span>
+          {now.state === 'running' && (
+            <>
+              <span aria-hidden className="text-muted-foreground">{now.progress > 0 ? `${Math.round(now.progress * 100)}%` : t('getting ready')}</span>
+              <JobBar job={now} className="min-w-0 max-w-60 flex-1" />
+            </>
+          )}
+          <span className="flex-1" />
           <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
         </div>
       )}
@@ -777,12 +795,13 @@ export function VideoStation() {
     // No model to make films with: the films kept (those Motion made from a still) are still here.
     return (
       <div className="relative flex min-h-0 flex-1">
-        <aside aria-label={t('Video to make')} className="flex w-80 shrink-0 flex-col gap-2 border-r bg-background p-4 text-sm text-muted-foreground">
+        <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-2 overflow-y-auto border-r bg-background p-4 text-sm text-muted-foreground">
           <Film className="size-6" aria-hidden />
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it.')}</p>
           <NoModel purpose="text-to-video" folder="diffusion_models" className="py-1" />
           <LaterModels later={video?.later} />
-          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
+          {VIDEO_KITS.map((id) => <KitInstall key={id} id={id} className="border-t pt-3" />)}
+          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 and LTX-Video.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </aside>
@@ -796,6 +815,7 @@ export function VideoStation() {
   const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
   // Keyframes: only between a first and a last picture, on a model that ends on one.
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
+  const wantsPicture = !!family.pictureNeeded && !first && !last && !carried
   const talking = family.talk && !!form.voice
   const twoTalking = talking && !!family.talkTwo && !!form.voice2
   const keyed = family.lastFrame && (!!first || !!carried) && !!last
@@ -971,8 +991,9 @@ export function VideoStation() {
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        {wantsPicture && <p className="text-xs text-muted-foreground">{t('This model makes a video from a picture: choose a first or a last frame.')}</p>}
         <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || wantsPicture || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
           {t('Generate {0} {0|video|videos}', count)}
         </Button>
         </div>
