@@ -13,6 +13,8 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   await open(page)
   await goTo(page, 'Video')
   const form = page.getByRole('complementary', { name: 'Video to make' })
+  // Another file of the same run may have made films here before.
+  const earlier: number = (await (await request.get('/nyxdiffusion/videos')).json()).sheets.flatMap((sheet: { pictures: unknown[] }) => sheet.pictures).length
   await expect(form.getByRole('button', { name: 'Generate 1 video' })).toBeVisible() // one, unless asked for more
   await form.getByRole('button', { name: 'Variants: more' }).click()
   const make = form.getByRole('button', { name: 'Generate 2 videos' })
@@ -24,7 +26,7 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   await make.click()
   expect((await making).ok()).toBe(true)
   await settled(request)
-  await expect(films(page)).toHaveCount(2)
+  await expect(films(page)).toHaveCount(earlier + 2)
   await expect(films(page).first()).toContainText('draft')
 
   // Shown with its sound and finished: the same seed again, with all the steps.

@@ -275,6 +275,50 @@ test('[UI-057] parts that show nothing new are not asked for without end; a pres
   await expect(page.locator('[data-more]')).toHaveCount(0)
 })
 
+for (const place of ['Civitai', 'Hugging Face'] as const) {
+  test(`[UI-086] a new search is never asked for with the place in the list of the one before: ${place}`, async ({ page }) => {
+    await catalog(page)
+    // The end of the list is told of at once, before the page has drawn that a new search is on its way.
+    await page.addInitScript(() => {
+      const Real = window.IntersectionObserver
+      window.IntersectionObserver = class extends Real {
+        said: IntersectionObserverCallback
+        constructor(said: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(said, options)
+          this.said = said
+        }
+        observe(target: Element) {
+          super.observe(target)
+          if (target.hasAttribute('data-more')) this.said([{ isIntersecting: true, target } as IntersectionObserverEntry], this)
+        }
+      }
+    })
+    const asked: string[] = []
+    await page.route(/\/nyxdiffusion\/(civitai|hf)\/search\?/, (route: Route) => {
+      const civitai = route.request().url().includes('/civitai/')
+      const given = new URL(route.request().url()).searchParams
+      const [words, cursor] = [given.get('query') ?? given.get('q') ?? '', Number(given.get('cursor') ?? 0)]
+      if (civitai === (place === 'Civitai')) asked.push(`${words}:${cursor}`)
+      // The first search gives the same model over and over and waits for a press.
+      const id = words ? 100 + cursor : 1
+      const next = !words || cursor < 2 ? String(cursor + 1) : null
+      return route.fulfill({
+        json: civitai
+          ? { items: [{ id, name: `Look ${id}`, type: 'LORA', kind: 'loras', nsfw: false, creator: 'maker', tags: [], baseModel: 'Illustrious', picture: '', stats: {}, latest: id }], next }
+          : { models: [{ id: `maker/look-${id}`, downloads: 1, likes: 1, pipeline: 'text-to-image', tags: [], gated: false, updated: '' }], next },
+      })
+    })
+    await open(page)
+    await goTo(page, 'Catalog')
+    await page.getByRole('tab', { name: place }).click()
+    await expect(page.locator('[data-more]:visible').getByRole('button', { name: 'Show more' })).toBeVisible()
+    await page.getByRole('searchbox', { name: `Search ${place}` }).fill('other')
+    await expect.poll(() => asked.filter((one) => one.startsWith('other')).length).toBeGreaterThanOrEqual(3)
+    expect(asked.filter((one) => one.startsWith('other'))).toEqual(['other:0', 'other:1', 'other:2'])
+    await expect(page.locator('[data-more]:visible')).toHaveCount(0) // the other tab keeps its own
+  })
+}
+
 test('sound settings that were kept badly are the usual ones where they are bad, and nothing plays by itself', async ({ page }) => {
   await page.route('**/nyxdiffusion/page-settings', (route: Route) => route.fulfill({ status: 404 }))
   for (const [kept, on, volume] of [['{not json', false, 50], ['[]', false, 50], ['{"on":"yes","volume":"loud","off":5}', false, 50], ['{"on":true,"volume":7,"off":["nothing","done"]}', true, 100], ['{"on":true,"volume":-1}', true, 0]] as const) {

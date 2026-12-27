@@ -121,6 +121,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const keyRow = useRef<HTMLButtonElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const aborter = useRef<AbortController | null>(null)
+  const foundFor = useRef('') // the search `next` goes on with
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAsked(words.trim()), 400)
@@ -141,6 +142,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
       .then((found) => {
         setItems(found.items)
         setNext(found.next)
+        foundFor.current = queryKey
         if (found.link) onPick({ id: found.link.model, version: found.link.version ?? null })
       })
       .catch((error: Error) => {
@@ -156,7 +158,8 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   }, [queryKey])
 
   const more = async () => {
-    if (!next) return
+    // The end of the list may be reached before a new search has begun to show: `next` is the old one's.
+    if (!next || foundFor.current !== queryKey) return
     const mine = aborter.current
     setSearching(true)
     setGoing(true)
