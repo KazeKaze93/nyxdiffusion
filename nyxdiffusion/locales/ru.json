@@ -6246,6 +6246,8 @@
   "The model {0} is one of the two files of Wan 2.2 14B (high and low noise). This pair is not supported yet.": "{0} — один из двух файлов Wan 2.2 14B (high noise и low noise). Эта пара пока не поддерживается.",
   "The new margins take the light and the lines at the edges. It takes two to three times as long.": "Новые поля берут свет и линии у краёв. В два-три раза дольше.",
   "The QR code does not read. A higher weight draws it more plainly.": "QR-код не читается. С большим весом он будет заметнее.",
-  "The QR code reads: {0}": "QR-код читается: {0}"
+  "The QR code reads: {0}": "QR-код читается: {0}",
+  "Page {0} stays as it was saved: this one lacks some of its pictures and became page {1}.": "Страница {0} осталась такой, как была сохранена: у этой нет части картинок, и она стала страницей {1}.",
+  "Page {0} was not saved here: some of its pictures are gone. Its copy in the comic is as it was.": "Страница {0} не сохранена: часть её картинок здесь пропала. Её копия в комиксе осталась прежней."
  }
 }

@@ -360,3 +360,138 @@ test('the comic as webtoon slices: the settings go to the server, are remembered
   await ask()
   await expect(dialog.getByRole('radio', { name: 'PNG' })).toBeChecked()
 })
+
+/** The engine started anew while the page is kept in the browser: none of its pictures are held any more. */
+async function restarted(page: Page, change = (kept: Record<string, unknown>) => kept) {
+  await page.waitForTimeout(600) // the page is kept in the browser a moment after a change
+  const key = 'nyxdiffusion.letter:page'
+  const text = (await page.evaluate((name) => window.localStorage.getItem(name), key))!.replace(/"session":"/g, '"session":"gone-')
+  await page.evaluate(([name, value]) => window.localStorage.setItem(name, value), [key, JSON.stringify(change(JSON.parse(text)))])
+  await page.reload()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+}
+
+/** How many panels of a saved page have their picture. */
+const kept = async (page: Page, project: string, number: number) =>
+  Object.keys(((await (await page.request.post('/nyxdiffusion/letter/page/load', { data: { project, number } })).json()) as { page: { panels: object } }).page.panels).length
+
+/** A page of a picture of the library and a file of one's own, saved, and an empty page after it. */
+async function twoPages(page: Page, name: string) {
+  const [id] = await comic(page, name, 1)
+  await put(page, 0)
+  await page.getByRole('tab', { name: 'Files' }).click()
+  const picture = await (await page.request.get(`/nyxdiffusion/image/${id}/full`)).body()
+  await page.locator('#cl-pictures-body input[type=file]').setInputFiles({ name: 'mine.png', mimeType: 'image/png', buffer: picture })
+  await expect(filled(page)).toHaveCount(2)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await tile(page, 1).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(2)
+}
+
+test('[LETTER-010] a page opened from the comic has its pictures after the engine starts anew, and its saved copy keeps them', async ({ page }) => {
+  await twoPages(page, 'Restart')
+  await restarted(page)
+  await expect(filled(page)).toHaveCount(2)
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1') // nothing was changed on it
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  expect(await kept(page, 'Restart', 1)).toBe(2)
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+})
+
+test('[LETTER-011] a page just saved with a file of one\'s own has it after the engine starts anew', async ({ page }) => {
+  await twoPages(page, 'Own')
+  // Saved here, not opened from the comic since.
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('tab', { name: 'Files' }).click()
+  const [{ pictures }] = await sheets(page.request)
+  const body = await (await page.request.get(`/nyxdiffusion/image/${pictures[0].id}/full`)).body()
+  await page.locator('#cl-pictures-body input[type=file]').setInputFiles({ name: 'other.png', mimeType: 'image/png', buffer: body })
+  await expect(filled(page)).toHaveCount(1)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 3)).toHaveAccessibleName('Page 3')
+  await restarted(page)
+  await expect(page.getByRole('group', { name: /: other\.png/ })).toHaveCount(1)
+  await expect(tile(page, 3)).toHaveAccessibleName('Page 3')
+})
+
+test('[LETTER-012] a page whose pictures cannot be opened again is not saved over its copy, by itself or by Save', async ({ page }) => {
+  await twoPages(page, 'Lost')
+  await page.route('**/letter/page/open', (route) => route.fulfill({ status: 404, json: { error: 'No such image in the outputs folder.' } }))
+  await restarted(page)
+  await expect(empty(page)).toHaveCount(2)
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText('Page 1 was not saved here')).toBeVisible()
+  expect(await kept(page, 'Lost', 1)).toBe(2)
+
+  // Taken back to it and saved by the button, it is a page of its own.
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+  await restarted(page)
+  await expect(empty(page)).toHaveCount(2)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText('Page 1 stays as it was saved')).toBeVisible()
+  expect([await kept(page, 'Lost', 1), await kept(page, 'Lost', 3)]).toEqual([2, 0])
+})
+
+test('[LETTER-013] a page that an earlier version left emptied on the screen is not saved over its copy', async ({ page }) => {
+  await twoPages(page, 'Before')
+  await restarted(page, (left) => ({ ...left, panels: {}, tray: [], sign: undefined, lost: undefined }))
+  await expect(empty(page)).toHaveCount(2)
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  expect(await kept(page, 'Before', 1)).toBe(2)
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+})
+
+test('[LETTER-014] a request that fails while the pictures are opened again leaves the page as it is', async ({ page }) => {
+  await twoPages(page, 'Cut')
+  let cut = true
+  await page.route('**/letter/page/open', (route) => (cut ? route.abort() : route.continue()))
+  await restarted(page)
+  await expect(page.getByText('Failed to fetch')).toBeVisible()
+  expect(await page.evaluate(() => JSON.parse(window.localStorage.getItem('nyxdiffusion.letter:page')!).panels)).toHaveProperty('2')
+  cut = false
+  await layout(page, 'Two columns').click()
+  await expect(filled(page)).toHaveCount(2)
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  expect(await kept(page, 'Cut', 1)).toBe(2)
+})
+
+test('[LETTER-015] the bubbles stay when the engine starts anew under the open page', async ({ page }) => {
+  await twoPages(page, 'Bubbles')
+  const box = (await page.locator('[data-letter-canvas] img').boundingBox())!
+  await page.keyboard.press('b')
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.1)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.15)
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.2)
+  await page.mouse.up()
+  await page.getByLabel('Text on the picture').fill('Hello there')
+  await page.getByLabel('Text on the picture').press('Enter')
+  await page.keyboard.press('Escape')
+  const bubble = page.getByRole('list', { name: 'Objects' }).getByRole('listitem').filter({ hasText: 'Hello there' })
+  await expect(bubble).toHaveCount(1)
+  await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
+  let anew = true
+  await page.route('**/letter/page/compose', async (route) => {
+    const asked = route.request().postData()!
+    await route.continue({ postData: anew ? asked.replace(/"session":"/g, '"session":"gone-') : asked })
+    anew = false
+  })
+  await page.keyboard.press('g')
+  await layout(page, 'Two columns').click()
+  await expect(filled(page)).toHaveCount(2)
+  await page.keyboard.press('v')
+  await expect(bubble).toHaveCount(1)
+})
