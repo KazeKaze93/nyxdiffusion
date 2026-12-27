@@ -290,6 +290,15 @@ class EveryStepTest(Both):
         body = {"id": self.ids["main"], "source": self.ids["graded"], "stack": stack(step("clarity", amount=30))}
         self.assertEqual(self.ask("/adjust/keep", body)[0], self.works.answer_adjust_keep(json.loads(json.dumps(body)))[0])
 
+    def test_a_kept_grade_goes_back_to_neutral(self):
+        """[ADJUST-007] A kept grade is taken off by keeping nothing changed; the pixels are those before it."""
+        self.keep("noseed", stack(step("saturation", saturation=50, vibrance=0)))
+        made = self.keep("noseed", stack(), same_pixels=True)
+        self.assertIsNotNone(made)
+        before = self.pixels(STATE["server"], {"id": self.ids["noseed"]})
+        np.testing.assert_array_equal(self.pixels(STATE["server"], made[1]), before)
+        self.assertIsNone(self.keep("noseed", stack()))
+
     def test_parts(self):
         sliders = {"brightness": 40, "contrast": 20, "saturation": -30, "temperature": 20, "tint": -10, "clarity": 30, "sharpen": 50, "fine_detail": 40}
         self.keep("main", stack(step("saturation", saturation=10, vibrance=0),
@@ -310,6 +319,9 @@ class EveryStepTest(Both):
 class RefusalsTest(Both):
     def test_keep_refusals(self):
         ids = self.ids
+        # With no grade kept on it: nothing changed is nothing to keep.
+        self.keep("main", stack(step("clarity", amount=10)))
+        self.keep("main", stack())
         for body in [{"id": ids["main"], "source": ids["main"], "stack": stack()},
                      {"id": ids["main"], "source": ids["main"], "stack": stack(step("sharpen", amount=0))},
                      {"id": ids["main"], "source": ids["main"], "stack": stack(dict(step("sharpen", amount=50), on=False))},

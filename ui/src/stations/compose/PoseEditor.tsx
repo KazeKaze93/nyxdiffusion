@@ -87,6 +87,16 @@ function mirrored(figure: PoseFigure): PoseFigure {
 
 type Drag = { figure: number; joint: number | null; from: [number, number]; start: PoseFigure; moved: boolean }
 
+/** Whether the dialog is open still, asked once an answer has come. */
+export function useOpen() {
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => void (open.current = false)
+  }, [])
+  return open
+}
+
 /** The pose of a Pose reference set by hand, over its picture: joints moved, a figure mirrored,
  * hidden joints, a second figure. Kept as a reference card of its own, which takes the old one's
  * place in the request; the old card stays as it was. */
@@ -110,6 +120,7 @@ export function PoseEditor({
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const open = useOpen()
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
 
@@ -223,6 +234,8 @@ export function PoseEditor({
     setError('')
     try {
       const answer = await api.poseSave(figures, width, height, t('{0}, set by hand', name || t('Pose')))
+      // Cancelled meanwhile: the pose is among the reference images, and nothing follows it.
+      if (!open.current) return useStore.setState({ refCards: answer.cards })
       onSaved(answer.card.id, answer.cards)
       onClose()
     } catch (failed) {

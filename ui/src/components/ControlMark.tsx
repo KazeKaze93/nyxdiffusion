@@ -19,22 +19,24 @@ const read = new Map<string, Qr>()
  * undefined while it is read, or for a picture made without one. */
 function useQr(picture: Picture, id: string) {
   const guided = !!picture.params.controls?.some((guide) => guide.type === 'qr') && !picture.early
-  const [state, setState] = useState<Qr & { id: string }>()
+  const [state, setState] = useState<{ id: string; qr?: Qr }>()
   const ask = (again = false) => {
-    if (!again && read.has(id)) return setState({ id, ...read.get(id)! })
+    if (!again && read.has(id)) return setState({ id, qr: read.get(id)! })
     setState(undefined)
     api
       .pictureQr(id)
       .then((qr) => {
         read.set(id, qr)
-        setState({ id, ...qr })
+        setState({ id, qr })
       })
-      .catch(() => undefined)
+      .catch(() => setState({ id }))
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void (guided && ask()), [guided, id])
-  const told = state?.id === id && !state.drawn // its guide was a shape: nothing to scan
-  return { drawn: guided && !told, text: state?.id === id && state.drawn ? state.text : undefined, again: () => ask(true) }
+  const mine = state?.id === id ? state : undefined
+  // Its guide was a shape: nothing to scan.
+  const shape = !!mine?.qr && !mine.qr.drawn
+  return { drawn: guided && !shape, text: mine?.qr?.drawn ? mine.qr.text : undefined, failed: !!mine && !mine.qr, again: () => ask(true) }
 }
 
 /** In `How it was made`: whether the QR code still reads, and what it says. */
@@ -44,7 +46,7 @@ function QrMade({ picture, id }: { picture: Picture; id: string }) {
   return (
     <div data-qr className="flex items-start justify-between gap-2">
       <span className="min-w-0 break-words">
-        {qr.text === undefined ? t('Reading the QR code…') : qr.text === null ? t('The QR code does not read. A higher weight draws it more plainly.') : t('The QR code reads: {0}', qr.text)}
+        {qr.failed ? t('The QR code could not be checked.') : qr.text === undefined ? t('Reading the QR code…') : qr.text === null ? t('The QR code does not read. A higher weight draws it more plainly.') : t('The QR code reads: {0}', qr.text)}
       </span>
       <button type="button" onClick={qr.again} className={cn(SMALL_OUTLINE, 'shrink-0')}>
         {t('Check again')}</button>

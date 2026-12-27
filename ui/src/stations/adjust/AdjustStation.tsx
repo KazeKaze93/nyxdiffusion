@@ -8,7 +8,7 @@ import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
 import { setCompare, useCompare, useCompareStore } from '@/lib/compare'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
-import { useUnkept } from '@/lib/unkept'
+import { keptAway, useUnkept } from '@/lib/unkept'
 import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -29,6 +29,7 @@ import { t } from '@/lib/i18n'
  * smaller copy; Keep makes the picture at full size as a new version. */
 
 const LETTERED = t('Adjust works on this picture without its lettering. After Keep, open Letter: its text is still there, and one Keep there puts it back.')
+const UNSAVED = t('Adjust has unsaved changes')
 const COMIC_PAGE = t('A comic page is adjusted panel by panel: adjust its pictures, then open the page again.')
 const SOURCE_PIXELS = 400 // the long side of the small copy a brightness mask is read on
 
@@ -643,7 +644,8 @@ function Adjusting({ picture }: { picture: Picture }) {
 
   // ---- keep
   const differs = ready && !same(stack, opened)
-  const canKeep = differs && changes(stack)
+  // A grade that was kept can be taken off again: all back to neutral is a change then.
+  const canKeep = differs && (changes(stack) || changes(opened))
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -664,6 +666,7 @@ function Adjusting({ picture }: { picture: Picture }) {
       const all = !last || same(last, state.stack)
       if (last && !all) newer.set(picture.id, last)
       left.delete(openedKey)
+      if (!mounted.current && all) keptAway(UNSAVED, picture.id)
       const notice = lettered ? t('Kept. Its lettering is not on the new version yet.') : t('Kept.')
       useStore.setState({
         tray,
@@ -678,7 +681,7 @@ function Adjusting({ picture }: { picture: Picture }) {
     }
   }
 
-  useUnkept(t('Adjust has unsaved changes'), differs ? wired : '')
+  useUnkept(UNSAVED, differs ? wired : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.clean),

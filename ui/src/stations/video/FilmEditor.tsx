@@ -61,6 +61,8 @@ function storedEdit(): FilmEdit {
   }
 }
 
+const putIn = <T,>(all: T[], at: number, one: T) => [...all.slice(0, at), one, ...all.slice(at)]
+
 /** Puts an edit into the editor that is open now. */
 let show: ((edit: FilmEdit) => void) | null = null
 
@@ -213,19 +215,21 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       show = null
     }
   }, [])
-  /** Something is taken off the line: `Undo` puts the clips and the titles back, also when the editor was left since. */
-  const takeOff = (change: (was: FilmEdit) => FilmEdit, notice: string) => {
-    const { clips, titles } = edit
+  /** Something is taken off the line: `Undo` puts that back among what is there by then, also when the editor was left since. */
+  const takeOff = (change: (was: FilmEdit) => FilmEdit, putBack: (now: FilmEdit) => FilmEdit, notice: string) => {
     setEdit(change)
     const run = () => {
-      const back = { ...storedEdit(), clips, titles }
+      const back = putBack(storedEdit())
       localStorage.setItem(EDIT_KEY, JSON.stringify(back))
       show?.(back)
       useStore.setState({ notice: '', noticeUndo: null })
     }
     useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
   }
-  const removeTitle = (i: number) => takeOff((was) => ({ ...was, titles: was.titles.filter((_, at) => at !== i) }), t('Title {0} is removed.', i + 1))
+  const removeTitle = (i: number) => {
+    const title = edit.titles[i]
+    takeOff((was) => ({ ...was, titles: was.titles.filter((_, at) => at !== i) }), (now) => ({ ...now, titles: putIn(now.titles, i, title) }), t('Title {0} is removed.', i + 1))
+  }
   useEffect(() => {
     api.sounds().then(({ sheets }) => setSounds(sheets.flatMap((sheet) => sheet.pictures)), () => setSounds([]))
   }, [])
@@ -374,7 +378,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
             {edit.clips.length === 0 ? t('The timeline is empty.') : t('{0} {0|clip|clips} · {1} s', edit.clips.length, total.toFixed(1))}
           </span>
           {edit.clips.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => takeOff((was) => ({ ...was, clips: [], titles: [] }), t('The timeline is cleared.'))}>{t('Clear timeline')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => takeOff((was) => ({ ...was, clips: [], titles: [] }), (now) => ({ ...now, clips: [...edit.clips, ...now.clips], titles: [...edit.titles, ...now.titles] }), t('The timeline is cleared.'))}>{t('Clear timeline')}</Button>
           )}
         </div>
         {edit.clips.length > 0 && (
@@ -383,7 +387,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
               const card = (
                 <ClipCard key={`clip-${i}`} clip={clip} index={i} count={edit.clips.length} source={sources.get(clip.id)}
                   onChange={(changes) => setClip(i, changes)} onMove={(to) => move(i, to)}
-                  onRemove={() => takeOff((was) => ({ ...was, clips: was.clips.filter((_, at) => at !== i) }), t('Clip {0} is removed.', i + 1))} ordering={ordering} />
+                  onRemove={() => takeOff((was) => ({ ...was, clips: was.clips.filter((_, at) => at !== i) }), (now) => ({ ...now, clips: putIn(now.clips, i, clip) }), t('Clip {0} is removed.', i + 1))} ordering={ordering} />
               )
               return i === 0 ? [card] : [<Join key={`join-${i}`} clips={edit.clips} index={i} onChange={(fade) => setClip(i, { fade })} />, card]
             })}

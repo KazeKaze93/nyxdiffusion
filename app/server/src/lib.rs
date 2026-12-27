@@ -1416,10 +1416,18 @@ impl watching::World for WatchWorld {
         self.shared.line.get(id).and_then(|job| job.describe().get("notes").cloned()).unwrap_or(Value::Null)
     }
 
-    fn made_of(&self, picture: &str) -> Option<std::path::PathBuf> {
+    fn made_of(&self, picture: &str) -> Result<Option<std::path::PathBuf>, String> {
         let library = &self.shared.library;
-        let newest = library.latest(picture).ok().flatten().filter(|newest| newest != picture)?;
-        library.image(&newest, "full").ok().flatten().map(|(path, _)| path)
+        let Some(newest) = library.latest(picture).map_err(|error| format!("{error:?}"))?.filter(|newest| newest != picture) else { return Ok(None) };
+        Ok(library.image(&newest, "full").map_err(|error| format!("{error:?}"))?.map(|(path, _)| path))
+    }
+
+    fn has(&self, picture: &str) -> bool {
+        self.shared.library.image(picture, "full").map_or(true, |found| found.is_some())
+    }
+
+    fn taken(&self, folder: &std::path::Path) -> bool {
+        not_watched(&self.shared, folder).is_some()
     }
 }
 
@@ -1451,11 +1459,12 @@ fn watch_folder(shared: &Shared) {
     });
 }
 
-/// The folders no watch may be on: the data folder, the program's own, where it saves files.
-fn own_folders(shared: &Shared) -> Vec<std::path::PathBuf> {
-    let mut own = vec![shared.config.data.clone(), shared.config.code.clone()];
-    own.extend(watching::save_folders(&shared.config.data));
-    own
+/// Why no watch may be on a folder: it is not there, it is the data folder or the program's own, or
+/// files are saved into it.
+fn not_watched(shared: &Shared, folder: &std::path::Path) -> Option<&'static str> {
+    let saving = watching::save_folders(&shared.config.data, downloads::downloads_folder());
+    watching::refused(folder, &[shared.config.data.clone(), shared.config.code.clone()])
+        .or_else(|| watching::refused(folder, &saving).and(Some("NyxDiffusion saves files into this folder, into one inside it or into one around it, and would take them for new pictures. Choose another folder here or for saving (Settings, Storage).")))
 }
 
 /// GET /watching: how the watched folder stands, with the progress of the file in the engine's hands.
@@ -1484,8 +1493,7 @@ fn folder_given(given: &serde_json::Map<String, Value>) -> std::path::PathBuf {
 /// POST /watching/look {"folder"}: whether it can be watched, and how many pictures are in it.
 async fn watching_look(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let folder = folder_given(&object_of(&body));
-    let own = own_folders(&shared);
-    match on_files(move || watching::refused(&folder, &own).map_or_else(|| watching::Watching::count(&folder), Err)).await {
+    match on_files(move || not_watched(&shared, &folder).map_or_else(|| watching::Watching::count(&folder), Err)).await {
         Ok(count) => answered(200, json!({"pictures": count})),
         Err(why) => answered(400, json!({"error": why})),
     }
@@ -1516,8 +1524,8 @@ async fn watching_begin(State(shared): State<Shared>, body: axum::body::Bytes) -
         // For the pictures that name no checkpoint: the one of this moment, not of a later one.
         work.insert("model".into(), json!(importing::text_or_empty(facts.get("model"))));
     }
-    let (folder, old, own) = (folder_given(&given), given.get("old") == Some(&Value::Bool(true)), own_folders(&shared));
-    let begun = on_files(move || match watching::refused(&folder, &own) {
+    let (folder, old) = (folder_given(&given), given.get("old") == Some(&Value::Bool(true)));
+    let begun = on_files(move || match not_watched(&shared, &folder) {
         Some(why) => Err(why.to_string()),
         None => shared.watching.begin(&folder, work, old, py::seconds_now()).map(|()| shared.watching.told()),
     })
@@ -1536,13 +1544,12 @@ enum WatchDo {
 }
 
 async fn watching_do(State(shared): State<Shared>, what: WatchDo) -> Response {
-    let own = own_folders(&shared);
     let told = on_files(move || {
         // Only a job the engine has not begun is taken out; one it has begun ends.
         let drop = |id: &str| shared.line.get(id).is_some_and(|job| job.state == "waiting") && matches!(shared.line.cancel(id), jobs::Cancelled::Here(_));
         match what {
             WatchDo::Pause => shared.watching.pause(&drop),
-            WatchDo::Resume => shared.watching.resume(&own),
+            WatchDo::Resume => shared.watching.resume(&|folder| not_watched(&shared, folder).is_some()),
             WatchDo::Retry => shared.watching.retry(py::seconds_now()),
             WatchDo::End => shared.watching.end(&drop),
         }
@@ -3131,6 +3138,16 @@ fn adjust_target(library: &library::Library, given: &serde_json::Map<String, Val
     Ok(Ok((record, source)))
 }
 
+/// `_graded_from`: whether the picture stands with a grade kept on its version `source`, which
+/// "nothing changed" then takes off again.
+fn graded_from(library: &library::Library, record: &serde_json::Map<String, Value>, source: &str) -> Result<bool, library::Trouble> {
+    let tray = library.tray()?;
+    let kept = tray.iter().find(|entry| entry.get("id") == record.get("id")).and_then(|entry| entry.get("adjusted"));
+    Ok(kept.is_some_and(|kept| {
+        kept.get("from").and_then(Value::as_str) == Some(source) && adjust::clean_stack(kept.get("stack")).is_ok_and(|stack| !grade::changes_nothing(&stack))
+    }))
+}
+
 /// `_graded`: a new version of a tray picture, its version `source` with a checked stack on it
 /// at full size. Ok(None) when the version is gone; Err with the sentence when the stack could
 /// not be put on (a step of an add-on that failed). `run`: the engine's steps of add-ons.
@@ -3352,7 +3369,7 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
             Ok(stack) => stack,
             Err(why) => return Ok(adjust_refused(why)),
         };
-        if grade::changes_nothing(&stack) {
+        if grade::changes_nothing(&stack) && !graded_from(library, &record, &source)? {
             return Ok((400, json!({"error": "Nothing has changed yet."})));
         }
         if let Some(missing) = grade::lut_missing(&stack, &luts) {

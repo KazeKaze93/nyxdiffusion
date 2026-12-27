@@ -80,6 +80,8 @@ const TOOLS: ToolSettings = {
 interface State {
   options: Options | null
   session: SessionInfo | null
+  /** The marks of the pictures gone on from, the last one last: they come back with theirs. */
+  behind: Pick<State, 'marks' | 'past' | 'future' | 'gaze'>[]
   /** How the open picture was opened: again so when the server has let go of it. */
   from: HostMessage | null
   tab: string
@@ -117,6 +119,7 @@ export const newId = () => `m${Date.now().toString(36)}${(uid++).toString(36)}`
 export const useStore = create<State>(() => ({
   options: null,
   session: null,
+  behind: [],
   from: null,
   tab: 'txt2img',
   embedded: false,
@@ -196,6 +199,7 @@ async function putAgain(lost: string) {
   window.clearTimeout(pollTimer)
   set({
     session,
+    behind: [],
     busy: false,
     error: '',
     draft: null,
@@ -587,13 +591,13 @@ export async function hostOpened(message: HostMessage) {
 
 /** The editor is left on a version of a picture of the tray. */
 export function leaveOn(picture: string, shown: string) {
-  const { session, from, look, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } = get()
+  const { session, behind, from, look, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } = get()
   opened += 1 // a picture still on its way is not opened over the next one
   previewAsked += 1
   sliding = ''
   window.clearTimeout(pollTimer)
   window.clearTimeout(previewTimer)
-  if (session) lefts.leave(picture, { shown, state: { session, from, look, marks, past, future, selected, draft: drawnFor === marks ? draft : null, showing, run, seed, resultVersion, gaze, prompts, status } })
+  if (session) lefts.leave(picture, { shown, state: { session, behind, from, look, marks, past, future, selected, draft: drawnFor === marks ? draft : null, showing, run, seed, resultVersion, gaze, prompts, status } })
   set({ session: null }) // an answer that comes from now on goes to the work left
 }
 
@@ -637,6 +641,7 @@ function fresh(state: State, session: SessionInfo): Partial<State> {
   sliding = ''
   return {
     session,
+    behind: [],
     busy: false,
     status: '',
     marks: EMPTY,
@@ -736,7 +741,7 @@ export async function goOn() {
   if (!session || !(await useVariant())) return
   try {
     const answer = await ask(session, (id) => api.apply(id), false)
-    if (answer) give(session, (state) => ({ ...fresh(state, answer), status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
+    if (answer) give(session, (state) => ({ ...fresh(state, answer), behind: [...state.behind, { marks: state.marks, past: state.past, future: state.future, gaze: state.gaze }], status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
   } catch (error) {
     failOn(session, error)
   }
@@ -747,7 +752,9 @@ export async function undoImage() {
   if (!session) return
   try {
     const answer = await ask(session, (id) => api.undo(id), false)
-    if (answer) give(session, (state) => fresh(state, answer))
+    if (!answer) return
+    give(session, (state) => ({ ...fresh(state, answer), ...state.behind[state.behind.length - 1], behind: state.behind.slice(0, -1) }))
+    if (isOpen(session)) schedulePreview()
   } catch (error) {
     failOn(session, error)
   }

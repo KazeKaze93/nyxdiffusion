@@ -15,7 +15,7 @@ From [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix), commit `13a
 
 | Here | Taken from | What was changed |
 |---|---|---|
-| `nyxdiffusion/tools/anatomy/*.py` (15 files) | `anatomy_fix/*.py` | nothing: the files are the same byte for byte. The tool's address and settings file are set from outside, in `nyxdiffusion/web.py`, `attach_anatomy()` |
+| `nyxdiffusion/tools/anatomy/*.py` (15 files) | `anatomy_fix/*.py` | nothing: the files are the same byte for byte. The tool's address and settings file are set from outside, in `nyxdiffusion/web.py`, `attach_anatomy()`, which also gives its model pass the prompts whole where the tool cuts them at 4000 characters |
 | `nyxdiffusion/comfy.py`: `_masked()`, `_control()`, `_differential()`, `UNION_TYPES` | `comfy_nodes.py`: `Pass`, `_union()`, `_differential()` | one pass for all three tools of Fix: it loads the checkpoint and the ControlNet itself instead of taking them from a workflow, tells a union ControlNet by the model instead of by a switch, takes the blur from the caller, can make the guide from the edges of the square (the text tool), and runs the share of the steps its strength is |
 | `ui/src/stations/fix/store.ts`, `types.ts`, `eyes.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths: `@/store` became `@/stations/fix/store`, and so on; `components/SidePanel.tsx` also takes the page's wording, spelling and run button (see [The page's words and look](#the-pages-words-and-look)) |
 | `ui/src/stations/fix/api.ts` | `ui/src/api.ts` | the address: `/anatomy_fix` became `/nyxdiffusion/anatomy` |

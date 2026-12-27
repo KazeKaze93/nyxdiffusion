@@ -124,6 +124,8 @@ interface State {
   /** Where the open picture came from: opened there again when the server has let go of it. */
   from: { url: string; name: string } | null
   items: Item[]
+  /** The lines of the pictures used up by "Use as the image", the last one last: they come back with theirs. */
+  behind: { items: Item[]; active: string | null; dismissed: number[]; found: SessionInfo['found'] }[]
   mode: Mode
   reach: number
   showFound: boolean
@@ -222,12 +224,13 @@ export const useStore = create<State>((set, get) => {
   /** A new image (or the same one after "Use as the image" or "Undo"): nothing is selected on it. */
   const opened = (session: SessionInfo) => set((state) => fresh(state, session, false))
   /** The image of a session after "Use as the image" or "Undo": on the page, or in the work left on it. */
-  const openedOn = (of: string, session: SessionInfo) => {
-    give(of, (state) => fresh(state, session, true))
+  const openedOn = (of: string, session: SessionInfo, more: (state: State) => Partial<State>) => {
+    give(of, (state) => ({ ...fresh(state, session, true), ...more(state) }))
     tellNode()
   }
   const fresh = (state: State, session: SessionInfo, keepPrompt: boolean): Partial<State> => ({
       session,
+      behind: [],
       dismissed: [],
       items: [],
       active: null,
@@ -265,6 +268,24 @@ export const useStore = create<State>((set, get) => {
   }
   const failOn = (session: string, error: unknown) => give(session, { status: { text: error instanceof Error ? error.message : String(error), tone: 'error' } })
 
+  /** Lines of a picture whose text was looked for anew: the found areas may have other numbers now.
+   * One that is not found again is picked by its middle. */
+  const onto = (before: SessionInfo['found'], now: SessionInfo['found']) => {
+    const there = (number: number): Recipe => {
+      const was = before[number]
+      const found = was ? now.findIndex((shape) => sameShape(shape, was)) : -1
+      if (found >= 0 || !was) return { found: Math.max(found, 0) }
+      const middle = (axis: 0 | 1) => Math.round(was.quad.reduce((sum, point) => sum + point[axis], 0) / was.quad.length)
+      return { at: [middle(0), middle(1)], reach: get().reach }
+    }
+    const moved = (recipe: Recipe): Recipe => {
+      const { found, join, ...rest } = recipe
+      return { ...(found === undefined ? {} : there(found)), ...(join ? { join: join.map(moved) } : {}), ...rest }
+    }
+    const put = (item: Item): Item => ({ ...item, recipe: moved(item.recipe), ...(item.lines ? { lines: item.lines.map(put) } : {}) })
+    return { there, put }
+  }
+
   /** The server has let go of the open picture (it was started again, or others took the room): the
    * picture is opened there anew, and the lines are put on it. What the server drew is made again. */
   let coming: { session: string; done: Promise<boolean> } | null = null
@@ -280,19 +301,7 @@ export const useStore = create<State>((set, get) => {
     if (!response.ok) throw new Error(t('Could not load the image ({0}).', response.status))
     const session = await api.upload(await response.blob(), from.name)
     if (get().session?.session !== lost) return false
-    // The found areas may have other numbers now. One that is not found again is picked by its middle.
-    const there = (number: number): Recipe => {
-      const was = before.found[number]
-      const found = was ? session.found.findIndex((shape) => sameShape(shape, was)) : -1
-      if (found >= 0 || !was) return { found: Math.max(found, 0) }
-      const middle = (axis: 0 | 1) => Math.round(was.quad.reduce((sum, point) => sum + point[axis], 0) / was.quad.length)
-      return { at: [middle(0), middle(1)], reach: get().reach }
-    }
-    const moved = (recipe: Recipe): Recipe => {
-      const { found, join, ...rest } = recipe
-      return { ...(found === undefined ? {} : there(found)), ...(join ? { join: join.map(moved) } : {}), ...rest }
-    }
-    const put = (item: Item): Item => ({ ...item, recipe: moved(item.recipe), ...(item.lines ? { lines: item.lines.map(put) } : {}) })
+    const { there, put } = onto(before.found, session.found)
     const items = get().items.map(put)
     const { selections } = items.length ? await api.resolve(session.session, bodyOf(items)) : { selections: [] }
     if (get().session?.session !== lost) return false
@@ -300,6 +309,7 @@ export const useStore = create<State>((set, get) => {
     const history = before.history > 0
     set((state) => ({
       session,
+      behind: [],
       items: state.items.map((item) => {
         const index = items.findIndex((one) => one.key === item.key)
         return index < 0 ? put(item) : { ...items[index], text: item.text, erase: item.erase, shape: selections[index] ?? item.shape }
@@ -401,6 +411,7 @@ export const useStore = create<State>((set, get) => {
     session: null,
     from: null,
     items: [],
+    behind: [],
     mode: 'new',
     reach: 0.3,
     showFound: true,
@@ -483,10 +494,10 @@ export const useStore = create<State>((set, get) => {
     },
 
     leaveOn: (picture, shown) => {
-      const { session, from, items, active, dismissed, matches, view, resultVersion, previewed, variants, blended, blending, prompt, negative, status } = get()
+      const { session, behind, from, items, active, dismissed, matches, view, resultVersion, previewed, variants, blended, blending, prompt, negative, status } = get()
       opening += 1 // a picture still on its way is not opened over the next one
       previewTicket++ // and a preview of this one is not shown on it
-      if (session) lefts.leave(picture, { shown, state: { session, from, items, active, dismissed, matches, view, resultVersion, previewed, variants, blended, blending, prompt, negative, status } })
+      if (session) lefts.leave(picture, { shown, state: { session, behind, from, items, active, dismissed, matches, view, resultVersion, previewed, variants, blended, blending, prompt, negative, status } })
       set({ session: null }) // an answer that comes from now on goes to the work left
     },
 
@@ -748,7 +759,7 @@ export const useStore = create<State>((set, get) => {
       const session = before.session
       try {
         const answer = await askOnce(session, (id) => api.apply(id))
-        if (answer) openedOn(session, answer)
+        if (answer) openedOn(session, answer, ({ behind, items, active, dismissed }) => ({ behind: [...behind, { items, active, dismissed, found: before.found }] }))
       } catch (error) {
         failOn(session, error)
       }
@@ -760,7 +771,25 @@ export const useStore = create<State>((set, get) => {
       const session = before.session
       try {
         const answer = await askOnce(session, (id) => api.undo(id))
-        if (answer) openedOn(session, answer)
+        if (!answer) return
+        const { behind = [] } = stateOf(session) ?? {}
+        const was = behind[behind.length - 1]
+        openedOn(session, answer, () => ({ behind: behind.slice(0, -1) }))
+        if (!was?.items.length) return
+        // The lines written on it come back too, on the areas as they were found now.
+        const { there, put } = onto(was.found, answer.found)
+        const items = was.items.map(put)
+        const { selections } = await api.resolve(nameOf(session), bodyOf(items))
+        give(session, (state) =>
+          state.session?.version !== answer.version
+            ? {}
+            : {
+                items: [...items.map((item, index) => ({ ...item, shape: selections[index] ?? item.shape })), ...state.items],
+                active: state.active ?? was.active,
+                dismissed: was.dismissed.flatMap((number) => there(number).found ?? []),
+              },
+        )
+        tellNode()
       } catch (error) {
         failOn(session, error)
       }

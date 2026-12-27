@@ -6,7 +6,13 @@ import { useStore } from '@/store'
 const away = new Map<string, string>()
 /** What was kept last, by tool and picture. */
 const keptAs = new Map<string, string>()
-const tell = (title: string) => useStore.getState().setUnkept(title || (away.values().next().value ?? ''))
+/** Of the tool on the page: its title while it holds work that was not kept. */
+let here = ''
+const tell = () => useStore.getState().setUnkept(here || (away.values().next().value ?? ''))
+/** What a tool held of a picture was kept after the tool was left. */
+export function keptAway(title: string, picture: string) {
+  if (away.delete(`${title}|${picture}`)) tell()
+}
 
 /** Tell the page that the tool on it holds work that was not kept, so that closing the program asks
  * first, also when another station is open by then.
@@ -33,10 +39,12 @@ export function useUnkept(title: string, signature: string, named = false) {
     if (before.current !== kept && named) keptAs.set(mine, settled.current.signature)
     if (before.current !== kept) for (const key of [...away.keys()]) if (key.endsWith(`|${fixing}`)) away.delete(key)
     before.current = kept
-    tell(unkept ? title : '')
+    here = unkept ? title : ''
+    tell()
     return () => {
       if (unkept && useStore.getState().kept === kept) away.set(mine, title)
-      tell('')
+      here = ''
+      tell()
     }
   }, [unkept, title, fixing, kept, named])
 }

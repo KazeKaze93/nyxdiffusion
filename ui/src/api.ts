@@ -99,7 +99,7 @@ export type WatchLook = { name: string; stack: unknown }
 /** How the watched folder stands (watching.rs, Watching::told). Of `off` nothing else is said. */
 export interface WatchTold {
   state: 'off' | 'on' | 'pausing' | 'paused' | 'stopped'
-  /** Why it stopped or paused by itself: restart, cancelled, folder, disk, model, errors. */
+  /** Why it stopped or paused by itself: restart, cancelled, folder, own, disk, model, errors. */
   why?: string
   folder?: string
   kind?: 'finish' | 'adjust'
@@ -112,8 +112,9 @@ export interface WatchTold {
   /** Those left out, the last ones first: `why` is a word of ours or what the engine said. */
   left?: { name: string; why: string; failed: boolean }[]
   leftAll?: number
-  /** Those done otherwise than asked, the last ones first: the checkpoint that is not here, and why not in tiles. */
-  noted?: { name: string; notes: { gone?: string; why?: string[] } | null }[]
+  /** Those done otherwise than asked, the last ones first: the checkpoint that is not here, why not in
+   * tiles, and what the job said when it failed after Hires fix. */
+  noted?: { name: string; notes: { gone?: string; why?: string[]; said?: string } | null }[]
   notedAll?: number
   now?: { name: string; progress: number } | null
   /** The user's own jobs go first, or there is no engine. */

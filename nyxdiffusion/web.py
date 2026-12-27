@@ -3750,9 +3750,16 @@ class Works(object):
         pictures = []
         for one in ids:
             path = self.library.path(one) if one else None
+            if one and path is None:
+                # Deleted since it was asked for. Another film would come of it, after a long render.
+                raise RuntimeError("The picture to start on is not in the library any more." if one == request["first"] else
+                                   "The picture to end on is not in the library any more." if one == request["last"] else
+                                   "A picture to pass through is not in the library any more.")
             pictures.append(Image.open(path).convert("RGB") if path else None)
         # Carried on from a film: its last frame is the first picture (a time past its end).
         carried = self.library.video_path(request["after"]) if request.get("after") else None
+        if request.get("after") and carried is None:
+            raise RuntimeError("The video to continue is no longer in the library.")
         if carried:
             pictures[0] = self.host.video_frame(carried, 1e9).convert("RGB")
         size = (request["width"], request["height"])
@@ -4913,6 +4920,18 @@ class Works(object):
             return (400, {"error": "That version is not of this picture."}), None, ""
         return None, record, source
 
+    def _graded_from(self, record, source):
+        # type: (Dict[str, Any], str) -> bool
+        """Whether the picture stands with a grade kept on its version `source`, which "nothing
+        changed" then takes off again."""
+        kept = next((entry.get("adjusted") for entry in self.library.tray() if entry["id"] == record["id"]), None)
+        if not kept or kept["from"] != source:
+            return False
+        try:
+            return not adjust.changes_nothing(adjust.clean_stack(kept["stack"]))
+        except adjust.Refused:
+            return False
+
     def _graded(self, record, source, stack, look=""):
         # type: (Dict[str, Any], str, Dict[str, Any], str) -> Optional[Dict[str, Any]]
         """A new version of a tray picture: its version `source` with a checked stack on it at
@@ -4942,7 +4961,7 @@ class Works(object):
             stack = adjust.clean_stack(body.get("stack"))
         except adjust.Refused as error:
             return 400, {"error": str(error)}
-        if adjust.changes_nothing(stack):
+        if adjust.changes_nothing(stack) and not self._graded_from(record, source):
             return 400, {"error": "Nothing has changed yet."}
         missing = adjust.lut_missing(stack)
         if missing:
@@ -5951,5 +5970,15 @@ def attach_anatomy(folder):
     anatomy.PREFIX = PREFIX + "/anatomy"
     anatomy.SETTINGS_FILE = os.path.join(folder, "anatomy-settings.json")
     anatomy.BASE_DIR = BASE_DIR
+    # The tool cuts what is written for the model at 4000 characters. Its settings are cleaned as
+    # it does, the words are then put back whole.
+    if not hasattr(anatomy, "short_model"):
+        anatomy.short_model = anatomy.clean_model
+
+        def whole_model(given):
+            given = given if isinstance(given, dict) else {}
+            return dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
+
+        anatomy.clean_model = whole_model
     os.makedirs(folder, exist_ok=True)
     return anatomy
