@@ -16,7 +16,6 @@ import { useStore } from '@/store'
 import type { CardRef, LoraChip } from '@/types'
 
 import { LoraSettings, useLoraChip } from './LoraChips'
-import { PresetMenu } from './Presets'
 
 /* The styles, LoRAs and random styles of the prompt in one row that wraps, in the order they stand in it. A chip
  * pointed at marks its words in both fields; dragged, it takes them along (lib/chipDrag.ts, lib/pieces.ts). */
@@ -134,7 +133,7 @@ const LoraTile = memo(function LoraTile({ id, chip, index, tab }: { id: string; 
 
 /** The block `Styles and LoRAs`. `titleOf`: a style's title and category, once they are known; `randomOf`: what a
  * token is called and what it draws from. */
-export function ChipsBlock({ titleOf, randomOf, onStyles, onLoras, onPresets, children }: { titleOf: TitleOf; randomOf: (token: string) => { label: string; tip: string }; onStyles: () => void; onLoras: () => void; onPresets: () => void; children?: ReactNode }) {
+export function ChipsBlock({ titleOf, randomOf, onStyles, onLoras, children }: { titleOf: TitleOf; randomOf: (token: string) => { label: string; tip: string }; onStyles: () => void; onLoras: () => void; children?: ReactNode }) {
   const order = useStore((state) => state.request?.pieces?.order) ?? NO_KEYS
   const cards = useStore((state) => state.request?.cards)
   const loras = useStore((state) => state.request?.loras)
@@ -226,7 +225,6 @@ export function ChipsBlock({ titleOf, randomOf, onStyles, onLoras, onPresets, ch
             {short}
           </button>
         ))}
-        <PresetMenu onAll={onPresets} />
         {count > 0 && (
           <button
             type="button"

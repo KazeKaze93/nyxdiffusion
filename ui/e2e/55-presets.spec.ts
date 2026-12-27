@@ -111,7 +111,7 @@ test("Style Grid's presets.json read in: by pack file and name, a style not here
   await expect(page.getByText('This is not a presets.json of Style Grid.')).toBeVisible()
 })
 
-test('[UI-055] presets: found by a style, ordered, changed to the chosen styles; the list at the prompt puts one in without leaving the page', async ({ page, request }) => {
+test('[UI-055] presets: found by a style, ordered, changed to the chosen styles; [UI-085] none at the prompt', async ({ page, request }) => {
   const card = (name: string) => ({ source: 'styles_creatures.csv', name })
   const cards = ((await (await request.get('/nyxdiffusion/cards/find?q=&offset=0')).json()) as { cards: { source: string; name: string; title: string }[] }).cards
   const of = (title: string) => {
@@ -122,15 +122,11 @@ test('[UI-055] presets: found by a style, ordered, changed to the chosen styles;
     expect((await request.post('/nyxdiffusion/cards/presets/save', { data: { name, note: '', cards: styles.map(of), replace: true } })).ok()).toBe(true)
   await open(page)
   await goTo(page, 'Generate')
-  // At the prompt: the results stay in the middle.
-  await page.getByLabel('What the middle shows').getByRole('radio', { name: /^Results/ }).click()
-  await page.locator('aside').getByRole('button', { name: 'Presets', exact: true }).click()
-  const menu = page.getByRole('dialog', { name: 'Presets' })
-  await menu.getByRole('button', { name: 'Pair', exact: true }).click()
-  await expect(menu.getByRole('button', { name: 'Pair', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(inRequest(page, 'Dragon')).toBeVisible()
-  await expect(page.getByLabel('What the middle shows').getByRole('radio', { name: /^Results/ })).toBeChecked()
-  await menu.getByRole('button', { name: 'All presets' }).click()
+  // [UI-085] The prompt has no menu of presets: they are in the list at the left alone.
+  await expect(page.locator('aside').getByRole('button', { name: 'Choose LoRAs' })).toBeVisible()
+  await expect(page.locator('aside').getByRole('button', { name: 'Presets' })).toHaveCount(0)
+  await nav(page).getByRole('button', { name: /^Presets \d+$/ }).click()
+  await use(page, 'Pair').click()
   await expect(preset(page, 'Pair')).toContainText('in the prompt')
 
   // Found by a style it holds; the order.

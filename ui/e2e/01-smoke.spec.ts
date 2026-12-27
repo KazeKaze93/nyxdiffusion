@@ -17,6 +17,7 @@ test('an empty library opens on Compose', async ({ page }) => {
 test('a request is put together from cards, cleared and brought back', async ({ page }) => {
   await open(page)
   const panel = page.locator('aside')
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^All categories \d+$/ }).click()
   for (const name of ['Knight', 'Dragon', 'Meadow']) await page.locator('main').getByRole('button', { name, exact: true }).click()
   await expect(panel.locator('[data-chip]')).toHaveText([/^Knight/, /^Dragon/, /^Meadow/])
   // One's own words, before those of the styles.
