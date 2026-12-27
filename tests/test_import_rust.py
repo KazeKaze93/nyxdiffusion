@@ -523,6 +523,10 @@ class ReferencesTest(Both):
             with self.subTest(label):
                 body = {"id": ids[label]}
                 self.card_both(self.works.answer_reference_from(body), self.ask("/references/from", body), label)
+        # [GEN-072] A picture kept already is not copied again; its card deleted, it is.
+        for data, works in ((self.engine_folder, self.works.answer_reference_from), (self.server_folder, lambda body: self.ask("/references/from", body))):
+            first, again = (json.loads(json.dumps(works({"id": ids["big"]})[1])) for _ in range(2))
+            self.assertEqual((again["card"]["id"], again["card"]["from"], len(again["cards"])), (first["card"]["id"], ids["big"], len(first["cards"])))
         for label, body in [("unknown", {"id": "0" * 32}), ("empty id", {"id": ""}), ("no id", {}), ("number", {"id": 5}),
                             ("list", {"id": [ids["big"]]}), ("path", {"id": "../" + ids["big"]})]:
             with self.subTest(label):

@@ -2400,8 +2400,12 @@ class Works(object):
         return 200, {"card": card, "cards": self.references.list()}
 
     def answer_reference_from(self, body):
-        """Keep a picture of the library as a reference card: body["id"]."""
+        """Keep a picture of the library as a reference card: body["id"]. One already kept is
+        given again, not copied."""
         record = self.library.get(str((body or {}).get("id") or ""))
+        card = self.references.of_picture(record["id"]) if record is not None else None
+        if card is not None:
+            return 200, {"card": card, "cards": self.references.list()}
         image = self.library.open(record["id"]) if record is not None else None
         if image is None:
             return 404, {"error": "That picture is not in the library."}
@@ -2409,7 +2413,7 @@ class Works(object):
         if alpha is not None:
             image.putalpha(alpha)
         seed = record["params"].get("subseed", record["params"].get("seed", ""))
-        card = self.references.add(image, "Seed %s" % seed if seed != "" else "")
+        card = self.references.add(image, "Seed %s" % seed if seed != "" else "", source=record["id"])
         return 200, {"card": card, "cards": self.references.list()}
 
     def answer_reference_delete(self, body):

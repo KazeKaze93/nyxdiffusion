@@ -94,11 +94,12 @@ class References(object):
         os.replace(temp, self.index_file)
         self._lock.saved()
 
-    def add(self, image, name="", pose=None):
-        # type: (Image.Image, str, Optional[Dict[str, Any]]) -> Dict[str, Any]
+    def add(self, image, name="", pose=None, source=""):
+        # type: (Image.Image, str, Optional[Dict[str, Any]], str) -> Dict[str, Any]
         """Keep a picture as a reference card. A very large one is made smaller: no host
         follows a reference at more than its own size. `pose`: a pose set by hand, {"figures",
-        "width", "height"} (nyxdiffusion.pose_edit), whose skeleton the picture is."""
+        "width", "height"} (nyxdiffusion.pose_edit), whose skeleton the picture is. `source`: the picture of the
+        library it is, kept as "from" (of_picture)."""
         if image.mode in ("RGBA", "LA"):
             # Its clear parts white, as the library shows them: what lies under them is not a picture.
             flat = Image.new("RGB", image.size, (255, 255, 255))
@@ -112,6 +113,8 @@ class References(object):
                 "created": time.time()}
         if pose is not None:
             card["pose"] = pose
+        if source:
+            card["from"] = source
         os.makedirs(self.folder, exist_ok=True)
         with self._lock:
             image.save(self._file(card_id, False), "PNG")
@@ -130,6 +133,12 @@ class References(object):
             return -created if isinstance(created, (int, float)) and not isinstance(created, bool) else 0
         with self._lock:
             return sorted((dict(card) for card in self._cards.values()), key=made)
+
+    def of_picture(self, picture_id):
+        # type: (str) -> Optional[Dict[str, Any]]
+        """The card kept of a picture of the library, the first one; None when there is none."""
+        with self._lock:
+            return next((dict(card) for card in self._cards.values() if picture_id and card.get("from") == picture_id), None)
 
     def has(self, card_id):
         with self._lock:

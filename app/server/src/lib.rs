@@ -2774,12 +2774,16 @@ async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
 }
 
 /// A picture of the library kept as a reference card (Works.answer_reference_from): body["id"].
+/// One already kept is given again, not copied.
 async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let data = shared.config.data.clone();
     let answer = ask_library(&shared, move |library, _| {
         let id = importing::text_or_empty(given.get("id"));
         let record = library.record(&id)?;
+        if let Some(card) = record.as_ref().and_then(|_| references::of_picture(&data, &id)) {
+            return Ok((200, json!({"card": card, "cards": references::listed(&data)})));
+        }
         let picture = if record.is_some() { library.opened(&id)?.map(pictures::Opened::flat) } else { None };
         let (Some(record), Some(picture)) = (record, picture) else {
             return Ok((404, json!({"error": "That picture is not in the library."})));
@@ -2787,7 +2791,7 @@ async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -
         let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
         let seed = params.get("subseed").or_else(|| params.get("seed")).cloned().unwrap_or_else(|| json!(""));
         let name = if seed == json!("") { String::new() } else { format!("Seed {}", py::py_str(&seed)) };
-        Ok(match references::add(&data, &picture, &name, None) {
+        Ok(match references::add_with(&data, &picture, &name, serde_json::Map::from_iter([("from".to_string(), json!(id))])) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
             Err(_) => (500, json!({"error": "The reference image could not be saved."})),
         })

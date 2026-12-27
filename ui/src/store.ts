@@ -339,6 +339,8 @@ name`. */
   takeSheet: (id: string) => Promise<void>
   /** The same batch again on new seeds; the form stays as it is. */
   repeatSheet: (id: string) => Promise<void>
+  /** A new batch of this one's settings that leans to its picked pictures (pickedBlock says when not). */
+  batchFromPicked: (id: string, most: number) => Promise<void>
   showCleared: () => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
@@ -751,6 +753,30 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   if (/align.?your.?steps|gits/i.test(request.scheduler)) return t('Not with the Align Your Steps or GITS schedule.')
   if (Object.keys(request.sampling ?? {}).length) return t('Not with sampling options: turn them off first.')
   return ''
+}
+
+/** How strongly a new batch leans to the pictures picked: at full weight it copies their layout too. */
+export const PICKED_WEIGHT = 0.55
+
+/** The references of a batch without those an earlier batch from the picked put in: the pictures
+ * picked now take their place. */
+export const keptRefs = (refs: RefPick[] | undefined, cards: ReferenceCard[]) =>
+  (refs ?? []).filter((pick) => !(pick.kind === 'character' && pick.weight === PICKED_WEIGHT && cards.find((card) => card.id === pick.id)?.from))
+
+/** How many of the picked pictures of a batch a new one can lean to with its model (`ways`), and
+ * why none where it cannot. */
+export function fromPicked(sheet: Sheet, ways: RefWay[], cards: ReferenceCard[], anima: boolean): { most: number; why: string } {
+  const params = sheet.pictures[0]?.params
+  const no = (why: string) => ({ most: 0, why })
+  if (!params || !sheet.pictures.some((picture) => picture.picked)) return no(t('Pick a picture of this batch first.'))
+  if (params.matrix) return no(t('Not for an X/Y/Z plot.'))
+  if (params.regions) return no(t('Not with regions.'))
+  if (params.switch) return no(t('Not when the pass goes on with a second model.'))
+  if (!ways.some((way) => way.kind === 'character')) return no(t('This model cannot follow a Character reference.'))
+  const kept = keptRefs(params.refs, cards)
+  if (anima && kept.some((pick) => pick.kind === 'character' || pick.kind === 'face')) return no(t('Anima follows one character, and this batch has its own already.'))
+  if (kept.length >= 3) return no(t('This batch has three reference images already.'))
+  return { most: Math.min(anima ? 1 : 2, 3 - kept.length), why: '' }
 }
 
 /** Why the pictures of the sheet go one at a time though more at once are asked for, or ''
@@ -1515,6 +1541,24 @@ ${one.name}`, one])) } }))
       if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
       try {
         startedHere((await api.sheet(sendable(get(), { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+    batchFromPicked: async (id, most) => {
+      const picked = get().sheets.find((one) => one.id === id)?.pictures.filter((picture) => picture.picked) ?? []
+      const made = await formOf(id)
+      if (!made || !picked.length) return
+      if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
+      try {
+        const kept = keptRefs(made.request.refs, get().refCards)
+        const refs = [...kept]
+        for (const picture of picked.slice(-Math.min(most, 3 - kept.length))) {
+          const { card, cards } = await api.referenceFrom(picture.id)
+          set({ refCards: cards })
+          if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, kind: 'character', weight: PICKED_WEIGHT })
+        }
+        startedHere((await api.sheet(sendable(get(), { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }

@@ -138,6 +138,11 @@ pub fn add_with(data: &Path, picture: &crate::pictures::Pixels, name: &str, more
     Ok(card)
 }
 
+/// `References.of_picture`: the card kept of a picture of the library, the first one.
+pub fn of_picture(data: &Path, picture: &str) -> Option<Map<String, Value>> {
+    kept(data).into_iter().find(|card| !picture.is_empty() && card.get("from").and_then(Value::as_str) == Some(picture))
+}
+
 /// The ids of the cards there are.
 pub fn ids(data: &Path) -> HashSet<String> {
     kept(data).iter().filter_map(|card| card.get("id").and_then(Value::as_str).map(str::to_string)).collect()

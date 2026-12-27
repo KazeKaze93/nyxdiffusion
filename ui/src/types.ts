@@ -386,6 +386,8 @@ export interface ReferenceCard {
   width: number
   height: number
   created: number
+  /** The picture of the library it was kept from. */
+  from?: string
   /** A pose set by hand, whose skeleton the card's picture is. */
   pose?: { figures: PoseFigure[]; width: number; height: number }
   /** A picture found on Openverse: where it came from, who made it, its licence. */
