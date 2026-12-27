@@ -317,7 +317,7 @@ class PassTest(unittest.TestCase):
             pass
 
         def mixed(*given):
-            raise Mixed(given[0], given[-1])
+            raise Mixed(given[0], given[4])
 
         host._conditioning = mixed
         host._checkpoint_for = lambda name: "one"

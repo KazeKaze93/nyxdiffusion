@@ -108,6 +108,7 @@ REFERENCES = {
     "pose": ("The figure's pose from a picture, as a skeleton; clothes, face and style come from the prompt.",
              "1.0 holds the pose; 0.5 lets it bend. Goes together with regions."),
     "character": ("The look of the person in the picture.", "Higher keeps more of the look and drifts from the prompt."),
+    "face": ("The face from the picture, and nothing else of it.", "Say the hair, clothes and scene in the prompt."),
     "style": ("The picture's colours and drawing style.", "0.5 to 0.8 is usual; 1.0 can carry over things from the picture."),
 }
 

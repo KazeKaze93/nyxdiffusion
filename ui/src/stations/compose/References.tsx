@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { Select, Slider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { DeleteReference } from '@/components/DeleteReference'
+import { BoxOf, FaceChoice } from '@/components/FaceChoice'
 import { PicturePicker, PictureSources, useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
@@ -21,6 +22,10 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
   character: {
     label: t('Character'),
     hint: t('The picture transfers the person\'s hair, face and how they are drawn. Your prompt and styles set the scene.'),
+  },
+  face: {
+    label: t('Face'),
+    hint: t('Follows the face alone: the hair around it, the clothes and the scene come from your prompt. The likeness is close, not exact.'),
   },
   style: {
     label: t('Style'),
@@ -124,6 +129,7 @@ export function ReferenceGrid() {
   const regions = useStore((state) => !!state.request?.regions)
   // None while the pass goes on with a second model.
   const goingOn = useStore((state) => !!state.request?.switch)
+  const family = useStore(familyOf)
   const { toggleRef } = useStore.getState()
   const file = useRef<HTMLInputElement>(null)
   const [finding, setFinding] = useState(false)
@@ -142,7 +148,9 @@ export function ReferenceGrid() {
     >
       {ways.length === 0 && (
         <p className="mb-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
-          {t('This engine cannot follow reference images: it has no ControlNet. They can be kept, but not used.')}</p>
+          {family
+            ? t('This model cannot follow reference images. SDXL, SD 1.5, Anima, FLUX.2 Klein and Qwen-Image 2.1 can. They can be kept here for those.')
+            : t('This engine cannot follow reference images: it has no ControlNet. They can be kept, but not used.')}</p>
       )}
       {goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
       {!goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">{t('Not with regions: a Pose reference only.')}</p>}
@@ -243,14 +251,16 @@ export function ChosenReferences() {
   const { toggleRef, setRef } = useStore.getState()
   if (!chosen.length) return null
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-chosen-references>
       <BlockHead label={t('Reference images')} count={chosen.length} />
       {chosen.map((pick) => {
         const card = cards.find((entry) => entry.id === pick.id)
         const way = ways.find((entry) => entry.kind === pick.kind)
         return (
           <div key={pick.id} className="flex gap-2 rounded-md border p-1.5">
-            <img src={api.referenceUrl(pick.id, 'thumb')} alt="" className="h-20 w-[60px] shrink-0 rounded object-cover" />
+            {pick.kind === 'face' && pick.box
+              ? <BoxOf id={pick.id} box={pick.box} className="size-[60px] shrink-0 rounded" />
+              : <img src={api.referenceUrl(pick.id, 'thumb')} alt="" className="h-20 w-[60px] shrink-0 rounded object-cover" />}
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-center gap-1">
                 <Select
@@ -258,7 +268,7 @@ export function ChosenReferences() {
                   label={t('What of {0} is followed', card?.name || t('the picture'))}
                   className="flex-1"
                   value={pick.kind}
-                  onValueChange={(value) => setRef(pick.id, { kind: value as RefKind })}
+                  onValueChange={(value) => setRef(pick.id, { kind: value as RefKind, box: undefined })}
                   items={ways.map((entry) => ({ value: entry.kind, label: WORDS[entry.kind].label, disabled: regions && entry.kind !== 'pose' }))}
                 />
                 <button
@@ -271,7 +281,7 @@ export function ChosenReferences() {
                   <X aria-hidden />
                 </button>
               </div>
-              <label className="flex items-center gap-2 text-2xs text-muted-foreground">
+              {way?.weight !== false && <label className="flex items-center gap-2 text-2xs text-muted-foreground">
                 {t('Weight')}<Slider
                   label={t('Weight')}
                   className="min-w-0 flex-1"
@@ -282,7 +292,8 @@ export function ChosenReferences() {
                   onValueChange={([weight]) => setRef(pick.id, { weight })}
                 />
                 <span className="w-7 text-right tabular-nums">{pick.weight.toFixed(2)}</span>
-              </label>
+              </label>}
+              {pick.kind === 'face' && <FaceChoice id={pick.id} name={card?.name ?? ''} box={pick.box} onBox={(box) => setRef(pick.id, { box })} />}
               {regions && (
                 <p className={cn('text-2xs leading-snug', pick.kind === 'pose' ? 'text-muted-foreground' : 'text-destructive')}>
                   {t('Not with regions: a Pose reference only.')}</p>
@@ -303,6 +314,7 @@ export function ChosenReferences() {
                 {pick.kind === 'pose' && poseGuides
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
+                {way?.words && ` ${t('Added to the prompt: “{0}”', way.words)}`}
               </p>
             </div>
           </div>

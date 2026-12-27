@@ -30,6 +30,8 @@ FORMAT = re.compile(r"\{[a-z_0-9]*(?:![rs])?(?::[^{}]*)?\}")
 DATA = {
     "Made with NyxDiffusion.",
     "Negative prompt:",
+    "The person is the one in the reference image.",
+    "The person is the one in the reference images.",
     "Mask erosion (-) / dilation (+)",
     "Mask only the top k (0 to disable)",
     "Method to filter top k masks by (confidence or area)",

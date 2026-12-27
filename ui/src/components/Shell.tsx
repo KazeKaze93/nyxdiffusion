@@ -388,7 +388,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
     : reasons.length === 1
       ? t('{0} of the {1} picked {0|has|have} {2}: Hires fix goes without tiles there.', plain.length, going.length, reasons[0])
       : t('Hires fix of {0} of the {1} picked goes without tiles: {2}.', plain.length, going.length, reasons.join(', '))
-  const lost = finish.tiles && !only ? going.filter((picture) => (picture.params.refs ?? []).some((pick) => pick.kind === 'character')).length : 0
+  const lost = finish.tiles && !only ? going.filter((picture) => (picture.params.refs ?? []).some((pick) => pick.kind === 'character' || pick.kind === 'face')).length : 0
   const details = detailsOn(finish, detail)
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
