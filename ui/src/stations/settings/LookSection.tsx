@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Activity, Check, CircleHelp, Eye, FolderOpen, History, Images, Languages, Palette, Play, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
+import { Activity, Check, CircleHelp, Eye, FolderOpen, Footprints, History, Images, Languages, Palette, Play, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
 
 import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
@@ -13,6 +13,7 @@ import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, ty
 import { Button, FOCUS, FOCUS_OUT } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { chooseRestore, storedRestore } from '@/lib/session'
+import { beginTour } from '@/lib/tour'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
@@ -478,6 +479,19 @@ function StartChoice() {
   )
 }
 
+/** The newcomer's tour once more, from its first step; nothing on the page is reset by it. */
+function TourChoice() {
+  return (
+    <Setting
+      id="tour"
+      icon={Footprints}
+      title={t('First picture, step by step')}
+      about={t('Hints beside the buttons, from a model to a saved file. Your prompt, models and pictures stay as they are.')}
+      control={<Button variant="outline" onClick={() => beginTour()}>{t('Go through it again')}</Button>}
+    />
+  )
+}
+
 /** How the page looks: its language, its theme, how much it moves and how the app's start looks. */
 export function LookSection() {
   return (
@@ -490,6 +504,7 @@ export function LookSection() {
       <LiveChoice />
       <SessionChoice />
       <StartChoice />
+      <TourChoice />
     </div>
   )
 }

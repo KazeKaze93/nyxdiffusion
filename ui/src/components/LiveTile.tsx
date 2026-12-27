@@ -97,6 +97,7 @@ export function LiveTile({ job, place, number, shape, said, className }: { job?:
     <div
       data-live-tile={frame ? '' : undefined}
       className={cn('tile-box relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-panel text-center text-xs tabular-nums text-muted-foreground', frame ? 'bg-canvas' : 'border border-dashed border-input p-3', className)}
+      data-tour-live
       style={{ aspectRatio: shape }}
     >
       {frame ? (

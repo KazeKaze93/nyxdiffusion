@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { QuickFindButton } from '@/components/QuickFind'
 import { STATIONS } from '@/components/Rail'
+import { TourHint } from '@/components/Tour'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
@@ -218,7 +219,10 @@ export function TopBar() {
               </>
             )
           ) : (
-            <ModelPill other={other} />
+            <>
+              <span data-tour="ready" className="inline-flex rounded-full"><ModelPill other={other} /></span>
+              {(station === 'compose' || station === 'civitai') && <TourHint steps={['ready']} />}
+            </>
           )}
         </span>
       )}

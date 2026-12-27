@@ -4,6 +4,7 @@ import animePicture from '@/assets/starters/anime.webp'
 import editPicture from '@/assets/starters/edit.webp'
 import lightPicture from '@/assets/starters/light.webp'
 import photoPicture from '@/assets/starters/photo.webp'
+import { TourHint, TourOffer } from '@/components/Tour'
 import { KitInstall } from '@/components/KitInstall'
 import { t } from '@/lib/i18n'
 import { STARTERS, type StarterId } from '@/lib/kits'
@@ -41,7 +42,7 @@ export function useStarting(): boolean {
  * a row where the window has the width, their pictures as high as it allows. */
 export function StarterCards({ tall }: { tall?: boolean }) {
   return (
-    <div className={tall ? 'grid grid-cols-2 gap-4 xl:grid-cols-4' : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]'}>
+    <div data-tour="models" className={tall ? 'grid grid-cols-2 gap-4 xl:grid-cols-4' : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]'}>
       {STARTERS.map((id) => (
         <article key={id} data-starter={id} className="flex flex-col overflow-hidden rounded-lg border bg-card">
           <img src={PICTURES[id]} alt="" className={cn('aspect-[2/1] w-full object-cover object-[50%_20%]', tall && 'xl:aspect-[9/10] xl:max-h-[46vh] xl:object-center')} />
@@ -62,7 +63,9 @@ export function Starters() {
           <p className="text-sm text-muted-foreground">
             {t('Pictures are made by a model, and there is none here yet. Download one of these: its settings are filled in by themselves.')}
           </p>
+          <TourOffer quiet className="-ml-3 self-start" />
         </div>
+        <TourHint steps={['model']} inline />
         <StarterCards />
         <div className="flex flex-col gap-1 text-sm text-muted-foreground">
           <p>

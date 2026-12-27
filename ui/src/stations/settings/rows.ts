@@ -50,6 +50,7 @@ export function settingRows(setup: Setup | null | undefined): SettingRow[] {
     ['look', t('Live preview'), t('Show each step on the tile'), '[data-setting="live"]'],
     ['look', t('Start screen'), '', '[data-setting="start"]'],
     ['look', t('Session'), t('Restore the last session'), '[data-setting="session"]'],
+    ['look', t('First picture, step by step'), t('Go through it again'), '[data-setting="tour"]'],
     ['sounds', t('Volume'), '', ''],
     ['fonts', t('Google Fonts'), '', ''],
     ['tags', t('Danbooru’s tags'), '', ''],

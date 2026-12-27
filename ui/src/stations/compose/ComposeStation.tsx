@@ -6,6 +6,8 @@ import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
 import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
 import { BatchRow } from '@/components/BatchFields'
+import { TourHint, TourOffer } from '@/components/Tour'
+import { dropOffer } from '@/lib/tour'
 import { FoldAll, FoldButton } from '@/components/ui/fold'
 import { useFolds } from '@/lib/folds'
 import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
@@ -763,6 +765,10 @@ export function ComposeStation() {
   const listed = source !== REFERENCES && source !== PRESETS && !shelfKind(source)
   const empty = listed && source !== FAVOURITES && category === null && !query.trim()
   const found = (!empty && answered) || NOTHING
+  // Styles looked for by oneself: no need of an offer to be shown the way.
+  useEffect(() => {
+    if (listed && !empty) dropOffer()
+  }, [listed, empty])
   // Among all packs, the pack each category is narrowed to.
   const [within, setWithin] = useState<Record<string, string>>({})
   // Other styles are on their way: those shown stay, dimmed.
@@ -1515,6 +1521,7 @@ export function ComposeStation() {
         ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
             <p className="text-foreground">{t('Write a prompt on the right and press Generate.')}</p>
+            <TourOffer className="mt-4" />
             <p className="mt-2">
               {t('No style packs found.')}{' '}
               {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the engine\'s own')}{' '}
@@ -1624,7 +1631,12 @@ export function ComposeStation() {
               }}
             >
               {empty ? (
-                packs && <p className="p-8 text-center text-sm text-muted-foreground">{t('Choose a category or type a search.')}</p>
+                packs && (
+                  <div className="flex flex-col items-center gap-4 p-8">
+                    <p className="text-center text-sm text-muted-foreground">{t('Choose a category or type a search.')}</p>
+                    <TourOffer />
+                  </div>
+                )
               ) : !answered ? (
                 waiting && <p className="p-8 text-center text-sm text-muted-foreground">{t('Reading the styles…')}</p>
               ) : packs && !cells.length ? (
@@ -1778,6 +1790,7 @@ export function ComposeStation() {
                         onBlur={() => useStore.getState().takeTags()}
                       />
                     </TagDrop>
+                    {!form && <TourHint steps={['prompt']} />}
                 </div>
                 {tipo && (
                   <button
@@ -1901,6 +1914,7 @@ export function ComposeStation() {
           <BatchRow />
           <div className="flex items-center gap-2">
             <Button
+              data-tour="generate"
               className="h-9 min-w-0 flex-1"
               aria-disabled={why ? true : undefined}
               aria-describedby={why ? 'why-not' : undefined}
@@ -1913,6 +1927,7 @@ export function ComposeStation() {
             </Button>
             <CancelJob />
           </div>
+          <TourHint steps={['generate']} />
           {why && <p id="why-not" className="text-xs leading-snug text-muted-foreground">{why}</p>}
         </div>
       </aside>
