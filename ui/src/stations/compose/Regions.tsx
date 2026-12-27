@@ -501,7 +501,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
       setShowPose(true)
       setCurrent(0)
       setRegions(made)
-      const notices = [lostParts(before, answer.figures).length ? takenOut(lostParts(before, answer.figures)) : '', answer.note ?? ''].filter(Boolean)
+      const notices = [before.map ? t('The pose took the place of the painted mask.') : '', lostParts(before, answer.figures).length ? takenOut(lostParts(before, answer.figures)) : '', answer.note ?? ''].filter(Boolean)
       if (notices.length) noticeWithUndo(notices.join(' '), before)
     } catch (error) {
       setPoseError(error instanceof Error ? error.message : String(error))

@@ -6265,6 +6265,15 @@
   "The engine had let go of the picture: it is opened again from the tray with the marks on it. What you went on from is gone.": "Движок забыл картинку: она открыта заново из лотка, метки на месте. Вариант, с которого шла работа, потерян.",
   "The engine had let go of the picture: it is opened again, with the lines on it.": "Движок забыл картинку: она открыта заново, строки на месте.",
   "The engine had let go of the picture: it is opened again, with the marks on it.": "Движок забыл картинку: она открыта заново, метки на месте.",
-  "Variant {0} is the result.": "Вариант {0} взят как результат."
+  "Variant {0} is the result.": "Вариант {0} взят как результат.",
+  "{0} {0|title begins|titles begin} after the end of the video and {0|is|are} left out.": "{0} {0|титр начинается|титра начинаются|титров начинаются} после конца видео и в него не {0|войдёт|войдут|войдут}.",
+  "{0} has no letters for “{1}”: {2} is taken.": "В шрифте {0} нет букв «{1}»: взят {2}.",
+  "{0} has no letters for “{1}”: they are drawn as empty boxes.": "В шрифте {0} нет букв «{1}»: вместо них будут пустые квадраты.",
+  "Clip {0} is removed.": "Клип {0} убран.",
+  "Not added: {0}": "Не добавлено: {0}",
+  "The pose took the place of the painted mask.": "Вместо нарисованной маски взята маска по позе.",
+  "The timeline is cleared.": "Шкала времени очищена.",
+  "Title {0} is removed.": "Титр {0} убран.",
+  "What was lettered on this picture at {0} × {1} px is not put on it: the picture has another shape now. It is kept until something else is lettered here.": "Надписи, сделанные на этой картинке при {0} × {1} px, не поставлены: у картинки теперь другие пропорции. Они сохранены, пока здесь не сделана другая надпись."
  }
 }

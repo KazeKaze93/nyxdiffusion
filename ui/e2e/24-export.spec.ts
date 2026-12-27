@@ -107,3 +107,22 @@ test('Export: the library shown as a zip, the choices kept; separate files go wh
   // The library's own files are not touched: still three pictures on the sheet.
   expect((await sheets(request))[0].pictures).toHaveLength(3)
 })
+
+test('[EXPORT-009] a watermark in letters its font has none for takes a font that has them, or says so', async ({ page }) => {
+  await page.addInitScript("window.localStorage.removeItem('nyxdiffusion.export')")
+  await open(page)
+  await goTo(page, 'Library')
+  await page.getByRole('search', { name: 'Search the library' }).getByRole('textbox', { name: 'Prompt' }).fill('export lighthouse')
+  await page.getByRole('button', { name: /^Export all found/ }).click()
+  await dialog(page).getByRole('radio', { name: 'Text' }).click()
+  const text = dialog(page).getByRole('textbox', { name: 'Watermark text' })
+  const font = dialog(page).getByRole('combobox', { name: 'Font' })
+  await text.fill('Nyx')
+  await expect(font).toContainText('Bangers')
+  await text.fill('Ночь')
+  await expect(dialog(page).getByText(/^Bangers has no letters for “Ночь”: .+ is taken\.$/)).toBeVisible()
+  await expect(font).not.toContainText('Bangers')
+  // Letters no font has: a rare script.
+  await text.fill('𒀀')
+  await expect(dialog(page).getByText(/has no letters for “𒀀”: they are drawn as empty boxes\.$/)).toBeVisible()
+})

@@ -177,6 +177,10 @@ export function ExportDialog({ ids, label, hint, row, onDone }: { ids: string[] 
 function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const [choices, setChoices] = useState<ExportChoices>(stored)
   const [fonts, setFonts] = useState<string[]>([])
+  /** The letters of the watermark a font has none for, by its name. */
+  const [lacking, setLacking] = useState<Record<string, string>>({})
+  /** The font taken in place of one without the letters: said under the list. */
+  const [instead, setInstead] = useState<{ was: string; now: string; letters: string } | null>(null)
   const [marks, setMarks] = useState<string[]>([])
   const [preview, setPreview] = useState<{ url: string; size: string } | null>(null)
   const [problem, setProblem] = useState('')
@@ -199,6 +203,8 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const change = (next: Partial<ExportChoices>) => setChoices((was) => ({ ...was, ...next }))
   const changeMark = (next: Partial<ExportChoices['mark']>) => setChoices((was) => ({ ...was, mark: { ...was.mark, ...next } }))
 
+  const latest = useRef(choices)
+  latest.current = choices
   useEffect(() => keepHere(KEY, choices), [choices])
 
   useEffect(() => {
@@ -214,6 +220,33 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
       .then((answer) => setMarks(answer.marks))
       .catch((error) => setProblem(said(error)))
   }, [])
+
+  // A font without the letters written would draw boxes: another one is taken, once for each text.
+  const markText = choices.mark.kind === 'text' ? choices.mark.text.trim() : ''
+  useEffect(() => {
+    if (!markText) return setLacking({})
+    let gone = false
+    const timer = window.setTimeout(() => {
+      api
+        .exportFonts(markText)
+        .then((answer) => {
+          if (gone) return
+          const lack = answer.lacking ?? {}
+          setLacking(lack)
+          const having = answer.fonts.filter((name) => !lack[name])
+          const now = having.find((name) => /^(Comic Relief|PT Sans)/.test(name)) ?? having[0]
+          const was = latest.current.mark.font
+          if (!lack[was] || !now) return
+          setInstead({ was, now, letters: lack[was] })
+          changeMark({ font: now })
+        })
+        .catch(() => undefined) // the preview shows it all the same
+    }, 250)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
+  }, [markText])
 
   const keepPresets = (next: Preset[]) => {
     setPresets(next)
@@ -480,9 +513,14 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   <>
                     <Input value={mark.text} onChange={(event) => changeMark({ text: event.target.value.replace(/[\r\n]/g, ' ') })} placeholder={t('Your name or site')} aria-label={t('Watermark text')} maxLength={200} />
                     <div className="flex gap-2">
-                      <Select label={t('Font')} value={mark.font} onValueChange={(font) => changeMark({ font })} options={fonts} className="min-w-0 flex-1" />
+                      <Select label={t('Font')} value={mark.font} onValueChange={(font) => { setInstead(null); changeMark({ font }) }} options={fonts} className="min-w-0 flex-1" />
                       <input type="color" aria-label={t('Colour')} value={mark.colour} onChange={(event) => changeMark({ colour: event.target.value })} className="h-8 w-10 shrink-0 cursor-pointer rounded-md border border-input bg-transparent" />
                     </div>
+                    {lacking[mark.font] ? (
+                      <p role="alert" className="text-xs text-destructive">{t('{0} has no letters for “{1}”: they are drawn as empty boxes.', mark.font, lacking[mark.font])}</p>
+                    ) : instead && instead.now === mark.font && markText ? (
+                      <p role="status" className="text-xs text-muted-foreground">{t('{0} has no letters for “{1}”: {2} is taken.', instead.was, instead.letters, instead.now)}</p>
+                    ) : null}
                     <Field label={t('Edge')}>
                       <ToggleGroup
                         value={mark.edge}

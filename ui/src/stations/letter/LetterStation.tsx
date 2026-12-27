@@ -13,6 +13,7 @@ import { QuickBar } from './components/QuickBar'
 import { SidePanel } from './components/SidePanel'
 import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
+import { scaledTo } from './geometry'
 import { areaOf } from './objects'
 import { chosenKey, drawn, pageChanged, setWords, useStore, wordsOf } from './store'
 import type { Region, Slot, Tool } from './types'
@@ -34,7 +35,8 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
 /** Which picture the editor holds, and which version of it: coming back to the station with
  * the same one keeps what was written and placed. `ready`: the picture is open and what was
  * kept for it is back on it, so what the editor holds from now on is this picture's. */
-let held: { picture: string; clean: string; ready: boolean } | null = null
+/** `shelved`: what was lettered while the picture had another shape; it stays kept until something new is lettered. */
+let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null } | null = null
 let first = true // the first picture since the program's page was opened
 
 /** What was written and placed for a picture, kept in the browser so that it is there again
@@ -85,6 +87,9 @@ function writeKept(picture: string, kept: Kept) {
 function keepHeld() {
   const { text, caption, sfx } = wordsOf('own')
   const { own } = useStore.getState().slots
+  // What another shape of the picture held gives way to new lettering alone.
+  const { shelved } = held ?? {}
+  if (shelved && own && !own.regions.length && !Object.keys(own.pins).length && text === shelved.text && caption === shelved.caption && sfx === shelved.sfx) return
   if (held?.ready && own) {
     writeKept(held.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions, flags: own.flags })
   }
@@ -242,7 +247,7 @@ export function LetterStation() {
     if (!ready || !fixing || !clean) return
     const editor = useStore.getState()
     if (held && held.picture === fixing && held.clean === clean && editor.slots.own) return
-    if (held && held.picture !== fixing) {
+    if (held) {
       editor.commit()
       keepHeld()
     }
@@ -257,7 +262,7 @@ export function LetterStation() {
       editor.forgetOwn() // the steps taken on the last picture are not of this one
       setWords('own', { text: kept?.text ?? '', caption: kept?.caption ?? '', sfx: kept?.sfx ?? '' })
     }
-    held = { picture: fixing, clean, ready: false }
+    held = { picture: fixing, clean, ready: false, shelved: null }
     const mine = held
     void fetch(works.imageUrl(clean, 'full'))
       .then((response) => {
@@ -270,12 +275,23 @@ export function LetterStation() {
       })
       .then(async () => {
         if (held !== mine) return
-        // What was placed and drawn goes back onto the picture, if it is still the size it was.
+        // What was placed and drawn goes back onto the picture: larger or smaller, it is where it stood.
+        // On a picture of another shape there is no telling where that is.
         const slot = useStore.getState().slots.own
         const placed = kept && (kept.regions.length > 0 || Object.keys(kept.pins).length > 0)
-        if (kept && placed && slot && slot.width === kept.width && slot.height === kept.height) {
+        const [fx, fy] = kept && slot ? [slot.width / kept.width, slot.height / kept.height] : [1, 1]
+        const same = Math.abs(fx / fy - 1) < 0.02
+        if (kept && placed && slot && !same) {
+          mine.shelved = kept
+          useWorks.setState({
+            notice: t('What was lettered on this picture at {0} × {1} px is not put on it: the picture has another shape now. It is kept until something else is lettered here.', kept.width, kept.height),
+            noticeUndo: null,
+          })
+        }
+        if (kept && placed && slot && same) {
+          const places = fx === 1 && fy === 1 ? kept : scaledTo(kept, fx, fy)
           useStore.setState((state) => ({
-            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: kept.pins, regions: kept.regions, flags: kept.flags ?? {} } } : state.slots,
+            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: places.pins, regions: places.regions, flags: kept.flags ?? {} } } : state.slots,
           }))
           await useStore.getState().render({ record: false })
         }

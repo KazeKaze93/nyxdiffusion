@@ -6265,6 +6265,15 @@
   "The engine had let go of the picture: it is opened again from the tray with the marks on it. What you went on from is gone.": "引擎已丢弃该图片：已从托盘重新打开，标记仍在。之前继续修改的变体已丢失。",
   "The engine had let go of the picture: it is opened again, with the lines on it.": "引擎已丢弃该图片：已重新打开，文字行仍在。",
   "The engine had let go of the picture: it is opened again, with the marks on it.": "引擎已丢弃该图片：已重新打开，标记仍在。",
-  "Variant {0} is the result.": "变体 {0} 已作为结果。"
+  "Variant {0} is the result.": "变体 {0} 已作为结果。",
+  "{0} {0|title begins|titles begin} after the end of the video and {0|is|are} left out.": "{0} 条字幕的开始时间晚于视频结尾，不会加入视频。",
+  "{0} has no letters for “{1}”: {2} is taken.": "字体 {0} 不含“{1}”：已改用 {2}。",
+  "{0} has no letters for “{1}”: they are drawn as empty boxes.": "字体 {0} 不含“{1}”：会显示为空方框。",
+  "Clip {0} is removed.": "片段 {0} 已移除。",
+  "Not added: {0}": "未添加：{0}",
+  "The pose took the place of the painted mask.": "按姿势生成的蒙版已替换手绘蒙版。",
+  "The timeline is cleared.": "时间线已清空。",
+  "Title {0} is removed.": "字幕 {0} 已移除。",
+  "What was lettered on this picture at {0} × {1} px is not put on it: the picture has another shape now. It is kept until something else is lettered here.": "此图片在 {0} × {1} px 时添加的文字未放上：图片比例已改变。在此处添加新文字之前，它们会一直保留。"
  }
 }

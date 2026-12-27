@@ -21,6 +21,8 @@ export interface EditTitle {
   size: 'small' | 'medium' | 'large'
   /** Written down from the speech of the clips, and written anew with it. */
   said?: boolean
+  /** One of those changed by hand: it stays, and nothing is written over it anew. */
+  mended?: boolean
 }
 
 export interface FilmEdit {

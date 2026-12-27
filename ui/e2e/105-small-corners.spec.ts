@@ -594,3 +594,81 @@ test('[VIDEO-033] the eyes painted on an enlarged picture are repainted where th
   expect(strokes[0].points[0][0] / width).toBeGreaterThan(0.38)
   expect(strokes[0].points[0][0] / width).toBeLessThan(0.42)
 })
+
+/** The picture of the tray called by its id, in the Fix station. */
+async function next(page: Page, id: string) {
+  await footer(page).getByRole('button', { name: /^Seed/ }).filter({ has: page.locator(`img[src*="${id}"]`) }).hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()
+}
+/** Answers of an address wait until they are let go. */
+async function held(page: Page, address: string, answer?: object) {
+  let go: () => void = () => undefined
+  const gone = new Promise<void>((done) => { go = done })
+  await page.route(address, async (route) => {
+    await gone
+    await (answer ? route.fulfill({ json: answer }) : route.continue()).catch(() => undefined)
+  })
+  return () => go()
+}
+
+test('[ADJUST-002] a figure found late, and a grey point read late, stay off another picture', async ({ page, request }) => {
+  const ids = await picked(request, 2)
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    await route.fulfill({ json: { ...options, repaint: { ...options.repaint, mask: { ...options.repaint?.mask, cutout: 'birefnet' } } } })
+  })
+  await fix(page, ids[0], 'Adjust')
+  const slider = page.getByRole('slider', { name: 'Temperature', exact: true })
+  await expect(slider).toHaveAttribute('aria-valuenow', '0')
+  const mask = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'white'
+    context.fillRect(0, 0, 32, 64)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  const letMask = await held(page, '**/nyxdiffusion/fix/mask', { mask })
+  const letGrey = await held(page, '**/nyxdiffusion/adjust/neutral', { temperature: 40, tint: 10 })
+  await page.getByRole('button', { name: 'Figure', exact: true }).click()
+  await page.getByRole('button', { name: /grey/i }).first().click()
+  const shown = (await page.locator('div.touch-none.cursor-crosshair').first().boundingBox())!
+  const asked = page.waitForRequest('**/nyxdiffusion/adjust/neutral')
+  await page.mouse.click(shown.x + shown.width / 2, shown.y + shown.height / 2)
+  await asked
+  await next(page, ids[1])
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+  letMask()
+  letGrey()
+  await page.waitForTimeout(900)
+  await expect(slider).toHaveAttribute('aria-valuenow', '0')
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+})
+
+test('[ADJUST-003] what is moved while Keep works stays, over what was kept', async ({ page, request }) => {
+  const ids = await picked(request, 1)
+  await fix(page, ids[0], 'Adjust')
+  const slider = page.getByRole('slider', { name: 'Temperature', exact: true })
+  const row = slider.locator('..')
+  const type = async (what: string) => {
+    await row.getByRole('button').last().click()
+    await row.getByRole('textbox').fill(what)
+    await row.getByRole('textbox').press('Enter')
+  }
+  await type('10')
+  await expect(slider).toHaveAttribute('aria-valuenow', '10')
+  const letGo = await held(page, '**/nyxdiffusion/adjust/keep')
+  const asked = page.waitForRequest('**/nyxdiffusion/adjust/keep')
+  await page.locator('header').getByRole('button', { name: /^Keep/ }).first().click()
+  await asked
+  await type('30')
+  const came = page.waitForResponse('**/nyxdiffusion/adjust/keep')
+  letGo()
+  expect((await came).ok()).toBe(true)
+  await expect(notice(page)).toContainText('Kept.')
+  await expect(slider).toHaveAttribute('aria-valuenow', '30')
+  // Undo goes to what was kept.
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(slider).toHaveAttribute('aria-valuenow', '10')
+})

@@ -385,13 +385,14 @@ export function Parts({ size }: { size: { width: number; height: number } | null
     setFinding(true)
     try {
       const found = await api.mask({ id: source, find: what })
+      if (useAdjust.getState().source !== source) return // another picture is open by now
       if (!found.mask) {
         useStore.setState({ notice: t('No figure found on the picture.'), noticeUndo: null })
         return
       }
       const map = await mapFrom(found.mask, size.width, size.height)
       const state = useAdjust.getState()
-      if (state.stack.parts.length >= MAX_PARTS) return
+      if (state.source !== source || state.stack.parts.length >= MAX_PARTS) return
       const made: Part = { ...newPart('brush', state.stack.parts), name: what === 'figure' ? t('Figure') : t('Background'), mask: { kind: 'brush', invert: false, map } }
       state.apply({ ...state.stack, parts: [...state.stack.parts, made] })
       state.choose(made.id)

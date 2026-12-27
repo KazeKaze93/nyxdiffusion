@@ -183,7 +183,7 @@ interface State {
   splitPanel: (id: string, axis: 'rows' | 'cols') => void
   mergePanel: (id: string) => void
   /** Write the lettered page into the host's outputs/comic-pages/<project>/page_NN.png. */
-  exportPage: () => Promise<boolean>
+  exportPage: (again?: boolean) => Promise<boolean>
   /** Ask for a page from outside the editor: the station starts it when it is ready. */
   requestPage: (pending: PendingPage | null) => void
   /** A new page of the chosen layout with these pictures of the tray in its panels, in reading
@@ -336,10 +336,13 @@ export type PendingPage =
 /** A project's folder name, as the tool's export names it (web._slug). */
 export const folderName = (project: string) => Array.from(project.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '')).slice(0, 60).join('') || 'comic'
 
+/** Which picture a panel shows: its file. One with no file yet is known by its session, and is not opened again under another. */
+const pictureOf = (fill: PanelFill) => fill.kept ?? fill.path ?? fill.session
+
 /** What a page holds, to tell whether it was changed: not the sessions, which are new each time it is opened. */
 export function signOf(state: Pick<State, 'page' | 'slots' | 'source' | 'text' | 'caption' | 'sfx'>): string {
   const { page, slots } = state
-  const panels = Object.fromEntries(Object.entries(page.panels).map(([id, fill]) => [id, [fill.name, fill.width, fill.height, fill.cx, fill.cy, fill.zoom]]))
+  const panels = Object.fromEntries(Object.entries(page.panels).map(([id, fill]) => [id, [pictureOf(fill), fill.width, fill.height, fill.cx, fill.cy, fill.zoom]]))
   const written = state.source === 'page' ? { text: state.text, caption: state.caption, sfx: state.sfx } : words.page
   const lettering = slots.page ?? savedLettering // the second until the page is built for the first time
   return stable([{ ...page, panels, tray: [], project: '', number: 0, lost: undefined }, lettering?.pins ?? {}, lettering?.regions ?? [], lettering?.flags ?? {}, written])
@@ -492,6 +495,25 @@ export const chosenKey = (state: State) => (state.region ? areaKey(state.region)
 /** Whether an area has words of its own to type. */
 export const worded = (region: Region) => !textless(region) && region.kind !== 'mark'
 
+/** The picture lettered, to give it to the server again when that has let go of it. */
+let ownFile: { session: string; file: Blob; name: string } | null = null
+
+/** A panel's view the wheel is still changing: put on the page when the wheel rests, or before the page is left. */
+let viewing: { id: string; view: View; timer: ReturnType<typeof setTimeout> } | null = null
+type View = Pick<PanelFill, 'cx' | 'cy' | 'zoom'>
+export function viewSoon(id: string, view: View) {
+  if (viewing?.id === id) clearTimeout(viewing.timer)
+  else viewed()
+  viewing = { id, view, timer: setTimeout(viewed, 350) }
+}
+function viewed() {
+  const last = viewing
+  viewing = null
+  if (!last) return
+  clearTimeout(last.timer)
+  useStore.getState().setPanelView(last.id, last.view)
+}
+
 let regionCount = 0
 /** An id no other area has. */
 function newId() {
@@ -605,6 +627,30 @@ export const useStore = create<State>((set, get) => {
     if (pageBack) void compose()
     else void get().render()
     persist()
+  }
+
+  /** A lost image was opened anew and nothing was drawn on it yet: lost again, that is said and not tried without end. */
+  let reopened = false
+  /** The image the server has let go of is given to it again, with all that is on it, and drawn. */
+  const openAgain = async (source: Source, slot: Slot) => {
+    if (reopened) return false
+    if (source === 'page') {
+      reopened = true
+      void compose()
+      return true
+    }
+    if (source !== 'own' || ownFile?.session !== slot.session) return false
+    reopened = true
+    const { file, name } = ownFile
+    const created = await api.upload(file, name)
+    if (get().slots.own?.session !== slot.session) return true // another picture was opened meanwhile
+    ownFile = { session: created.session, file, name }
+    for (const entry of [...past, ...future]) if (entry.source === 'own' && entry.session === slot.session) entry.session = created.session
+    set((state) => (state.slots.own ? { slots: { ...state.slots, own: { ...state.slots.own, session: created.session, version: 0, applied: '' } } } : {}))
+    // Once this drawing is over: it is asked for by the one that failed.
+    renderAgain = true
+    queuedRecord = queuedRecord ?? false
+    return true
   }
 
   /** Build the page again from its layout and images; then letter it as any image. */
@@ -820,7 +866,7 @@ export const useStore = create<State>((set, get) => {
           if (at) signs[pageKey(at)] = sign
         }
         const savedAs = follow(state.savedAs)
-        return { savedAs, signs, page: savedAs ? { ...state.page, number: savedAs.number } : state.page, deletedFrom: null }
+        return { savedAs, signs, page: savedAs ? { ...state.page, number: savedAs.number } : state.page }
       })
       await get().loadComics()
       // The tray's pictures of pages follow their pages too.
@@ -1019,6 +1065,7 @@ export const useStore = create<State>((set, get) => {
       set({ busy: true, error: null })
       try {
         const created = await api.upload(file, name)
+        ownFile = { session: created.session, file, name }
         set((state) => ({ busy: false, region: null, selected: null, editing: null, draft: null, live: null, slots: { ...state.slots, own: slotOf(created) } }))
         await get().render({ record: false })
       } catch (error) {
@@ -1073,6 +1120,7 @@ export const useStore = create<State>((set, get) => {
     type: (key, text) => set({ draft: { key, text } }),
 
     commit: () => {
+      viewed()
       if (get().editing) set({ editing: null })
       get().take()
     },
@@ -1373,13 +1421,15 @@ export const useStore = create<State>((set, get) => {
       const slot = state.slots[state.source]
       if (!slot) return
       const picked = slot.regions.find((region) => region.id === state.region)
+      const free = ({ id }: Region) => !slot.flags[areaKey(id)]?.locked && !slot.flags[areaKey(id)]?.hidden
       let regions: Region[]
       let id = state.region
       if (shape.type === 'erase') {
         // The eraser rubs out whatever it passes over, in every area, as in a paint program.
         if (!slot.regions.length) return
-        regions = slot.regions.map((region) => (touches(region, { ...shape, type: 'stroke' }) ? { ...region, shapes: [...region.shapes, shape] } : region))
-      } else if (picked && touches(picked, shape)) {
+        // What is locked or hidden is left alone.
+        regions = slot.regions.map((region) => (free(region) && touches(region, { ...shape, type: 'stroke' }) ? { ...region, shapes: [...region.shapes, shape] } : region))
+      } else if (picked && free(picked) && touches(picked, shape)) {
         // More paint on the picked area. An area painted in several goes is a shape to
         // fill, not a line to write along.
         regions = slot.regions.map((region) =>
@@ -1533,8 +1583,10 @@ export const useStore = create<State>((set, get) => {
           }
         })
         if (get().comfy) persist()
+        reopened = false
       } catch (error) {
-        fail(error)
+        // The server has let go of the picture: it is opened there again, once, and drawn.
+        if (!isGone(error) || !(await openAgain(source, slot).catch(() => false))) fail(error)
       } finally {
         rendering = false
         set((now) => ({ settled: now.settled + 1 }))
@@ -1632,9 +1684,20 @@ export const useStore = create<State>((set, get) => {
       set({ busy: true, error: null })
       try {
         const added: PageImage[] = []
+        const bad: string[] = []
         for (const file of images) {
-          const created = await api.upload(file, file.name, true)
-          added.push({ session: created.session, width: created.width, height: created.height, name: file.name })
+          try {
+            const created = await api.upload(file, file.name, true)
+            added.push({ session: created.session, width: created.width, height: created.height, name: file.name })
+          } catch (error) {
+            // The others go in; which one did not is said below.
+            bad.push(`${file.name} (${error instanceof Error ? error.message : String(error)})`)
+          }
+        }
+        const notAdded = t('Not added: {0}', bad.join(', '))
+        if (!added.length) {
+          set({ busy: false, error: notAdded })
+          return
         }
         set({ busy: false })
         const { page } = get()
@@ -1649,6 +1712,11 @@ export const useStore = create<State>((set, get) => {
         const placed = Math.min(added.length, targets.length)
         changePageDoc({ tray: withTray(page.tray, added), panels }, placed > 0)
         if (added.length > placed) set({ status: t('{0} {0|image|images} went to Images only: no empty panel was left', added.length - placed), warning: false })
+        if (bad.length) {
+          // Said once the page is built: building it sets the line of its own.
+          while (composing) await new Promise((done) => setTimeout(done, 50))
+          set((state) => ({ status: [notAdded, state.status].filter(Boolean).join(' · '), warning: true }))
+        }
       } catch (error) {
         fail(error)
       }
@@ -1862,9 +1930,9 @@ export const useStore = create<State>((set, get) => {
         if (image && order[index]) panels[order[index]] = { ...image }
       })
       const added = opened.filter((image): image is PageImage => image !== null)
-      set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
-      // A new page starts with no text: undo brings back the page and what was written on it.
+      // A new page starts with no text: undo brings back the page, its place in the comic and what was written on it.
       const before = liveEntry()
+      set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
       savedLettering = null
       set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [], flags: {} } } : state.slots }))
       changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, lost: undefined, number: await nextNumber(page.project) }, before)
@@ -1952,6 +2020,8 @@ export const useStore = create<State>((set, get) => {
 
     movePage: (number, to) =>
       inTurn(async () => {
+        // First, as a page not saved yet comes into the comic by it.
+        if (!(await get().keepOpen())) return
         const order = comicPages(get()).map((entry) => entry.number)
         const from = order.indexOf(number)
         if (from < 0 || to === from || to < 0 || to >= order.length) return
@@ -1979,9 +2049,10 @@ export const useStore = create<State>((set, get) => {
       inTurn(async () => {
         const project = get().deletedFrom
         if (!project) return
-        set({ deletedFrom: null })
         const back = await changeComic('restore', {}, project)
-        if (back?.number) await get().openSaved(project, back.number)
+        if (!back) return // the page is still there to be brought back
+        set({ deletedFrom: null })
+        if (back.number) await get().openSaved(project, back.number)
       }),
 
     chooseComic: (name) =>
@@ -2010,13 +2081,13 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    exportPage: async () => {
+    exportPage: async (again = false) => {
       const slot = get().slots.page
       if (!slot) return false
-      const { page } = get()
+      const drawnState = get()
+      const { page } = drawnState
       const { project, number } = page
       const debug = window.localStorage.getItem(DEBUG_KEY) === '1'
-      const sign = signOf(get())
       try {
         // The page itself, and what the editor needs to open it again.
         const saved = await api.exportPage(slot.session, project, number, debug, get().page, {
@@ -2029,6 +2100,15 @@ export const useStore = create<State>((set, get) => {
         const extra = saved.files.length > 1 ? t(', debug files in _debug') : ''
         const notes = told.length ? ` · ${told.join(' · ')}` : ''
         const at = { project, number }
+        // Where the comic keeps the pictures of the panels, of those that are still the ones saved.
+        const withKept = (panels: PageDoc['panels']) =>
+          Object.fromEntries(
+            Object.entries(panels).map(([id, fill]) => {
+              const kept = page.panels[id]?.session === fill.session ? saved.kept?.[id] : undefined
+              return [id, kept ? { ...fill, kept } : fill]
+            }),
+          )
+        const sign = signOf({ ...drawnState, page: { ...page, panels: withKept(page.panels) } })
         set((state) => ({
           status: `${saved.replaced ? t('Replaced') : t('Saved')} ${saved.path}${extra}${notes}`,
           warning: told.length > 0,
@@ -2038,17 +2118,17 @@ export const useStore = create<State>((set, get) => {
           page: {
             ...state.page,
             lost: undefined,
-            // Where the comic keeps the pictures of the panels, of those that are still the ones saved.
-            panels: Object.fromEntries(
-              Object.entries(state.page.panels).map(([id, fill]) => {
-                const kept = page.panels[id]?.session === fill.session ? saved.kept?.[id] : undefined
-                return [id, kept ? { ...fill, kept } : fill]
-              }),
-            ),
+            panels: withKept(state.page.panels),
           },
         }))
         return true
       } catch (error) {
+        // The server has let go of the page: it is built there again, and saved then.
+        if (isGone(error) && !again) {
+          await compose()
+          await settled()
+          if (get().slots.page && get().slots.page?.session !== slot.session) return get().exportPage(true)
+        }
         fail(error)
         return false
       }

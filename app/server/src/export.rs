@@ -396,6 +396,17 @@ pub fn open_font(path: &Path) -> Option<FontVec> {
     FontVec::try_from_vec_and_index(bytes, 0).ok()
 }
 
+/// The letters of `text` this font has none for: they would be drawn as empty boxes.
+pub fn lacking(font: &FontVec, text: &str) -> String {
+    let mut found = String::new();
+    for c in text.chars() {
+        if !c.is_whitespace() && !c.is_control() && !found.contains(c) && font.glyph_id(c).0 == 0 {
+            found.push(c);
+        }
+    }
+    found
+}
+
 /// A line of text `height` pixels high (the font's ascent to descent), in `colour`, with an
 /// edge to stand out on any picture: an outline or a shadow in black, or in white for a dark
 /// colour.
@@ -1155,6 +1166,14 @@ mod tests {
         assert_eq!((grown[0], grown[2], grown[6], grown[10]), (0.0, 1.0, 1.0, 1.0));
         assert_eq!(grown.iter().filter(|value| **value > 0.0).count(), 13);
         assert_eq!(dilated(&point, 5, 5, 0), point);
+    }
+
+    #[test]
+    fn export_009_the_letters_a_font_lacks_are_told() {
+        assert_eq!(lacking(&bangers(), "Nyx 2026"), "");
+        assert_eq!(lacking(&bangers(), "Ночь, Ночь 中"), "Ночь中");
+        let other = open_font(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/bundled/PTSans-Regular.ttf")).unwrap();
+        assert_eq!(lacking(&other, "Ночь 中"), "中");
     }
 
     #[test]

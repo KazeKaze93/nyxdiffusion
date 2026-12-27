@@ -286,7 +286,7 @@ Pictures of the library written out as PNG, JPEG or WebP (`app/server/src/export
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /export/fonts` *server* | | `fonts`: the fonts of this computer a text watermark can be drawn in |
+| `GET /export/fonts?text=` *server* | | `fonts`: the fonts of this computer a text watermark can be drawn in; `lacking`: by font, the letters of `text` it has none for |
 | `GET /export/marks` *server* | | `marks`: the watermark pictures kept in `<data>/marks` |
 | `POST /export/marks?name=` *server* | a picture file | Kept as a watermark picture (a PNG with its alpha) under a name not taken: `name`, `marks` |
 | `POST /export/marks/delete` *server* | `name` | Let a watermark picture go: `marks` |
