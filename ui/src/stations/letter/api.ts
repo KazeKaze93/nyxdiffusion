@@ -107,22 +107,25 @@ export const api = {
   /** Change the pages of a comic: what moved, old numbers to new, and the number of the page that came. */
   changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number }) =>
     post<{ number: number | null; moved: [number, number][] }>(`/comic/${what}`, body),
-  /** The whole comic as one file. */
-  exportComic: (project: string, as: 'pdf' | 'cbz' | 'zip') =>
-    fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=${as}`).then(async (response) => (response.ok ? response.blob() : unwrap<Blob>(response))),
+  /** The whole comic as one file, and the pages without letters that no font has. */
+  exportComic: async (project: string, as: 'pdf' | 'cbz' | 'zip') => {
+    const response = await fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=${as}`)
+    if (!response.ok) await unwrap(response)
+    return { blob: await response.blob(), leftOut: response.headers.get('x-nyxd-left-out') ?? '' }
+  },
   /** The comic as a PDF for a printer, and the pages with a picture too small for it, each with its dots an inch. */
   exportPrint: async (project: string) => {
     const response = await fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=print`)
     if (!response.ok) await unwrap(response)
     const small = (response.headers.get('x-nyxd-small') ?? '').split(',').filter(Boolean).map((one) => one.split(':').map(Number) as [number, number])
-    return { blob: await response.blob(), small }
+    return { blob: await response.blob(), small, leftOut: response.headers.get('x-nyxd-left-out') ?? '' }
   },
   /** The comic as slices in a ZIP, how many there are, and how many cuts went through a drawing. */
   exportSlices: async (project: string, settings: SliceSettings) => {
     const asked = new URLSearchParams({ project, as: 'slices', ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, String(value)])) })
     const response = await fetch(`${BASE}/comic/export?${asked}`)
     if (!response.ok) await unwrap(response)
-    return { blob: await response.blob(), count: Number(response.headers.get('x-nyxd-slices')), through: Number(response.headers.get('x-nyxd-through')) }
+    return { blob: await response.blob(), count: Number(response.headers.get('x-nyxd-slices')), through: Number(response.headers.get('x-nyxd-through')), leftOut: response.headers.get('x-nyxd-left-out') ?? '' }
   },
   loadPage: (project: string, number: number) => post<OpenedPage>('/page/load', { project, number }),
   /** The spec files of a folder on this machine, and their pages. */

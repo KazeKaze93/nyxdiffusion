@@ -12,11 +12,17 @@ use crate::sound_import::{samples_arguments, NOT_SOUND, READ_RATE};
 
 /// Values a second the sound is looked at with.
 const HOPS: usize = 100;
-/// The slowest and the fastest beat looked for, beats a minute.
-const SLOWEST: f64 = 55.0;
-const FASTEST: f64 = 200.0;
-/// How alike the sound must be to itself one beat later for a beat to be called clear, 0 to 1.
-const CLEAR: f64 = 0.25;
+/// The fastest and the slowest beat looked for, in hops: 200 and 55 beats a minute.
+const SHORTEST: usize = HOPS * 60 / 200;
+const LONGEST: usize = HOPS * 60 / 55;
+/// How alike the sound must be to itself some beats later for a beat to be called clear, 0 to 1,
+/// and how much more when there is one beat alone: less by as many as there are. Set so that of
+/// 200 recordings of speech in ten languages one had a beat (3 seconds long), and played music
+/// kept its own.
+const CLEAR: f64 = 0.11;
+const CHANCE: f64 = 1.85;
+/// How long a passage is that may have a tempo of its own, in hops.
+const PASSAGE: usize = HOPS * 12;
 /// The least a beat rises over what is around it, in decibels of the three bands together.
 const HEARD: f64 = 3.0;
 /// Below this a passage is silence, against the sound's loud passages, in decibels.
@@ -154,13 +160,55 @@ fn rises(samples: &[f64]) -> Vec<f64> {
     total.iter().zip(around).map(|(value, mean)| (value - mean).max(0.0)).collect()
 }
 
-/// How alike the rises are to themselves `lag` hops later, 0 to 1.
-fn alike(rises: &[f64], lag: usize) -> f64 {
-    let own: f64 = rises.iter().map(|one| one * one).sum();
-    if own <= 0.0 || lag >= rises.len() {
-        return 0.0;
+/// How alike a row of rises is to itself so many hops later, for each of the lags up to 4 of the
+/// slowest beats: 1 the same, 0 nothing in common.
+fn alike(rises: &[f64]) -> Vec<f64> {
+    let mean = rises.iter().sum::<f64>() / rises.len().max(1) as f64;
+    let rises: Vec<f64> = rises.iter().map(|one| one - mean).collect();
+    let own: f64 = rises.iter().map(|one| one * one).sum::<f64>().max(1e-9);
+    let most = (LONGEST * 4 + 3).min(rises.len().saturating_sub(10));
+    (0..most).map(|lag| rises.iter().zip(&rises[lag..]).map(|(one, later)| one * later).sum::<f64>() / own * rises.len() as f64 / (rises.len() - lag) as f64).collect()
+}
+
+/// A passage's beat: how alike it is to itself one to four beats later, and the least that is no
+/// chance. A few beats are alike by chance (words are, one after another), many are not.
+fn kept(alike: &[f64], hops: usize, period: usize) -> f64 {
+    let ahead: Vec<f64> = (1..=4).map(|times| times * period).filter(|lag| lag * 5 < hops * 3 && lag + 3 < alike.len()).map(|lag| alike[lag - 2..lag + 3].iter().copied().fold(f64::MIN, f64::max)).collect();
+    if ahead.is_empty() { return f64::MIN }
+    ahead.iter().sum::<f64>() / ahead.len() as f64 - CLEAR - CHANCE * period as f64 / hops as f64
+}
+
+/// The period of a passage's beat in hops, clear or not.
+fn period(alike: &[f64], hops: usize) -> usize {
+    let score = |period: usize| {
+        // Of a tempo, its half and its double the one nearest 120 a minute is meant.
+        let octaves = (period as f64 / (HOPS as f64 / 2.0)).log2();
+        (kept(alike, hops, period) + CLEAR + CHANCE * period as f64 / hops as f64).max(0.0) * (-0.5 * (octaves / 0.9).powi(2)).exp()
+    };
+    (SHORTEST..=LONGEST).max_by(|one, other| score(*one).total_cmp(&score(*other))).unwrap_or(SHORTEST)
+}
+
+/// The beat's period at each hop, or None when less than half of the sound has a clear one. Each
+/// passage keeps the whole sound's when that is clear there, else its own: a tempo may change.
+fn periods(rises: &[f64]) -> Option<Vec<usize>> {
+    let hops = rises.len();
+    let whole = period(&alike(rises), hops);
+    let mut found: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut from = 0;
+    loop {
+        let last = from + PASSAGE * 3 / 2 > hops;
+        let to = if last { hops } else { from + PASSAGE };
+        let own = alike(&rises[from..to]);
+        let here = if kept(&own, to - from, whole) >= 0.0 { whole } else { period(&own, to - from) };
+        found.push(((from + to) / 2, (kept(&own, to - from, here) >= 0.0).then_some(here)));
+        if last { break }
+        from += PASSAGE / 2;
     }
-    rises.iter().zip(&rises[lag..]).map(|(one, later)| one * later).sum::<f64>() / own * rises.len() as f64 / (rises.len() - lag) as f64
+    let clear: Vec<(usize, usize)> = found.iter().filter_map(|(at, period)| Some((*at, (*period)?))).collect();
+    if clear.is_empty() || clear.len() * 2 < found.len() {
+        return None;
+    }
+    Some((0..hops).map(|hop| clear.iter().min_by_key(|(at, _)| at.abs_diff(hop)).expect("not empty").1).collect())
 }
 
 /// The times of the sound's beats in seconds, or None when no clear beat is heard. The tempo is
@@ -178,24 +226,12 @@ pub fn beats(samples: &[i16]) -> Option<Vec<f64>> {
     if share(&rises, 0.98) < HEARD {
         return None;
     }
-    let (short, long) = ((60.0 / FASTEST * HOPS as f64) as usize, (60.0 / SLOWEST * HOPS as f64) as usize);
-    let (mut period, mut best) = (0, 0.0);
-    for lag in short..=long {
-        // Of a tempo, its half and its double the one nearest 120 a minute is meant.
-        let octaves = (lag as f64 / (HOPS as f64 / 2.0)).log2();
-        let score = alike(&rises, lag) * (-0.5 * (octaves / 0.9).powi(2)).exp();
-        if score > best {
-            (period, best) = (lag, score);
-        }
-    }
-    if period == 0 || alike(&rises, period) < CLEAR {
-        return None;
-    }
+    let periods = periods(&rises)?;
     let typical = (rises.iter().map(|one| one * one).sum::<f64>() / rises.len() as f64).sqrt();
     let mut scores: Vec<f64> = Vec::with_capacity(rises.len());
     let mut from: Vec<Option<usize>> = Vec::with_capacity(rises.len());
     for (at, rise) in rises.iter().enumerate() {
-        let mut found = (None, 0.0);
+        let (mut found, period) = ((None, 0.0), periods[at]);
         for back in period / 2..=period * 2 {
             let Some(earlier) = at.checked_sub(back.max(1)) else { break };
             let score = scores[earlier] - 100.0 * (back as f64 / period as f64).ln().powi(2);
@@ -206,7 +242,7 @@ pub fn beats(samples: &[i16]) -> Option<Vec<f64>> {
         scores.push(rise / typical + found.1);
         from.push(found.0);
     }
-    let start = scores.len().saturating_sub(period);
+    let start = scores.len().saturating_sub(periods[periods.len() - 1]);
     let mut at = (start..scores.len()).max_by(|one, other| scores[*one].total_cmp(&scores[*other]));
     let mut found = Vec::new();
     while let Some(hop) = at {
@@ -294,6 +330,54 @@ pub fn drive(effect: &Effect, samples: &[i16], frames: usize, fps: f64, fade: f6
         return Some(vec![0.0; frames]);
     }
     Some(row)
+}
+
+/// What the page draws of the music under a film: the film's time in `wave.len()` equal steps.
+#[derive(Debug, PartialEq)]
+pub struct Seen {
+    /// The loudest moment of each step, 0 to 1 of the whole, faded as the film's is; 0 after the
+    /// music's end.
+    pub wave: Vec<f64>,
+    /// How strong the effect is at its strongest in each step, 0 to 1; empty without an effect,
+    /// or when it is to follow a beat and none is clear.
+    pub drive: Vec<f64>,
+    /// Beats a minute, when a beat is asked for, clear, and one throughout.
+    pub tempo: Option<u32>,
+}
+
+/// The music and what `effect` makes of it over a film of `frames` at `fps`: the same row the
+/// film is rendered by, so that what is drawn is what is seen.
+pub fn seen(effect: Option<&Effect>, samples: &[i16], frames: usize, fps: f64, fade: f64, steps: usize) -> Seen {
+    let frames = frames.max(1);
+    let mut wave = vec![0.0f64; steps];
+    let each = frames as f64 / fps / steps as f64 * f64::from(READ_RATE);
+    for (at, step) in wave.iter_mut().enumerate() {
+        let (from, to) = ((at as f64 * each) as usize, ((at + 1) as f64 * each).ceil() as usize);
+        let part = &samples[from.min(samples.len())..to.min(samples.len())];
+        *step = part.iter().map(|one| f64::from(one.unsigned_abs())).fold(0.0, f64::max);
+    }
+    let most = wave.iter().copied().fold(1.0, f64::max);
+    for (at, step) in wave.iter_mut().enumerate() {
+        let left = (steps - at) as f64 / steps as f64 * frames as f64 / fps;
+        *step *= if fade > 0.0 { (left / fade).min(1.0) } else { 1.0 } / most;
+    }
+    let row = effect.and_then(|effect| drive(effect, samples, frames, fps, fade)).unwrap_or_default();
+    let mut drive = vec![0.0f64; if row.is_empty() { 0 } else { steps }];
+    for (at, step) in drive.iter_mut().enumerate() {
+        // A step shorter than a frame shows the frame its middle is in.
+        let middle = (2 * at + 1) * frames / (2 * steps);
+        let (from, to) = if steps >= frames { (middle, middle + 1) } else { (at * frames / steps, ((at + 1) * frames).div_ceil(steps)) };
+        *step = row[from..to].iter().copied().fold(0.0, f64::max);
+    }
+    let tempo = effect.filter(|effect| effect.follows == Follows::Beat).and_then(|_| beats(samples)).and_then(|beats| {
+        let mut gaps: Vec<f64> = beats.windows(2).map(|two| two[1] - two[0]).collect();
+        gaps.sort_by(f64::total_cmp);
+        // The mean of the middle half: a gap is told to a hundredth, a tempo wants it finer.
+        let middle = &gaps[gaps.len() / 4..(gaps.len() * 3).div_ceil(4)];
+        // A tempo that changes has no one number.
+        (middle[middle.len() - 1] < middle[0] * 1.15).then(|| (60.0 * middle.len() as f64 / middle.iter().sum::<f64>()).round() as u32)
+    });
+    Seen { wave, drive, tempo }
 }
 
 /// The part of the graph that carries out the commands of `name`: from [`from`] to [`to`].
@@ -487,6 +571,59 @@ pub mod tests {
         let faded = drive(&zoom, &sound, 120, 24.0, 2.0).unwrap();
         assert!(peak(&faded, 0, 70) > 0.95 && peak(&faded, 106, 120) < 0.35);
         assert_eq!(drive(&zoom, &clicks(0.0, 6.0, 0.0), 24, 24.0, 0.0), None);
+    }
+
+    #[test]
+    fn the_page_is_shown_the_row_the_film_is_made_by() {
+        let sound = clicks(120.0, 6.0, 0.25);
+        let zoom = Effect { kind: Kind::Zoom, ..FLASHING };
+        let shown = seen(Some(&zoom), &sound, 240, 24.0, 0.0, 240);
+        assert_eq!(shown.drive, drive(&zoom, &sound, 240, 24.0, 0.0).unwrap());
+        assert_eq!(shown.tempo, Some(120));
+        assert!(shown.wave[6] > 0.9 && shown.wave[150..].iter().all(|step| *step == 0.0));
+        let faded = seen(None, &sound, 144, 24.0, 2.0, 144).wave;
+        assert!(faded[78] > 0.9 && (faded[126] / shown.wave[126] - 0.375).abs() < 0.01, "{} {}", faded[126], shown.wave[126]);
+        // Fewer steps than frames keep every pulse, more steps repeat the frame.
+        let few = seen(Some(&zoom), &sound, 240, 24.0, 0.0, 60).drive;
+        assert_eq!(few.iter().filter(|value| **value > 0.99).count(), 12, "{few:?}");
+        assert_eq!(seen(Some(&zoom), &sound, 24, 24.0, 0.0, 1000).drive.len(), 1000);
+        // Nothing to draw of the effect without one, nor of a beat that is not there.
+        assert!(seen(None, &sound, 240, 24.0, 0.0, 60).drive.is_empty());
+        let none = seen(Some(&zoom), &clicks(0.0, 6.0, 0.0), 240, 24.0, 0.0, 60);
+        assert!(none.drive.is_empty() && none.tempo.is_none());
+        assert_eq!(seen(Some(&zoom), &[], 0, 24.0, 0.0, 10).wave, vec![0.0; 10]);
+    }
+
+    /// Bursts at uneven distances, a beat's length or so apart, as words come.
+    fn words(seconds: f64, mut seed: u32) -> Vec<i16> {
+        let mut made = vec![0i16; (seconds * f64::from(READ_RATE)) as usize];
+        let mut at = 0.1;
+        while at < seconds {
+            for (step, sample) in made.iter_mut().skip((at * f64::from(READ_RATE)) as usize).take(1200).enumerate() {
+                *sample = ((step as f64 * 0.7).sin() * 20000.0 * (-(step as f64) / 500.0).exp()) as i16;
+            }
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            at += 0.22 + f64::from(seed >> 16 & 0xff) / 255.0 * 0.55;
+        }
+        made
+    }
+
+    #[test]
+    fn video_042_words_are_no_beat_and_a_tempo_may_change() {
+        for seed in 1..=20 {
+            assert_eq!(beats(&words(7.0, seed)), None, "{seed}");
+        }
+        assert_eq!(beats(&words(60.0, 7)), None);
+        // 100 a minute, then 140: each part keeps its own, and no one number is told.
+        let both = [clicks(100.0, 24.0, 0.0), clicks(140.0, 24.0, 0.0)].concat();
+        let found = beats(&both).unwrap();
+        let gap = |from: f64, to: f64| {
+            let part: Vec<f64> = found.iter().copied().filter(|beat| (from..to).contains(beat)).collect();
+            (part[part.len() - 1] - part[0]) / (part.len() - 1) as f64
+        };
+        assert!((gap(2.0, 18.0) - 0.6).abs() < 0.01, "{}", gap(2.0, 18.0));
+        assert!((gap(30.0, 46.0) - 60.0 / 140.0).abs() < 0.01, "{}", gap(30.0, 46.0));
+        assert_eq!(seen(Some(&FLASHING), &both, 480, 10.0, 0.0, 100).tempo, None);
     }
 
     #[test]

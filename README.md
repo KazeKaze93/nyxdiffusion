@@ -373,7 +373,7 @@ The editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-letter
 
 **Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
 
-Fonts come with the program (`fonts/bundled/`); put your own into `fonts/`, or install Google's in `Settings` › `Fonts`.
+Fonts come with the program (`fonts/bundled/`); put your own into `fonts/`, or install Google's in `Settings` › `Fonts`. Letters the chosen font lacks (Chinese, Japanese, Korean, signs) are drawn in a font of your system that has them; those no font has are left out and named.
 
 ## Video
 
@@ -397,7 +397,7 @@ The Video station makes short videos from text or pictures with a video model of
 - `Make it smoother` puts frames between its frames (RIFE or FILM in `frame_interpolation`), `Slow motion` makes it longer, `Enlarge video` runs SeedVR2 (its file in `diffusion_models`, its VAE in `vae`), `Make a loop` joins its end to its start.
 - `Save as a wallpaper` and `Save as a scene wallpaper` make a folder for Wallpaper Engine; the scene has layers that move with the mouse.
 - `Voice`, with Wan 2.1 image to video (14B) and InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, a `wav2vec2` encoder in `audio_encoders`), makes the picture speak or sing; `wan2.1_infiniteTalk_multi` lets two people of it speak in turn.
-- `Edit video` opens the editor: clips on a timeline, trimmed, sped up or slowed, with cuts or crossfades, music, titles, and a shape for Shorts or Reels. `Subtitles from speech` writes down what is said in the clips, in 30 languages, each line at its time; they can be mended, drawn into the video and saved as `.srt`. It is a download of 3.7 GB in `Settings › Optional models › Audio`.
+- `Edit video` opens the editor: clips on a timeline, trimmed, sped up or slowed, with cuts or crossfades, music, titles, and a shape for Shorts or Reels. `Subtitles from speech` writes down what is said in the clips, in 30 languages, each line at its time; they can be mended, drawn into the video and saved as `.srt`. It is a download of 3.7 GB in `Settings › Optional models › Audio`. With music the picture can move to it: `Zoom closer`, `Flash` or `RGB split`, by the beat or by the loudness; the wave under the clips shows where and how strongly. Never more than three flashes a second.
 - On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s. Wan 2.2 14B at 640×640: 5 s in about 65 s with the pair of LoRAs, in 8 to 9 minutes with 20 steps.
 
 ## Audio

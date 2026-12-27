@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 const EXTENSIONS: [&str; 3] = [".ttf", ".otf", ".ttc"];
 
 /// Display name -> file name in the system font folder (`SYSTEM_FONTS`).
-const SYSTEM_FONTS: [(&str, &str); 9] = [
+const SYSTEM_FONTS: [(&str, &str); 21] = [
     ("Comic Sans MS Bold", "comicbd.ttf"),
     ("Comic Sans MS", "comic.ttf"),
     ("Ink Free", "Inkfree.ttf"),
@@ -20,6 +20,19 @@ const SYSTEM_FONTS: [(&str, &str); 9] = [
     ("MV Boli", "mvboli.ttf"),
     ("Impact", "impact.ttf"),
     ("Arial Black", "ariblk.ttf"),
+    // With many scripts (`MANY_LETTERS` of letter_fonts.py): a whole path stands for itself.
+    ("Microsoft YaHei Bold", "msyhbd.ttc"),
+    ("Microsoft YaHei", "msyh.ttc"),
+    ("Yu Gothic Bold", "YuGothB.ttc"),
+    ("Malgun Gothic Bold", "malgunbd.ttf"),
+    ("Segoe UI Symbol", "seguisym.ttf"),
+    ("Noto Sans CJK Bold", "opentype/noto/NotoSansCJK-Bold.ttc"),
+    ("Noto Sans CJK Bold", "noto-cjk/NotoSansCJK-Bold.ttc"),
+    ("Noto Sans CJK Bold", "google-noto-sans-cjk-fonts/NotoSansCJK-Bold.ttc"),
+    ("WenQuanYi Zen Hei", "truetype/wqy/wqy-zenhei.ttc"),
+    ("PingFang", "/System/Library/Fonts/PingFang.ttc"),
+    ("Hiragino Sans GB", "/System/Library/Fonts/Hiragino Sans GB.ttc"),
+    ("Arial Unicode MS", "Arial Unicode.ttf"),
 ];
 
 /// The name ids FreeType reads a face's family and style from.

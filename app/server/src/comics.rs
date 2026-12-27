@@ -249,6 +249,15 @@ impl Comic {
         crate::slices::made(pages, asked).map_err(|why| (500, why))
     }
 
+    /// The pages, by their place in the strip, saved without letters that no font has.
+    pub fn left_out(&self) -> Vec<usize> {
+        let said = |number: &i64| {
+            let saved = std::fs::read(self.edit(*number)).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+            saved.is_some_and(|saved| saved["left_out"].as_str().is_some_and(|letters| !letters.is_empty()))
+        };
+        self.numbers().iter().enumerate().filter(|(_, number)| said(number)).map(|(at, _)| at + 1).collect()
+    }
+
     /// The whole comic as a PDF for a printer: every page at the size it is cut to, with its bleed.
     /// Pages without a print size, or of different ones, are named and nothing is made.
     pub fn print(&self) -> Result<Printed, (u16, String)> {
@@ -562,6 +571,16 @@ mod tests {
         assert!(comic.thumb(3).is_some() && comic.thumb(2).is_none());
         std::fs::remove_file(comic.picture(1)).unwrap();
         assert_eq!(comic.export("zip").unwrap_err().0, 500);
+    }
+
+    #[test]
+    fn letter_028_pages_without_some_letters_are_told() {
+        let (_kept, comic) = comic("left-out", &[1, 3, 4, 7]);
+        assert!(comic.left_out().is_empty());
+        for (number, letters) in [(1, json!("𓀀")), (3, json!("")), (4, json!(7)), (7, json!("𓀀𓀁"))] {
+            std::fs::write(comic.edit(number), json!({"page": {}, "left_out": letters}).to_string()).unwrap();
+        }
+        assert_eq!(comic.left_out(), vec![1, 4]);
     }
 
     /// A page saved with this print size, its picture drawn at it.

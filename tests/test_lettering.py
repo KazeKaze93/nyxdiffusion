@@ -1,4 +1,5 @@
 """Letter's engine: areas with a look of their own, soft edges, and items left out of the picture."""
+import json
 import os
 import sys
 import tempfile
@@ -7,10 +8,12 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
+from nyxdiffusion import letter_fonts  # noqa: E402
 from nyxdiffusion.tools.lettering import core, fonts, web  # noqa: E402
 from nyxdiffusion.tools.lettering.fonts import DEFAULT_FONT, list_fonts, missing_glyphs  # noqa: E402
+from nyxdiffusion.web import keep_more  # noqa: E402
 
 # As the app sets them (web.attach_lettering).
 fonts.FONTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fonts")
@@ -189,6 +192,71 @@ class LeftOut(unittest.TestCase):
     def test_a_comic_is_a_folder_named_in_any_alphabet_and_never_outside(self):
         for name, folder in (("My book!", "My_book"), (u"Книга 2", u"Книга_2"), ("../../up", "up"), ("  ", "comic"), (None, "comic"), ("x" * 90, "x" * 60)):
             self.assertEqual(web._slug(name, "comic"), folder)
+
+
+class LentLetters(unittest.TestCase):
+    """What the default font has not: drawn in a font that has it, left out and told when none has."""
+
+    NOWHERE = "\U00013000"  # an Egyptian hieroglyph
+
+    def setUp(self):
+        letter_fonts.attach()
+        if not any(os.path.isfile(os.path.join(folder, name)) for folder in fonts._system_dirs() for _, name in letter_fonts.MANY_LETTERS):
+            self.skipTest("no font with Chinese letters here")
+
+    def test_the_chinese_letters_are_drawn_and_no_boxes(self):
+        """[LETTER-028]"""
+        chinese, scene = lettered([area(text="中")])
+        self.assertEqual(scene["info"]["warnings"], [])  # the default font was not chosen by anybody
+        other, _ = lettered([area(text="国")])
+        self.assertTrue((chinese != other).any(), "two letters look the same: boxes")
+
+    def test_a_chosen_font_that_borrows_says_so_and_stays_for_its_own_letters(self):
+        plain, _ = lettered([area(text="OK", font="Bangers")])
+        _, scene = lettered([area(text="OK 中", font="Bangers")])
+        self.assertEqual(scene["regions"][0]["font"], "Bangers")
+        self.assertRegex(scene["info"]["warnings"][0], '^The font "Bangers" has no letters for 中: they are drawn in ".+"[.]$')
+        font = letter_fonts.load_font("Bangers", 40)
+        self.assertEqual(bytes(font.getmask("OK")), bytes(fonts.load_font("Bangers", 40).getmask("OK")))
+        self.assertAlmostEqual(font.getlength("OK中"), font.getlength("OK") + font.getlength("中"), places=3)
+
+    def test_a_letter_no_font_has_is_left_out_and_told_once(self):
+        with_it, scene = lettered([area(text="Hi" + self.NOWHERE), area(id="b", text="Hi" + self.NOWHERE, font="Bangers", shapes=box(10, 10, 90, 60))])
+        without, _ = lettered([area(text="Hi"), area(id="b", text="Hi", font="Bangers", shapes=box(10, 10, 90, 60))])
+        self.assertTrue((with_it == without).all())
+        self.assertEqual(scene["info"]["warnings"], [letter_fonts.LEFT_OUT % self.NOWHERE])
+        lettered([area(text=self.NOWHERE)])  # nothing left of a text is no error
+
+    def test_the_drawing_sits_where_the_anchor_says(self):
+        font = letter_fonts.load_font(DEFAULT_FONT, 50)
+        drawn = {}
+        for anchor in ("ls", "ms", "rs", "la"):
+            image = Image.new("L", (600, 300))
+            ImageDraw.Draw(image).text((300, 150), "Hi 中", font=font, fill=255, anchor=anchor)
+            drawn[anchor] = image.getbbox()
+        width = font.getlength("Hi 中")
+        self.assertLessEqual(abs(drawn["ls"][0] - drawn["ms"][0] - width / 2), 1)
+        self.assertLessEqual(abs(drawn["ls"][0] - drawn["rs"][0] - width), 1)
+        self.assertEqual(drawn["la"][1] - drawn["ls"][1], font.getmetrics()[0])
+
+    def test_chinese_breaks_between_its_letters_and_not_before_a_stop(self):
+        words = [word for word, _, _ in letter_fonts.parse_text("今天天气好，（我们）去Paris！ well-known", False)[0]]
+        self.assertEqual(words, ["今", "天", "天", "气", "好，", "（我", "们）", "去", "Paris！", "well-", "known"])
+        self.assertEqual([glued for _, _, glued in letter_fonts.parse_text("好 天气", False)[0]], [False, False, True])
+        self.assertEqual(letter_fonts.parse_text("Привет, *мир*!", True), [[("ПРИВЕТ,", False, False), ("МИР!", True, False)]])
+
+    def test_a_saved_page_knows_what_it_is_without(self):
+        lettering = {"texts": {"text": "Hi", "caption": self.NOWHERE}, "regions": [{"id": "a", "text": "中\U00013001"}, {"id": "b", "text": "\U00013002"}],
+                     "flags": {"b": {"hidden": True}}}
+        self.assertEqual(letter_fonts.left_out(lettering), self.NOWHERE + "\U00013001")
+        self.assertEqual(letter_fonts.left_out({"texts": None, "regions": ["?"], "flags": {"a": 1}}), "")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "page_01.edit")
+            keep_more(path, {"page": {}, "lettering": {"texts": {"text": "Hi"}}}, None, None)
+            self.assertFalse(os.path.exists(path))
+            keep_more(path, {"page": {}, "lettering": lettering}, None, None)
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle)["left_out"], self.NOWHERE + "\U00013001")
 
 
 if __name__ == "__main__":

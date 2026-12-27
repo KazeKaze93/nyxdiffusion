@@ -5665,16 +5665,23 @@ def routes(works, tools):
     return found
 
 
-def keep_print_size(path, kept, size, session):
-    """The print size of a page written into the file that opens it again, with the dots an inch
-    its smallest picture comes to there: the tool's own page knows pixels alone. A page without
-    one keeps the file the tool wrote."""
-    if not isinstance(size, dict):
+def keep_more(path, kept, size, session):
+    """What the tool does not know of a page, written into the file that opens it again: its print
+    size, with the dots an inch its smallest picture comes to there (the tool knows pixels
+    alone), and the letters no font has, which its picture is without. A page with neither
+    keeps the file the tool wrote."""
+    from .letter_fonts import left_out
+
+    lost = left_out(kept.get("lettering") or {})
+    if not isinstance(size, dict) and not lost:
         return
-    kept["page"]["print"] = size
-    grown = [entry["upscale"] for entry in ((session or {}).get("page") or {}).get("panels", []) if entry.get("upscale")]
-    if grown and isinstance(size.get("dpi"), (int, float)):
-        kept["print_dpi"] = round(size["dpi"] / max(grown), 1)
+    if lost:
+        kept["left_out"] = lost
+    if isinstance(size, dict):
+        kept["page"]["print"] = size
+        grown = [entry["upscale"] for entry in ((session or {}).get("page") or {}).get("panels", []) if entry.get("upscale")]
+        if grown and isinstance(size.get("dpi"), (int, float)):
+            kept["print_dpi"] = round(size["dpi"] / max(grown), 1)
     beside = path + ".part"
     with open(beside, "w", encoding="utf-8") as handle:
         json.dump(kept, handle, ensure_ascii=False, indent=1)
@@ -5705,7 +5712,7 @@ def lettering_routes(lettering, works):
             with open(done["edit"], encoding="utf-8") as handle:
                 kept = json.load(handle)
             panels = kept["page"]["panels"]
-            keep_print_size(done["edit"], kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
+            keep_more(done["edit"], kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
             folder = os.path.dirname(done["edit"])
             done["kept"] = dict((ident, os.path.normpath(os.path.join(folder, fill["source"]))) for ident, fill in panels.items())
         return status, done
@@ -5823,6 +5830,7 @@ def attach_lettering(folder):
     its own address, where an installed sd-comic-lettering has them already, so it is not
     called: the routes are in lettering_routes(), each answered by the tool's own function.
     The tool needs no model, so it asks nothing of the host."""
+    from . import letter_fonts
     from .tools.lettering import fonts
     from .tools.lettering import web as lettering
 
@@ -5830,6 +5838,7 @@ def attach_lettering(folder):
     lettering.BASE_DIR = BASE_DIR
     fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
     fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
+    letter_fonts.attach()
     os.makedirs(folder, exist_ok=True)
     return lettering
 
