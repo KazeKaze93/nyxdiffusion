@@ -169,6 +169,7 @@ test('[GEN-070] Face among the reference images: the face found is followed and 
 
 test('[GEN-071] a model that reads the reference itself has no weight, and the words it is told are shown; one with no way says which have', async ({ page, request }) => {
   const one = await card(request, 'a-neighbour')
+  let family = 'flux2klein'
   let ways: unknown[] = ['character', 'face'].map((kind) => ({ kind, with: 'itself', weight: false, words: 'The person is the one in the reference image.' }))
   await page.route(/\/nyxdiffusion\/references(\?|$)/, async (route) => {
     const response = await route.fetch()
@@ -178,7 +179,7 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   await page.route('**/nyxdiffusion/options*', async (route) => {
     const response = await route.fetch()
     const options = await response.json()
-    options.modelDefaults = { ...options.modelDefaults, [options.model]: { family: 'zimage', steps: 8, cfg: 1, sampler: 'euler', scheduler: 'simple', width: 1024, height: 1024 } }
+    options.modelDefaults = { ...options.modelDefaults, [options.model]: { family, steps: 8, cfg: 1, sampler: 'euler', scheduler: 'simple', width: 1024, height: 1024 } }
     await route.fulfill({ response, json: options })
   })
   await open(page)
@@ -188,13 +189,17 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   const panel = page.locator('[data-chosen-references]')
   await expect(panel).toContainText('Added to the prompt: “The person is the one in the reference image.”')
   await expect(panel.getByRole('slider')).toHaveCount(0)
+  const skin = 'Dark skin of a drawn character can come out lighter: name its color in the prompt.'
+  await expect(panel).toContainText(skin)
   const others = 'To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.'
   await expect(panel).not.toContainText(others)
   // A model with a Character way and none for the face says which models have one.
   ways = [{ kind: 'character', with: 'its own attention' }]
+  family = 'zimage'
   await page.reload()
   await goTo(page, 'Generate')
   await expect(panel).toContainText(others)
+  await expect(panel).not.toContainText(skin)
   await expect(panel.getByRole('slider')).toHaveCount(1)
   ways = []
   await page.reload()

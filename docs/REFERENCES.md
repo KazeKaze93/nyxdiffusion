@@ -52,7 +52,7 @@ From trying Face with `flux-2-klein-4b`, on 6 photographed and 3 drawn people wh
 
 - Likeness was over the line in all 72 pictures: the drawn ones by CCIP (0.11 at most, 0.178 is the line), the photographs by AuraFace (0.35 to 0.79; 0.31 is reached by 1 in 100 pairs of different people). Character did as well where it was tried.
 - The hair comes with the face. So do the clothes at the edge of the cut, when the prompt names none: `wearing a bright red raincoat` gave the raincoat in all 24 pictures tried.
-- The dark skin of two drawn characters came out lighter. Name it in the prompt; the measure does not see it.
+- The dark skin of two drawn characters came out lighter, and the measure does not see it. Named in the prompt (`with dark brown skin`) it stayed dark in all 8 pictures tried, against none of 8 without the words; in one the hair turned dark too. The page says so beside the reference.
 - With one person in the reference, Face and Character differ little. Face is for a reference with several people, or with a scene that must not come over.
 
 ## Z-Image

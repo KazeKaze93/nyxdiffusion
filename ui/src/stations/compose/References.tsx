@@ -247,6 +247,7 @@ export function ChosenReferences() {
   const regions = useStore((state) => !!state.request?.regions)
   // An Anima model follows the outline of the picture, not a skeleton.
   const anima = useStore((state) => familyOf(state) === 'anima')
+  const klein = useStore((state) => familyOf(state) === 'flux2klein')
   const [editing, setEditing] = useState<string | null>(null)
   const { toggleRef, setRef } = useStore.getState()
   if (!chosen.length) return null
@@ -315,6 +316,7 @@ export function ChosenReferences() {
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
                 {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.')}`}
+                {klein && (pick.kind === 'character' || pick.kind === 'face') && ` ${t('Dark skin of a drawn character can come out lighter: name its color in the prompt.')}`}
                 {way?.words && ` ${t('Added to the prompt: “{0}”', way.words)}`}
               </p>
             </div>

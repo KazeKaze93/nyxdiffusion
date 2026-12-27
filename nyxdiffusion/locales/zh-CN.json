@@ -941,6 +941,7 @@
   "Dark": "深色",
   "Dark bubble": "深色",
   "Dark frame": "深色边框",
+  "Dark skin of a drawn character can come out lighter: name its color in the prompt.": "绘制角色的深色皮肤可能会变浅：请在提示词中写明肤色。",
   "Darkens the edges to the left, lightens them to the right.": "向左压暗边缘，向右提亮边缘。",
   "Darkest bubble fill": "最深的气泡填充",
   "Dashes": "虚线",
