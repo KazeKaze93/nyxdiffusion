@@ -124,6 +124,8 @@ pub struct Config {
     /// of cards in the library's search and statistics.
     pub styles: Option<PathBuf>,
     pub style_grid: Option<PathBuf>,
+    /// The line of downloads: the app's shell asks it what is on its way before it quits.
+    pub downloads: Arc<downloads::Downloads>,
 }
 
 /// The header the worker's key goes in.
@@ -262,10 +264,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
+    let downloads = config.downloads.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), folders: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))) };
     if shared.edits.watched() {
@@ -629,6 +632,7 @@ fn answered(status: u16, body: Value) -> Response {
 
 fn trouble(trouble: library::Trouble) -> Response {
     match trouble {
+        library::Trouble::Newer => answered(503, json!({"error": "This library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed: install the newer version again."})),
         library::Trouble::NotOpen => answered(503, json!({"error": "The library is not open yet: the engine opens it when it starts."})),
         library::Trouble::Database(why) => answered(500, json!({"error": format!("The library cannot be read: {why}")})),
     }
@@ -5495,7 +5499,8 @@ pub mod tests {
         std::fs::write(code.join("nyxdiffusion").join("locales").join("ru.json"),
                        json!({"code": "ru", "name": "Русский", "strings": {"Save": "Сохранить", "There is no such folder.": "Такой папки нет."}}).to_string()).unwrap();
         std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The preset {0} is not here."]).to_string()).unwrap();
-        Config { code, data: root.join("data"), worker_key: String::new(), styles: None, style_grid: None }
+        let data = root.join("data");
+        Config { code, downloads: Arc::new(downloads::Downloads::new(&data)), data, worker_key: String::new(), styles: None, style_grid: None }
     }
 
     async fn ask_with(app: Router, method: &str, headers: &[(&str, &str)]) -> StatusCode {

@@ -6107,6 +6107,22 @@
   "With the next generation {0} {0|draft|drafts} ({1}) will be deleted from the disk for good.": "下次生成时，{0} 张草稿（{1}）将从磁盘永久删除。",
   "Works with": "可搭配",
   "Write a prompt or choose a style to generate.": "请先输入提示词或选择样式。",
-  "No person was detected in the ControlNet picture. Use a picture with a large, fully visible figure, set the pose by hand, or remove this ControlNet.": "ControlNet 图片中没有检测到人物。请使用人物较大且完整可见的图片，手动设置姿势，或移除此 ControlNet。"
+  "No person was detected in the ControlNet picture. Use a picture with a large, fully visible figure, set the pose by hand, or remove this ControlNet.": "ControlNet 图片中没有检测到人物。请使用人物较大且完整可见的图片，手动设置姿势，或移除此 ControlNet。",
+  "A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.": "仍有文件在下载。安装会中断下载；之后重新开始时，通常会从中断处继续。",
+  "A file is still downloading. Quitting stops it; started again later, it usually goes on from where it stopped.": "仍有文件在下载。退出会中断下载；之后重新开始时，通常会从中断处继续。",
+  "GitHub answered with an error. Try again later.": "GitHub 返回了错误，请稍后再试。",
+  "Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.": "首次启动时可能还会下载新的 Python 软件包，最多 3–4 GB。如果下载不成，NyxDiffusion 会继续使用现有的软件包。",
+  "New Python packages were not installed": "新的 Python 软件包未安装",
+  "NyxDiffusion {0} is downloaded and ready to install.": "NyxDiffusion {0} 已下载，可以安装。",
+  "NyxDiffusion runs on the packages it had and tries again at its next start. Until then something of the new version may not work.": "NyxDiffusion 目前使用原来的软件包，下次启动时会再试。在此之前，新版本的某些功能可能无法使用。",
+  "OK": "确定",
+  "The new version was not installed": "新版本未安装",
+  "This library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed: install the newer version again.": "此图库由更新版本的 NyxDiffusion 保存，当前版本无法读取。其中没有任何改动：请重新安装较新的版本。",
+  "Updating NyxDiffusion's Python packages: once, {0}.": "正在更新 NyxDiffusion 的 Python 软件包：仅一次，{0}。",
+  "Installing NyxDiffusion's own Python: once, {0}.": "正在安装 NyxDiffusion 自带的 Python：仅一次，{0}。",
+  "The engine's log says why.": "原因见引擎日志。",
+  "The Python packages need {0} GB of free space, and the disk has {1} GB.": "Python 软件包需要 {0} GB 可用空间，而磁盘只剩 {1} GB。",
+  "The engine does not start on the old Python packages, and the new ones could not be installed: the lines above say why.": "引擎无法用旧的 Python 软件包启动，新的软件包又未能安装：原因见上面的日志。",
+  "up to 1 GB": "最多 1 GB"
  }
 }

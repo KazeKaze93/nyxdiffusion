@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::detect;
 use crate::job::Job;
 use crate::places::Places;
-use crate::python::{download_size, OwnPython};
+use crate::python::{self, OwnPython};
 use crate::settings::{self, Settings};
 
 const KEPT_LINES: usize = 5000;
@@ -187,6 +187,18 @@ impl Engine {
     }
 }
 
+/// Why the new packages did not arrive, for a dialog: too little room is said, anything else is
+/// in uv's words in the log.
+fn kept_back_why(why: &str, words: &crate::words::Words) -> String {
+    let numbers: Vec<&str> = why.split(' ').filter(|word| word.parse::<f64>().is_ok()).collect();
+    match numbers[..] {
+        [needed, free] if why.starts_with("The Python packages need") => {
+            words.tr("The Python packages need {0} GB of free space, and the disk has {1} GB.").replace("{0}", needed).replace("{1}", free)
+        }
+        _ => words.tr("The engine's log says why."),
+    }
+}
+
 pub fn free_port(wanted: u16) -> u16 {
     if wanted != 0 && TcpListener::bind(("127.0.0.1", wanted)).is_ok() {
         return wanted;
@@ -295,6 +307,10 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
             Err(error) => places.note(&format!("copying from {} failed: {error}", install.display())),
         }
     }
+    // Said before anything is read or written: the engine and the server refuse such a library too.
+    if nyxd_server::library::is_newer(&places.library) {
+        return fail(&app, run, "This library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed: install the newer version again.");
+    }
     if !settings.has_models() {
         return fail(&app, run, "No folder of models to run with. Choose it in Settings.");
     }
@@ -322,24 +338,38 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         inner.job = job.clone();
     }
 
-    let processor = settings.on_processor(crate::python::has_nvidia());
+    let mut processor = settings.on_processor(crate::python::has_nvidia());
+    // Why the engine runs on the packages it had, when the new ones did not arrive.
+    let mut kept_back: Option<String> = None;
     let python = {
         let (Some(uv), Some(lock)) = (places.uv(), places.python_lock(processor)) else {
             return fail(&app, run, "uv or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.");
         };
         let own_python = OwnPython::new(&places.engine);
         if !own_python.is_ready(&lock) {
-            engine.set(run, Phase::Starting, &format!("Installing NyxDiffusion's own Python: once, {}", download_size(processor)));
+            let size = own_python.download_size(&lock);
+            let doing = match own_python.whole() {
+                Some(_) => format!("Updating NyxDiffusion's Python packages: once, {size}."),
+                None => format!("Installing NyxDiffusion's own Python: once, {size}."),
+            };
+            engine.set(run, Phase::Starting, &doing);
             places.note("python: installing the own Python");
             let say = |line: String| record(&engine.lines, &log, &app, line);
             let made = own_python.make(&uv, &lock, job.as_ref(), &say);
             if !engine.is_current(run) {
                 return None;
             }
-            if let Err(message) = made {
-                return fail(&app, run, &message);
+            match (made, own_python.whole()) {
+                (Ok(()), _) => places.note("python: installed"),
+                (Err(message), Some(kept)) => {
+                    places.note(&format!("python: {message} Going on with the packages from before."));
+                    say(message.clone());
+                    // They may be for the processor while the card is wanted now.
+                    processor = processor || python::for_processor(&kept);
+                    kept_back = Some(message);
+                }
+                (Err(message), None) => return fail(&app, run, &message),
             }
-            places.note("python: installed");
             engine.set(run, Phase::Starting, "Starting the engine");
         }
         own_python.python()
@@ -442,7 +472,11 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         }
         match child.try_wait() {
             Ok(Some(status)) => {
-                return fail(&app, run, &format!("The engine stopped while starting ({status})."));
+                return fail(&app, run, &match &kept_back {
+                    // Why is in the lines, with uv's own words before it.
+                    Some(_) => "The engine does not start on the old Python packages, and the new ones could not be installed: the lines above say why.".into(),
+                    None => format!("The engine stopped while starting ({status})."),
+                });
             }
             Ok(None) => {}
             Err(error) => return fail(&app, run, &format!("The engine cannot be watched: {error}")),
@@ -476,6 +510,11 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     engine.worker.set(port);
     places.note(&format!("engine ready on port {port}, the page at {url}"));
     crate::show_page(&app, &url);
+    if let Some(why) = &kept_back {
+        let words = &state.words;
+        crate::tell(&app, words.tr("New Python packages were not installed"),
+            format!("{}\n\n{}", words.tr("NyxDiffusion runs on the packages it had and tries again at its next start. Until then something of the new version may not work."), kept_back_why(why, words)));
+    }
     let ready = Instant::now();
 
     let status = child.wait();

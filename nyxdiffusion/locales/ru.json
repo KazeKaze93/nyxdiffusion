@@ -6107,6 +6107,22 @@
   "With the next generation {0} {0|draft|drafts} ({1}) will be deleted from the disk for good.": "Со следующей генерацией {0} {0|черновик|черновика|черновиков} ({1}) будет удалено с диска без возможности восстановления.",
   "Works with": "Сочетается с",
   "Write a prompt or choose a style to generate.": "Напишите промпт или выберите стиль.",
-  "No person was detected in the ControlNet picture. Use a picture with a large, fully visible figure, set the pose by hand, or remove this ControlNet.": "На картинке для ControlNet не найден человек. Возьмите картинку с крупной, полностью видимой фигурой, задайте позу вручную или уберите этот ControlNet."
+  "No person was detected in the ControlNet picture. Use a picture with a large, fully visible figure, set the pose by hand, or remove this ControlNet.": "На картинке для ControlNet не найден человек. Возьмите картинку с крупной, полностью видимой фигурой, задайте позу вручную или уберите этот ControlNet.",
+  "A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.": "Файл ещё скачивается. Установка прервёт загрузку; если начать её потом заново, она обычно продолжается с места остановки.",
+  "A file is still downloading. Quitting stops it; started again later, it usually goes on from where it stopped.": "Файл ещё скачивается. Выход прервёт загрузку; если начать её потом заново, она обычно продолжается с места остановки.",
+  "GitHub answered with an error. Try again later.": "GitHub ответил ошибкой. Попробуйте позже.",
+  "Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.": "При первом запуске она может скачать ещё и новые пакеты Python, до 3–4 ГБ. Если они не скачаются, NyxDiffusion продолжит работать на тех, что есть.",
+  "New Python packages were not installed": "Новые пакеты Python не установлены",
+  "NyxDiffusion {0} is downloaded and ready to install.": "NyxDiffusion {0} скачана и готова к установке.",
+  "NyxDiffusion runs on the packages it had and tries again at its next start. Until then something of the new version may not work.": "NyxDiffusion работает на прежних пакетах и попробует ещё раз при следующем запуске. До тех пор что-то из новой версии может не работать.",
+  "OK": "ОК",
+  "The new version was not installed": "Новая версия не установлена",
+  "This library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed: install the newer version again.": "Эту библиотеку вела более новая NyxDiffusion, и эта версия не может её прочитать. В ней ничего не изменено: установите более новую версию снова.",
+  "Updating NyxDiffusion's Python packages: once, {0}.": "Обновляются пакеты Python для NyxDiffusion: один раз, {0}.",
+  "Installing NyxDiffusion's own Python: once, {0}.": "Устанавливается собственный Python NyxDiffusion: один раз, {0}.",
+  "The engine's log says why.": "Причина записана в журнале движка.",
+  "The Python packages need {0} GB of free space, and the disk has {1} GB.": "Для пакетов Python нужно {0} ГБ свободного места, а на диске {1} ГБ.",
+  "The engine does not start on the old Python packages, and the new ones could not be installed: the lines above say why.": "Движок не запускается на прежних пакетах Python, а новые установить не удалось: причина в строках выше.",
+  "up to 1 GB": "до 1 ГБ"
  }
 }

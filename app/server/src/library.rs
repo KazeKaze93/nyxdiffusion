@@ -33,11 +33,18 @@ const SCHEMA_VERSION: i64 = 2;
 const PAGE: i64 = 60;
 const MOST: i64 = 200;
 
+/// Whether the library in a data folder was kept by a newer version than this one.
+pub fn is_newer(data: &Path) -> bool {
+    matches!(State::connect(&data.join("library.db")), Err(Trouble::Newer))
+}
+
 /// Why the library cannot answer.
 #[derive(Debug)]
 pub enum Trouble {
     /// No database yet, or one the engine has not brought up to this schema: it does when it starts.
     NotOpen,
+    /// Kept by a newer version, whose rows this one would read and write wrongly.
+    Newer,
     Database(String),
 }
 
@@ -359,6 +366,9 @@ impl State {
         let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version < SCHEMA_VERSION {
             return Err(Trouble::NotOpen);
+        }
+        if version > SCHEMA_VERSION {
+            return Err(Trouble::Newer);
         }
         Ok(db)
     }
@@ -1491,7 +1501,14 @@ mod tests {
         db.execute_batch("CREATE TABLE records (id TEXT PRIMARY KEY, seq INTEGER, body TEXT);").unwrap();
         drop(db);
         assert!(matches!(library.answer_library(), Err(Trouble::NotOpen)), "version 1: the engine brings it up");
+        // [LIB-006] One of a newer version is not read as if it were this one's.
+        let db = Connection::open(folder.join("library.db")).unwrap();
+        db.execute_batch("PRAGMA user_version = 3").unwrap();
+        drop(db);
+        assert!(matches!(library.answer_library(), Err(Trouble::Newer)));
+        assert!(is_newer(&folder) && !is_newer(&folder.join("elsewhere")));
         std::fs::write(folder.join("library.db"), b"not a database at all, not at all").unwrap();
+        assert!(!is_newer(&folder));
         assert!(library.answer_library().is_err());
         let _ = std::fs::remove_dir_all(folder);
     }

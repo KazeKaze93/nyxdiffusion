@@ -17,13 +17,16 @@ export type UpdateView = {
   checked: boolean
   /** When a check last succeeded, in milliseconds; absent until one has since the app started. */
   checkedAt?: number | null
-  found: { version: string; notes: string; date: string } | null
+  /** `packages`: whether it may bring other Python packages, downloaded at its first start. */
+  found: { version: string; notes: string; date: string; packages?: boolean } | null
   error: string
-  /** What kind of failure `error` is: offline, unreadable, signature, other; empty when none. */
+  /** What kind of failure `error` is: offline, refused, unreadable, signature, other; empty when none. */
   trouble: string
   /** Whether the install failed, not a look for a new version: then trying again installs. */
   installFailed?: boolean
   installing: boolean
+  /** Whether a file is being downloaded, which an install stops. */
+  downloading?: boolean
   done: number
   total: number | null
 }
@@ -46,6 +49,7 @@ export function downloaded(done: number, total: number | null) {
 /** A failure in plain words; the updater's own words go under Details. */
 export function troubleSaid(trouble: string, installing: boolean) {
   if (trouble === 'offline') return t('Could not reach GitHub. Check the connection and try again.')
+  if (trouble === 'refused') return t('GitHub answered with an error. Try again later.')
   if (trouble === 'unreadable') return t('The new version’s description could not be read. Try again later.')
   if (trouble === 'signature') return t('The download is not signed by the author, so nothing was installed.')
   return installing ? t('Could not install the new version.') : t('Could not check for a new version.')
@@ -164,6 +168,8 @@ export function UpdatesSection() {
           {asking ? (
             <div className="flex flex-col gap-2 rounded-md border p-3">
               <p className="text-xs">{t('The app closes, the new version is installed, and the app restarts.')}</p>
+              {view.found.packages && <p className="text-xs">{t('Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.')}</p>}
+              {view.downloading && <p className="text-xs text-destructive">{t('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')}</p>}
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
               <div className="flex gap-2">
                 <Button className="h-8 w-fit" onClick={() => { setAsking(false); void call('update_install') }}>
@@ -173,7 +179,7 @@ export function UpdatesSection() {
               </div>
             </div>
           ) : (
-            <Button className="h-8 w-fit" disabled={view.installing || view.checking} onClick={() => setAsking(true)}>
+            <Button className="h-8 w-fit" disabled={view.installing || view.checking} onClick={() => void call('update_state').then(() => setAsking(true))}>
               {t('Install NyxDiffusion {0}…', view.found.version)}</Button>
           )}
         </section>

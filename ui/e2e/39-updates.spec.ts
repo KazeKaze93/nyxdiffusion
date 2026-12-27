@@ -7,14 +7,14 @@ import { open, ownSettings } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { can?: boolean; found?: { version: string; notes: string; date: string } | null; checkFinds?: boolean; error?: string; trouble?: string }
+type Fake = { can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', trouble: '', installFailed: false, installing: false, done: 0, total: null as number | null,
+      found: fake.found ?? null, error: '', trouble: '', installFailed: false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -106,6 +106,8 @@ test('a version found at the start shows without a look; a release with no notes
 
 for (const [trouble, said] of [
   ['offline', 'Could not reach GitHub. Check the connection and try again.'],
+  // [SHELL-013] GitHub's own error is not "the newest version".
+  ['refused', 'GitHub answered with an error. Try again later.'],
   ['unreadable', 'The new version’s description could not be read. Try again later.'],
   ['other', 'Could not check for a new version.'],
 ] as const) {
@@ -143,6 +145,15 @@ test('[SHELL-010] a look that failed with a version found before: said as a look
   await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click()
   await expect.poll(async () => (await calls(page)).filter(([name]) => name === 'update_check').length).toBe(2)
   expect((await calls(page)).filter(([name]) => name === 'update_install')).toHaveLength(0)
+})
+
+test('[SHELL-018] asked first: the Python packages of the new version, and a file still downloading', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '', packages: true }, downloading: true })
+  await openUpdates(page)
+  const found = page.getByRole('region', { name: 'The new version' })
+  await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
+  await expect(found.getByText('Its first start may also download new Python packages, up to 3–4 GB.', { exact: false })).toBeVisible()
+  await expect(found.locator('.text-destructive')).toHaveText('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')
 })
 
 test('a build without the key cannot update', async ({ page }) => {

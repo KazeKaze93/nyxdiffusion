@@ -1094,6 +1094,7 @@
  "This is not a presets.json of Style Grid.",
  "This is not the folder of a WebUI (A1111, Forge or reForge): webui.py is not in it.",
  "This layout comes with the add-on “{0}”: switch the add-on off to remove it.",
+ "This library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed: install the newer version again.",
  "This LUT comes with the add-on “{0}”: switch the add-on off to remove it.",
  "This model has no cross-attention blocks of the kind regions work on.",
  "This model understands English and Chinese only: describe the sound in one of them.",

@@ -200,6 +200,12 @@ pub struct Downloads {
     state: Mutex<Jobs>,
 }
 
+impl std::fmt::Debug for Downloads {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "Downloads({})", self.data.display())
+    }
+}
+
 enum Ended {
     Stopped,
     Failed(String),
@@ -267,6 +273,13 @@ impl Downloads {
 
     pub fn list(&self) -> Vec<Value> {
         self.state().jobs.iter().map(|job| Value::Object(job.shown.clone())).collect()
+    }
+
+    /// The ids of the jobs that wait or run: what is cut when the program ends.
+    pub fn going(&self) -> Vec<String> {
+        let state = self.state();
+        let going = state.jobs.iter().filter(|job| job.shown["state"] == json!("waiting") || job.shown["state"] == json!("running"));
+        going.filter_map(|job| job.shown["id"].as_str().map(String::from)).collect()
     }
 
     /// Stop a job that is waiting or running (Downloads.cancel).
