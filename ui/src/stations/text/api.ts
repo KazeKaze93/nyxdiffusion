@@ -1,4 +1,5 @@
 import { translateAnswer } from '@/lib/i18n'
+import { Refused } from '@/lib/refused'
 import type { FontMatch, Look, Model, Models, Options, Recipe, SessionInfo, Settings, Shape } from './types'
 
 const BASE = '/nyxdiffusion/text'
@@ -12,7 +13,7 @@ async function unwrap<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
-    throw new Error(translateAnswer(message) || `${response.status} ${response.statusText}`)
+    throw new Refused(translateAnswer(message) || `${response.status} ${response.statusText}`, response.status)
   }
   return body as T
 }
@@ -62,7 +63,9 @@ export const api = {
 
   resolve: (session: string, items: ItemBody[]) => post<{ selections: (Shape | null)[] }>('/resolve', { session, items }),
 
-  find: (session: string) => post<{ found: Shape[] }>('/find', { session }),
+  /** `keep`: the numbers of found areas that lines are made of; the lines stay where they are. `held`:
+   * the numbers that stand for such a line alone, and for nothing of the new search. */
+  find: (session: string, keep: number[]) => post<{ found: Shape[]; held?: number[] }>('/find', { session, keep }),
 
   /** The fonts most like the old letters of a line, closest first. */
   match: (session: string, recipe: Recipe) => post<{ fonts: FontMatch[] }>('/match', { session, recipe }),

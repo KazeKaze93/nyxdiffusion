@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
+import { keysTaken } from '@/lib/keysTaken'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { keyOf } from '@/lib/keyOf'
@@ -93,7 +94,10 @@ export function TextStation() {
   // Lines written or erased, or a result blended, and not kept yet: leaving the page asks first.
   const blendedVersion = useStore((state) => state.resultVersion)
   const written = items.some((item) => item.text.trim() || item.erase)
-  useUnkept(t('Text has unsaved lines'), written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
+  // A result used as the image is held by the engine alone, with no line on it yet.
+  const gone = useStore((state) => state.session?.history ?? 0)
+  const session = useStore((state) => state.session?.session ?? '')
+  useUnkept(t('Text has unsaved lines'), written || blendedVersion !== null || gone ? `${session}|${textKey}|${String(blendedVersion)}|${gone}` : '', true)
   // In the top bar of the page: what the tool's own row had before, and every tool has. The
   // tool has one step back, to the image before the last "Use as the image", and no redo.
   const opened = useStore((state) => !!state.session && (state.resultVersion !== null || state.session.history > 0))
@@ -128,6 +132,7 @@ export function TextStation() {
   // Keys: Esc goes back, Ctrl+Enter blends, O shows the original and the result in turn.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (keysTaken(event)) return
       const state = useStore.getState()
       const target = event.target as HTMLElement | null
       const typing = !!target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)

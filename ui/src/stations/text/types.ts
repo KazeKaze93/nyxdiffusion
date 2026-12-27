@@ -119,6 +119,8 @@ export interface Item {
   text: string
   /** The old letters go and nothing is written in their place. */
   erase?: boolean
+  /** A block: the lines it was joined of, as they were. */
+  lines?: Item[]
 }
 
 export interface SessionInfo {
@@ -127,6 +129,8 @@ export interface SessionInfo {
   height: number
   name: string
   found: Shape[]
+  /** Numbers of `found` that only hold the place of a line written before the last search. */
+  held?: number[]
   prompt: string
   negative: string
   history: number

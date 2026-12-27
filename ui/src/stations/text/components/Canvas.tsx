@@ -566,7 +566,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             {showFound &&
               !showResult &&
               session.found.map((shape, index) =>
-                dismissed.includes(index) || covered(
+                dismissed.includes(index) || session.held?.includes(index) || covered(
                   shape,
                   items.map((item) => item.shape),
                 ) ? null : (
@@ -582,7 +582,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
                 ),
               )}
             {/* The area pointed at can be put aside: hair or an eye taken for text. */}
-            {showFound && !showResult && !brushing && !drawingPath && hover !== null && session.found[hover] && !dismissed.includes(hover) &&
+            {showFound && !showResult && !brushing && !drawingPath && hover !== null && session.found[hover] && !dismissed.includes(hover) && !session.held?.includes(hover) &&
               !covered(session.found[hover], items.map((item) => item.shape)) && (
                 <g
                   role="button"

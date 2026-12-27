@@ -242,7 +242,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 Every new version records what it was made from: a finish its draft, a variant of Inpaint, img2img or Outpaint the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
 
-The copied tools keep their own routes under their own prefixes: `/nyxdiffusion/anatomy/...`, `/nyxdiffusion/text/...` and `/nyxdiffusion/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them.
+The copied tools keep their own routes under their own prefixes: `/nyxdiffusion/anatomy/...`, `/nyxdiffusion/text/...` and `/nyxdiffusion/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them. One is NyxDiffusion's: `POST /nyxdiffusion/text/find` also takes `keep`, the numbers of found areas that lines are made of. They go on meaning the same areas after the new search, and the answer's `held` lists those that are no area of it.
 
 Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own routes too, with these differences:
 

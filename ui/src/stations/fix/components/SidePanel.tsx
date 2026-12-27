@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, clearMarks, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, clearMarks, copyAgain, endSlide, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -194,12 +194,12 @@ function ModelSection() {
               max={1}
               step={0.05}
               format={pct}
-              onChange={(v) => setModelItem(model.id, { curl: model.curl.map((c, k) => (k === i ? v : c)) })}
+              onChange={(v) => setModelItem(model.id, { curl: model.curl.map((c, k) => (k === i ? v : c)) }, true)} onCommit={endSlide}
             />
           ))}
-          <SliderField label={t('Spread')} value={model.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setModelItem(model.id, { spread })} />
-          <SliderField label={t('Turn (yaw)')} hint={t('Turns the model about the line: the hand seen from its side.')} value={model.yaw} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(yaw) => setModelItem(model.id, { yaw })} />
-          <SliderField label={t('Tilt (pitch)')} hint={t('Tilts the model towards or away from the viewer.')} value={model.pitch} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(pitch) => setModelItem(model.id, { pitch })} />
+          <SliderField label={t('Spread')} value={model.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setModelItem(model.id, { spread }, true)} onCommit={endSlide} />
+          <SliderField label={t('Turn (yaw)')} hint={t('Turns the model about the line: the hand seen from its side.')} value={model.yaw} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(yaw) => setModelItem(model.id, { yaw }, true)} onCommit={endSlide} />
+          <SliderField label={t('Tilt (pitch)')} hint={t('Tilts the model towards or away from the viewer.')} value={model.pitch} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(pitch) => setModelItem(model.id, { pitch }, true)} onCommit={endSlide} />
         </>
       )}
       <p className="text-xs text-muted-foreground">{t('The model is drawn as the draft in the skin\'s colour. With ControlNet (depth, skeleton, outline) it is followed by that too.')}</p>
@@ -216,9 +216,9 @@ function TeethSection() {
       {!mouth && <p className="text-xs text-muted-foreground">{t('Drag from one corner of the open mouth to the other.')}</p>}
       {mouth && (
         <>
-          <SliderField label={t('Upper teeth')} hint={t('How much of the opening the upper row fills, from the upper lip down.')} value={mouth.top} min={0} max={1} step={0.05} format={pct} onChange={(top) => setMouth(mouth.id, { top })} />
-          <SliderField label={t('Lower teeth')} hint={t('0 hides the lower row.')} value={mouth.bottom} min={0} max={1} step={0.05} format={pct} onChange={(bottom) => setMouth(mouth.id, { bottom })} />
-          <SliderField label={t('Single teeth')} hint={t('0 draws the row as one white band, as drawn pictures do; otherwise how many teeth show.')} value={mouth.gaps} min={0} max={16} step={1} format={(v) => (v ? String(v) : t('band'))} onChange={(gaps) => setMouth(mouth.id, { gaps })} />
+          <SliderField label={t('Upper teeth')} hint={t('How much of the opening the upper row fills, from the upper lip down.')} value={mouth.top} min={0} max={1} step={0.05} format={pct} onChange={(top) => setMouth(mouth.id, { top }, true)} onCommit={endSlide} />
+          <SliderField label={t('Lower teeth')} hint={t('0 hides the lower row.')} value={mouth.bottom} min={0} max={1} step={0.05} format={pct} onChange={(bottom) => setMouth(mouth.id, { bottom }, true)} onCommit={endSlide} />
+          <SliderField label={t('Single teeth')} hint={t('0 draws the row as one white band, as drawn pictures do; otherwise how many teeth show.')} value={mouth.gaps} min={0} max={16} step={1} format={(v) => (v ? String(v) : t('band'))} onChange={(gaps) => setMouth(mouth.id, { gaps }, true)} onCommit={endSlide} />
         </>
       )}
     </ToolBody>
@@ -254,9 +254,9 @@ function EyeSection() {
       ))}
       {eye && (
         <>
-          <SliderField label={t('Iris size')} value={eye.radius} min={1} max={150} step={0.5} format={(v) => `${v} px`} onChange={(radius) => setEye(eye.id, { radius })} />
-          <SliderField label={t('Upper lid over the iris')} hint={t('How much of the iris the upper lid hides.')} value={eye.cover} min={0} max={0.9} step={0.05} format={pct} onChange={(cover) => setEye(eye.id, { cover })} />
-          <SliderField label={t('Lower lid over the iris')} value={eye.lower} min={0} max={0.9} step={0.05} format={pct} onChange={(lower) => setEye(eye.id, { lower })} />
+          <SliderField label={t('Iris size')} value={eye.radius} min={1} max={150} step={0.5} format={(v) => `${v} px`} onChange={(radius) => setEye(eye.id, { radius }, true)} onCommit={endSlide} />
+          <SliderField label={t('Upper lid over the iris')} hint={t('How much of the iris the upper lid hides.')} value={eye.cover} min={0} max={0.9} step={0.05} format={pct} onChange={(cover) => setEye(eye.id, { cover }, true)} onCommit={endSlide} />
+          <SliderField label={t('Lower lid over the iris')} value={eye.lower} min={0} max={0.9} step={0.05} format={pct} onChange={(lower) => setEye(eye.id, { lower }, true)} onCommit={endSlide} />
         </>
       )}
       {redrawn > 0 && (

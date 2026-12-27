@@ -6258,6 +6258,13 @@
   "The QR code does not read. A higher weight draws it more plainly.": "二维码无法读取。提高权重会画得更清楚。",
   "The QR code reads: {0}": "二维码内容：{0}",
   "Page {0} stays as it was saved: this one lacks some of its pictures and became page {1}.": "第 {0} 页保持已保存的样子：当前页缺少部分图片，已另存为第 {1} 页。",
-  "Page {0} was not saved here: some of its pictures are gone. Its copy in the comic is as it was.": "第 {0} 页没有保存：它的部分图片已丢失。漫画中的副本保持原样。"
+  "Page {0} was not saved here: some of its pictures are gone. Its copy in the comic is as it was.": "第 {0} 页没有保存：它的部分图片已丢失。漫画中的副本保持原样。",
+  "A block takes no more than {0} lines: these stay as they are.": "一个文本块最多容纳 {0} 行：这些行保持原样。",
+  "A line takes no more than {0} brush strokes: this one is not added.": "每行最多 {0} 笔画笔描边：这一笔未添加。",
+  "The engine had let go of the picture: it is opened again from the tray with the lines on it. What was used as the image is gone.": "引擎已丢弃该图片：已从托盘重新打开，文字行仍在。之前用作图片的结果已丢失。",
+  "The engine had let go of the picture: it is opened again from the tray with the marks on it. What you went on from is gone.": "引擎已丢弃该图片：已从托盘重新打开，标记仍在。之前继续修改的变体已丢失。",
+  "The engine had let go of the picture: it is opened again, with the lines on it.": "引擎已丢弃该图片：已重新打开，文字行仍在。",
+  "The engine had let go of the picture: it is opened again, with the marks on it.": "引擎已丢弃该图片：已重新打开，标记仍在。",
+  "Variant {0} is the result.": "变体 {0} 已作为结果。"
  }
 }

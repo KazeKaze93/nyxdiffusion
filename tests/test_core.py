@@ -1342,6 +1342,43 @@ class FixTest(Temp):
         self.assertEqual(textfix.result_image(session["session"]).size, (256, 256))
         self.assertIsNone(textfix.result_image("nope"))
 
+    def test_fix_026_a_new_search_leaves_the_lines_where_they_are(self):
+        """[FIX-026] A line made of a found area holds its number: another search gives the number to no
+        other area, and a pick gives the area that is found now."""
+        from nyxdiffusion import web
+
+        textfix = web.attach_textfix(self.folder)
+
+        class Area(object):
+            def __init__(self, x):
+                self.x = x
+
+            def contains(self, x, y):
+                return self.x <= x < self.x + 50
+
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 100), (90, 90, 90)).save(buffer, "PNG")
+        found = [[Area(0), Area(100)], [Area(200), Area(0), Area(300)], [Area(200)]]
+        find = textfix.POSTS["/find"]
+        with mock.patch.object(textfix, "find_text", lambda rgb: found.pop(0)), \
+                mock.patch.object(textfix, "describe", lambda area: {"x": area.x}), \
+                mock.patch.object(textfix, "reading_for", lambda rgb, area: ""):
+            session = textfix.answer_upload(buffer.getvalue(), "x.png")[1]["session"]
+            pick = lambda x: textfix.answer_pick({"session": session, "x": x, "y": 5})[1]
+            self.assertEqual(pick(110), {"recipe": {"found": 1}, "selection": {"x": 100}, "reading": ""})
+            self.assertEqual(pick(10)["recipe"], {"found": 0})
+            answer = find({"session": session, "keep": [1]})[1]
+            # The line at 100 keeps its number; the others are of the new search.
+            self.assertEqual(answer, {"found": [{"x": 200}, {"x": 100}, {"x": 0}, {"x": 300}], "held": [1]})
+            line = {"items": [{"recipe": {"found": 1}, "text": ""}, {"recipe": {"found": 0}, "text": ""}], "session": session}
+            self.assertEqual(textfix.answer_resolve(line)[1]["selections"], [{"x": 100}, {"x": 200}])
+            self.assertEqual(pick(210)["recipe"], {"found": 0})
+            self.assertEqual(pick(10), {"recipe": {"found": 2}, "selection": {"x": 0}, "reading": ""})
+            # Found again in the same place: the number is that area's, and holds nothing else.
+            answer = find({"session": session, "keep": [0, "x", 99]})[1]
+            self.assertEqual(answer, {"found": [{"x": 200}], "held": []})
+        self.assertEqual(find({"session": "nope"})[0], 404)
+
 
 if __name__ == "__main__":
     unittest.main()
