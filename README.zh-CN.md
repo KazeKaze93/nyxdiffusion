@@ -370,7 +370,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
 | MiniMax H3 | `diffusion_models` 中的 `minimax_h3_...` | 文本编码器 `qwen3vl_32b_minimax...`；VAE `minimax_h3_video_vae...` 和 `minimax_h3_audio_vae...` | 带声音；可指定首帧和尾帧；20 步，用 turbo LoRA 时 8 步（文件名含 `minimax_h3` 和 `turbo`，放在 `loras` 或 `diffusion_models`） |
-| Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6 |
+| Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6；开启 `EasyCache` 会跳过变化很小的步骤：1.3B 在默认阈值 0.1 下快 1.6 倍 |
 | Wan 2.1 图生视频（14B，480p 或 720p） | `diffusion_models` 中的 `wan2.1_i2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 由首帧图片生成；每秒 16 帧；20 步，CFG 5，配合 lightx2v 的 i2v LoRA（文件名含 `lightx2v` 和 `i2v`）为 6 步、CFG 1；带 `Voice` 的用法见下文 |
 | Wan 2.1 FLF2V（14B，720p） | `diffusion_models` 中的 `wan2.1_flf2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 从首帧图片到尾帧图片，也可经过关键帧；每秒 16 帧；20 步，CFG 3 |
 | Wan Animate 2（14B，蒸馏版） | `diffusion_models` 中元数据写明 `animate2` 的 Wan 2.1 图生视频文件 | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 让图片里的角色照着另一段视频里的人那样动（`动作来自`），包括脸和手；帧率与那段视频相同，不超过它的长度，保留它的声音；10 步，CFG 1 |

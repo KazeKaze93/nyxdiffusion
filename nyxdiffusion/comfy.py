@@ -2537,6 +2537,10 @@ class ComfyHost(Host):
                 else:
                     latent = out(nodes_lt.EmptyLTXVLatentVideo.execute(width, height, length, 1))[0]
                 positive, negative = out(nodes_lt.LTXVConditioning.execute(positive, negative, parts["condition_fps"]))[:2]
+        cached = video.caching(family, request)
+        if cached:
+            model = sampling.apply(model, cached, node=self._node, helpers=self._sampling_helpers())
+        skipped = 0
         if negative is None:
             guider = nodes_custom_sampler.Guider_Basic(model)
             guider.set_conds(positive)
@@ -2559,6 +2563,9 @@ class ComfyHost(Host):
         def step(at, *_):
             comfy.model_management.throw_exception_if_processing_interrupted()
             self._part = min(1.0, (at + 1) / float(total))
+            if cached:  # counted by the node, which forgets it when the sampling ends
+                nonlocal skipped
+                skipped = int(guider.model_options["transformer_options"][video.CACHE].total_steps_skipped)
 
         self._part = 0.0
         try:
@@ -2579,7 +2586,8 @@ class ComfyHost(Host):
         from PIL import Image
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
+        about = {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
+        return dict(about, skipped=skipped) if cached else about
 
     def video_upscalers(self):
         # type: () -> Dict[str, str]

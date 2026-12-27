@@ -30,6 +30,9 @@ interface Form {
   seconds: number
   seed: number
   fast: boolean
+  /** Whether EasyCache skips steps, and its threshold; none chosen yet: the server's. */
+  cache: boolean
+  threshold?: number
   /** Off: a model that makes the sound with the video leaves it out. */
   sound: boolean
   soundWords: string
@@ -58,6 +61,7 @@ function startForm(video: VideoOptions): Form {
     seconds: family?.defaults.seconds ?? 5,
     seed: -1,
     fast: !!family?.fast,
+    cache: false,
     sound: true,
     soundWords: '',
     speech: '',
@@ -348,12 +352,13 @@ function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, o
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs [&>dd]:text-right [&>dd]:tabular-nums [&>dt]:text-muted-foreground">
         {about && <><dt>{t('Duration')}</dt><dd>{t('{0} s', about.seconds.toFixed(1))}</dd></>}
         <dt>{t('Resolution')}</dt><dd>{film.width} × {film.height}</dd>
+        {showing === film.id && film.params.skipped !== undefined && <><dt>EasyCache</dt><dd>{t('{0} of {1} steps skipped', film.params.skipped, film.params.steps)}</dd></>}
         {about && <><dt>{t('Sound')}</dt><dd>{about.sound ? t('yes') : t('no')}</dd></>}
       </dl>
       {film.params.prompt && <p className="line-clamp-3 text-xs text-muted-foreground" title={film.params.prompt}>{film.params.prompt}</p>}
       {!film.finished && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
         <Button size="sm" variant="outline" className="w-full" onClick={() => onFinish(film.id)}
-          title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
+          title={t('Made again with the same seed and the full steps of the model, without the fast LoRA or EasyCache')}>
           {t('Make in full')}
         </Button>
       )}
@@ -795,6 +800,12 @@ export function VideoStation() {
   const twoTalking = talking && !!family.talkTwo && !!form.voice2
   const keyed = family.lastFrame && (!!first || !!carried) && !!last
   const between = keyed ? form.between.filter(Boolean) : []
+  const fast = form.fast && !!family.fast
+  // EasyCache has nothing to skip in the few steps of a fast LoRA, and is not tried with a voice.
+  const canCache = !!family.cache && !!video.cache && !fast && !talking
+  const [leastCache, mostCache, usualCache] = video.cache ?? [0, 0, 0]
+  const threshold = Math.max(leastCache, Math.min(mostCache, form.threshold ?? usualCache))
+  const cache = canCache && form.cache
   const make = async () => {
     setError('')
     try {
@@ -803,6 +814,7 @@ export function VideoStation() {
         count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? last : '',
         ...(family.firstFrame && !carried && first && crops[first] ? { first_crop: crops[first] } : {}), ...(family.lastFrame && last && crops[last] ? { last_crop: crops[last] } : {}),
         ...(family.sound ? { sound: form.sound, sound_words: form.soundWords, speech: form.speech } : {}),
+        ...(cache ? { sampling: { easycache: { reuse_threshold: threshold } } } : {}),
         between, after: carried ? after : '', motion_from: family.motion ? form.motion : '', voice: talking ? form.voice : '',
         ...(twoTalking ? { voice2: form.voice2, first_side: form.firstSide } : {}),
       })
@@ -820,11 +832,10 @@ export function VideoStation() {
   }
   const shape = { width: size.width, height: size.height, tall: sheets.length ? 200 : 380 }
   const cropped = (id: string) => ({ crop: crops[id] ?? MIDDLE, onCrop: (crop: Crop) => setCrops((was) => ({ ...was, [id]: crop })) })
-  const fast = form.fast && !!family.fast
   const steps = fast ? family.defaults.fast_steps : family.defaults.steps
   // How long the last one like it took: the same model, size, length and quality.
   const like = allFilms.find((one) => one.params.took && one.params.model === model.name && one.params.width === size.width && one.params.height === size.height
-    && one.params.seconds === form.seconds && !!one.params.fast === fast)
+    && one.params.seconds === form.seconds && !!one.params.fast === fast && (one.params.skipped !== undefined) === cache)
   const mode = family.motion ? t('Motion of a video to a picture') : talking ? t('Picture that speaks') : carried ? (last ? t('Continues a video to a last frame') : t('Continues a video'))
     : first && family.firstFrame ? (between.length ? t('Through keyframes') : last && family.lastFrame ? t('First and last frame to video') : t('Image to video'))
     : last && family.lastFrame ? t('Video ending on a picture') : t('Text to video')
@@ -943,6 +954,15 @@ export function VideoStation() {
             {like?.params.took ? ` ${t('The last one like this took {0}.', roughly(like.params.took))}` : ''}
           </p>
         </div>
+        {canCache && (
+          <>
+            <SwitchField label="EasyCache" hint={t('Faster: steps that would change little are skipped. Motion and details may differ from the full video.')} checked={form.cache} onChange={(on) => setForm({ cache: on })} />
+            {form.cache && (
+              <SliderField label={t('EasyCache threshold')} hint={t('Higher skips more steps: faster, and further from the full video.')} value={threshold} usual={usualCache}
+                min={leastCache} max={mostCache} step={0.05} format={(value) => value.toFixed(2)} onChange={(value) => setForm({ threshold: value })} />
+            )}
+          </>
+        )}
         {family.motion && (
           <p className="text-xs text-muted-foreground">{t('The character in the picture follows the people in the video, including face and hands. The result keeps the video\'s sound and is no longer than the source.')}</p>
         )}

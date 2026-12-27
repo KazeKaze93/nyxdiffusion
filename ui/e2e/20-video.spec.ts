@@ -130,6 +130,55 @@ test('a picture in work starts a film, and Settings can hide the station', async
   await request.post('/nyxdiffusion/setup', { data: { setup: null } })
 })
 
+test('EasyCache is offered in full quality alone, asked for, kept and written on the film', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('cache-cleared')) return
+    sessionStorage.setItem('cache-cleared', '1')
+    localStorage.removeItem('nyxdiffusion.video.form')
+  })
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  const cache = form.getByRole('switch', { name: 'EasyCache' })
+  // Not on MiniMax H3, whose films it spoils.
+  await form.getByRole('radio', { name: 'Full' }).click()
+  await expect(cache).toHaveCount(0)
+  await form.getByRole('radio', { name: 'Draft' }).click()
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-wan-t2v.safetensors', exact: true }).click()
+  await expect(form.getByRole('radio', { name: 'Draft' })).toBeChecked()
+  await expect(cache).toHaveCount(0) // the few steps of a fast LoRA leave none to skip
+  await form.getByRole('radio', { name: 'Full' }).click()
+  await expect(cache).not.toBeChecked()
+  await expect(form.getByRole('slider', { name: 'EasyCache threshold' })).toHaveCount(0)
+  await cache.click()
+  const threshold = form.getByRole('slider', { name: 'EasyCache threshold' })
+  const usual = Number(await threshold.getAttribute('aria-valuenow'))
+  await threshold.press('ArrowLeft')
+  const before = await films(page).count()
+  await form.getByLabel('Prompt', { exact: true }).fill('circles skip some steps')
+  const making = page.waitForRequest((sent) => sent.url().endsWith('/nyxdiffusion/video') && sent.method() === 'POST')
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
+  const asked = (await making).postDataJSON()
+  expect(asked.fast).toBe(false)
+  expect(asked.sampling.easycache.reuse_threshold).toBeCloseTo(usual - 0.05, 4)
+  await settled(request)
+  await expect(films(page)).toHaveCount(before + 1)
+  await films(page).first().click()
+  await expect(page.getByRole('complementary', { name: 'Chosen video' })).toContainText('7 of 30 steps skipped')
+
+  // Kept over a reload; in Draft it is neither shown nor sent.
+  await page.reload()
+  await goTo(page, 'Video')
+  await expect(cache).toBeChecked()
+  await form.getByRole('radio', { name: 'Draft' }).click()
+  await expect(cache).toHaveCount(0)
+  const fast = page.waitForRequest((sent) => sent.url().endsWith('/nyxdiffusion/video') && sent.method() === 'POST')
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
+  expect((await fast).postDataJSON().sampling).toBeUndefined()
+  await settled(request)
+})
+
 for (const others of [true, false]) {
   test(`[VIDEO-034] a video model not supported yet is named, ${others ? 'beside the ones there are' : 'and alone'}`, async ({ page }) => {
     await page.route('**/nyxdiffusion/options', async (route) => {
