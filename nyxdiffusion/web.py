@@ -1278,6 +1278,27 @@ class Works(object):
         except Exception:
             return ""
 
+    def _fit_ways(self):
+        # type: () -> Dict[str, str]
+        """How a spot can be made to fit what is around it with each checkpoint (Host.fit_way)."""
+        return dict((name, self.host.fit_way(name)[0]) for name in self.host.models())
+
+    def _fit_way(self, record):
+        # type: (Dict[str, Any]) -> Tuple[str, str]
+        """Host.fit_way() of the checkpoint a picture is gone over with: its own, or the one in
+        use where its own is gone (_with_checkpoint)."""
+        return self.host.fit_way(self._host_checkpoint(str(record["params"].get("model") or "")) or self.host.model())
+
+    def _fitted(self, how, record):
+        # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+        """`how` of a masked pass told to fit the spot into what is around it."""
+        way, why = self._fit_way(record)
+        if way == "control":
+            return dict(how, inpaint=self._inpaint_model())
+        if way == "turns":
+            return dict(how, around=True)
+        raise RuntimeError(why)
+
     def detail_plan(self, settings=None):
         # type: (Any) -> List[Dict[str, Any]]
         """The steps of detailing this host can do now: none without detectors or ultralytics.
@@ -2133,7 +2154,7 @@ class Works(object):
                      "controls": {"types": self._control_types(), "bases": self._control_bases(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
-                                     inpaintModel=self._inpaint_model(),
+                                     inpaintModel=self._inpaint_model(), fits=self._fit_ways(),
                                      face={"can": self.host.faces(), "strength": FACE["strength"]},
                                      mask={"sam": segment.as_dict(self._segmenter())["name"], "finds": self._finds(),
                                            "cutout": self._background_model()},
@@ -3524,7 +3545,12 @@ class Works(object):
         models = self.host.video_models()
         return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())),
                              self.host.video_upscalers(), [family for family in set(models.values()) if self.host.video_talk(family)],
-                             self.host.video_smoothers(), [family for family in set(models.values()) if self.host.video_talk_two(family)])
+                             self.host.video_smoothers(), [family for family in set(models.values()) if self.host.video_talk_two(family)],
+                             self._video_later())
+
+    def _video_later(self):
+        # type: () -> Dict[str, str]
+        return getattr(self.host, "video_later", dict)()
 
     def answer_video(self, body):
         """Ask for a sheet of films: the request of the Video station (video.clean), each film with
@@ -3532,6 +3558,8 @@ class Works(object):
         body = body or {}
         models = self.host.video_models()
         name = str(body.get("model") or "")
+        if name and name not in models and name in self._video_later():
+            return 400, {"error": video.why_not_yet(name, self._video_later()[name])}
         if not models:
             return 400, {"error": "There is no video model here: put one in the diffusion_models folder."}
         if name not in models:
@@ -3729,6 +3757,8 @@ class Works(object):
             return 404, {"error": "That video is not in the library."}
         models = self.host.video_models()
         params = record["params"]
+        if params.get("model") not in models and params.get("model") in self._video_later():
+            return 400, {"error": video.why_not_yet(params["model"], self._video_later()[params["model"]])}
         if params.get("model") not in models:
             return 400, {"error": "The video model %s is not here any more." % params.get("model")}
         asked = dict(params, fast=False, count=1, steps=None)
@@ -4251,16 +4281,15 @@ class Works(object):
                    # soft inpainting, ComfyUI's Differential Diffusion). Off unless asked for.
                    "soft": body.get("soft") is True,
                    "blur": number("blur", SOFT_EDGE, 4, MOST_EDGE, whole=True),
-                   # An inpainting ControlNet followed too (host.inpaint_controlnet()): the spot
-                   # is drawn to fit what is around it. Off unless asked for.
+                   # The spot drawn to fit what is around it (Host.fit_way): an inpainting
+                   # ControlNet followed too, or the two matched at each step. Off unless asked for.
                    "inpaint": body.get("inpaint") is True}
         # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
-        if request["inpaint"] and not self._inpaint_model():
-            return 400, {"error": "The engine has no inpainting ControlNet (union ProMax, promax in its name): turn "
-                                  "Inpaint model off."}
+        if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
+            return 400, {"error": self._fit_way(record)[1]}
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
@@ -4334,9 +4363,7 @@ class Works(object):
             if took:
                 how["padding"] = fill.context_padding(mask)
             if request.get("inpaint"):
-                how["inpaint"] = self._inpaint_model()
-                if not how["inpaint"]:
-                    raise RuntimeError("The engine no longer has an inpainting ControlNet: turn Inpaint model off.")
+                how = self._fitted(how, record)
             sheet = dict(record["params"], turbo=True) if request.get("turbo") else record["params"]
             out, infotext = self.host.repaint(image, mask, sheet, dict(how, looks=looks) if looks else how)
             if job.stop:
@@ -4669,9 +4696,8 @@ class Works(object):
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
-        if request["inpaint"] and not self._inpaint_model():
-            return 400, {"error": "The engine has no inpainting ControlNet (union ProMax, promax in its name): turn "
-                                  "Inpaint model off."}
+        if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
+            return 400, {"error": self._fit_way(record)[1]}
         self.library.drop_variants(picture_id)
         count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("extend", request, count)}
@@ -4697,9 +4723,7 @@ class Works(object):
             how = {"prompt": request["prompt"], "negative": str(params.get("negative") or ""),
                    "strength": request["strength"], "seed": request["seed"] + index}
             if request.get("inpaint"):
-                how["inpaint"] = self._inpaint_model()
-                if not how["inpaint"]:
-                    raise RuntimeError("The engine no longer has an inpainting ControlNet: turn Inpaint model off.")
+                how = self._fitted(how, record)
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):

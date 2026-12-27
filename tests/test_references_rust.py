@@ -134,6 +134,45 @@ class Both(unittest.TestCase):
         self.assertEqual(data, expected, where)
         return data
 
+    def qr_of(self, picture_id):
+        status, _headers, data = self.ask("GET", "/picture/qr?id=" + urllib.parse.quote(picture_id))
+        return status, json.loads(data.decode("utf-8"))
+
+    def test_whether_the_qr_code_in_a_picture_reads(self):
+        """The picture of a QR guide is read here: its text, or that none reads; one drawn round a
+        shape that is no code has nothing to read."""
+        from nyxdiffusion.library import Library
+
+        take_in(self.engine_folder, ["a shape"])
+        library = Library(self.engine_folder)
+        grey = library.add(Image.new("RGB", (256, 256), (90, 120, 160)), {"prompt": "x"}, "s1")["id"]
+        library.close()
+        self.start()
+        self.assertEqual(self.qr_of(grey), (200, {"text": None, "drawn": False}))
+        self.assertEqual(self.qr_of("nope")[0], 404)
+        self.assertEqual(self.qr_of("../index")[0], 404)
+        status, _headers, data = self.ask("POST", "/references/qr", {"text": "https://example.com/nyx"})
+        self.assertEqual(status, 200)
+        code = max(index_of(self.server_folder), key=lambda card: card["name"].startswith("QR "))["id"]
+        shape = next(card["id"] for card in index_of(self.server_folder) if card["id"] != code)
+        self.stop()
+        # The code itself as a picture, one it cannot be read in, one drawn round a shape, one whose card is gone.
+        with Image.open(os.path.join(self.server_folder, "references", next(name for name in os.listdir(os.path.join(self.server_folder, "references"))
+                                                                          if name.startswith(code) and "thumb" not in name))) as opened:
+            card = opened.convert("RGB")
+        shutil.rmtree(self.engine_folder)
+        shutil.copytree(self.server_folder, self.engine_folder)
+        shutil.rmtree(self.server_folder)
+        library = Library(self.engine_folder)
+        blank = Image.new("RGB", (256, 256), (90, 120, 160))
+        guide = lambda ref: {"prompt": "x", "controls": [{"ref": ref, "type": "qr", "model": "m", "weight": 1.1}]}  # noqa: E731
+        made = [library.add(image, guide(ref), "s2")["id"] for image, ref in ((card, code), (blank, code), (blank, shape), (blank, "gone"))]
+        library.close()
+        self.start()
+        self.assertEqual([self.qr_of(one) for one in made],
+                         [(200, {"text": "https://example.com/nyx", "drawn": True}), (200, {"text": None, "drawn": True}),
+                          (200, {"text": None, "drawn": False}), (200, {"text": None, "drawn": True})])
+
     def delete(self, body, raw=None):
         """POST /references/delete: the engine's answer, and references/ the same after."""
         expected = self.works.answer_reference_delete(body if raw is None else {})

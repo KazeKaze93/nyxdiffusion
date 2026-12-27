@@ -41,6 +41,9 @@ sha1 = "0.10"
 base64 = "0.22"
 png = "0.17"
 qrcode = { version = "0.14", default-features = false }
+# Whether a picture drawn round a QR code still reads (qr.rs).
+# Of the codes a model drew it reads those zxing-cpp does; rqrr read none.
+rxing = { version = "0.9", default-features = false, features = ["qrcode", "decoders", "encoding_rs"] }
 # Compressed text in PNGs, as zlib reads it (already under png).
 miniz_oxide = "0.8"
 crc32fast = "1"

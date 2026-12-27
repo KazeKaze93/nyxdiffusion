@@ -24,6 +24,7 @@ import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
 import { MaskPalette } from './MaskPalette'
+import { fitWayOf } from '@/lib/loras'
 import { modelName } from '@/lib/modelName'
 import { spotMask, touches } from '@/lib/spotMask'
 
@@ -164,6 +165,8 @@ export function RepaintStation() {
   const [pointer, setPointer] = useState<[number, number] | null>(null) // where the brush is, in the picture's pixels
   const other = useRef<HTMLInputElement>(null)
   const inpaintModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
+  const fitWay = useStore((state) => fitWayOf(state.options, String(picture?.params.model ?? '')))
+  const canFit = fitWay === 'control' || fitWay === 'turns'
   const drawing = useRef(false)
   const svg = useRef<SVGSVGElement>(null)
   /** A colour chosen in any way: it is in hand, and first among the recent ones. */
@@ -308,7 +311,7 @@ export function RepaintStation() {
     setAsked(runs)
     const started = await useStore.getState().repaint(sent, prompt, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
       ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
-      inpaint: switches.inpaint && !!inpaintModel,
+      inpaint: switches.inpaint && canFit,
       take,
       ...(faceMode && donor ? { face: donor } : {}),
       ...(whole ? { mask: whole } : {}),
@@ -660,7 +663,7 @@ export function RepaintStation() {
           {!sam && <KitOffer id="masks" />}
           {!limits?.mask?.cutout && <KitOffer id="cutout" />}
           {take && !lama && <KitOffer id="erase" />}
-          {!take && !faceMode && !inpaintModel && <KitOffer id="control" />}
+          {!take && !faceMode && fitWay === 'missing' && <KitOffer id="control" />}
         </div>
         <div className="border-t border-divider" />
         {take ? (
@@ -713,12 +716,12 @@ export function RepaintStation() {
           format={(value) => `${value} px`}
           onChange={(feather) => setSwitch({ feather })}
         />
-        {inpaintModel && (
+        {canFit && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{t('Fit what is around')}</span>
-              <span className="break-words text-xs leading-snug text-muted-foreground" title={inpaintModel}>
-                {t('{0}: a new thing is drawn whole and sits on the surface.', modelName(inpaintModel))}</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground" title={fitWay === 'control' ? inpaintModel : undefined}>
+                {fitWay === 'control' ? t('{0}: a new thing is drawn whole and sits on the surface.', modelName(inpaintModel)) : t('A new thing takes the light and the lines around it. It takes two to three times as long.')}</span>
             </span>
             <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch({ inpaint: value })} />
           </label>

@@ -30,6 +30,7 @@ A family:
 import json
 import os
 import random
+import re
 from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -138,6 +139,61 @@ SIZES = [
 ]
 
 
+# Wan models of a kind of their own, told as ComfyUI's model_detection tells them: a tensor of
+# theirs, and the name they are called by. Not made here yet; without this list each would pass
+# for the family whose tensors it has besides, and make noise or another film than asked.
+WAN_NOT_YET = [
+    ("vace_patch_embedding.weight", "Wan VACE"),
+    ("control_adapter.conv.weight", "Wan Camera Control"),
+    ("audio_proj.audio_proj_glob_1.layer.bias", "HuMo"),
+    ("face_adapter.fuser_blocks.0.k_norm.weight", "Wan Animate"),
+    ("patch_embedding_mask.weight", "SCAIL 2"),
+    ("patch_embedding_pose.weight", "SCAIL"),
+    ("patch_embedding_global.weight", "WanDancer"),
+    ("lq_proj_in.conv1.weight", "RelayVSR"),
+]
+# Wan 2.2 14B is two files, one for the noisy steps and one for the rest. Their headers are those
+# of a Wan 2.1 14B file, tensor for tensor: only the name of the file says which it is.
+HALF = re.compile(r"(?<![a-z])(high|low)[ _.-]*noise", re.IGNORECASE)
+HALF_WORD = re.compile(r"(?<![a-z])(high|low)(?![a-z])", re.IGNORECASE)
+WAN22 = re.compile(r"wan[ _.-]*(?:video)?[ _.-]*v?2[ _.-]?2(?!\d)", re.IGNORECASE)
+WAN_14B = 5120
+
+
+def not_yet(name, header):
+    # type: (str, Any) -> str
+    """What a Wan model that is not made here yet is called, by its file's name and header; ""
+    for any other file."""
+    shapes = header if isinstance(header, dict) else {}
+
+    def shape(one):
+        return next(((about or {}).get("shape") or [] for key, about in shapes.items() if key == one or key.endswith("." + one)), None)
+
+    patches = shape("patch_embedding.weight")
+    if shape("head.modulation") is None or not patches:
+        return ""
+    for tensor, called in WAN_NOT_YET:
+        if shape(tensor) is not None:
+            return called
+    # The 14B, from words (16 channels) or from a picture (36, without Wan 2.1's CLIP features).
+    if patches[0] != WAN_14B or len(patches) < 2 or patches[1] not in (16, 36) or shape("img_emb.proj.0.weight") is not None:
+        return ""
+    if shape("casual_audio_encoder.encoder.final_linear.weight") is not None:
+        return ""
+    half = HALF.search(name) or (HALF_WORD.search(name) if WAN22.search(name) else None)
+    if half:
+        return "Wan 2.2 14B, %s noise" % half.group(1).lower()
+    return "Wan 2.2 14B" if patches[1] == 36 else ""
+
+
+def why_not_yet(name, called):
+    # type: (str, str) -> str
+    """Why a model of not_yet() makes no films, for the page."""
+    if called.startswith("Wan 2.2 14B"):
+        return "The model %s is one of the two files of Wan 2.2 14B (high and low noise). This pair is not supported yet." % name
+    return "The model %s is a %s model: such models are not supported yet." % (name, called)
+
+
 def family_of_names(names, checkpoint=False):
     # type: (Any, bool) -> Optional[str]
     """The video family of a model by its tensors (the header of its file: their names, or
@@ -145,6 +201,8 @@ def family_of_names(names, checkpoint=False):
     only the families whose models are checkpoints; else only the others."""
     shapes = names if isinstance(names, dict) else {}
     present = set(names)
+    if any(name == one or name.endswith("." + one) for name in present for one, _called in WAN_NOT_YET):
+        return None
     # A file may say what it is in its metadata (ComfyUI reads {"config": {"transformer": {"model_type"}}}).
     told = ""
     try:
@@ -413,13 +471,13 @@ def write_film(pictures, fps, path):
             film.mux(packet)
 
 
-def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()):
-    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str], Iterable[str]) -> Dict[str, Any]
+def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=(), later=None):
+    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str], Iterable[str], Optional[Dict[str, str]]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
     each family's settings, the LoRA that makes it fast where there is one ({family: name}) and
     the models that enlarge films; `talking`: the families that can speak a voice here;
     `smoothers`: the models that put frames between frames; `two_talking`: the families in which
-    two people can speak here."""
+    two people can speak here; `later`: the models not made here yet, {name: what it is}."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
@@ -431,6 +489,7 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
+            "later": [{"name": name, "is": called} for name, called in sorted((later or {}).items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
             "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),

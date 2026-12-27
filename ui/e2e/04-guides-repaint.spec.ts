@@ -271,3 +271,33 @@ test('a reference picture found on Openverse is kept as a card with who made it 
   await expect(page.getByRole('link', { name: 'Kenneth Moore' })).toHaveAttribute('href', 'https://www.flickr.com/photos/k/1')
   await expect(page.getByRole('link', { name: 'CC BY 2.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/2.0/')
 })
+
+// The page follows what the server says of each checkpoint: a file of the inpainting ControlNet
+// being there is not enough.
+for (const [way, line] of [
+  ['', null],
+  ['missing', null],
+  ['control', 'a new thing is drawn whole'],
+  ['turns', 'A new thing takes the light and the lines around it.'],
+] as const) {
+  test(`[FIX-012] Fit what is around is offered only where it works: ${way || 'not with this checkpoint'}`, async ({ page, request }) => {
+    await makeSheet(request, 'a lighthouse at noon', 1)
+    const picture = (await sheets(request))[0].pictures[0]
+    expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+    await page.route('**/nyxdiffusion/options', async (route) => {
+      const answer = await (await route.fetch()).json()
+      const fits = Object.fromEntries(answer.models.map((name: string) => [name, way]))
+      answer.repaint = { ...answer.repaint, inpaintModel: way === 'missing' ? '' : 'union_promax.safetensors', fits }
+      await route.fulfill({ json: answer })
+    })
+    await open(page)
+    await goTo(page, 'Fix')
+    for (const tool of ['Inpaint', 'Outpaint']) {
+      await page.getByRole('button', { name: tool, exact: true }).click()
+      await expect(page.getByRole('button', { name: tool === 'Inpaint' ? /^Inpaint · \d+ variants?$/ : /^Outpaint/ }).last()).toBeVisible()
+      const told = page.getByText('Fit what is around', { exact: true })
+      await expect(told).toHaveCount(line ? 1 : 0)
+      if (line && tool === 'Inpaint') await expect(page.getByText(line)).toBeVisible()
+    }
+  })
+}

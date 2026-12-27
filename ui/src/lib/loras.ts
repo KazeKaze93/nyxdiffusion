@@ -1,4 +1,4 @@
-import type { CheckpointDefaults, LoraChip, ModelEntry, Options, SheetRequest } from '@/types'
+import type { CheckpointDefaults, FitWay, LoraChip, ModelEntry, Options, SheetRequest } from '@/types'
 import { regionsWords } from '@/lib/regions'
 import { predictionWords } from '@/lib/sampling'
 import { t } from '@/lib/i18n'
@@ -112,6 +112,15 @@ export function entryOfCheckpoint(name: string, entries: ModelEntry[]): ModelEnt
   const path = hostPath(name)
   const file = path.replace(/^.*\//, '')
   return entries.find((entry) => entry.file.toLowerCase() === path) ?? entries.find((entry) => entry.file.toLowerCase().replace(/^.*\//, '') === file)
+}
+
+/** How a spot of a picture can be made to fit what is around it, by the checkpoint it is gone
+ * over with: its own, or the one in use where its own is gone (web.py `_fit_way`). */
+export function fitWayOf(options: Options | null, model: string): FitWay {
+  const fits = options?.repaint.fits ?? {}
+  const file = (name: string) => hostPath(name).replace(/^.*\//, '')
+  const own = model in fits ? model : Object.keys(fits).find((name) => file(name) === file(model))
+  return fits[own ?? options?.model ?? ''] ?? ''
 }
 
 /** A model as a few words: its file without the folder, the ending and the hash. */

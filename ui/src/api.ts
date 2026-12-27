@@ -293,6 +293,9 @@ export const api = {
   keep: (session: string, id: string, tool: FixTool, from: string) =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from }),
   versions: (id: string) => get<{ draft: string; versions: Version[] }>(`/picture/versions?id=${encodeURIComponent(id)}`),
+  /** What the QR code in a picture says; null where none can be read.
+   * `drawn` false: its QR guide was a shape, not a code. */
+  pictureQr: (id: string) => get<{ text: string | null; drawn: boolean }>(`/picture/qr?id=${encodeURIComponent(id)}`),
   /** Keep a lettered comic page of the Letter station: a new picture in the tray. */
   keepPage: (session: string, name: string, page?: { project: string; number: number }) =>
     post<{ picture: Picture; tray: Picture[] }>('/letter/page/keep', { session, name, page }),

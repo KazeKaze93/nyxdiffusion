@@ -26,7 +26,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .shared import tensors_of
 
@@ -2016,11 +2016,20 @@ class ComfyHost(Host):
         # type: () -> Dict[str, str]
         """The models of a video family (nyxdiffusion.video), as {name: family}, by the header of
         each file: the diffusion models, and the checkpoints of the families made from one."""
+        return self._video_files()[0]
+
+    def video_later(self):
+        # type: () -> Dict[str, str]
+        """The video models here that are not made with yet, as {name: what it is} (video.not_yet)."""
+        return self._video_files()[1]
+
+    def _video_files(self):
+        # type: () -> Tuple[Dict[str, str], Dict[str, str]]
         try:
             import folder_paths
         except Exception:
-            return {}
-        found = {}
+            return {}, {}
+        found, later = {}, {}  # type: Dict[str, str], Dict[str, str]
         for kind in ("diffusion_models", "checkpoints"):
             for name in _files(kind):
                 path = folder_paths.get_full_path(kind, name) or ""
@@ -2028,10 +2037,14 @@ class ComfyHost(Host):
                     header = tensors_of(path)
                 except Exception:  # not a .safetensors file, or not one whose header can be read
                     continue
+                called = video.not_yet(name, header)
+                if called:
+                    later.setdefault(name, called)
+                    continue
                 family = video.family_of_names(header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
-        return found
+        return found, dict((name, called) for name, called in later.items() if name not in found)
 
     def video_fast(self, family):
         # type: (str) -> str
@@ -4007,7 +4020,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None, last_text=False, seeds=None, subseeds=None):
+                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -4020,7 +4033,8 @@ class ComfyHost(Host):
         (nyxdiffusion.prompt_syntax), as the A1111 family's hires pass does. seeds (and subseeds,
         with a variation): a batch of pictures, one for each, `seed` the first
         (nyxdiffusion.batching); each starts from the noise its seed gives alone, and the caller
-        has _NoisePerPicture on for the noise of the steps."""
+        has _NoisePerPicture on for the noise of the steps. turns: a masked pass whose spot is brought to
+        agree with what is around it, so many turns before each step (nyxdiffusion.around)."""
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -4092,6 +4106,8 @@ class ComfyHost(Host):
             early or goes on (_part_sampler)."""
             import comfy.samplers
 
+            if turns:
+                return around.sampler(comfy.samplers.sampler_object(request["sampler"]), turns, seed)
             if not parts:
                 return comfy.samplers.sampler_object(request["sampler"])
             held["sampler"] = _part_sampler(request["sampler"], at=None if resume is not None else early_step(len(sigmas) - 1, early),
@@ -4174,9 +4190,9 @@ class ComfyHost(Host):
             return comfy.sample.sample_custom(switch["model"], torch.zeros_like(begun), float(request["cfg"]), sampler, sigmas[cut:],
                                               switch["positive"], switch["negative"], begun, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed) + 1)
-        if discard or parts:
+        if discard or parts or turns:
             # The schedule comfy.sample.sample would run, given to the sampler by hand: as one
-            # step less (Discard penultimate sigma), or for a sampler that stops or goes on.
+            # step less (Discard penultimate sigma), or for a sampler that stops, goes on or takes turns.
             sigmas = dropped(comfy.samplers.KSampler(model, steps=steps + more, device=model.load_device, sampler=request["sampler"],
                                                      scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
@@ -4279,7 +4295,7 @@ class ComfyHost(Host):
         return told
 
     def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                levels=None, guide=None, checkpoint=None, turbo=None, looks=None, mix=None):
+                levels=None, guide=None, checkpoint=None, turbo=None, looks=None, mix=None, turns=0):
         """One masked pass, done as the A1111 family's "only masked" does it: a square around
         the area, enlarged to `resolution`, repainted from what is there, and pasted back
         through the area's soft edge, so nothing outside it changes. Adapted from the Pass of
@@ -4295,6 +4311,8 @@ class ComfyHost(Host):
         guide    None, or {"model", "kind", "weight", "end", "image"}: a ControlNet to follow.
                  "image" is the guide, the size of the picture; None: the edges (canny) of the
                  square as it is, which keeps the shapes of what is drawn there
+        turns    how many times before each step the spot and what is around it are brought to
+                 agree (nyxdiffusion.around); 0: the ordinary pass
         Returns the whole picture, RGB uint8."""
         import cv2
         import nodes
@@ -4329,6 +4347,11 @@ class ComfyHost(Host):
             kept = torch.zeros((len(looks),) + tuple(noise_mask.shape[1:]))
             latent = {"samples": batch["samples"], "noise_mask": torch.cat([kept, noise_mask])}
         if guide is not None:
+            base = model_index.WIDTHS.get(int(positive[0][0].shape[-1]), "")
+            made_for = self.control_bases().get(guide["model"], "")
+            if made_for and base != made_for:
+                raise RuntimeError("The ControlNet model %s is made for %s checkpoints: it does not work with %s."
+                                   % (os.path.basename(guide["model"]), made_for, os.path.basename(self._checkpoint_for(checkpoint))))
             if guide.get("kind") == "repaint":
                 # Union ProMax's repaint: the square with the spot blacked out, as xinsir's own
                 # example gives it. The -1 of the older inpaint ControlNet (the A1111 family's
@@ -4347,7 +4370,7 @@ class ComfyHost(Host):
             positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(
                 positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
                 float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
-        samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength))
+        samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength), turns=turns)
         painted = np.asarray(self._picture(vae, samples[-1:]))  # the last of the batch: references stand before it
         return P.paste(image, painted, area, box, float(blur))
 
@@ -4626,17 +4649,22 @@ class ComfyHost(Host):
 
         found = {}
         for name in _files("controlnet"):
-            path = folder_paths.get_full_path("controlnet", name)
-            try:
-                about = os.stat(path)
-            except (OSError, TypeError):
-                continue
-            key = (path, about.st_size, about.st_mtime)
-            if key not in self._control_bases:
-                self._control_bases[key] = model_index.control_base(path)
-            if self._control_bases[key]:
-                found[name] = self._control_bases[key]
+            base = self._base_of_file(folder_paths.get_full_path("controlnet", name))
+            if base:
+                found[name] = base
         return found
+
+    def _base_of_file(self, path):
+        # type: (Any) -> str
+        """The base of a UNet's file, a ControlNet or a checkpoint (model_index.control_base)."""
+        try:
+            about = os.stat(path)
+        except (OSError, TypeError):
+            return ""
+        key = (path, about.st_size, about.st_mtime)
+        if key not in self._control_bases:
+            self._control_bases[key] = model_index.control_base(path)
+        return self._control_bases[key]
 
     @staticmethod
     def _node_settings(node):
@@ -5309,17 +5337,26 @@ class ComfyHost(Host):
                 raise RuntimeError("Face replacement works with SD 1.5 and SDXL checkpoints only.")
             sheet = None  # turbo's engine does not take the reference beside the picture
 
+        # The spot and what is around it matched at each step (nyxdiffusion.around).
+        turns = 0
+        if how.get("around"):
+            turns = around.TURNS.get(self.family(self._checkpoint_for(params.get("model"))) or "", 0)
+            if not turns:
+                raise RuntimeError("Fit what is around does not work with this checkpoint: turn it off.")
         # The sampling options the picture was made with, as in its Hires fix; not beside a face's
-        # reference, which takes the same attention.
-        if params.get("sampling") and not looks:
-            settings["sampling"] = params["sampling"]
+        # reference, which takes the same attention. What keeps the answers of the steps before
+        # would take the turns between two steps for steps.
+        kept = dict((name, given) for name, given in (params.get("sampling") or {}).items() if not (turns and name in sampling.CACHES))
+        if kept and not looks:
+            settings["sampling"] = kept
             self._check_sampling(dict(params, regions=None, prompt=how["prompt"]))
 
         def work():
             self._for_pass(params)
             return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
                                 int(how["seed"]), settings, 1024, int(how.get("padding", 64)), float(how.get("blur", 24)) if soft else 8.0,
-                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet, looks=looks, mix=params.get("mix"))
+                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet, looks=looks, mix=params.get("mix"),
+                                turns=turns)
 
         return Image.fromarray(self._run(work)), ""
 
@@ -5327,6 +5364,29 @@ class ComfyHost(Host):
         from .host import inpaint_controlnet
 
         return inpaint_controlnet(_files("controlnet"))
+
+    def fit_way(self, model):
+        import folder_paths
+
+        from .host import NO_INPAINT_MODEL
+
+        name = self._checkpoint_for(model)
+        family = self.family(name)
+        if family in around.TURNS:
+            return "turns", ""
+        base, net = "" if family else self._checkpoint_base(name), self.inpaint_model()
+        made_for = self._base_of_file(folder_paths.get_full_path("controlnet", net)) if net else "SDXL"
+        if family or (base and made_for and base != made_for):
+            return "", ("Fit what is around does not work with %s: the inpainting ControlNet is made for %s checkpoints. "
+                        "Turn it off." % (os.path.basename(name), made_for or "SDXL"))
+        return ("control", "") if net else ("missing", NO_INPAINT_MODEL)
+
+    def _checkpoint_base(self, name):
+        # type: (str) -> str
+        """"SD 1.5", "SD 2" or "SDXL" by the header of a checkpoint; "" where it cannot be told."""
+        import folder_paths
+
+        return self._base_of_file(folder_paths.get_full_path("checkpoints", name))
 
     def anatomy(self):
         """The anatomy tool's masked pass, with a ControlNet for its guide and Differential
