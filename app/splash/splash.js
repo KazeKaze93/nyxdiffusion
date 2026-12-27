@@ -11,6 +11,7 @@
 
   // The texts in the page's language (app/src-tauri/src/words.rs): exact, or with values put in
   // where the English has {0}, {1}…
+  // A value may be a text of its own: T('about 3–4 GB'), T('about 500 MB'), T('up to 1 GB').
   var words = {}
   var patterns = []
   function T(text) {
@@ -21,7 +22,7 @@
       if (found) {
         return patterns[i].text.replace(/\{(\d+)\}/g, function (all, number) {
           var at = patterns[i].order.indexOf(Number(number))
-          return at < 0 ? all : found[at + 1]
+          return at < 0 ? all : words[found[at + 1]] || found[at + 1]
         })
       }
     }
@@ -512,7 +513,7 @@
         } else {
           if (status.message) $('start-title').textContent = T(status.message)
           // An install about to begin shows its steps before its first line.
-          if (!installing && /^Installing NyxDiffusion's own Python/.test(status.message || '')) {
+          if (!installing && /^(Installing NyxDiffusion's own Python|Updating NyxDiffusion's Python packages)/.test(status.message || '')) {
             installing = true
             drawStages()
           }
@@ -538,7 +539,7 @@
     failedOpen = true
     show('failed')
     setFailedDetails(true)
-    var installing = /^Installing NyxDiffusion's Python/.test(status.message || '')
+    var installing = /^(Installing NyxDiffusion's Python|The Python packages need|The engine does not start on the old Python packages)/.test(status.message || '')
     $('failed-title').textContent = installing ? T('Installing Python stopped') : T('The engine stopped')
     $('failed-message').textContent = T(status.message || 'The engine stopped.')
     invoke('engine_lines').then(function (lines) {

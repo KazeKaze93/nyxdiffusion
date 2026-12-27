@@ -20,7 +20,7 @@ mod update;
 mod words;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -35,29 +35,52 @@ use places::Places;
 use settings::Settings;
 use words::Words;
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 struct PageState {
     unkept: bool,
-    busy: bool,
+    /// The ids of the jobs that wait, run or are paused.
+    jobs: Vec<String>,
 }
 
-/// What is lost when the engine stops now.
+/// What is at work now, and is cut when the app or its engine stops.
+#[derive(Default, Clone, Debug, PartialEq)]
+struct AtWork {
+    jobs: Vec<String>,
+    /// Whether a tool of the page holds what it has not kept.
+    unkept: bool,
+    /// The ids of the files on their way (the app's server fetches them, not the engine).
+    downloads: Vec<String>,
+}
+
+impl AtWork {
+    /// The page's part counts while there is a page: without the engine it is gone already.
+    fn of(phase: Phase, page: PageState, downloads: Vec<String>) -> AtWork {
+        let page = if phase == Phase::Ready { page } else { PageState::default() };
+        AtWork { jobs: page.jobs, unkept: page.unkept, downloads }
+    }
+
+    /// What the user was not asked about when `asked` was at work: jobs and downloads begun since.
+    /// What a tool holds may have grown since, so it is always asked about again.
+    fn since(&self, asked: &AtWork) -> AtWork {
+        let new = |now: &[String], then: &[String]| now.iter().filter(|id| !then.contains(id)).cloned().collect();
+        AtWork { jobs: new(&self.jobs, &asked.jobs), unkept: self.unkept, downloads: new(&self.downloads, &asked.downloads) }
+    }
+
+    /// What is lost with it, each thing once, as the questions say it.
+    fn losses(&self) -> Vec<Loss> {
+        let all = [(!self.jobs.is_empty(), Loss::Job), (self.unkept, Loss::Work), (!self.downloads.is_empty(), Loss::Download)];
+        all.into_iter().filter(|(there, _)| *there).map(|(_, loss)| loss).collect()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Loss {
-    Nothing,
     /// A job that runs.
     Job,
     /// What a tool of the page holds and has not kept.
     Work,
-}
-
-fn loss(phase: Phase, page: PageState) -> Loss {
-    match page {
-        _ if phase != Phase::Ready => Loss::Nothing,
-        PageState { busy: true, .. } => Loss::Job,
-        PageState { unkept: true, .. } => Loss::Work,
-        _ => Loss::Nothing,
-    }
+    /// A file that is being downloaded.
+    Download,
 }
 
 pub struct AppState {
@@ -66,11 +89,28 @@ pub struct AppState {
     page: Mutex<PageState>,
     splash: Mutex<Option<Url>>,
     words: Words,
+    downloads: Arc<nyxd_server::downloads::Downloads>,
 }
 
 impl AppState {
-    fn loss(&self) -> Loss {
-        loss(self.engine.phase(), *self.page.lock().unwrap())
+    fn at_work(&self) -> AtWork {
+        AtWork::of(self.engine.phase(), self.page.lock().unwrap().clone(), self.downloads.going())
+    }
+
+    /// The list of Python packages the engine runs on here.
+    fn python_lock(&self) -> Option<PathBuf> {
+        let settings = settings::load(&self.places.settings).unwrap_or_default().migrated().0;
+        self.places.python_lock(settings.on_processor(python::has_nvidia()))
+    }
+
+    /// What an install loses, in the words of its question.
+    fn install_loses(&self, at_work: &AtWork) -> Vec<String> {
+        let words = &self.words;
+        at_work.losses().into_iter().map(|loss| match loss {
+            Loss::Job => words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."),
+            Loss::Work => words.tr("A tool has unsaved work. Installing will lose it."),
+            Loss::Download => words.tr("A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped."),
+        }).collect()
     }
 }
 
@@ -116,34 +156,48 @@ fn show_window(app: &AppHandle) {
     }
 }
 
-/// Quit, asking first while a job runs or a tool holds work that was not kept. Quitting ends
-/// the engine with the app (see job.rs).
+/// Quit, asking first while a job runs, a tool holds work that was not kept or a file is being
+/// downloaded. Quitting ends the engine with the app (see job.rs).
 fn quit(app: &AppHandle) {
     let state = app.state::<AppState>();
     let words = &state.words;
-    let text = match state.loss() {
-        Loss::Nothing => return exit(app),
+    let lost: Vec<String> = state.at_work().losses().into_iter().map(|loss| match loss {
         Loss::Job => words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost."),
         Loss::Work => words.tr("A tool has unsaved work. Quitting will lose it."),
-    };
-    ask(app, words.tr("Quit NyxDiffusion?"), text, words.tr("Quit"), exit);
+        Loss::Download => words.tr("A file is still downloading. Quitting stops it; started again later, it usually goes on from where it stopped."),
+    }).collect();
+    if lost.is_empty() {
+        return exit(app);
+    }
+    ask(app, words.tr("Quit NyxDiffusion?"), lost.join("\n\n"), words.tr("Quit"), exit);
 }
 
 /// A question over the window, before something is lost; `then` runs when the answer is yes.
 fn ask(app: &AppHandle, title: String, text: String, yes: String, then: impl FnOnce(&AppHandle) + Send + 'static) {
-    show_window(app);
     let handle = app.clone();
-    let mut ask = app.dialog().message(text);
-    // Owned by the window, so it stays above it (a dialog without an owner can open behind it).
-    if let Some(window) = app.get_webview_window("main") {
-        ask = ask.parent(&window);
-    }
     let stay = app.state::<AppState>().words.tr("Stay");
-    ask.title(title).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(yes, stay)).show(move |go| {
+    dialog(app, title, text, MessageDialogKind::Warning, MessageDialogButtons::OkCancelCustom(yes, stay), move |go| {
         if go {
             then(&handle);
         }
     });
+}
+
+/// A dialog over the window; `then` is told whether its first button was pressed.
+fn dialog(app: &AppHandle, title: String, text: String, kind: MessageDialogKind, buttons: MessageDialogButtons, then: impl FnOnce(bool) + Send + 'static) {
+    show_window(app);
+    let mut dialog = app.dialog().message(text);
+    // Owned by the window, so it stays above it (a dialog without an owner can open behind it).
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.parent(&window);
+    }
+    dialog.title(title).kind(kind).buttons(buttons).show(then);
+}
+
+/// Something the user has to know, with nothing to choose.
+pub fn tell(app: &AppHandle, title: String, text: String) {
+    let ok = app.state::<AppState>().words.tr("OK");
+    dialog(app, title, text, MessageDialogKind::Warning, MessageDialogButtons::OkCustom(ok), |_| ());
 }
 
 /// The engine is stopped first: on Windows closing its job object would end it anyway, elsewhere
@@ -158,12 +212,16 @@ fn ask_to_restart(app: &AppHandle, step: &'static str) {
     show_window(app);
     let state = app.state::<AppState>();
     let words = &state.words;
-    let text = match state.loss() {
-        Loss::Nothing => return restart_engine(app, step),
-        Loss::Job => words.tr("A job is still running. Stopping the engine stops it, and what it has not made yet is lost."),
-        Loss::Work => words.tr("A tool has unsaved work. Stopping the engine will lose it."),
-    };
-    ask(app, words.tr("Stop the engine?"), text, words.tr("Stop the engine"), move |app| restart_engine(app, step));
+    let lost: Vec<String> = state.at_work().losses().into_iter().filter_map(|loss| match loss {
+        Loss::Job => Some(words.tr("A job is still running. Stopping the engine stops it, and what it has not made yet is lost.")),
+        Loss::Work => Some(words.tr("A tool has unsaved work. Stopping the engine will lose it.")),
+        // The app's server goes on with it while the engine is away.
+        Loss::Download => None,
+    }).collect();
+    if lost.is_empty() {
+        return restart_engine(app, step);
+    }
+    ask(app, words.tr("Stop the engine?"), lost.join("\n\n"), words.tr("Stop the engine"), move |app| restart_engine(app, step));
 }
 
 fn restart_engine(app: &AppHandle, step: &str) {
@@ -420,11 +478,14 @@ fn report_fits(body: String) -> bool {
     report::fits(&body)
 }
 
-/// From the engine's page: whether a job runs and whether a tool holds work not kept.
+/// From the engine's page: the jobs at work and whether a tool holds work not kept.
 #[tauri::command]
-fn page_state(state: tauri::State<AppState>, unkept: bool, busy: bool) {
-    *state.page.lock().unwrap() = PageState { unkept, busy };
-    state.places.note(&format!("page: busy {busy}, unkept {unkept}"));
+fn page_state(state: tauri::State<AppState>, unkept: bool, jobs: Vec<String>) {
+    let busy = !jobs.is_empty();
+    let before = std::mem::replace(&mut *state.page.lock().unwrap(), PageState { unkept, jobs });
+    if (unkept, busy) != (before.unkept, !before.jobs.is_empty()) {
+        state.places.note(&format!("page: busy {busy}, unkept {unkept}"));
+    }
 }
 
 /// From the engine's page: the language chosen there, for the tray, the dialogs and the app's
@@ -566,43 +627,97 @@ fn renew_tray(app: &AppHandle) {
 
 // ---- updates ---------------------------------------------------------------------------------
 
+/// The updates as the page's Settings show them, and whether a file is being downloaded, which an
+/// install stops too: the page may not know of it after it was loaded anew.
+#[derive(Serialize)]
+struct UpdateView {
+    #[serde(flatten)]
+    view: update::View,
+    downloading: bool,
+}
+
+fn for_page(app: &AppHandle, view: update::View) -> UpdateView {
+    UpdateView { view, downloading: !app.state::<AppState>().downloads.going().is_empty() }
+}
+
 /// What the page's Settings show of updates.
 #[tauri::command]
-fn update_state(updates: tauri::State<update::Updates>) -> update::View {
-    updates.view()
+fn update_state(app: AppHandle, updates: tauri::State<update::Updates>) -> UpdateView {
+    for_page(&app, updates.view())
 }
 
 /// Looks for a new version now.
 #[tauri::command]
-async fn update_check(app: AppHandle) -> update::View {
-    let view = update::check(&app).await;
-    renew_tray(&app);
+async fn update_check(app: AppHandle) -> UpdateView {
+    let view = look_for_update(&app).await;
+    for_page(&app, view)
+}
+
+async fn look_for_update(app: &AppHandle) -> update::View {
+    let lock = app.state::<AppState>().python_lock();
+    let view = update::check(app, lock.as_deref()).await;
+    renew_tray(app);
     view
 }
 
 /// Installs the version found; the page has asked the user already. The app ends and the new
 /// version starts.
 #[tauri::command]
-async fn update_install(app: AppHandle) -> update::View {
-    install_update(app).await
+async fn update_install(app: AppHandle) -> UpdateView {
+    let asked = app.state::<AppState>().at_work();
+    let view = install_update(app.clone(), asked).await;
+    for_page(&app, view)
 }
 
 /// Whether to look for a new version after the start, kept in settings.toml.
 #[tauri::command]
-fn update_auto(state: tauri::State<AppState>, updates: tauri::State<update::Updates>, on: bool) -> Result<update::View, String> {
+fn update_auto(app: AppHandle, state: tauri::State<AppState>, updates: tauri::State<update::Updates>, on: bool) -> Result<UpdateView, String> {
     if settings::is_damaged(&state.places.settings) {
         return Err("settings.toml cannot be read".into());
     }
     let mut saved = settings::load(&state.places.settings).unwrap_or_default();
     saved.updates.look = on;
     settings::save(&state.places.settings, &saved)?;
-    Ok(updates.set_auto(on))
+    Ok(for_page(&app, updates.set_auto(on)))
 }
 
-async fn install_update(app: AppHandle) -> update::View {
+/// Whether the installer may start now that it is here: the user is asked about what was begun
+/// since the last question (`asked`), until nothing new was begun while they answered.
+async fn still_install(app: AppHandle, version: String, mut asked: AtWork) -> bool {
+    let state = app.state::<AppState>();
+    let words = &state.words;
+    loop {
+        let now = state.at_work();
+        let lost = state.install_loses(&now.since(&asked));
+        if lost.is_empty() {
+            return true;
+        }
+        state.places.note("update: work was begun during the download, asked again");
+        let text = format!("{}\n\n{}", words.tr("NyxDiffusion {0} is downloaded and ready to install.").replace("{0}", &version), lost.join("\n\n"));
+        let (answer, mut answered) = tauri::async_runtime::channel(1);
+        let buttons = MessageDialogButtons::OkCancelCustom(words.tr("Install"), words.tr("Later"));
+        dialog(&app, words.tr("Install the new version?"), text, MessageDialogKind::Warning, buttons, move |go| {
+            let _ = answer.try_send(go);
+        });
+        if answered.recv().await != Some(true) {
+            state.places.note("update: put off");
+            return false;
+        }
+        // What a tool holds was asked about just now; it is not asked about without end.
+        if state.at_work().since(&now).losses().iter().all(|loss| *loss == Loss::Work) {
+            return true;
+        }
+        asked = now;
+    }
+}
+
+/// `asked`: what was at work when the user said yes to the install.
+async fn install_update(app: AppHandle, asked: AtWork) -> update::View {
     let (handle, again) = (app.clone(), app.clone());
+    let version = app.state::<update::Updates>().view().found.map(|found| found.version).unwrap_or_default();
     update::install(
         &app,
+        still_install(app.clone(), version, asked),
         move || {
             let state = handle.state::<AppState>();
             state.places.note("update: installing, the engine stopped");
@@ -620,30 +735,46 @@ async fn install_update(app: AppHandle) -> update::View {
 /// install.
 fn ask_to_update(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let Some(found) = app.state::<update::Updates>().view().found else { return };
+    let updates = app.state::<update::Updates>().view();
+    let Some(found) = updates.found.filter(|_| !updates.installing) else { return };
     let words = &state.words;
-    let mut text = words.tr("NyxDiffusion {0} will download, install and restart.").replace("{0}", &found.version);
-    match state.loss() {
-        Loss::Nothing => {}
-        Loss::Job => text = format!("{text}\n\n{}", words.tr("A job is still running. Installing stops it, and what it has not made yet is lost.")),
-        Loss::Work => text = format!("{text}\n\n{}", words.tr("A tool has unsaved work. Installing will lose it.")),
+    let mut text = vec![words.tr("NyxDiffusion {0} will download, install and restart.").replace("{0}", &found.version)];
+    if found.packages {
+        text.push(words.tr("Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has."));
     }
-    show_window(app);
+    let asked = state.at_work();
+    text.extend(state.install_loses(&asked));
     let handle = app.clone();
-    let mut ask = app.dialog().message(text);
-    if let Some(window) = app.get_webview_window("main") {
-        ask = ask.parent(&window);
+    let buttons = MessageDialogButtons::OkCancelCustom(words.tr("Install"), words.tr("Later"));
+    dialog(app, words.tr("Install the new version?"), text.join("\n\n"), MessageDialogKind::Info, buttons, move |go| {
+        if go {
+            tauri::async_runtime::spawn(async move {
+                let view = install_update(handle.clone(), asked).await;
+                tell_of_failure(&handle, &view);
+            });
+        }
+    });
+}
+
+/// An install asked for from the tray that failed: the page's Settings, where it is said, may be
+/// far from what the user sees.
+fn tell_of_failure(app: &AppHandle, view: &update::View) {
+    if !view.install_failed {
+        return;
     }
-    ask.title(words.tr("Install the new version?"))
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom(words.tr("Install"), words.tr("Later")))
-        .show(move |go| {
-            if go {
-                tauri::async_runtime::spawn(async move {
-                    install_update(handle).await;
-                });
-            }
-        });
+    let words = &app.state::<AppState>().words;
+    app.state::<AppState>().places.note(&format!("update: failed ({}): {}", view.trouble, view.error));
+    tell(app, words.tr("The new version was not installed"), format!("{}\n\n{}", words.tr(install_trouble(&view.trouble)), view.error));
+}
+
+/// Why an install failed, in the words the page's Settings use (UpdatesSection.tsx).
+fn install_trouble(trouble: &str) -> &'static str {
+    match trouble {
+        "offline" => "Could not reach GitHub. Check the connection and try again.",
+        "refused" => "GitHub answered with an error. Try again later.",
+        "signature" => "The download is not signed by the author, so nothing was installed.",
+        _ => "Could not install the new version.",
+    }
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -717,8 +848,7 @@ fn main() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(update::FIRST_LOOK);
-                    tauri::async_runtime::block_on(update::check(&handle));
-                    renew_tray(&handle);
+                    tauri::async_runtime::block_on(look_for_update(&handle));
                 });
             }
             let listener = std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))?;
@@ -726,7 +856,9 @@ fn main() {
             let worker = nyxd_server::Worker::default();
             // A key for this run: the server sends it to the engine, which takes nothing without it.
             let worker_key = nyxd_server::new_key();
+            let downloads = Arc::new(nyxd_server::downloads::Downloads::new(&places.library));
             let config = nyxd_server::Config {
+                downloads: downloads.clone(),
                 code: places.code.clone(),
                 data: places.library.clone(),
                 worker_key: worker_key.clone(),
@@ -746,6 +878,7 @@ fn main() {
                 page: Mutex::new(PageState::default()),
                 splash: Mutex::new(None),
                 words,
+                downloads,
             });
             app.manage(downloads::Downloads::default());
             // Made here, not by Tauri from the settings, so that it can say where a file was saved.
@@ -809,17 +942,41 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted, look_of, loss, zoom_of, Loss, PageState, Phase};
+    use super::{fitted, install_trouble, look_of, zoom_of, AtWork, Loss, PageState, Phase};
 
     #[test]
     fn shell_009_what_stopping_the_engine_loses_is_asked_about() {
-        let of = |phase, busy, unkept| loss(phase, PageState { busy, unkept });
-        assert_eq!(of(Phase::Ready, false, false), Loss::Nothing);
-        assert_eq!(of(Phase::Ready, true, true), Loss::Job);
-        assert_eq!(of(Phase::Ready, false, true), Loss::Work);
+        let of = |phase, busy: bool, unkept| AtWork::of(phase, PageState { jobs: busy.then(|| "a".to_string()).into_iter().collect(), unkept }, Vec::new()).losses();
+        assert_eq!(of(Phase::Ready, false, false), []);
+        assert_eq!(of(Phase::Ready, true, true), [Loss::Job, Loss::Work]);
+        assert_eq!(of(Phase::Ready, false, true), [Loss::Work]);
         for phase in [Phase::Starting, Phase::Stopped, Phase::Failed] {
-            assert_eq!(of(phase, true, true), Loss::Nothing, "the page is not there to lose it");
+            assert_eq!(of(phase, true, true), [], "the page is not there to lose it");
+            // [SHELL-016] The app's own server fetches files, with the engine or without it.
+            assert_eq!(AtWork::of(phase, PageState::default(), vec!["file".into()]).losses(), [Loss::Download]);
         }
+    }
+
+    #[test]
+    fn shell_015_work_begun_while_an_update_downloads_is_asked_about() {
+        let ids = |all: &[&str]| all.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let work = |jobs: &[&str], unkept, downloads: &[&str]| AtWork { jobs: ids(jobs), unkept, downloads: ids(downloads) };
+        let nothing = AtWork::default();
+        // Agreed to already, or finished meanwhile: no second question.
+        assert_eq!(work(&["a"], false, &["f"]).since(&work(&["a", "b"], false, &["f"])).losses(), []);
+        assert_eq!(nothing.since(&work(&["a"], true, &["f"])).losses(), []);
+        // Begun since, even where another of its kind was agreed to.
+        assert_eq!(work(&["a"], false, &[]).since(&nothing).losses(), [Loss::Job]);
+        assert_eq!(work(&["a", "b"], false, &["f"]).since(&work(&["a"], false, &["f"])).losses(), [Loss::Job]);
+        assert_eq!(work(&[], false, &["f", "g"]).since(&work(&["a"], false, &["f"])).losses(), [Loss::Download]);
+        assert_eq!(work(&[], true, &[]).since(&work(&[], true, &[])).losses(), [Loss::Work], "it may have grown");
+    }
+
+    #[test]
+    fn each_failure_of_an_install_is_said_in_words() {
+        let said = ["offline", "refused", "signature", "other", "unreadable"].map(install_trouble);
+        assert_eq!(said[3], said[4]);
+        assert_eq!(said.iter().collect::<std::collections::HashSet<_>>().len(), 4);
     }
 
     #[test]

@@ -21,6 +21,10 @@ serde_json = "1"
 toml = "0.8"
 nyxd-server = { path = "../server" }
 tauri-plugin-updater = "2"
+# Both are in the build already, under the updater and the server: the status GitHub answered
+# with, which the updater does not tell, and the sha256 of the list of Python packages.
+reqwest = { version = "0.13", default-features = false }
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

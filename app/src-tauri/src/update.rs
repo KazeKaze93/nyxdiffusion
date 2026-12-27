@@ -3,9 +3,16 @@
 //! keeps; the app takes only an installer signed by that key, of the version announced. Looked for
 //! a little after the start (unless switched off in Settings) and when asked; installed only when
 //! asked, from the page's Settings or the tray, after the same question as quitting when a job
-//! runs or work is not kept. A new `python.lock` in the new version brings a new venv as before.
+//! runs or work is not kept, and once more when the installer is here if such work was begun
+//! meanwhile. The installer is told the folder the app runs from. A new `python.lock` in the new
+//! version brings a new venv at its first start (python.rs); `latest.json` says so beforehand
+//! (`python`, the sha256 of each lock: scripts/latest.mjs).
 
+use std::ffi::OsString;
+use std::future::Future;
+use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Url};
@@ -24,10 +31,17 @@ pub struct Found {
     pub notes: String,
     /// The day it was released (YYYY-MM-DD), when it says.
     pub date: String,
+    /// Whether it comes with other Python packages than this version has, or does not say.
+    pub packages: bool,
 }
 
 /// How long after the start the app looks for a new version.
-pub const FIRST_LOOK: std::time::Duration = std::time::Duration::from_secs(20);
+pub const FIRST_LOOK: Duration = Duration::from_secs(20);
+
+/// The longest a look may take, and how long a server may be silent while the installer comes:
+/// without them one that never answers holds the update for good.
+const LOOK_LIMIT: Duration = Duration::from_secs(30);
+const SILENCE: Duration = Duration::from_secs(60);
 
 /// The longest release notes shown; the rest is on GitHub.
 pub const NOTES_LONGEST: usize = 2000;
@@ -108,6 +122,8 @@ impl Updates {
 pub enum Trouble {
     /// GitHub could not be reached: no connection, a proxy, a time-out.
     Offline,
+    /// GitHub answered, but with a refusal or an error of its own (403, 429, 5xx).
+    Refused,
     /// The release answered but could not be read (a broken `latest.json`, no build for this system).
     Unreadable,
     /// The installer's signature is not the author's: nothing was installed.
@@ -120,6 +136,7 @@ impl Trouble {
     pub fn code(self) -> &'static str {
         match self {
             Trouble::Offline => "offline",
+            Trouble::Refused => "refused",
             Trouble::Unreadable => "unreadable",
             Trouble::Signature => "signature",
             Trouble::Other => "other",
@@ -127,23 +144,52 @@ impl Trouble {
     }
 }
 
-/// How a look for a new version ended, from the updater's answer: `Ok(None)` also when no release
-/// is published yet (GitHub answers 404, the updater calls it ReleaseNotFound): that is not a
-/// failure, there is simply nothing newer.
-pub fn looked<T>(answer: Result<Option<T>, tauri_plugin_updater::Error>) -> Result<Option<T>, (Trouble, String)> {
+/// How a look for a new version ended, from the updater's answer. It says ReleaseNotFound for
+/// every answer that is not a success, so then `status` is what the address answers when asked
+/// again: 404 is no release published yet, which is no failure, unless one was found before
+/// (`known`); anything else is a failure of GitHub's, never "nothing newer".
+pub fn looked<T>(answer: Result<Option<T>, tauri_plugin_updater::Error>, status: Option<u16>, known: bool) -> Result<Option<T>, (Trouble, String)> {
     use tauri_plugin_updater::Error as E;
-    match answer {
-        Ok(found) => Ok(found),
-        Err(E::ReleaseNotFound) => Ok(None),
-        Err(error) => Err((trouble_of(&error), error.to_string())),
+    match (answer, status) {
+        (Ok(found), _) => Ok(found),
+        (Err(E::ReleaseNotFound), Some(404)) if !known => Ok(None),
+        (Err(E::ReleaseNotFound), Some(status)) => Err((Trouble::Refused, format!("latest.json: HTTP {status}"))),
+        (Err(E::ReleaseNotFound), None) => Err((Trouble::Offline, "latest.json: no answer".into())),
+        (Err(error), _) => Err((trouble_of(&error), error.to_string())),
     }
+}
+
+/// The status an address answers with; None when it does not.
+async fn status_of(address: Url) -> Option<u16> {
+    let client = reqwest::Client::builder().user_agent("NyxDiffusion").timeout(LOOK_LIMIT).build().ok()?;
+    client.get(address).send().await.ok().map(|answer| answer.status().as_u16())
+}
+
+/// What the installer is told besides the plugin's own arguments: the folder the app runs from.
+/// Without it NSIS takes the folder in the registry, which is another one after the app's folder
+/// was moved or with a second copy. NSIS reads `/D=` to the end of the line: it stays the last
+/// argument and is never put in quotes, whatever is in the path.
+pub fn into_folder(program: &Path) -> Option<OsString> {
+    let mut said = OsString::from("/D=");
+    said.push(program.parent().filter(|folder| folder.is_absolute())?);
+    Some(said)
+}
+
+/// Whether a release comes with another list of Python packages than the one this version has:
+/// `python` of its latest.json, the sha256 of each lock by its name. One that does not say may.
+pub fn other_packages(release: &serde_json::Value, lock: Option<&Path>) -> bool {
+    use sha2::{Digest, Sha256};
+    let own = lock.and_then(|lock| Some((lock.file_name()?.to_str()?, format!("{:x}", Sha256::digest(std::fs::read(lock).ok()?)))));
+    own.is_none_or(|(name, sha)| release["python"][name].as_str() != Some(sha.as_str()))
 }
 
 /// The kind of an updater error.
 pub fn trouble_of(error: &tauri_plugin_updater::Error) -> Trouble {
     use tauri_plugin_updater::Error as E;
     match error {
-        E::Reqwest(_) | E::Network(_) => Trouble::Offline,
+        E::Reqwest(_) => Trouble::Offline,
+        // The installer's address answered, with an error.
+        E::Network(_) => Trouble::Refused,
         E::Serialization(_) | E::Semver(_) | E::TargetNotFound(_) | E::TargetsNotFound(_) | E::UrlParse(_) => Trouble::Unreadable,
         E::Minisign(_) | E::Base64(_) | E::SignatureUtf8(_) => Trouble::Signature,
         _ => Trouble::Other,
@@ -171,7 +217,7 @@ pub fn endpoint(variable: Option<&str>) -> Url {
 
 /// A release as the page shows it: its notes cut to NOTES_LONGEST characters (with "…"), its
 /// date as a day.
-pub fn found(version: &str, notes: Option<&str>, date: Option<String>) -> Found {
+pub fn found(version: &str, notes: Option<&str>, date: Option<String>, packages: bool) -> Found {
     let notes = notes.unwrap_or("").trim();
     let notes = if notes.chars().count() > NOTES_LONGEST {
         format!("{}…", notes.chars().take(NOTES_LONGEST).collect::<String>().trim_end())
@@ -179,12 +225,12 @@ pub fn found(version: &str, notes: Option<&str>, date: Option<String>) -> Found 
         notes.to_string()
     };
     let date = date.map(|one| one.chars().take(10).collect()).unwrap_or_default();
-    Found { version: version.into(), notes, date }
+    Found { version: version.into(), notes, date, packages }
 }
 
 /// Looks for a newer version; the view after it. A build that cannot update, or a look already
-/// under way, changes nothing.
-pub async fn check(app: &AppHandle) -> View {
+/// under way, changes nothing. `lock`: the list of Python packages this app runs on.
+pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
     let updates = app.state::<Updates>();
     let start = updates.view();
     if !start.can || start.checking || start.installing {
@@ -197,15 +243,29 @@ pub async fn check(app: &AppHandle) -> View {
         view.install_failed = false;
     });
     let address = endpoint(std::env::var(ENDPOINT_VARIABLE).ok().as_deref());
-    let asked = match app.updater_builder().endpoints(vec![address]) {
+    // Not in a build of the repository: its folder is no install.
+    let folder = std::env::current_exe().ok().filter(|_| !cfg!(debug_assertions)).and_then(|program| into_folder(&program));
+    let builder = app
+        .updater_builder()
+        .timeout(LOOK_LIMIT)
+        .configure_client(|client| client.connect_timeout(LOOK_LIMIT).read_timeout(SILENCE))
+        .installer_args(folder);
+    let asked = match builder.endpoints(vec![address.clone()]) {
         Ok(builder) => match builder.build() {
-            Ok(updater) => looked(updater.check().await),
+            Ok(updater) => {
+                let answer = updater.check().await;
+                let status = match &answer {
+                    Err(tauri_plugin_updater::Error::ReleaseNotFound) => status_of(address).await,
+                    _ => None,
+                };
+                looked(answer, status, start.found.is_some())
+            }
             Err(error) => Err((trouble_of(&error), error.to_string())),
         },
         Err(error) => Err((trouble_of(&error), error.to_string())),
     };
     let seen = asked.map(|update| {
-        let shown = update.as_ref().map(|update| found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string())));
+        let shown = update.as_ref().map(|update| found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string()), other_packages(&update.raw_json, lock)));
         (shown, update)
     });
     updates.change(|view| after_look(view, &mut updates.update.lock().unwrap(), seen))
@@ -230,10 +290,11 @@ fn after_look<U>(view: &mut View, kept: &mut Option<U>, seen: Result<(Option<Fou
 }
 
 /// Downloads the version found and installs it; on Windows the installer ends the app, which is
-/// then started again by it. `before` runs once the installer is downloaded and checked, right
-/// before it starts (the engine is stopped there), `failed` when the installer then did not start
-/// (the engine is needed again). An error is said in the view.
-pub async fn install(app: &AppHandle, before: impl FnOnce() + Send, failed: impl FnOnce() + Send) -> View {
+/// then started again by it. `still` is asked once the installer is downloaded and checked: no
+/// leaves everything as it is. `before` runs right before the installer starts (the engine is
+/// stopped there), `failed` when it then did not start (the engine is needed again). An error is
+/// said in the view.
+pub async fn install(app: &AppHandle, still: impl Future<Output = bool> + Send, before: impl FnOnce() + Send, failed: impl FnOnce() + Send) -> View {
     let updates = app.state::<Updates>();
     let Some(update) = updates.update.lock().unwrap().clone() else {
         return updates.change(|view| {
@@ -267,6 +328,7 @@ pub async fn install(app: &AppHandle, before: impl FnOnce() + Send, failed: impl
         )
         .await;
     let result = match downloaded {
+        Ok(_) if !still.await => return updates.change(|view| view.installing = false),
         Ok(bytes) => run_installer(before, || update.install(bytes), failed).map_err(|error| (trouble_of(&error), error.to_string())),
         Err(error) => Err((trouble_of(&error), error.to_string())),
     };
@@ -297,7 +359,7 @@ mod tests {
     fn shell_007_a_look_that_failed_leaves_the_version_found_before() {
         let updates = Updates::new("0.1.0", true, true);
         let mut kept = None;
-        updates.change(|view| after_look(view, &mut kept, Ok((Some(found("0.2.0", None, None)), Some(7)))));
+        updates.change(|view| after_look(view, &mut kept, Ok((Some(found("0.2.0", None, None, false)), Some(7)))));
         let view = updates.change(|view| after_look(view, &mut kept, Err((Trouble::Offline, "down".into()))));
         assert_eq!((view.found.unwrap().version.as_str(), kept, view.trouble.as_str()), ("0.2.0", Some(7), "offline"));
         let view = updates.change(|view| after_look(view, &mut kept, Ok((None, None))));
@@ -336,25 +398,62 @@ mod tests {
 
     #[test]
     fn a_release_as_the_page_shows_it() {
-        assert_eq!(found("0.2.0", Some("  Better pictures.\n"), Some("2026-12-20 10:00:00.0 +00:00:00".into())),
-                   Found { version: "0.2.0".into(), notes: "Better pictures.".into(), date: "2026-12-20".into() });
-        assert_eq!(found("0.2.0", None, None), Found { version: "0.2.0".into(), notes: String::new(), date: String::new() });
+        assert_eq!(found("0.2.0", Some("  Better pictures.\n"), Some("2026-12-20 10:00:00.0 +00:00:00".into()), true),
+                   Found { version: "0.2.0".into(), notes: "Better pictures.".into(), date: "2026-12-20".into(), packages: true });
+        assert_eq!(found("0.2.0", None, None, false), Found { version: "0.2.0".into(), notes: String::new(), date: String::new(), packages: false });
         let long = "ж".repeat(NOTES_LONGEST + 5);
-        let cut = found("1", Some(&long), None).notes;
+        let cut = found("1", Some(&long), None, false).notes;
         assert_eq!(cut.chars().count(), NOTES_LONGEST + 1);
         assert!(cut.ends_with('…'));
         let exact = "a".repeat(NOTES_LONGEST);
-        assert_eq!(found("1", Some(&exact), None).notes, exact);
+        assert_eq!(found("1", Some(&exact), None, false).notes, exact);
     }
 
     #[test]
     fn no_release_yet_is_nothing_newer_not_a_failure() {
         use tauri_plugin_updater::Error as E;
-        assert_eq!(looked::<u8>(Err(E::ReleaseNotFound)), Ok(None));
-        assert_eq!(looked(Ok(Some(3u8))), Ok(Some(3)));
-        assert_eq!(looked::<u8>(Ok(None)), Ok(None));
-        let (trouble, said) = looked::<u8>(Err(E::Network("refused".into()))).unwrap_err();
-        assert_eq!((trouble, said.as_str()), (Trouble::Offline, "`refused`"));
+        assert_eq!(looked::<u8>(Err(E::ReleaseNotFound), Some(404), false), Ok(None));
+        assert_eq!(looked(Ok(Some(3u8)), None, false), Ok(Some(3)));
+        assert_eq!(looked::<u8>(Ok(None), None, true), Ok(None));
+        let (trouble, said) = looked::<u8>(Err(E::Network("refused".into())), None, false).unwrap_err();
+        assert_eq!((trouble, said.as_str()), (Trouble::Refused, "`refused`"));
+    }
+
+    /// The updater says ReleaseNotFound for any status that is not a success.
+    #[test]
+    fn shell_013_an_error_of_github_is_not_the_newest_version() {
+        use tauri_plugin_updater::Error as E;
+        let kind = |status, known| looked::<u8>(Err(E::ReleaseNotFound), status, known).map_err(|(trouble, _)| trouble);
+        for status in [403, 429, 500, 502, 503, 200] {
+            assert_eq!(kind(Some(status), false), Err(Trouble::Refused), "{status}");
+        }
+        assert_eq!(kind(None, false), Err(Trouble::Offline));
+        // latest.json away for a while, with a version found before: that one stays.
+        assert_eq!(kind(Some(404), true), Err(Trouble::Refused));
+        assert_eq!(Trouble::Refused.code(), "refused");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn shell_014_the_installer_is_told_the_folder_the_app_runs_from() {
+        for folder in [r"D:\NyxDiffusion App", r"D:\Мои программы\Никс (2)", r"\\server\share\Nyx"] {
+            let said = into_folder(&Path::new(folder).join("nyxdiffusion.exe")).unwrap();
+            assert_eq!(said.to_str().unwrap(), format!("/D={folder}"), "no quotes, nothing after it");
+        }
+        assert_eq!(into_folder(Path::new("nyxdiffusion.exe")), None);
+    }
+
+    #[test]
+    fn a_release_says_whether_its_python_packages_differ() {
+        let lock = std::env::temp_dir().join(format!("nyxd-lock-{}.lock", std::process::id()));
+        std::fs::write(&lock, "torch==1\n").unwrap();
+        let name = lock.file_name().unwrap().to_str().unwrap();
+        assert!(other_packages(&serde_json::json!({"python": {name: "another"}}), Some(&lock)));
+        let sha = { use sha2::Digest; format!("{:x}", sha2::Sha256::digest(b"torch==1\n")) };
+        assert!(!other_packages(&serde_json::json!({"python": {name: sha}}), Some(&lock)));
+        assert!(other_packages(&serde_json::json!({}), Some(&lock)), "it does not say");
+        assert!(other_packages(&serde_json::json!({"python": 5}), None));
+        std::fs::remove_file(&lock).unwrap();
     }
 
     #[test]
@@ -365,9 +464,9 @@ mod tests {
         assert_eq!(trouble_of(&E::TargetNotFound("windows-x86_64".into())), Trouble::Unreadable);
         assert_eq!(trouble_of(&E::SignatureUtf8("sig".into())), Trouble::Signature);
         assert_eq!(trouble_of(&E::EmptyEndpoints), Trouble::Other);
-        assert_eq!(trouble_of(&E::Network("down".into())), Trouble::Offline);
-        let codes = [Trouble::Offline, Trouble::Unreadable, Trouble::Signature, Trouble::Other].map(Trouble::code);
-        assert_eq!(codes, ["offline", "unreadable", "signature", "other"]);
+        assert_eq!(trouble_of(&E::Network("Download request failed with status: 404".into())), Trouble::Refused, "[SHELL-013] of the download too");
+        let codes = [Trouble::Offline, Trouble::Refused, Trouble::Unreadable, Trouble::Signature, Trouble::Other].map(Trouble::code);
+        assert_eq!(codes, ["offline", "refused", "unreadable", "signature", "other"]);
     }
 
     #[test]

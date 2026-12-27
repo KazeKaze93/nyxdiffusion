@@ -40,7 +40,7 @@ async fn main() {
         std::process::exit(1)
     });
     println!("nyxd-serve: http://127.0.0.1:{port}/ in front of the engine on {worker_port}");
-    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, data, worker_key: std::env::var("NYXD_WORKER_KEY").unwrap_or_default(), styles, style_grid }, worker).await {
+    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, downloads: std::sync::Arc::new(nyxd_server::downloads::Downloads::new(&data)), data, worker_key: std::env::var("NYXD_WORKER_KEY").unwrap_or_default(), styles, style_grid }, worker).await {
         eprintln!("nyxd-serve: {error}");
         std::process::exit(1);
     }

@@ -7,7 +7,10 @@
 //! - interpreters/: the Python uv downloads (PYTHON_VERSION);
 //! - cache/: what uv downloaded, so a stopped install goes on from there;
 //! - venv/: the environment the engine runs in; venv/nyxdiffusion.lock is a copy of the lock
-//!   it was made from, written last, so a venv without it is not finished.
+//!   it was made from, written last, so a venv without it is not finished;
+//! - venv-new/, venv-old/: a new one is made beside the one in use and takes its place whole, so
+//!   an install that fails leaves the engine what it ran on. uv links the files of both to those
+//!   in cache/, so the second one takes room only for the packages that are new.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -22,12 +25,84 @@ pub const PYTHON_VERSION: &str = "3.12.12";
 pub const DOWNLOAD_SIZE: &str = "about 3–4 GB";
 /// The same with torch for the processor alone.
 pub const DOWNLOAD_SIZE_CPU: &str = "about 500 MB";
+/// A changed lock with the same torch, which is nearly all of the download.
+pub const DOWNLOAD_SIZE_FEW: &str = "up to 1 GB";
+const GB: u64 = 1 << 30;
 
-pub fn download_size(processor: bool) -> &'static str {
-    if processor {
-        DOWNLOAD_SIZE_CPU
+/// The torch a lock names, with its build ("2.14.1+cu130").
+fn torch_of(lock: &str) -> Option<&str> {
+    lock.lines().find_map(|line| line.strip_prefix("torch==")).and_then(|rest| rest.split_whitespace().next())
+}
+
+/// Whether packages of this lock run on the processor alone.
+pub fn for_processor(lock: &str) -> bool {
+    torch_of(lock).is_some_and(|torch| torch.ends_with("+cpu"))
+}
+
+/// What the packages of `lock` still need: the size of the download as it is said, and the room
+/// on the disk with some to spare (measured: 4.7 GB with torch for the card, all told).
+fn needs(lock: &str, kept: Option<&str>) -> (&'static str, u64) {
+    if kept.is_some_and(|kept| torch_of(kept) == torch_of(lock)) {
+        (DOWNLOAD_SIZE_FEW, 2 * GB)
+    } else if for_processor(lock) {
+        (DOWNLOAD_SIZE_CPU, 3 * GB)
     } else {
-        DOWNLOAD_SIZE
+        (DOWNLOAD_SIZE, 7 * GB)
+    }
+}
+
+/// Why there is no room for the packages, or None: `here` of them were downloaded before.
+fn no_room(needed: u64, here: u64, free: u64) -> Option<String> {
+    let (missing, shown) = (needed.saturating_sub(here), |bytes: u64| format!("{:.1}", bytes as f64 / GB as f64));
+    (free < missing).then(|| format!("The Python packages need {} GB of free space, and the disk has {} GB.", shown(missing), shown(free)))
+}
+
+/// Everything the files of a folder take.
+fn weight(folder: &Path) -> u64 {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| match entry.metadata() {
+        Ok(about) if about.is_dir() => weight(&entry.path()),
+        Ok(about) if about.is_file() => about.len(),
+        _ => 0,
+    }).sum()
+}
+
+fn python_in(venv: &Path) -> PathBuf {
+    if cfg!(windows) {
+        venv.join("Scripts").join("python.exe")
+    } else {
+        venv.join("bin").join("python")
+    }
+}
+
+/// Whether a venv's own python can start: the interpreter it was made from (`home` in
+/// pyvenv.cfg, a whole path) is where it was. It is not after the app's folder was moved.
+fn has_interpreter(venv: &Path) -> bool {
+    let config = std::fs::read_to_string(venv.join("pyvenv.cfg")).unwrap_or_default();
+    let home = config.lines().find_map(|line| line.split_once('=').filter(|(name, _)| name.trim() == "home").map(|(_, home)| home.trim()));
+    python_in(venv).is_file() && home.is_some_and(|home| Path::new(home).is_dir())
+}
+
+fn stamp_of(venv: &Path) -> PathBuf {
+    venv.join("nyxdiffusion.lock")
+}
+
+/// The lock a finished venv that can start was made from; None for any other.
+fn made_from(venv: &Path) -> Option<String> {
+    has_interpreter(venv).then(|| std::fs::read_to_string(stamp_of(venv)).ok()).flatten()
+}
+
+/// A folder given another name: tried for a while, since on Windows a virus scanner may hold
+/// files just written.
+fn rename(from: &Path, to: &Path) -> Result<(), String> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) if tries == 20 => return Err(format!("{}: {error}", from.display())),
+            Err(_) => tries += 1,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
 }
 
@@ -58,51 +133,89 @@ impl OwnPython {
     }
 
     pub fn python(&self) -> PathBuf {
-        if cfg!(windows) {
-            self.venv().join("Scripts").join("python.exe")
-        } else {
-            self.venv().join("bin").join("python")
-        }
+        python_in(&self.venv())
     }
 
-    fn stamp(&self) -> PathBuf {
-        self.venv().join("nyxdiffusion.lock")
+    fn fresh(&self) -> PathBuf {
+        self.folder.join("venv-new")
+    }
+
+    fn before(&self) -> PathBuf {
+        self.folder.join("venv-old")
     }
 
     /// Whether the venv is there and was made from this lock.
     pub fn is_ready(&self, lock: &Path) -> bool {
-        let (Ok(wanted), Ok(made)) = (std::fs::read(lock), std::fs::read(self.stamp())) else { return false };
-        self.has_interpreter() && wanted == made
+        std::fs::read_to_string(lock).is_ok_and(|wanted| made_from(&self.venv()) == Some(wanted))
     }
 
-    /// Whether the venv's own python can start: the interpreter it was made from (`home` in
-    /// pyvenv.cfg, a whole path) is where it was. It is not after the app's folder was moved.
-    fn has_interpreter(&self) -> bool {
-        let config = std::fs::read_to_string(self.venv().join("pyvenv.cfg")).unwrap_or_default();
-        let home = config.lines().find_map(|line| line.split_once('=').filter(|(name, _)| name.trim() == "home").map(|(_, home)| home.trim()));
-        self.python().is_file() && home.is_some_and(|home| Path::new(home).is_dir())
+    /// The lock of the venv the engine can run on now, whichever it is; None when there is none.
+    /// One that was taken aside for a new one, which then did not come in, is put back first.
+    pub fn whole(&self) -> Option<String> {
+        if !self.venv().exists() && made_from(&self.before()).is_some() {
+            let _ = rename(&self.before(), &self.venv());
+        }
+        made_from(&self.venv())
     }
 
-    /// Make the venv from the lock: the interpreter, the venv, then every package of the lock
-    /// (packages the lock does not name are taken out). Each line uv writes goes to `say`; each
-    /// process is put in `job`, so stopping the engine stops the install too.
+    /// The size of the download the lock asks for, as it is said before it starts.
+    pub fn download_size(&self, lock: &Path) -> &'static str {
+        needs(&std::fs::read_to_string(lock).unwrap_or_default(), self.linked().as_deref()).0
+    }
+
+    /// The lock of the venv in use, where what it was made of is still in cache/ to link from.
+    fn linked(&self) -> Option<String> {
+        self.whole().filter(|_| self.folder.join("cache").is_dir())
+    }
+
+    /// Make the venv from the lock: the interpreter, a new venv beside the one in use, every
+    /// package of the lock into it, then the one takes the other's place. Whatever fails, the one
+    /// in use stays. Each line uv writes goes to `say`; each process is put in `job`, so stopping
+    /// the engine stops the install too.
     pub fn make(&self, uv: &Path, lock: &Path, job: Option<&Arc<Job>>, say: &(dyn Fn(String) + Sync)) -> Result<(), String> {
         std::fs::create_dir_all(&self.folder).map_err(|error| format!("{}: {error}", self.folder.display()))?;
-        let _ = std::fs::remove_file(self.stamp());
-        let venv_python = self.python();
-        if !self.has_interpreter() {
+        let wanted = std::fs::read_to_string(lock).map_err(|error| format!("{}: {error}", lock.display()))?;
+        let fresh = self.fresh();
+        // A finished one that could not take its place the last time only has to do that.
+        if made_from(&fresh).as_ref() != Some(&wanted) {
+            let kept = self.linked();
+            let (_, needed) = needs(&wanted, kept.as_deref());
+            if let Some(free) = nyxd_server::storage::free_space(&self.folder).filter(|free| *free < needed) {
+                // A first install that was stopped goes on from what it has downloaded.
+                let here = if kept.is_none() { weight(&self.folder.join("cache")) } else { 0 };
+                if let Some(why) = no_room(needed, here, free) {
+                    return Err(why);
+                }
+            }
             // Only into interpreters/: no python3.12.exe in ~/.local/bin, no entry in the registry.
             self.uv(uv, job, say, &["python", "install", PYTHON_VERSION, "--no-bin", "--no-registry"])?;
-            let venv = self.venv();
-            let venv = venv.to_string_lossy();
-            self.uv(uv, job, say, &["venv", &venv, "--clear", "--python", PYTHON_VERSION, "--python-preference", "only-managed"])?;
+            // Its programs find their Python beside them (--relocatable): it is renamed below.
+            let path = fresh.to_string_lossy();
+            self.uv(uv, job, say, &["venv", &path, "--clear", "--relocatable", "--python", PYTHON_VERSION, "--python-preference", "only-managed"])?;
+            let lock_text = lock.to_string_lossy();
+            let python = python_in(&fresh);
+            let python_text = python.to_string_lossy();
+            // The lock names the torch index next to PyPI; a package is taken from where its
+            // locked version and hash are.
+            self.uv(uv, job, say, &["pip", "sync", &lock_text, "--python", &python_text, "--index-strategy", "unsafe-best-match"])?;
+            std::fs::write(stamp_of(&fresh), &wanted).map_err(|error| format!("{}: {error}", stamp_of(&fresh).display()))?;
         }
-        let lock_text = lock.to_string_lossy();
-        let python_text = venv_python.to_string_lossy();
-        // The lock names the torch index next to PyPI; a package is taken from where its
-        // locked version and hash are.
-        self.uv(uv, job, say, &["pip", "sync", &lock_text, "--python", &python_text, "--index-strategy", "unsafe-best-match"])?;
-        std::fs::copy(lock, self.stamp()).map_err(|error| format!("{}: {error}", self.stamp().display()))?;
+        self.swap()
+    }
+
+    /// The new venv in the place of the one in use, which goes; back again when it does not work.
+    fn swap(&self) -> Result<(), String> {
+        let (venv, fresh, before) = (self.venv(), self.fresh(), self.before());
+        if venv.exists() {
+            let _ = std::fs::remove_dir_all(&before);
+            rename(&venv, &before)?;
+        }
+        if let Err(error) = rename(&fresh, &venv) {
+            let _ = rename(&before, &venv);
+            return Err(error);
+        }
+        // Tens of thousands of files: the start does not wait for them.
+        std::thread::spawn(move || std::fs::remove_dir_all(before));
         Ok(())
     }
 
@@ -177,16 +290,100 @@ mod tests {
         std::fs::write(own.python(), "").unwrap();
         std::fs::write(own.venv().join("pyvenv.cfg"), format!("home = {}\nuv = 0.12.5\n", root.display())).unwrap();
         assert!(!own.is_ready(&lock), "no stamp: an install that did not finish");
-        std::fs::copy(&lock, own.stamp()).unwrap();
+        std::fs::copy(&lock, stamp_of(&own.venv())).unwrap();
         assert!(own.is_ready(&lock));
         std::fs::write(&lock, "torch==2\n").unwrap();
         assert!(!own.is_ready(&lock), "a changed lock makes it again");
-        std::fs::copy(&lock, own.stamp()).unwrap();
+        std::fs::copy(&lock, stamp_of(&own.venv())).unwrap();
         assert!(own.is_ready(&lock));
         // [SHELL-005] The app's folder moved: the venv still names the interpreter at the old place.
         std::fs::write(own.venv().join("pyvenv.cfg"), format!("home = {}\n", root.join("moved away").display())).unwrap();
         assert!(!own.is_ready(&lock), "its python cannot start");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A folder with a venv made from `lock`, and a stand-in for uv: it makes the venv it is told
+    /// to and does the packages, unless `fails` is a word of its command.
+    fn made(name: &str, lock: &str, fails: &str) -> (PathBuf, OwnPython, PathBuf) {
+        let root = std::env::temp_dir().join(format!("nyxd-python-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let own = OwnPython::new(&root);
+        venv_at(&own.venv(), &root, Some(lock));
+        std::fs::create_dir_all(root.join("python").join("cache")).unwrap();
+        let config = root.join("pyvenv.cfg");
+        std::fs::write(&config, format!("home = {}\n", root.display())).unwrap();
+        let uv = root.join(if cfg!(windows) { "uv.cmd" } else { "uv" });
+        #[cfg(windows)]
+        std::fs::write(&uv, format!("@echo off\r\nif \"%1\"==\"{fails}\" (echo no net& exit /b 2)\r\nif not \"%1\"==\"venv\" exit /b 0\r\nmkdir \"%~2\\Scripts\"\r\necho new> \"%~2\\Scripts\\python.exe\"\r\ncopy /y \"{}\" \"%~2\\pyvenv.cfg\" >nul\r\n", config.display())).unwrap();
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&uv, format!("#!/bin/sh\n[ \"$1\" = \"{fails}\" ] && echo no net && exit 2\n[ \"$1\" = venv ] || exit 0\nmkdir -p \"$2/bin\"\necho new > \"$2/bin/python\"\ncp '{}' \"$2/pyvenv.cfg\"\n", config.display())).unwrap();
+            std::fs::set_permissions(&uv, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        (root, own, uv)
+    }
+
+    fn venv_at(venv: &Path, home: &Path, lock: Option<&str>) {
+        std::fs::create_dir_all(python_in(venv).parent().unwrap()).unwrap();
+        std::fs::write(python_in(venv), "old").unwrap();
+        std::fs::write(venv.join("pyvenv.cfg"), format!("home = {}\n", home.display())).unwrap();
+        if let Some(lock) = lock {
+            std::fs::write(stamp_of(venv), lock).unwrap();
+        }
+    }
+
+    #[test]
+    fn shell_017_new_packages_that_do_not_arrive_leave_the_python_in_use() {
+        for (at, fails) in ["python", "venv", "pip"].into_iter().enumerate() {
+            let (root, own, uv) = made(&format!("fails{at}"), "torch==1\n", fails);
+            let lock = root.join("python.lock");
+            std::fs::write(&lock, "torch==1\nnumpy==2\n").unwrap();
+            assert!(!own.is_ready(&lock));
+            assert!(own.make(&uv, &lock, None, &|_| ()).is_err(), "{fails}");
+            assert_eq!(own.whole().as_deref(), Some("torch==1\n"), "{fails}: what the engine ran on is whole");
+            assert_eq!(std::fs::read_to_string(own.python()).unwrap(), "old");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn a_new_venv_takes_the_place_of_the_old_one_whole() {
+        let (root, own, uv) = made("swap", "torch==1\n", "none");
+        let lock = root.join("python.lock");
+        std::fs::write(&lock, "torch==1\nnumpy==2\n").unwrap();
+        own.make(&uv, &lock, None, &|_| ()).unwrap();
+        assert!(own.is_ready(&lock) && !own.fresh().exists());
+        assert_eq!(std::fs::read_to_string(own.python()).unwrap().trim(), "new");
+        // Stopped between the two renames: the old one is put back, and a finished new one only
+        // takes its place, with no uv.
+        std::fs::write(&lock, "torch==3\n").unwrap();
+        while own.before().exists() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        venv_at(&own.fresh(), &root, Some("torch==3\n"));
+        std::fs::rename(own.venv(), own.before()).unwrap();
+        assert_eq!(own.whole().as_deref(), Some("torch==1\nnumpy==2\n"));
+        own.make(Path::new("no-uv"), &lock, None, &|_| ()).unwrap();
+        assert!(own.is_ready(&lock));
+        // One cut off in the middle has no stamp, and is not run on.
+        std::fs::remove_file(stamp_of(&own.venv())).unwrap();
+        assert_eq!(own.whole(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_a_changed_lock_needs() {
+        let (card, processor) = ("a==1\ntorch==2.14.1+cu130 \\\n", "torch==2.14.1+cpu \\\ntorchvision==1\n");
+        assert_eq!((torch_of(card), torch_of("torchvision==1\n")), (Some("2.14.1+cu130"), None));
+        assert!(for_processor(processor) && !for_processor(card) && !for_processor(""));
+        assert_eq!(needs(card, None).0, DOWNLOAD_SIZE);
+        assert_eq!(needs(processor, None).0, DOWNLOAD_SIZE_CPU);
+        assert_eq!(needs(card, Some(processor)).0, DOWNLOAD_SIZE);
+        assert_eq!(needs(card, Some("torch==2.14.1+cu130 \\\nnumpy==1\n")).0, DOWNLOAD_SIZE_FEW);
+        assert_eq!(no_room(7 * GB, 0, 7 * GB), None);
+        assert_eq!(no_room(7 * GB, 4 * GB, 3 * GB), None, "the rest of a stopped install");
+        assert_eq!(no_room(7 * GB, 0, GB / 2).unwrap(), "The Python packages need 7.0 GB of free space, and the disk has 0.5 GB.");
     }
 
     #[test]

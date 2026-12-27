@@ -73,6 +73,14 @@ UPSERT = ("INSERT INTO records (%s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLI
           "gone=excluded.gone, body=excluded.body, rev=excluded.rev" % COLUMNS)
 
 
+class NewerLibrary(RuntimeError):
+    """A library kept by a newer version, whose rows this one would read and write wrongly."""
+
+    def __init__(self):
+        RuntimeError.__init__(self, "This library was kept by a newer NyxDiffusion, and this version cannot read it. "
+                                    "Nothing in it was changed: install the newer version again.")
+
+
 class _Guard(Guard):
     """The lock of the library across programs, which reads the records again when another
     program has written to the database since (SQLite's data_version, not the file's time: with
@@ -150,10 +158,13 @@ class Library(object):
     def _connect(self):
         db = sqlite3.connect(self.index_file, timeout=10, isolation_level=None, check_same_thread=False)
         try:
+            # Before anything is written, the pragmas below too.
+            if db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+                raise NewerLibrary()
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
             db.execute("PRAGMA busy_timeout=10000")
-        except sqlite3.Error:
+        except (sqlite3.Error, NewerLibrary):
             db.close()  # else the damaged file stays open and cannot be put aside (Windows)
             raise
         return db
@@ -200,9 +211,12 @@ class Library(object):
 
     def _upgrade(self, db):
         """The schema as library.sql has it. A library of version 1 gets `rev` on its rows and
-        the words of its records in records_text."""
+        the words of its records in records_text. It is copied into backups/ first; without the
+        copy it is not touched."""
         version = db.execute("PRAGMA user_version").fetchone()[0]
         columns = [row[1] for row in db.execute("PRAGMA table_info(records)")]
+        if columns and version < SCHEMA_VERSION:
+            self._copy_before(db)
         if columns and "rev" not in columns:
             try:
                 db.execute("ALTER TABLE records ADD COLUMN rev INTEGER NOT NULL DEFAULT 0")
@@ -222,6 +236,21 @@ class Library(object):
             except sqlite3.Error:
                 db.execute("ROLLBACK")
                 raise
+
+    def _copy_before(self, db):
+        """The database as it is before it is brought up to SCHEMA_VERSION, beside the daily copies
+        and not counted among them, so that it stays."""
+        target = os.path.join(self.backups, "library-before-v%d-%s.db" % (SCHEMA_VERSION, datetime.date.today().strftime("%Y%m%d")))
+        if os.path.exists(target):
+            return
+        os.makedirs(self.backups, exist_ok=True)
+        temp = "%s.%s.tmp" % (target, uuid.uuid4().hex)
+        try:
+            db.execute("VACUUM INTO ?", (temp,))
+            os.replace(temp, target)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
 
     def _backup_files(self):
         # type: () -> List[str]

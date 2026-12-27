@@ -356,8 +356,8 @@ class ChangesTest(Base):
         finally:
             db.close()
 
-    def test_a_library_of_version_1_is_brought_up(self):
-        os.makedirs(os.path.join(self.folder, "images"))
+    def library_of_version_1(self):
+        os.makedirs(os.path.join(self.folder, "images"), exist_ok=True)
         db = sqlite3.connect(os.path.join(self.folder, "library.db"))
         db.executescript(V1)
         for number, picture_id in enumerate(("aa", "bb")):
@@ -367,6 +367,56 @@ class ChangesTest(Base):
             db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (picture_id, number + 1, "s1", number, "draft", "", "picture", 0, 0, "pick", 0, json.dumps(body)))
         db.commit()
         db.close()
+
+    def test_a_library_is_copied_before_it_is_brought_up(self):
+        """[LIB-005] The daily copy is made after the change, so there was none from before it."""
+        self.library_of_version_1()
+        self.open().close()
+        backups = os.path.join(self.folder, "backups")
+        before = [name for name in os.listdir(backups) if name.startswith("library-before-v2-")]
+        self.assertEqual(len(before), 1, os.listdir(backups))
+        db = sqlite3.connect(os.path.join(backups, before[0]))
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+        self.assertNotIn("rev", [row[1] for row in db.execute("PRAGMA table_info(records)")])
+        self.assertEqual(db.execute("SELECT count(*) FROM records").fetchone()[0], 2)
+        db.close()
+        # It is no daily copy: it is neither thrown away with them nor taken for the newest.
+        self.assertNotIn(before[0], [os.path.basename(path) for path in self.open()._backup_files()])
+
+    def test_without_the_copy_a_library_is_not_brought_up(self):
+        """[LIB-005]"""
+        self.library_of_version_1()
+        with io.open(os.path.join(self.folder, "backups"), "w") as handle:
+            handle.write("a file where the folder should be")
+        with self.assertRaises(OSError):
+            self.open()
+        db = sqlite3.connect(os.path.join(self.folder, "library.db"))
+        self.assertNotIn("rev", [row[1] for row in db.execute("PRAGMA table_info(records)")])
+        db.close()
+        os.remove(os.path.join(self.folder, "backups"))
+        self.assertEqual(self.ids(self.open()), ["aa", "bb"])
+
+    def test_a_new_library_makes_no_copy_from_before(self):
+        self.open().close()
+        self.assertEqual([name for name in os.listdir(os.path.join(self.folder, "backups")) if "before" in name], [])
+
+    def test_a_library_of_a_newer_version_is_left_alone(self):
+        """[LIB-006]"""
+        self.open().close()
+        path = os.path.join(self.folder, "library.db")
+        db = sqlite3.connect(path)
+        db.executescript("CREATE TABLE of_the_newer (id TEXT); PRAGMA user_version = 3; PRAGMA wal_checkpoint(TRUNCATE);")
+        db.close()
+        with io.open(path, "rb") as handle:
+            was = handle.read()
+        with self.assertRaisesRegex(RuntimeError, "newer NyxDiffusion"):
+            library_module.Library(self.folder)
+        with io.open(path, "rb") as handle:
+            self.assertEqual(handle.read(), was)
+        self.assertEqual([name for name in os.listdir(self.folder) if "damaged" in name], [])
+
+    def test_a_library_of_version_1_is_brought_up(self):
+        self.library_of_version_1()
         one = self.open()
         self.assertEqual(self.ids(one), ["aa", "bb"])
         self.assertEqual(self.words("lighthouse"), ["aa", "bb"])

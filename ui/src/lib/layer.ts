@@ -23,7 +23,7 @@ function guardTab() {
 }
 
 /** In the desktop app's window, its shell (app/src-tauri) asks before quitting: it is told
- * whether a tool holds work that was not kept and whether a job is running. */
+ * whether a tool holds work that was not kept and which jobs are at work. */
 type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>
 const desktop = (window as unknown as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__?.core?.invoke
 
@@ -37,7 +37,7 @@ export function reportToApp() {
   let last = ''
   const tell = () => {
     const { unkept, jobs } = useStore.getState()
-    const state = { unkept: unkept !== '', busy: jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused') }
+    const state = { unkept: unkept !== '', jobs: jobs.filter((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused').map((job) => job.id) }
     const key = JSON.stringify(state)
     if (key === last) return
     last = key
