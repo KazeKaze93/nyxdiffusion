@@ -13,20 +13,30 @@
 //! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI and
 //! the library of audio.cpp from its releases on GitHub, by their `url`, one built for a system with
 //! that system as `os`. NYXD_KITS names another list (tests).
+//!
+//! A set whose Hub files are all on ModelScope too, byte for byte, bears `mirror`: {"from":
+//! "modelscope"} fetches them there. Only when asked: the program never turns to it by itself. Its
+//! files are held to the sha256 of kits.json, so that site vouches for nothing. NYXD_MODELSCOPE
+//! changes its address (tests).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use axum::http::Uri;
 use serde::Deserialize;
 use sha2::Digest;
 use serde_json::{json, Map, Value};
 
-use crate::civitai::{text_or, Trouble};
+use crate::civitai::{text_or, Site, Trouble};
 use crate::downloads::{Downloads, Source, Wanted};
 use crate::hf;
 
 const LIST: &str = include_str!("kits.json");
 pub const LIST_ENV: &str = "NYXD_KITS";
+const MODELSCOPE: &str = "https://modelscope.cn";
+const MODELSCOPE_ENV: &str = "NYXD_MODELSCOPE";
+/// How a request names it.
+const FROM_MODELSCOPE: &str = "modelscope";
 /// A file at least this large is known by its size under any name.
 const TELLING: u64 = 1_000_000;
 /// Where the files of releases on GitHub are.
@@ -68,7 +78,29 @@ pub struct Kit {
     /// The gigabytes of video memory it asks for, where that is known.
     #[serde(default)]
     memory: u64,
+    /// Whether every file of it that is on the Hub is on ModelScope too.
+    #[serde(default)]
+    mirror: bool,
     files: Vec<KitFile>,
+}
+
+fn modelscope() -> String {
+    std::env::var(MODELSCOPE_ENV).ok().filter(|given| !given.is_empty()).unwrap_or_else(|| MODELSCOPE.into()).trim_end_matches('/').to_string()
+}
+
+/// ModelScope as a file is asked of it: with no key, and led on only to its own stores.
+pub(crate) fn mirror() -> Site {
+    Site { leads: Some(own_store), ..Site::web("ModelScope") }
+}
+
+fn own_store(uri: &Uri) -> bool {
+    let own = uri.host().is_some_and(|host| host == "modelscope.cn" || host.ends_with(".modelscope.cn"));
+    if own && uri.scheme_str() == Some("https") && uri.port().is_none() {
+        return true;
+    }
+    // The address set in its place (tests), and nothing beside it.
+    let set = modelscope();
+    set != MODELSCOPE && set.parse::<Uri>().is_ok_and(|one| one.authority() == uri.authority() && one.scheme() == uri.scheme())
 }
 
 impl KitFile {
@@ -115,17 +147,23 @@ impl KitFile {
         Ok("whole")
     }
 
-    fn url(&self) -> String {
+    fn url(&self, mirror: bool) -> String {
         if !self.url.is_empty() {
             return self.url.clone();
         }
         let path: Vec<String> = self.path.split('/').map(hf::quote).collect();
+        if mirror {
+            // Its commits are not the Hub's; that its newest is still our file, the sha256 tells.
+            return format!("{}/models/{}/resolve/master/{}", modelscope(), self.repo, path.join("/"));
+        }
         format!("{}/{}/resolve/{}/{}", hf::base(), self.repo, self.rev, path.join("/"))
     }
 
     /// The site it comes from, as the page's list of downloads and an error name it.
-    fn site(&self) -> (&'static str, Source) {
-        if self.url.is_empty() {
+    fn site(&self, mirror: bool) -> (&'static str, Source) {
+        if self.url.is_empty() && mirror {
+            (FROM_MODELSCOPE, Source::Mirror)
+        } else if self.url.is_empty() {
             ("huggingface", Source::Hub)
         } else if self.url.starts_with(RELEASES) {
             ("github", Source::Web("GitHub"))
@@ -206,7 +244,7 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
                "page": file.page()})
     }).collect();
     let size: u64 = kit.files.iter().map(|file| file.size).sum();
-    json!({"id": kit.id, "name": kit.name, "license": kit.license, "size": size, "missing": missing, "memory": kit.memory,
+    json!({"id": kit.id, "name": kit.name, "license": kit.license, "size": size, "missing": missing, "memory": kit.memory, "mirror": kit.mirror,
            "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
 }
 
@@ -233,13 +271,21 @@ fn kit_of(body: &Map<String, Value>) -> Result<Kit, (u16, Value)> {
     kits().into_iter().find(|kit| kit.id == id).ok_or_else(|| (404, json!({"error": "There is no such set of models."})))
 }
 
-/// POST /kits/install {"id"}: the files of the kit that are not here into the download line. One
-/// that is being fetched already is left to it.
+/// POST /kits/install {"id", "from"}: the files of the kit that are not here into the download line,
+/// from the Hub, or from ModelScope when `from` says so. One that is being fetched already is left to it.
 pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
     let kit = match kit_of(body) {
         Ok(kit) => kit,
         Err(refused) => return refused,
     };
+    let from = text_or(body.get("from"));
+    let mirror = from == FROM_MODELSCOPE;
+    if !(mirror || from.is_empty()) {
+        return (400, json!({"error": "There is no such source of models."}));
+    }
+    if mirror && !kit.mirror {
+        return (400, json!({"error": "These models are not on ModelScope."}));
+    }
     let wanted: Vec<&KitFile> = kit.files.iter().filter(|file| file.found(facts).is_none()).collect();
     // All of them can be put somewhere, or none is fetched.
     let mut ready = Vec::new();
@@ -262,12 +308,16 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
         if downloads.fetching(&target) {
             continue;
         }
-        let (site, source) = file.site();
+        let (site, source) = file.site(mirror);
         let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": null, "model": if file.url.is_empty() { &file.repo } else { file.name() }, "name": kit.name,
                            "file": file.name(), "kind": "kit", "kit": kit.id, "folder": folder.to_string_lossy(), "size": file.size, "done": 0,
                            "path": "", "source": site, "remote": file.path});
-        let Value::Object(shown) = shown else { unreachable!("a JSON object") };
-        let wanted = Wanted { shown, target, url: file.url(), sha: file.sha256.clone(), size: Some(file.size), source, replaces: None };
+        let Value::Object(mut shown) = shown else { unreachable!("a JSON object") };
+        if mirror {
+            // How `Try again` asks for the rest of the set, whatever site this file is from.
+            shown.insert("from".into(), json!(from));
+        }
+        let wanted = Wanted { shown, target, url: file.url(mirror), sha: file.sha256.clone(), size: Some(file.size), source, replaces: None };
         match downloads.enqueue(wanted) {
             Ok(job) => jobs.push(job),
             Err(Trouble::Bad(_)) => continue, // fetched or asked for in this very moment
@@ -373,9 +423,17 @@ mod tests {
                 assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
                 assert!(file.also.iter().all(|size| *size >= TELLING && *size != file.size), "{}", file.path);
                 assert_eq!(crate::downloads::safe_name(file.name()), file.name(), "a name a disk takes");
-                // Every file that is run or loaded is held to its sha256; only small lists and settings go by size.
-                assert!(file.sha256.len() == 64 || (file.sha256.is_empty() && file.size < TELLING), "{}", file.path);
+                assert!(file.sha256.len() == 64 && file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()), "{}: held to its sha256", file.path);
             }
+        }
+    }
+
+    #[test]
+    fn modelscope_leads_only_to_its_own_stores() {
+        for (address, want) in [("https://modelscope.cn/x", true), ("https://cdn-lfs-cn-1.modelscope.cn/a?sign=1", true), ("http://modelscope.cn/x", false),
+                                ("https://modelscope.cn.evil.org/x", false), ("https://evilmodelscope.cn/x", false), ("https://modelscope.cn@evil.org/x", false),
+                                ("https://cdn.modelscope.cn:8443/x", false), ("https://huggingface.co/x", false), ("http://127.0.0.1/x", false)] {
+            assert_eq!(own_store(&address.parse().unwrap()), want, "{address}");
         }
     }
 

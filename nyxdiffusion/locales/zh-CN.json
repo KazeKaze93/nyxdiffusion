@@ -6336,6 +6336,27 @@
   "Spread toes": "脚趾张开",
   "Thumbs up": "竖起大拇指",
   "Variant {0}, seed {1}": "变体 {0}，种子 {1}",
-  "Wait until the pictures before are added.": "请等待前面的图片添加完成。"
+  "Wait until the pictures before are added.": "请等待前面的图片添加完成。",
+  "The file from {0} is not the published one (its sha256 differs); it was not saved.": "来自 {0} 的文件与发布的文件不同（sha256 不一致），未保存。",
+  "Hugging Face answered {0}.": "Hugging Face 返回了 {0}。",
+  "Hugging Face cannot be reached: {0}.": "无法连接 Hugging Face：{0}。",
+  "Hugging Face did not answer.": "Hugging Face 没有响应。",
+  "Hugging Face has no such thing.": "Hugging Face 上没有这个内容。",
+  "Hugging Face is limiting requests. Try again in a minute.": "Hugging Face 要求暂时减少请求：请一分钟后再试。",
+  "Posting to Civitai works only with Civitai's own address.": "只有使用 Civitai 自己的地址才能发布到 Civitai。",
+  "Terms of ModelScope": "ModelScope 条款",
+  "The key was not checked: it goes only to Civitai, and another address is set.": "密钥未经检查：它只发送给 Civitai，而当前设置的是其他地址。",
+  "The token was not checked: it goes only to Hugging Face, and another address is set.": "令牌未经检查：它只发送给 Hugging Face，而当前设置的是其他地址。",
+  "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.": "此模型需要您的令牌，而令牌只发送给 Hugging Face。无法从其他地址下载。",
+  "The download from {0} led to another site; it was not followed.": "从 {0} 的下载被转到了其他网站，未继续。",
+  "ModelScope answered {0}.": "ModelScope 返回了 {0}。",
+  "ModelScope cannot be reached: {0}.": "无法连接 ModelScope：{0}。",
+  "ModelScope has no such thing.": "ModelScope 上没有这个内容。",
+  "ModelScope is limiting requests. Try again in a minute.": "ModelScope 要求暂时减少请求：请一分钟后再试。",
+  "Its Python packages still come from PyPI and GitHub.": "其 Python 包仍从 PyPI 和 GitHub 下载。",
+  "Download from ModelScope": "从 ModelScope 下载",
+  "There is no such source of models.": "没有这样的模型来源。",
+  "These models are not on ModelScope.": "ModelScope 上没有这些模型。",
+  "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address and which files you take. Each file is checked against the published checksum; your tokens are not sent.": "ModelScope（阿里巴巴在中国的网站）上有相同的文件。它会看到您的 IP 地址以及您下载了哪些文件。每个文件都会与公布的校验和核对；您的令牌不会发送过去。"
  }
 }

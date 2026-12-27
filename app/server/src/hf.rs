@@ -73,7 +73,7 @@ fn withheld() -> bool {
 pub(crate) fn site(data: &Path) -> Site {
     let base = base();
     let locked = if withheld() { ELSEWHERE } else { GATED };
-    Site { name: NAME.into(), host: host_of(&base), key: civitai::key_for(&base, API, &token_of(data)), json: true, agent: AGENT, locked: locked.into(), locked_403: true, gzip: false }
+    Site { name: NAME.into(), host: host_of(&base), key: civitai::key_for(&base, API, &token_of(data)), json: true, agent: AGENT, locked: locked.into(), locked_403: true, gzip: false, leads: None }
 }
 
 pub fn token_of(data: &Path) -> String {

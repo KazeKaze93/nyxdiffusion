@@ -38,7 +38,7 @@ export function DownloadsPart() {
   const finished = jobs.filter((job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')
   const again = async (job: CivitaiDownload) => {
     try {
-      if (job.kind === 'kit') await api.installKit(job.kit!)
+      if (job.kind === 'kit') await api.installKit(job.kit!, job.from)
       else if (job.kind === 'fonts') await api.fetchFont(String(job.model))
       else if (job.kind === 'hdris') await api.fetchHdri(String(job.model), job.remote ?? '1k')
       else if (job.source === 'huggingface') await api.hfDownload(String(job.model), job.remote ?? '', job.kind as HubKind)
@@ -75,6 +75,7 @@ export function DownloadsPart() {
                 <span className={cn('min-w-0 flex-1 truncate text-xs font-semibold', job.state === 'failed' && 'text-destructive')} title={job.file}>
                   {job.name}
                 </span>
+                {job.source === 'modelscope' && <span className="shrink-0 text-2xs text-muted-foreground">ModelScope</span>}
                 {job.state === 'waiting' && <span className="shrink-0 text-2xs text-muted-foreground">{t('waiting')}</span>}
                 {(job.state === 'running' || job.state === 'waiting') && (
                   <button type="button" className={QUIET_LINK} onClick={() => void api.civitaiCancel(job.id).then(() => useStore.getState().readDownloads())}>

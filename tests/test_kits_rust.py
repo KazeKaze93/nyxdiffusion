@@ -299,7 +299,7 @@ class KitsTest(CivitaiRig):
     def test_a_source_that_cannot_be_is_refused(self):
         """[KITS-003] A set that is not there, or a site nobody named: nothing is asked."""
         self.mirrored()
-        self.assertEqual(self.ask("POST", "/kits/install", {"id": "face", "from": "modelscope"}), (400, {"error": "ModelScope does not have these models."}))
+        self.assertEqual(self.ask("POST", "/kits/install", {"id": "face", "from": "modelscope"}), (400, {"error": "These models are not on ModelScope."}))
         for other in ("huggingface.co", "https://evil.org", 5):
             self.assertEqual(self.ask("POST", "/kits/install", {"id": "colour", "from": other}), (400, {"error": "There is no such source of models."}), other)
         self.assertEqual(Stand.seen, [])
@@ -311,7 +311,7 @@ class KitsTest(CivitaiRig):
             Stand.script[("GET", self.THERE)] = (302, {"Location": place}, b"")
             Stand.seen[:] = []
             job = self.fetched({"id": "colour", "from": "modelscope"})["colours.pth"]
-            self.assertEqual((job["state"], job["error"]), ("failed", "ModelScope sent the download on to another site; it was not followed."))
+            self.assertEqual((job["state"], job["error"]), ("failed", "The download from ModelScope led to another site; it was not followed."))
             self.assertNotIn("/store/big", [path for _method, path, *_ in Stand.seen])
             self.assertEqual(self.colours_there(), {})
 

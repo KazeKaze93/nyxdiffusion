@@ -42,7 +42,7 @@ export function useFaceMissing(): string | null {
   return missing
 }
 
-function ByHand({ kit }: { kit: Kit }) {
+function ByHand({ kit, children }: { kit: Kit; children?: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col gap-2">
@@ -56,6 +56,24 @@ function ByHand({ kit }: { kit: Kit }) {
         {t('Install by hand')}
       </button>
       {open && <KitFiles kit={kit} />}
+      {open && children}
+    </div>
+  )
+}
+
+/** The second source of a set, offered once the first gave no answer and among the files by hand.
+ * The press is the consent, each time: what that site is and what it sees stands under the button. */
+function FromModelScope({ kit, failed = false, busy, onPress, className }: { kit: Kit; failed?: boolean; busy: boolean; onPress: () => void; className?: string }) {
+  const packages = kit.files.some((file) => !file.here && !file.page.startsWith('https://huggingface.co/'))
+  return (
+    <div className={cn('flex flex-col items-start gap-1.5 text-xs leading-snug text-muted-foreground', className)}>
+      <Button variant="outline" size="sm" disabled={busy} onClick={onPress}><Download aria-hidden /> {t('Download from ModelScope')}</Button>
+      <p>
+        {failed && <>{t('Hugging Face did not answer.')} </>}
+        {t('The same files are on ModelScope, a site of Alibaba in China. It will see your internet address and which files you take. Each file is checked against the published checksum; your tokens are not sent.')}
+        {packages && <> {t('Its Python packages still come from PyPI and GitHub.')}</>}{' '}
+        <a href="https://modelscope.cn/protocol/Terms-and-Condition" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('Terms of ModelScope')}</a>
+      </p>
     </div>
   )
 }
@@ -232,11 +250,11 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   const now = kitState(kit, downloads)
   const busy = now.state === 'running' || now.state === 'waiting'
   const share = Math.min(1, now.done / kit.size)
-  const install = async () => {
+  const install = async (from?: 'modelscope') => {
     setProblem('')
     setAsking(true)
     try {
-      await api.installKit(id)
+      await api.installKit(id, from)
     } catch (error) {
       setProblem((error as Error).message)
     }
@@ -260,6 +278,10 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
       <div className="nx-fill h-full bg-progress" style={{ transform: `scaleX(${share})` }} />
     </div>
   )
+  // Beside `Try again` when the Hub was not reached, or it is ModelScope that failed; else among the files by hand.
+  const beside = (now.unreached || now.mirrored) && !problem
+  const second = (shown: boolean) => kit.mirror && !busy && now.state !== 'ready' && shown === beside
+    ? <FromModelScope kit={kit} failed={shown && now.unreached} busy={asking} onPress={() => void install('modelscope')} /> : null
   const come = now.state === 'waiting' ? t('Waiting for other downloads') : t('{0} of {1}', shortSize(now.done), shortSize(kit.size))
   if (row) {
     const handName = now.state === 'ready' ? t('Files and folder') : t('Install by hand')
@@ -295,11 +317,13 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
           )}
         </div>
         {wrong && !busy && <p role="alert" className="text-destructive">{wrong}</p>}
+        {second(true)}
         {byHand && (
           <KitFiles kit={kit}>
             <Button variant="outline" size="sm" onClick={openFolder}><FolderOpen aria-hidden /> {t('Open folder')}</Button>
           </KitFiles>
         )}
+        {byHand && second(false)}
         {byHand && !busy && kit.files.some((file) => file.here) && (
           <KitCare kit={kit} />
         )}
@@ -343,7 +367,8 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         </div>
       )}
       {wrong && !busy && <p role="alert" className="text-xs text-destructive">{wrong}</p>}
-      {now.state !== 'ready' && !starter && <ByHand kit={kit} />}
+      {second(true)}
+      {now.state !== 'ready' && !starter && <ByHand kit={kit}>{second(false)}</ByHand>}
     </section>
   )
 }

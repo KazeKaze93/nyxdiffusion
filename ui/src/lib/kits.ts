@@ -69,6 +69,10 @@ export interface KitState {
   /** Bytes here or come so far, of kit.size. */
   done: number
   error: string
+  /** The site of a file that failed gave no answer. */
+  unreached: boolean
+  /** A file that failed was asked of ModelScope. */
+  mirrored: boolean
   jobs: CivitaiDownload[]
 }
 
@@ -96,7 +100,9 @@ export function kitState(kit: Kit, downloads: CivitaiDownload[]): KitState {
   const running = asked ? jobs.filter(live) : []
   const failed = jobs.find((job) => job.state === 'failed')
   const state = kit.ready ? 'ready' : running.some((job) => job.state === 'running') ? 'running' : running.length ? 'waiting' : failed ? 'failed' : 'missing'
-  return { state, done, error: state === 'failed' ? (failed?.error ?? '') : '', jobs: running }
+  const unreached = state === 'failed' && jobs.some((job) => job.state === 'failed' && !!job.unreached)
+  const mirrored = state === 'failed' && jobs.some((job) => job.state === 'failed' && job.from === 'modelscope')
+  return { state, done, error: state === 'failed' ? (failed?.error ?? '') : '', unreached, mirrored, jobs: running }
 }
 
 /** What a set asks of the video card, and whether the one here has less; '' when that is not known. */

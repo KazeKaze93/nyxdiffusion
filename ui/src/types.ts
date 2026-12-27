@@ -1366,7 +1366,11 @@ export interface CivitaiDownload {
   done: number
   path: string
   /** Set for a file not from Civitai. */
-  source?: 'huggingface' | 'fonts' | 'polyhaven'
+  source?: 'huggingface' | 'modelscope' | 'pypi' | 'github' | 'fonts' | 'polyhaven'
+  /** The second source the set was asked of; `Try again` asks the same. */
+  from?: 'modelscope'
+  /** Its site gave no answer: another source may help. */
+  unreached?: boolean
   /** The file's path in its Hugging Face repository, or a font family's file name. */
   remote?: string
 }
@@ -1421,6 +1425,8 @@ export interface Kit {
   files: KitFile[]
   /** Gigabytes of video memory it asks for; 0: not known. */
   memory?: number
+  /** Its files are on ModelScope too. */
+  mirror?: boolean
 }
 
 /** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */

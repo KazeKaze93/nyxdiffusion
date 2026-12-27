@@ -9,7 +9,7 @@ import { goTo, open, settled, sheets } from './helpers'
 const MB = 1024 * 1024
 type File = { name: string; size: number; here: boolean; folder: string; path: string; page: string }
 const file = (name: string, size: number, folder: string): File => ({ name, size, here: false, folder, path: '', page: `https://huggingface.co/a/b/blob/0/${name}` })
-const kitOf = (id: string, name: string, files: File[]) => ({ id, name, license: 'Apache-2.0', files })
+const kitOf = (id: string, name: string, files: File[], mirror = false) => ({ id, name, license: 'Apache-2.0', files, mirror })
 
 /** The server's side: the sets, the line of downloads, and what was asked of them. */
 class Kits {
@@ -60,13 +60,13 @@ class Kits {
       return json(route, {})
     })
     await page.route('**/nyxdiffusion/kits/install', (route) => {
-      const { id } = route.request().postDataJSON() as { id: string }
-      this.asked.push(`install ${id}`)
+      const { id, from } = route.request().postDataJSON() as { id: string; from?: string }
+      this.asked.push(`install ${id}${from ? ` from ${from}` : ''}`)
       if (this.refusal) return json(route, { error: this.refusal }, 400)
       const kit = this.set(id)
       const made = kit.files.filter((one) => !one.here).map((one, index) => ({
         id: `${id}-${this.jobs.length + index}`, state: 'waiting', error: '', version: null, model: 'a/b', name: kit.name, file: one.name, kind: 'kit', kit: id,
-        folder: one.folder, size: one.size, done: 0, path: '', source: 'huggingface', remote: one.name,
+        folder: one.folder, size: one.size, done: 0, path: '', source: from ?? 'huggingface', remote: one.name, ...(from && { from }),
       }))
       this.jobs.push(...made)
       return json(route, { jobs: made })
@@ -399,4 +399,77 @@ test('[KITS-002] what a set asks of the video card, beside what the card has', a
     await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
     await expect(row).toContainText('Needs about 12 GB of video memory.')
   }
+})
+
+test('[KITS-003] ModelScope is offered once Hugging Face did not answer, and among the files by hand', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  const kits = new Kits()
+  kits.set('face').mirror = true
+  await kits.play(page)
+  await fix(page, 'LivePortrait')
+  const kit = aside(page).locator('[data-kit="face"]')
+  const second = kit.getByRole('button', { name: 'Download from ModelScope' })
+  const install = kit.getByRole('button', { name: /^(Download and install|Try again)/ })
+  await expect(install).toBeVisible()
+  await expect(second).toHaveCount(0)
+  // By hand: there for whoever knows, with whose site it is; nothing has failed yet.
+  await kit.getByRole('button', { name: 'Install by hand' }).click()
+  await expect(kit).toContainText('a site of Alibaba in China. It will see your internet address and which files you take.')
+  await expect(kit).not.toContainText('did not answer')
+  await expect(kit).not.toContainText('PyPI')
+  await expect(second).toHaveCount(1)
+  await kit.getByRole('button', { name: 'Install by hand' }).click()
+  await expect(second).toHaveCount(0)
+
+  // A failure of another kind offers nothing: the other site would not help.
+  await install.click()
+  kits.job('one.safetensors', { state: 'failed', error: 'The disk is full.' })
+  kits.job('face.pt', { state: 'done' })
+  await expect(kit.getByRole('alert')).toHaveText('The disk is full.')
+  await expect(second).toHaveCount(0)
+  await install.click()
+  kits.job('one.safetensors', { state: 'failed', error: 'Hugging Face cannot be reached: timed out.', unreached: true })
+  kits.job('face.pt', { state: 'done' })
+  await expect(kit).toContainText('Hugging Face did not answer. The same files are on ModelScope')
+  await expect(second).toHaveCount(1)
+  expect(kits.asked).toEqual(['install face', 'install face'])
+  await second.click()
+  await expect.poll(() => kits.asked.at(-1)).toBe('install face from modelscope')
+  await expect(second).toHaveCount(0)
+  // It failed there: both sites can be asked, and nothing is said against Hugging Face.
+  kits.job('one.safetensors', { state: 'failed', error: 'ModelScope answered 500.' })
+  kits.job('face.pt', { state: 'done' })
+  await expect(kit.getByRole('alert')).toHaveText('ModelScope answered 500.')
+  await expect(second).toHaveCount(1)
+  await expect(kit).not.toContainText('did not answer')
+
+  // In the list of downloads its site is named, and `Try again` asks the same one.
+  await page.locator('header').getByRole('button', { name: /^Downloads/ }).click()
+  const row = page.getByRole('dialog', { name: 'Downloads' }).getByRole('listitem').filter({ hasText: 'ModelScope answered 500.' })
+  await expect(row).toContainText('LivePortrait')
+  await expect(row.getByText('ModelScope', { exact: true })).toBeVisible()
+  await row.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => kits.asked).toEqual(['install face', 'install face', 'install face from modelscope', 'install face from modelscope'])
+})
+
+test('[KITS-003] a set that is not on ModelScope never offers it; packages from elsewhere are said', async ({ page }) => {
+  const kits = new Kits()
+  kits.set('edit').mirror = true
+  kits.set('edit').files.push({ ...file('pack.whl', MB, 'D:\\models\\packs'), page: 'https://pypi.org/project/pack/' })
+  await kits.play(page)
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const row = (id: string) => page.locator(`main [data-kit="${id}"]`)
+  for (const [id, name] of [['colour', 'ddcolor.pth'], ['edit', 'klein.safetensors']]) {
+    await row(id).getByRole('button', { name: /^Download/ }).click()
+    kits.job(name, { state: 'failed', error: 'Hugging Face cannot be reached: timed out.', unreached: true })
+  }
+  kits.job('pack.whl', { state: 'done' })
+  await expect(row('edit')).toContainText('Its Python packages still come from PyPI and GitHub.')
+  await expect(row('edit').getByRole('button', { name: 'Download from ModelScope' })).toBeVisible()
+  await expect(row('colour').getByRole('alert')).toBeVisible()
+  await row('colour').getByRole('button', { name: 'Install by hand' }).click()
+  await expect(row('colour').getByRole('button', { name: 'Check again' })).toBeVisible()
+  await expect(row('colour').getByRole('button', { name: 'Download from ModelScope' })).toHaveCount(0)
 })

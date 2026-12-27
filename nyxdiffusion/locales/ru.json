@@ -6336,6 +6336,27 @@
   "Spread toes": "Растопыренные пальцы",
   "Thumbs up": "Большой палец вверх",
   "Variant {0}, seed {1}": "Вариант {0}, сид {1}",
-  "Wait until the pictures before are added.": "Дождитесь, пока добавятся предыдущие картинки."
+  "Wait until the pictures before are added.": "Дождитесь, пока добавятся предыдущие картинки.",
+  "The file from {0} is not the published one (its sha256 differs); it was not saved.": "С {0} пришёл не опубликованный файл (sha256 другой); он не сохранён.",
+  "Hugging Face answered {0}.": "Hugging Face ответил: {0}.",
+  "Hugging Face cannot be reached: {0}.": "Нет связи с Hugging Face: {0}.",
+  "Hugging Face did not answer.": "Hugging Face не отвечает.",
+  "Hugging Face has no such thing.": "На Hugging Face такого нет.",
+  "Hugging Face is limiting requests. Try again in a minute.": "Hugging Face временно ограничивает число запросов. Повторите через минуту.",
+  "Posting to Civitai works only with Civitai's own address.": "Публикация на Civitai работает только с собственным адресом Civitai.",
+  "Terms of ModelScope": "Условия ModelScope",
+  "The key was not checked: it goes only to Civitai, and another address is set.": "Ключ не проверен: он отправляется только на Civitai, а сейчас задан другой адрес.",
+  "The token was not checked: it goes only to Hugging Face, and another address is set.": "Токен не проверен: он отправляется только на Hugging Face, а сейчас задан другой адрес.",
+  "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.": "Этой модели нужен ваш токен, а токен отправляется только на Hugging Face. С другого адреса её не скачать.",
+  "The download from {0} led to another site; it was not followed.": "Скачивание с {0} повело на другой сайт; переход не выполнен.",
+  "ModelScope answered {0}.": "ModelScope ответил: {0}.",
+  "ModelScope cannot be reached: {0}.": "Нет связи с ModelScope: {0}.",
+  "ModelScope has no such thing.": "На ModelScope такого нет.",
+  "ModelScope is limiting requests. Try again in a minute.": "ModelScope временно ограничивает число запросов. Повторите через минуту.",
+  "Its Python packages still come from PyPI and GitHub.": "Его пакеты Python по-прежнему скачиваются с PyPI и GitHub.",
+  "Download from ModelScope": "Скачать с ModelScope",
+  "There is no such source of models.": "Такого источника моделей нет.",
+  "These models are not on ModelScope.": "Этих моделей нет на ModelScope.",
+  "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address and which files you take. Each file is checked against the published checksum; your tokens are not sent.": "Те же файлы есть на ModelScope, китайском сайте компании Alibaba. Он увидит ваш IP-адрес и какие файлы вы скачиваете. Каждый файл сверяется с опубликованной контрольной суммой; ваши токены туда не отправляются."
  }
 }
