@@ -311,6 +311,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
+        .route(&format!("{PREFIX}/picture/qr"), get(picture_qr))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
@@ -5292,6 +5293,35 @@ async fn library_versions(State(shared): State<Shared>, Query(query): Query<std:
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// GET /picture/qr?id=: what the QR code in a picture says: {"text", "drawn"}, the text null where
+/// none can be read, `drawn` false where its QR guide was no code but a shape (nothing to scan then).
+async fn picture_qr(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    let id = query.get("id").cloned().unwrap_or_default();
+    let found = ask_library(&shared, move |library, _| {
+        Ok(library.record(&id)?.map(|record| (library::picture_file(library.folder(), &id, false), qr::cards_of(&record))))
+    })
+    .await;
+    let data = shared.config.data.clone();
+    let found = match found {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let (status, answer) = on_files(move || {
+        let opened = |path: &std::path::Path| std::fs::read(path).ok().and_then(|data| pictures::open(&data)).map(pictures::Opened::flat);
+        match found.as_ref().and_then(|(path, cards)| Some((opened(path)?, cards))) {
+            Some((picture, cards)) => {
+                let text = qr::read(&picture);
+                // A card deleted since cannot be asked: it is taken for a code.
+                let drawn = text.is_some() || cards.iter().any(|card| references::file(&data, card, false).and_then(|path| opened(&path)).is_none_or(|card| qr::read(&card).is_some()));
+                (200, json!({"text": text, "drawn": drawn}))
+            }
+            None => (404, json!({"error": "That picture is not in the library."})),
+        }
+    })
+    .await;
+    answered(status, answer)
 }
 
 async fn library_search(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

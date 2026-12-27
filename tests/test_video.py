@@ -125,6 +125,46 @@ class FamiliesTest(unittest.TestCase):
         self.assertEqual(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 16, 1, 2, 2]}})), "wan_t2v")
         self.assertIsNone(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 20, 1, 2, 2]}})))
 
+    def test_wan_models_not_made_with_yet_are_not_taken_for_another(self):
+        """[VIDEO-034] Wan VACE and the halves of Wan 2.2 14B were offered as Wan 2.1 from words."""
+        def wan(width, channels, **more):
+            shapes = {"patch_embedding.weight": [width, channels, 1, 2, 2], "head.modulation": [1, 2, width], "blocks.0.self_attn.q.weight": [width, width]}
+            return dict((name.replace("__", "."), {"shape": shape}) for name, shape in dict(shapes, **more).items())
+
+        vace = {"vace_patch_embedding__weight": [1536, 96, 1, 2, 2]}
+        self.assertIsNone(video.family_of_names(wan(1536, 16, **vace)))
+        self.assertIsNone(video.family_of_names(dict(("model.diffusion_model." + name, one) for name, one in wan(5120, 16, **vace).items())))
+        for name, header, called in (
+                ("wan2.1_vace_14B_fp16.safetensors", wan(5120, 16, **vace), "Wan VACE"),
+                ("wan2.2_t2v_high_noise_14B_fp16.safetensors", wan(5120, 16), "Wan 2.2 14B, high noise"),
+                ("wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", wan(5120, 36), "Wan 2.2 14B, low noise"),
+                ("Wan2_2-T2V-A14B-LOW_fp8.safetensors", wan(5120, 16), "Wan 2.2 14B, low noise"),
+                ("renamed.safetensors", wan(5120, 36), "Wan 2.2 14B"),
+                # Made with today, whatever a name has in it.
+                ("wan2.1_t2v_14B_fp16.safetensors", wan(5120, 16), ""),
+                ("wan2.1_t2v_14B_highres.safetensors", wan(5120, 16), ""),
+                ("wan2.1_t2v_1.3B_high_noise.safetensors", wan(1536, 16), ""),
+                ("wan2.2_ti2v_5B_fp16.safetensors", wan(3072, 48), ""),
+                ("wan2.1_i2v_480p_14B_fp16.safetensors", wan(5120, 36, img_emb__proj__0__weight=[1280]), ""),
+                ("high_noise.safetensors", {"blocks.0.weight": {"shape": [1]}}, "")):
+            self.assertEqual(video.not_yet(name, header), called, name)
+
+    def test_a_model_not_made_with_yet_is_named_and_refused(self):
+        """[VIDEO-034] The page is told what it is, and asking for it says why."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+
+        class Later(FakeHost):
+            films_later = {"wan2.1_vace_14B.safetensors": "Wan VACE", "wan2.2_t2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise"}
+
+        works = Works(Later(), root)
+        self.assertEqual([one["is"] for one in works.answer_options()[1]["video"]["later"]], ["Wan VACE", "Wan 2.2 14B, high noise"])
+        status, body = works.answer_video({"prompt": "x", "model": "wan2.1_vace_14B.safetensors"})
+        self.assertEqual((status, body["error"]), (400, "The model wan2.1_vace_14B.safetensors is a Wan VACE model: such models are not supported yet."))
+        status, body = works.answer_video({"prompt": "x", "model": "wan2.2_t2v_high_noise_14B.safetensors"})
+        self.assertEqual(status, 400)
+        self.assertIn("one of the two files of Wan 2.2 14B", body["error"])
+
     def test_wan_first_last_frame_takes_both_pictures(self):
         made = video.clean({"prompt": "x", "first": "a", "last": "b", "between": ["c"], "voice": "v", "motion_from": "m"}, "wan_flf2v")
         self.assertEqual((made["first"], made["last"], made["between"], made["voice"], made["motion_from"]), ("a", "b", ["c"], "", ""))

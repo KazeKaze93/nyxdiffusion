@@ -530,6 +530,16 @@ const left: {
   toJoin: { sheet: string; films: number }[]
 } = { form: {}, crops: {}, after: '', toJoin: [] }
 
+/** The video models on the disk that cannot be used yet, by name, so that none is looked for in vain. */
+function LaterModels({ later }: { later?: { name: string; is: string }[] }) {
+  if (!later?.length) return null
+  return (
+    <p className="break-words text-xs leading-snug text-muted-foreground" data-later>
+      {t('Not supported yet: {0}', later.map((one) => `${one.name} (${one.is})`).join(', '))}
+    </p>
+  )
+}
+
 export function VideoStation() {
   const video = useStore((state) => state.options?.video)
   const first = useStore((state) => state.videoFirst)
@@ -766,6 +776,7 @@ export function VideoStation() {
           <Film className="size-6" aria-hidden />
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it.')}</p>
           <NoModel purpose="text-to-video" folder="diffusion_models" className="py-1" />
+          <LaterModels later={video?.later} />
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
@@ -908,6 +919,7 @@ export function VideoStation() {
         )}
         <Field label={t('Model')}>
           <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+          <LaterModels later={video.later} />
         </Field>
         <Field label={t('Resolution')}>
           <Select label={t('Resolution')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}

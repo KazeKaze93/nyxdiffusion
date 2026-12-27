@@ -350,7 +350,7 @@ function adjustedLine(stack: unknown) {
 
 const NO_STEPS: { name: string }[] = []
 
-function Made({ picture, sheet, finished }: { picture: Picture | undefined; sheet: Sheet | undefined; finished?: Version }) {
+function Made({ picture, sheet, finished, shown }: { picture: Picture | undefined; sheet: Sheet | undefined; finished?: Version; shown: string }) {
   const names = useStore((state) => state.options?.names)
   const steps = useStore((state) => state.options?.detail ?? NO_STEPS)
   // The pictures of its cards, for their marks.
@@ -421,7 +421,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
           </>,
         )}
       {settings && block(t('Settings'), <p className="tabular-nums">{settings}</p>)}
-      <ControlsMade picture={picture} />
+      <ControlsMade picture={picture} id={shown} />
       {how &&
         block(
           t('Hires fix'),
@@ -948,7 +948,7 @@ export function Viewer() {
               className="nx-rise scroll-thin absolute bottom-full right-2 z-10 mb-2 flex max-h-[calc(100vh-80px)] w-[320px] flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
             >
               <RegionsSection picture={draft} onPoint={setPointing} />
-              <Made picture={draft} sheet={sheet} finished={finishedVersion} />
+              <Made picture={draft} sheet={sheet} finished={finishedVersion} shown={id} />
             </div>
           )}
         </div>
@@ -1031,7 +1031,7 @@ export function Viewer() {
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
                   <RegionsSection picture={draft} onPoint={setPointing} />
-                  <Made picture={draft} sheet={sheet} finished={finishedVersion} />
+                  <Made picture={draft} sheet={sheet} finished={finishedVersion} shown={id} />
                 </div>
               )}
             </div>

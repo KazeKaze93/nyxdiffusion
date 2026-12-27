@@ -21,6 +21,7 @@ import { VariantStrip } from '@/components/VariantStrip'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
+import { fitWayOf } from '@/lib/loras'
 import { modelName } from '@/lib/modelName'
 
 /* Extend: the picture on a larger canvas, its new margins drawn by the model.
@@ -112,6 +113,8 @@ export function ExtendStation() {
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   const limits = useStore((state) => state.options?.extend)
   const fitModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
+  const fitWay = useStore((state) => fitWayOf(state.options, String(picture?.params.model ?? '')))
+  const canFit = fitWay === 'control' || fitWay === 'turns'
   const jobs = useStore((state) => state.jobs)
   const source = picture ? picture.final || picture.id : null
 
@@ -235,7 +238,7 @@ export function ExtendStation() {
     setShown(null)
     setAsked(count)
     setMade(sides)
-    const started = await useStore.getState().extend(sides, prompt.trim(), strength, count, inpaint && !!fitModel)
+    const started = await useStore.getState().extend(sides, prompt.trim(), strength, count, inpaint && canFit)
     setJobId(started)
     if (started === null) setAsked(0)
   }
@@ -477,11 +480,12 @@ export function ExtendStation() {
           format={(value) => value.toFixed(2)}
           onChange={setStrength}
         />
-        {fitModel && (
+        {canFit && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{t('Fit what is around')}</span>
-              <span className="break-words text-xs leading-snug text-muted-foreground" title={fitModel}>{t('{0}: the new margins extend the picture at its edges.', modelName(fitModel))}</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground" title={fitWay === 'control' ? fitModel : undefined}>
+                {fitWay === 'control' ? t('{0}: the new margins extend the picture at its edges.', modelName(fitModel)) : t('The new margins take the light and the lines at the edges. It takes two to three times as long.')}</span>
             </span>
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>

@@ -2708,8 +2708,8 @@ class ComfyPartsTest(Temp):
                 return work()
 
             def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                        levels=None, guide=None, checkpoint=None, turbo=None, looks=None, mix=None):
-                calls.append(dict(prompt=prompt, negative=negative, strength=strength, seed=seed, settings=settings,
+                        levels=None, guide=None, checkpoint=None, turbo=None, looks=None, mix=None, turns=0):
+                calls.append(dict(turns=turns, prompt=prompt, negative=negative, strength=strength, seed=seed, settings=settings,
                                   resolution=resolution, padding=padding, blur=blur, levels=levels, guide=guide,
                                   checkpoint=checkpoint, looks=looks, pixels=int(area.sum())))
                 out = image.copy()
@@ -2734,9 +2734,27 @@ class ComfyPartsTest(Temp):
         # A sampler of the A1111 family gives way to this host's own; a schedule it has is kept.
         self.assertEqual(call["settings"], {"steps": 20, "cfg": 6.0, "sampler": "euler_ancestral", "scheduler": "karras"})
         self.assertEqual((call["resolution"], call["padding"], call["blur"], call["checkpoint"]), (1024, 64, 8.0, "a.safetensors"))
-        self.assertIsNone(call["looks"])
+        self.assertEqual((call["looks"], call["turns"]), (None, 0))
         with self.assertRaises(RuntimeError):
             host.repaint(picture, Image.new("L", (64, 48), 0), {}, {"prompt": "x", "strength": 0.5, "seed": 1})
+
+        # Made to fit what is around it, by the turns of its family; the step caches of the picture are
+        # left out then, its other options kept. Another family's is refused.
+        from nyxdiffusion import around
+
+        family, turns = sorted(around.TURNS.items())[0]
+        host._checkpoint_for = lambda wanted: wanted
+        host.family = lambda name: {"a.safetensors": family}.get(name)
+        host._check_sampling = lambda params: None
+        asked = {"prompt": "red balloon", "strength": 0.7, "seed": 5, "around": True}
+        options = {"easycache": {"threshold": 0.2}, "rescale": {"multiplier": 0.7}}
+        host.repaint(picture, mask, {"model": "a.safetensors", "sampling": options}, asked)
+        call = calls.pop()
+        self.assertEqual((call["turns"], call["guide"], call["settings"]["sampling"]), (turns, None, {"rescale": {"multiplier": 0.7}}))
+        with self.assertRaises(RuntimeError) as raised:
+            host.repaint(picture, mask, {"model": "b.safetensors"}, asked)
+        self.assertIn("Fit what is around does not work with this checkpoint", str(raised.exception))
+        self.assertEqual(calls, [])
 
         # Anatomy: the tool's own settings, its strength map and its guide.
         tool = host.anatomy()

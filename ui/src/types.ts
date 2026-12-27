@@ -688,6 +688,9 @@ export interface Options {
     count: number
     limits: { strength: [number, number]; count: [number, number] }
     inpaintModel?: string
+    /** How a spot can be made to fit what is around it with each checkpoint (Host.fit_way): by the
+     * inpainting ControlNet, by turns of its own at each step, with a ControlNet that is missing, or not at all. */
+    fits?: Record<string, FitWay>
     /** Masks without a brush: the SAM model a click uses ('' when none is on disk), and what the host's detectors find. */
     /** cutout: the background removal model ('' when none), for figure and background masks and cut-outs. */
     mask?: { sam: string; finds: Finds[]; cutout?: string }
@@ -988,8 +991,12 @@ export interface VideoFamily {
   fast: string
 }
 
+export type FitWay = 'control' | 'turns' | 'missing' | ''
+
 export interface VideoOptions {
   models: { name: string; family: string }[]
+  /** The video models here that cannot be used yet, and what each is (video.not_yet()). */
+  later?: { name: string; is: string }[]
   families: Record<string, VideoFamily>
   sizes: { label: string; width: number; height: number }[]
   seconds: [number, number]

@@ -73,7 +73,8 @@ test('two changes of the layout and a reload at once: both are kept', async ({ p
       setTimeout(() => location.reload(), 0)
     }, 0)
   }`)
-  await expect(bar(page).getByRole('button')).toHaveText(['Generate', 'Fix', 'Letter', 'Audio', '3D'])
+  // The page that comes may ask for the layout before the second change is there: the server is asked, not that page.
+  await expect.poll(async () => (await (await page.request.get('/nyxdiffusion/setup')).json()).setup?.places.stations.hidden.toSorted()).toEqual(['compare', 'video'])
   await page.waitForLoadState('networkidle')
   expect(await page.evaluate("sessionStorage.getItem('outlives')")).toBe('yy')
   await page.reload()

@@ -168,7 +168,7 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `character_sheet.rs` | A character sheet: one character seen from several sides, each view drawn by an edit model (Change), laid side by side on one light canvas as a collage |
 | `pose.rs` | A pose set by hand kept as a reference card, its picture the skeleton as the OpenPose preprocessor draws it |
 | `draw.rs` | The part of Pillow's ImageDraw the server draws with (a filled polygon, a filled ellipse, a line wider than one pixel), ported from `Draw.c` so the pixels come out the same |
-| `qr.rs` | A QR code as a reference card: the picture a QR guide draws a scene into, so the scene can be scanned |
+| `qr.rs` | A QR code as a reference card: the picture a QR guide draws a scene into, so the scene can be scanned; and whether a made picture still reads as one |
 | `export.rs` | Export: pictures of the library written out as PNG, JPEG or WebP, made smaller when asked, their generation settings kept or taken off, a watermark stamped on; one file, a `.zip`, or all into a folder |
 | `frame.rs` | Fix's Frame: a picture flipped, turned by quarter turns, straightened and cropped, and a crop fitted to a ratio around the subject. No model |
 | `pixel.rs` | Fix's pixel art: a picture made of large pixels and few colours. No model |

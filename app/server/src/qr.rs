@@ -8,10 +8,15 @@
 //!   a grey one, as QR Code Monster's makers suggest for blending, it drew a dark scene there and
 //!   no scanner read the code). Past it, two modules of mid grey: there the model is free.
 //! - The card is SIDE pixels square, each module a whole number of pixels, centred.
+//!
+//! And whether a made picture still reads as a code: read(), on this computer alone.
 
 use qrcode::{Color, EcLevel, QrCode};
+use rxing::common::HybridBinarizer;
+use rxing::qrcode::QRCodeReader;
+use rxing::{BinaryBitmap, DecodeHints, Luma8LuminanceSource, Reader};
 
-use crate::pictures::Pixels;
+use crate::pictures::{self, Filter, Pixels};
 
 pub const SIDE: u32 = 768;
 pub const MOST_TEXT: usize = 1000;
@@ -55,6 +60,43 @@ pub fn picture(text: &str) -> Result<Pixels, &'static str> {
     Ok(Pixels::new(SIDE, SIDE, 3, data))
 }
 
+/// The longer sides a picture is looked at, in pixels. A drawn code reads better small, where the
+/// scene's detail inside a module melts away, as it does in a phone's camera from a step back.
+const LOOKS: [u32; 5] = [0, 600, 400, 300, 200];
+
+/// What the QR code in a picture says, or None where none can be read.
+pub fn read(picture: &Pixels) -> Option<String> {
+    let longer = picture.width.max(picture.height);
+    LOOKS.iter().filter(|side| **side < longer).find_map(|side| {
+        if *side == 0 {
+            return read_at(picture);
+        }
+        let size = |one: u32| (one * side / longer).max(1);
+        let (width, height) = (size(picture.width), size(picture.height));
+        read_at(&pictures::resize(picture, width, height, Filter::Bilinear, [0.0, 0.0, f64::from(picture.width), f64::from(picture.height)]))
+    })
+}
+
+fn read_at(picture: &Pixels) -> Option<String> {
+    let channels = picture.channels;
+    let grey = |pixel: &[u8]| {
+        let [red, green, blue] = if channels < 3 { [pixel[0]; 3] } else { [pixel[0], pixel[1], pixel[2]] };
+        ((u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114) / 1000) as u8
+    };
+    let light = Luma8LuminanceSource::new(picture.data.chunks_exact(channels).map(grey).collect(), picture.width, picture.height).ok()?;
+    let hints = DecodeHints { TryHarder: Some(true), ..Default::default() };
+    // Any picture may come: one the reader stumbles over is one it cannot read.
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| QRCodeReader::new().decode_with_hints(&mut BinaryBitmap::new(HybridBinarizer::new(light)), &hints)));
+    read.ok()?.ok().map(|code| code.getText().to_string()).filter(|text| !text.is_empty())
+}
+
+/// The reference cards a picture was drawn round as QR guides, by its record.
+pub fn cards_of(record: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    let guides = record.get("params").and_then(|params| params.get("controls")).and_then(serde_json::Value::as_array);
+    let ids = guides.into_iter().flatten().filter(|guide| guide.get("type").and_then(serde_json::Value::as_str) == Some("qr"));
+    ids.filter_map(|guide| guide.get("ref").and_then(serde_json::Value::as_str)).map(String::from).collect()
+}
+
 /// The card's name: the text, shortened.
 pub fn name_of(text: &str) -> String {
     let text = text.trim();
@@ -68,6 +110,37 @@ mod tests {
 
     fn at(picture: &Pixels, x: u32, y: u32) -> u8 {
         picture.data[((y * picture.width + x) * 3) as usize]
+    }
+
+    #[test]
+    fn a_picture_says_what_its_code_says() {
+        let card = picture("https://example.com/nyx?a=привет").unwrap();
+        assert_eq!(read(&card).as_deref(), Some("https://example.com/nyx?a=привет"));
+        // Larger, and in a corner of a frame that is not square.
+        let mut frame = Pixels::new(1600, 1000, 3, vec![90; 1600 * 1000 * 3]);
+        for y in 0..SIDE {
+            let (from, to) = ((y * SIDE * 3) as usize, (((y + 200) * 1600 + 700) * 3) as usize);
+            frame.data[to..to + (SIDE * 3) as usize].copy_from_slice(&card.data[from..from + (SIDE * 3) as usize]);
+        }
+        assert_eq!(read(&frame).as_deref(), Some("https://example.com/nyx?a=привет"));
+    }
+
+    #[test]
+    fn a_code_drawn_into_a_scene_reads() {
+        // A beach drawn round a code by QR Code Monster on an SDXL checkpoint, at a weight of 1.8.
+        let beach = pictures::open(include_bytes!("../tests/qr-beach.png")).unwrap().flat();
+        assert_eq!(read(&beach).as_deref(), Some("https://example.com/nyx"));
+    }
+
+    #[test]
+    fn a_picture_without_a_readable_code_says_nothing() {
+        assert_eq!(read(&Pixels::new(1, 1, 3, vec![0; 3])), None);
+        assert_eq!(read(&Pixels::new(640, 480, 3, vec![200; 640 * 480 * 3])), None);
+        // A code painted over past what its error correction mends.
+        let mut card = picture("https://example.com/nyx").unwrap();
+        let row = (SIDE * 3) as usize;
+        card.data[row * 300..row * 700].fill(255);
+        assert_eq!(read(&card), None);
     }
 
     #[test]

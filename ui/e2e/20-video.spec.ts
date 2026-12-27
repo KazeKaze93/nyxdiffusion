@@ -127,3 +127,16 @@ test('a picture in work starts a film, and Settings can hide the station', async
   await expect(page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Video', exact: true })).toHaveCount(0)
   await request.post('/nyxdiffusion/setup', { data: { setup: null } })
 })
+
+for (const others of [true, false]) {
+  test(`[VIDEO-034] a video model not supported yet is named, ${others ? 'beside the ones there are' : 'and alone'}`, async ({ page }) => {
+    await page.route('**/nyxdiffusion/options', async (route) => {
+      const answer = await (await route.fetch()).json()
+      answer.video = { ...answer.video, ...(others ? {} : { models: [], families: {} }), later: [{ name: 'wan2.1_vace_14B.safetensors', is: 'Wan VACE' }] }
+      await route.fulfill({ json: answer })
+    })
+    await open(page)
+    await goTo(page, 'Video')
+    await expect(page.locator('[data-later]')).toHaveText('Not supported yet: wan2.1_vace_14B.safetensors (Wan VACE)')
+  })
+}

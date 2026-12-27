@@ -237,7 +237,7 @@ What the model cannot do is not offered, and the page says with what each refere
 
 The preprocessors are NyxDiffusion's copies of those of `comfyui_controlnet_aux` (DWPose, Lineart, Anime lineart, Depth Anything V2, Tile) and the core's Canny. One is offered only when its files are in `Engine/preprocessors`. Union models are offered for every type they know. Anima, Z-Image and FLUX.2 take no ControlNet here.
 
-`A QR code` among the reference images makes a code from a link. With a QR ControlNet (QR Code Monster for SD 1.5) at a weight of 1.1 every picture tried could be scanned; at 0.8 none. Leave its white border light.
+`A QR code` among the reference images makes a code from a link. With a QR ControlNet (QR Code Monster) the pictures tried could be scanned from a weight of 1.1 on SD 1.5 and of 1.6 to 2 on SDXL. The picture says whether its code reads, and what; `Check again` in `How it was made` asks once more, also after Fix. Leave its white border light.
 
 ### Regional Prompter
 
@@ -327,7 +327,7 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 - Describe the spot, not the picture: `red balloon`. `Click a thing` selects an object with Segment Anything (a SAM or SAM 2 folder in `sams`), `Auto-find` selects faces, hands or bodies. `Colour` lays paint down first: a red stroke with `a bush of red roses` turns into roses at a high strength.
 - `Remove it` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
-- `Fit what is around` follows an inpainting ControlNet, `Feather` softens the edge.
+- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima and FLUX.2 Klein by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
 

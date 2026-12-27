@@ -44,6 +44,10 @@ def _running_on():
     return found
 
 
+NO_INPAINT_MODEL = ("The engine has no inpainting ControlNet (union ProMax, promax in its name): turn "
+                    "Fit what is around off.")
+
+
 class Host(object):
     name = "none"
     # Told how the work looks while it is made (nyxdiffusion.live); the core puts its own here.
@@ -355,6 +359,11 @@ class Host(object):
         None on a host without ComfyUI's core."""
         return {}
 
+    def video_later(self):
+        # type: () -> Dict[str, str]
+        """The video models here that this program cannot run yet, as {name: what it is}."""
+        return {}
+
     def video_fast(self, family):
         # type: (str) -> str
         """The LoRA that makes a video model of this family in few steps, "" when there is none."""
@@ -614,6 +623,14 @@ class Host(object):
         (inpaint_controlnet() of the host's ControlNet files), or "" where there is none."""
         return ""
 
+    def fit_way(self, model):
+        # type: (Any) -> Tuple[str, str]
+        """How a spot is drawn to fit what is around it with that checkpoint, and why it is not:
+        ("control", ""): the inpainting ControlNet is followed; ("turns", ""): the spot and what
+        is around it are matched at each step (nyxdiffusion.around); ("missing", why): with an
+        inpainting ControlNet it would work; ("", why): not with this checkpoint."""
+        return ("control", "") if self.inpaint_model() else ("missing", NO_INPAINT_MODEL)
+
     def progress(self):
         # type: () -> float
         """How far the picture being made has got, 0 to 1."""
@@ -737,6 +754,12 @@ class FakeHost(Host):
         return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
                 "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
                 "fake-wan-s2v.safetensors": "wan_s2v"} if self.films else {}
+
+    # Video models of the fake host that are not supported yet; a test may put some here.
+    films_later = {}  # type: Dict[str, str]
+
+    def video_later(self):
+        return dict(self.films_later)
 
     def video_fast(self, family):
         return "fake-video-turbo.safetensors" if self.films else ""
