@@ -79,8 +79,12 @@ pub enum Trouble {
     Missing(String),
     /// 400: what was asked cannot be done (a download refused before it starts).
     Bad(String),
-    /// 502: Civitai refused, could not be reached, or answered what cannot be read.
+    /// 502: Civitai refused, or answered what cannot be read.
     Remote(String),
+    /// 502: no answer, or one that says to ask later (429, 5xx): the same may be had in a while.
+    Away(String),
+    /// 416: the file has nothing from where the rest was asked for.
+    NoRest(String),
 }
 
 impl Trouble {
@@ -88,7 +92,7 @@ impl Trouble {
         match self {
             Trouble::Missing(why) => (404, json!({"error": why})),
             Trouble::Bad(why) => (400, json!({"error": why})),
-            Trouble::Remote(why) => (502, json!({"error": why})),
+            Trouble::Remote(why) | Trouble::Away(why) | Trouble::NoRest(why) => (502, json!({"error": why})),
         }
     }
 }
@@ -371,7 +375,7 @@ fn joined(url: &Uri, location: &str) -> String {
 }
 
 pub(crate) fn unreachable_at(name: &str, why: impl std::fmt::Display) -> Trouble {
-    Trouble::Remote(format!("{name} cannot be reached: {why}."))
+    Trouble::Away(format!("{name} cannot be reached: {why}."))
 }
 
 /// A service on the web as the server asks it: its name in what is said, the host its key goes
@@ -407,7 +411,7 @@ impl Trouble {
     /// What a download's job says of it.
     pub(crate) fn said(self) -> String {
         match self {
-            Trouble::Missing(why) | Trouble::Bad(why) | Trouble::Remote(why) => why,
+            Trouble::Missing(why) | Trouble::Bad(why) | Trouble::Remote(why) | Trouble::Away(why) | Trouble::NoRest(why) => why,
         }
     }
 }
@@ -538,7 +542,9 @@ fn refused(site: &Site, status: StatusCode) -> Trouble {
         401 => Trouble::Remote(site.locked.clone()),
         403 if site.locked_403 => Trouble::Remote(site.locked.clone()),
         404 => Trouble::Missing(format!("{name} has no such thing.")),
-        429 => Trouble::Remote(format!("{name} is limiting requests. Try again in a minute.")),
+        429 => Trouble::Away(format!("{name} is limiting requests. Try again in a minute.")),
+        416 => Trouble::NoRest(format!("{name} answered 416.")),
+        code @ 500..=599 => Trouble::Away(format!("{name} answered {code}.")),
         code => Trouble::Remote(format!("{name} answered {code}.")),
     }
 }

@@ -275,7 +275,7 @@ export const api = {
       unwrap<{ picture: Picture; tray: Picture[] }>(response),
     ),
   /** Short words written out by TIPO: more tags after tags, sentences carried on. */
-  writeOut: (body: { words: string; width: number; height: number; seed: number; model?: string }) =>
+  writeOut: (body: { words: string; negative: string; width: number; height: number; seed: number; model?: string }) =>
     post<{ text: string; added: string; model: string; seed: number }>('/words/write-out', body),
   /** A dropped file, or a picture of the library, described in sentences by a captioner. */
   describe: (from: Blob | { id: string }, captioner?: string) => {
@@ -376,7 +376,8 @@ export const api = {
   mockups: () => get<{ templates: MockupTemplate[] }>('/mockups'),
   mockupThumbUrl: (template: string) => `${BASE}/mockups/thumb?id=${encodeURIComponent(template)}`,
   /** A picture put on a template, as a PNG as large as the template. */
-  exportFonts: () => get<{ fonts: string[] }>('/export/fonts'),
+  /** `lacking`: the letters of `text` a font has none for, by its name. */
+  exportFonts: (text = '') => get<{ fonts: string[]; lacking?: Record<string, string> }>(`/export/fonts${text ? `?${new URLSearchParams({ text })}` : ''}`),
   exportMarks: () => get<{ marks: string[] }>('/export/marks'),
   exportMarkAdd: async (name: string, file: Blob) => {
     const response = await fetch(`${BASE}/export/marks?${new URLSearchParams({ name })}`, { method: 'POST', body: file })

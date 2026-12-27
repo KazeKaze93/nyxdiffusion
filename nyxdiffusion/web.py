@@ -5,6 +5,7 @@ call it directly. register_aiohttp() adds the routes to the engine's aiohttp app
 """
 import base64
 import binascii
+import copy
 import hashlib
 import io
 import json
@@ -705,8 +706,9 @@ class Works(object):
         return list(self._tipo_kept.values())
 
     def answer_write_out(self, body):
-        """Short words written out by TIPO: body {"words", "width", "height", "seed"}. Answers
-        {"text": the words with TIPO's after them, "added", "model"}."""
+        """Short words written out by TIPO: body {"words", "width", "height", "seed",
+        "negative": whose tags are not added}. Answers {"text": the words with TIPO's after them,
+        "added", "model"}."""
         body = body or {}
         words = str(body.get("words") or "")
         found = self._tipo()
@@ -725,7 +727,7 @@ class Works(object):
         lists, listed, folder = self._tag_lists()
         chosen = next((one for one in found if one.name == body.get("model")), found[0])
         try:
-            made = chosen.expand(words, width, height, seed, lists.categories(listed, folder))
+            made = chosen.expand(words, width, height, seed, lists.categories(listed, folder), str(body.get("negative") or ""))
         except Exception as error:
             return 500, {"error": "%s could not write the words out: %s" % (chosen.name, str(error) or type(error).__name__)}
         made["seed"] = seed
@@ -5809,8 +5811,52 @@ def attach_textfix(folder):
     textfix.BASE_DIR = BASE_DIR
     fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
     fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
+    textfix.POSTS["/find"] = lambda body: find_text_again(textfix, body)
     os.makedirs(folder, exist_ok=True)
     return textfix
+
+
+def find_text_again(textfix, body):
+    # type: (Any, Any) -> Tuple[int, Dict[str, Any]]
+    """Look for text on the picture once more (the text tool's /find). A line made of a found area is
+    kept as the area's number, so the numbers in `keep` go on meaning what they did, and the new areas
+    take the others. `held`: the numbers that are no area of the new search, which no click finds."""
+    session, failure = textfix._session_of(body)
+    if failure:
+        return failure
+
+    def held_area(area):
+        area = copy.copy(area)
+        area.contains = lambda x, y: False
+        return area
+
+    keep = body.get("keep")
+    with session.lock:
+        before = session.found or []
+        kept = sorted({number for number in (keep if isinstance(keep, list) else [])
+                       if isinstance(number, int) and 0 <= number < len(before)})
+        session.found = None
+        new = [(area, textfix.describe(area)) for area in session.find()]
+        areas, held = {}, []  # type: Dict[int, Any], List[int]
+        for number in kept:
+            looks = textfix.describe(before[number])
+            same = next((index for index, (_, other) in enumerate(new) if other == looks), None)
+            areas[number] = held_area(before[number]) if same is None else new.pop(same)[0]
+            if same is None:
+                held.append(number)
+        number = 0
+        while new or number < max(areas, default=-1):
+            if number not in areas:
+                # With no new area left, the numbers below a kept one stand for nothing.
+                empty = not new
+                areas[number] = held_area(before[kept[-1]]) if empty else new.pop(0)[0]
+                if empty:
+                    held.append(number)
+            number += 1
+        session.found = [areas[number] for number in sorted(areas)]
+        session.picked = {}
+        found = [textfix.describe(area) for area in session.found]
+    return 200, {"found": found, "held": sorted(held)}
 
 
 def attach_anatomy(folder):

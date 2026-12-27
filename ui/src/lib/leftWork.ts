@@ -14,5 +14,11 @@ export function leftWork<T extends { shown: string }>(most = 3) {
       kept.delete(picture)
       return work && work.shown === shown ? work : null
     },
+    /** The work left that is asked for: an answer may come for a picture no longer open. */
+    find: (mine: (work: T) => boolean) => [...kept.values()].find(mine),
+    /** That answer put into the work left. */
+    change: (mine: (work: T) => boolean, next: (work: T) => T) => {
+      for (const [picture, work] of kept) if (mine(work)) kept.set(picture, next(work))
+    },
   }
 }

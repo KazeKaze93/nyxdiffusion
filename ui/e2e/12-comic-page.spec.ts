@@ -195,3 +195,27 @@ test('[LETTER-005] Undo of a new comic page gives back the bubbles of the page b
   await header(page).getByRole('button', { name: 'Redo' }).click()
   await expect(objects.filter({ hasText: 'On the picture' })).toHaveCount(1)
 })
+
+test('[LETTER-026] Undo of a new comic page gives back the former page in its place, not as another one', async ({ page }) => {
+  await fivePicked(page)
+  await open(page)
+  const make = async () => {
+    await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Generate' }).click()
+    await page.locator('footer').getByRole('button', { name: 'With these' }).click()
+    await page.getByRole('menu', { name: 'With these' }).getByRole('menuitem', { name: 'Make a comic page…' }).click()
+    const pictures = dialog(page).getByRole('group', { name: 'Tray pictures' }).getByRole('checkbox')
+    await pictures.nth(0).click()
+    await pictures.nth(1).click()
+    await dialog(page).getByRole('button', { name: 'Open in Letter' }).click()
+    await expect(page.locator('footer').getByText(/^A page of 2 pictures. Write on it, then save it./)).toBeVisible({ timeout: 30_000 })
+  }
+  await make()
+  await header(page).getByRole('button', { name: 'Save page' }).click()
+  const open_ = page.getByRole('region', { name: 'Pages of the comic' }).locator('[aria-current=page]')
+  await expect(open_).toHaveCount(1)
+  const name = await open_.getAttribute('aria-label')
+  await make()
+  await expect(open_).toHaveCount(0)
+  await header(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(open_).toHaveAttribute('aria-label', name!)
+})

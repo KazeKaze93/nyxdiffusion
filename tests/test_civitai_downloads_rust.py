@@ -656,6 +656,71 @@ class DownloadsTest(CivitaiRig):
         self.assertEqual((jobs[0]["state"], asked), ("done", [None]))
         self.assertEqual(files[self.MODEL], CONTENT)
 
+    def refusing(self, asked, refusals, status):
+        """A store that refuses its first answers with `status`, then gives the file."""
+        given = self.store(asked)
+
+        def answer(handler):
+            if len(asked) >= refusals:
+                return given(handler)
+            asked.append(handler.headers.get("Range"))
+            handler.send_response(status)
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return "written"
+        return answer
+
+    def test_model_033_what_came_stays_when_the_site_does_not_answer(self):
+        # [MODEL-033] Four refusals: the first asking and the three after the pauses.
+        for status in (503, 429):
+            asked = []
+            self.leftover(CONTENT[:7000])
+            self.script(12, file_answer=self.refusing(asked, 4, status))
+            jobs, files = self.alone([{"version": 12}])
+            self.assertEqual((jobs[0]["state"], asked), ("failed", ["bytes=7000-"] * 4))
+            self.assertTrue(jobs[0]["error"].endswith(" What came is kept: asking for it again goes on from there."), jobs[0]["error"])
+            self.assertEqual(files, {self.PART: CONTENT[:7000]})
+        # It answers again: the rest alone is asked for.
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked[4:]), ("done", ["bytes=7000-"]))
+        self.assertEqual(files[self.MODEL], CONTENT)
+
+    def test_model_033_a_short_outage_after_a_break_is_waited_out(self):
+        asked = []
+        whole = self.store(asked, cuts=[5000])
+
+        def answer(handler):
+            if len(asked) in (1, 2):
+                asked.append(handler.headers.get("Range"))
+                handler.send_response(503)
+                handler.send_header("Content-Length", "0")
+                handler.end_headers()
+                return "written"
+            return whole(handler)
+        self.script(12, file_answer=answer)
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("done", ""))
+        self.assertEqual(asked, [None] + ["bytes=5000-"] * 3)
+        self.assertEqual(files[self.MODEL], CONTENT)
+
+    def test_model_033_a_refusal_ends_it_and_keeps_what_came(self):
+        for status, said in ((401, "Civitai asks for an API key for this."), (403, "Civitai "), (404, "Civitai has no such thing.")):
+            asked = []
+            self.leftover(CONTENT[:7000])
+            self.script(12, file_answer=self.refusing(asked, 9, status))
+            jobs, files = self.alone([{"version": 12}])
+            self.assertEqual((jobs[0]["state"], asked), ("failed", ["bytes=7000-"]), "not asked for again")
+            self.assertTrue(jobs[0]["error"].startswith(said), jobs[0]["error"])
+            self.assertEqual(files, {self.PART: CONTENT[:7000]})
+
+    def test_model_033_a_leftover_longer_than_the_file_starts_over_once(self):
+        asked = []
+        self.leftover(CONTENT + b"more")
+        self.script(12, file_answer=self.store(asked))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked), ("done", ["bytes=%d-" % (len(CONTENT) + 4), None]))
+        self.assertEqual(files[self.MODEL], CONTENT)
+
     def test_a_cancel_between_tries_leaves_nothing(self):
         asked = []
         self.script(12, file_answer=self.store(asked, cuts=[5000] * 9, ranges=False))

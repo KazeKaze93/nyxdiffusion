@@ -22,6 +22,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .words import join as join_words
 
+# In a pass's transformer_options: which each of its rows is, where the numbers of the call do not tell.
+KINDS = "nyxd_kinds"
+
+
+def kinds_of(options):
+    # type: (Dict[str, Any]) -> List[int]
+    """Which conditionings a pass holds, in order: 0 the positive, 1 the negative."""
+    return options.get(KINDS) or options.get("cond_or_uncond") or [0]
+
 BASE = -1   # a token of the base prompt: seen everywhere
 PAD = -2    # a filler token: seen nowhere
 FAR = -10000.0  # the bias of what is not to be seen; finite, so that a softmax never gets NaN
@@ -341,7 +350,7 @@ class Regions(object):
         """The context of a cross-attention: the base followed by every region's conditioning,
         the positive one in the conditional rows and the negative one in the others."""
         torch = self._torch
-        kinds = extra_options.get("cond_or_uncond") or [0]
+        kinds = kinds_of(extra_options)
         rows = context.shape[0] // len(kinds)
         joined = []
         for kind in kinds:
@@ -409,7 +418,7 @@ class Regions(object):
 
         self.calls["attn2"] += 1
         heads = int(extra_options["n_heads"])
-        kinds = extra_options.get("cond_or_uncond") or [0]
+        kinds = kinds_of(extra_options)
         batch, tokens, inner = q.shape
         rows = batch // len(kinds)
         base = int(extra_options.get("nyxd_base_tokens") or (k.shape[1] - sum(self.slots)))
@@ -590,7 +599,7 @@ class JointRegions(object):
         bias added where text and picture meet."""
         torch = self._torch
         options = kwargs.get("transformer_options") or {}
-        kinds = options.get("cond_or_uncond") or [0]
+        kinds = kinds_of(options)
         if not kwargs.get("skip_reshape"):
             self.calls["plain"] += 1
             return func(q, k, v, heads, mask=mask, **kwargs)

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { srtOf, titlesOf } from '../src/lib/subtitles'
-import { goTo, open, settled } from './helpers'
+import { goTo, notice, open, settled } from './helpers'
 
 // The film editor of the Video station (server cutting.rs): films of the library on a line,
 // trimmed, slowed, joined by a crossfade, with a title, in the 9:16 shape; looked at in a small
@@ -196,4 +196,71 @@ test('[VIDEO-021] lines move and speed up with their clip; one mostly cut off go
   expect(titlesOf([clip({ id: 'b' })], said)).toEqual([])
   expect(srtOf([{ text: ' late ', from: 3661.5, to: 3662, place: 'bottom', size: 'small' }, { text: '', from: 0, to: 1, place: 'bottom', size: 'small' }]))
     .toBe('1\n01:01:01,500 --> 01:01:02,000\nlate\n')
+})
+
+test('[VIDEO-039] what is taken off the line comes back by Undo; a line put right by hand is not written over', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.edit'))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  const [film] = await filmIds(request)
+  const titles = editor.getByRole('region', { name: 'Titles' })
+  const clips = editor.locator('[data-clip]')
+  await editor.locator(`[data-add="${film}"]`).click()
+  await editor.locator(`[data-add="${film}"]`).click()
+  await expect(clips).toHaveCount(2)
+  await titles.getByRole('button', { name: 'Add a title' }).click()
+  await titles.getByLabel('Words of title 1').fill('My own')
+  const back = async () => {
+    await notice(page).getByRole('button', { name: 'Undo' }).click()
+    await expect(clips).toHaveCount(2)
+    await expect(titles.getByLabel('Words of title 1')).toHaveValue('My own')
+  }
+  await titles.getByRole('button', { name: 'Remove the title' }).click()
+  await expect(titles.getByRole('listitem')).toHaveCount(0)
+  await back()
+  await clips.nth(1).getByRole('button', { name: 'Remove clip' }).click()
+  await expect(clips).toHaveCount(1)
+  await back()
+  await editor.getByRole('button', { name: 'Clear timeline' }).click()
+  await expect(clips).toHaveCount(0)
+  await back()
+  await titles.getByRole('button', { name: 'Remove the title' }).click()
+
+  await clips.nth(1).getByRole('button', { name: 'Remove clip' }).click()
+  await page.route('**/nyxdiffusion/audio/words', (route) => route.fulfill({ json: { text: '', language: 'English', lines: [{ from: 0, to: 0.1, text: 'Helo there' }, { from: 0.1, to: 0.2, text: 'and by' }] } }))
+  const listen = titles.getByRole('button', { name: 'Subtitles from speech' })
+  await clips.getByRole('slider').nth(2).focus()
+  await page.keyboard.press('Home')
+  await listen.click()
+  await expect(titles.getByRole('listitem')).toHaveCount(2)
+  await titles.getByLabel('Words of title 1').fill('Hello there')
+  await listen.click()
+  await expect(listen).toBeEnabled()
+  await expect(titles.getByRole('listitem')).toHaveCount(2)
+  const said = await titles.getByLabel(/^Words of title/).evaluateAll((fields) => fields.map((field) => (field as HTMLTextAreaElement).value).sort())
+  expect(said).toEqual(['Hello there', 'and by'])
+})
+
+test('[VIDEO-040] titles past the end of the film are left out, and it is said', async ({ page, request }) => {
+  const [film] = await filmIds(request)
+  const title = (text: string, from: number, to: number) => ({ text, from, to, place: 'bottom', size: 'small' })
+  await page.addInitScript((edit) => localStorage.setItem('nyxdiffusion.video.edit', edit), JSON.stringify({
+    clips: [{ id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }], music: null, sound: true, shape: 'film', fit: 'crop',
+    titles: [title('Heard', 0, 0.5), title('Late', 2, 3), title('Later', 4, 5)] }))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  await expect(editor.getByText('2 titles begin after the end of the video and are left out.')).toBeVisible()
+  const asked = page.waitForRequest('**/nyxdiffusion/video/edit/preview')
+  await editor.getByRole('button', { name: 'Preview' }).click()
+  const { edit } = (await asked).postDataJSON() as { edit: { titles: { text: string }[] } }
+  expect(edit.titles.map((one) => one.text)).toEqual(['Heard'])
+  const saving = page.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Save as .srt' }).click()
+  const srt = Buffer.concat(await (await (await saving).createReadStream()).toArray()).toString()
+  expect(srt).toContain('Heard')
+  expect(srt).not.toContain('Late')
 })

@@ -3359,15 +3359,25 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 
 // ------------------------------------------------------------------ export (export.rs)
 
-/// GET /export/fonts: the names of the fonts a text watermark can be drawn in.
-async fn export_fonts(State(shared): State<Shared>) -> Response {
-    let names = on_files(move || {
-        let mut names: Vec<String> = fonts_here(&shared).into_keys().collect();
+/// GET /export/fonts?text=…: the names of the fonts a text watermark can be drawn in, and the letters
+/// of the text each of them has none for.
+async fn export_fonts(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let text = card_answers::query_of(pairs).remove("text").unwrap_or_default();
+    let (names, lacking) = on_files(move || {
+        let fonts = fonts_here(&shared);
+        // Plain letters every font has: no file is read for them.
+        let odd: String = text.chars().filter(|c| !c.is_ascii()).take(200).collect();
+        let lacking: serde_json::Map<String, Value> = if odd.is_empty() {
+            serde_json::Map::new()
+        } else {
+            fonts.iter().filter_map(|(name, path)| Some((name.clone(), export::lacking(&export::open_font(path)?, &odd)))).filter(|(_, letters)| !letters.is_empty()).map(|(name, letters)| (name, Value::String(letters))).collect()
+        };
+        let mut names: Vec<String> = fonts.into_keys().collect();
         names.sort_by_key(|name| name.to_lowercase());
-        names
+        (names, lacking)
     })
     .await;
-    answered(200, json!({"fonts": names}))
+    answered(200, json!({"fonts": names, "lacking": lacking}))
 }
 
 /// GET /export/marks: the watermark pictures kept.

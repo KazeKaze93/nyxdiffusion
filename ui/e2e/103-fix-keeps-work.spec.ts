@@ -269,3 +269,306 @@ test('[FIX-010] Change: Ctrl+Enter makes what the panel shows', async ({ page, r
   expect(asked[0]).toContain('make it snow')
   await settled(request)
 })
+
+/* An answer that comes late, a session the engine has let go of, one step back for one action. */
+
+/** The engine no longer knows the sessions opened so far: it was started again, or others took their room. */
+async function forget(page: Page, kind: 'text' | 'anatomy') {
+  const known = new Set<string>()
+  const note = async (route: Route) => {
+    const body = route.request().postDataJSON() as { session: string }
+    if (!fresh.has(body.session)) known.add(body.session)
+    await route.continue(known.has(body.session) ? { postData: JSON.stringify({ ...body, session: 'gone' }) } : {})
+  }
+  const fresh = new Set<string>()
+  await page.route(new RegExp(`/nyxdiffusion/${kind}/(?!session|settings|options|presets|models|image|font)`), note)
+  await page.route(new RegExp(`/nyxdiffusion/${kind}/session`), async (route) => {
+    const answer = await route.fetch()
+    fresh.add((await answer.json()).session)
+    await route.fulfill({ response: answer })
+  })
+}
+/** Whether closing the program would ask first. */
+const asks = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+const blended = (version: number, variants = 0) => ({ json: { version, blended: true, warning: '', ...(variants ? { variants, seeds: Array.from({ length: variants }, (_, index) => 7000 + index) } : {}) } })
+const status = (page: Page, text: string | RegExp) => page.getByText(text).first()
+const marking = (page: Page, name: string) => page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name, exact: true }).click()
+/** A session of the anatomy tool as the engine answers it, a step on. */
+const stepped = (session: string, history: number) => ({ json: { session, width: 512, height: 768, name: 'x', prompt: '', negative: '', history, version: history + 1, found: [] } })
+
+test('[FIX-013] Text: a picture left while the model blends has the result on its return, the next one is as it was', async ({ page, request }) => {
+  const [first, second] = await two(page, request, 1030101, 'Text')
+  const previews: string[] = []
+  await line(page, 'FIRST')
+  let go: () => void = () => undefined
+  const gone = new Promise<void>((done) => { go = done })
+  await page.route('**/nyxdiffusion/text/blend', async (route) => { await gone; await route.fulfill(blended(90, 2)).catch(() => undefined) })
+  await page.waitForTimeout(400)
+  await side(page).getByRole('textbox').first().press('Control+Enter')
+  await expect(status(page, 'The model is blending the letters in…')).toBeVisible()
+  await fix(page, second)
+  const field = await line(page, 'SECOND')
+  await page.waitForTimeout(400)
+  page.on('request', (call) => { if (call.url().endsWith('/text/preview')) previews.push(call.postData()!) })
+  // The model works on the first picture: this one is not held up by it.
+  await expect(side(page).getByRole('button', { name: /^Fit the text in/ })).toBeEnabled()
+  const answer = page.waitForResponse('**/nyxdiffusion/text/blend')
+  go()
+  await answer
+  await page.waitForTimeout(400)
+  await expect(page.getByRole('img', { name: 'Variant 1' })).toHaveCount(0)
+  await expect(field).toHaveValue('SECOND')
+  expect(previews).toEqual([])
+  await fix(page, first)
+  await expect(field).toHaveValue('FIRST')
+  await expect(page.getByRole('img', { name: 'Variant 2' })).toBeVisible()
+  await expect(status(page, /^2 variants\./)).toBeVisible()
+})
+
+test('[FIX-014] Text left while the model blends, and opened again: the result is there', async ({ page, request }) => {
+  await two(page, request, 1030111, 'Text')
+  await line(page, 'LATE')
+  let go: () => void = () => undefined
+  const gone = new Promise<void>((done) => { go = done })
+  await page.route('**/nyxdiffusion/text/blend', async (route) => { await gone; await route.fulfill(blended(90, 2)).catch(() => undefined) })
+  await page.waitForTimeout(400)
+  await side(page).getByRole('textbox').first().press('Control+Enter')
+  await expect(status(page, 'The model is blending the letters in…')).toBeVisible()
+  await tool(page, 'Crop')
+  const answer = page.waitForResponse('**/nyxdiffusion/text/blend')
+  go()
+  await answer
+  await page.waitForTimeout(200)
+  await tool(page, 'Text')
+  await expect(page.getByRole('img', { name: 'Variant 2' })).toBeVisible()
+  await expect(side(page).getByRole('button', { name: /^Fit the text in/ })).toBeEnabled()
+})
+
+for (const [name, kind] of [['Text', 'text'], ['Anatomy', 'anatomy']] as const) {
+  /** Something made in the tool, and whether it is there. */
+  const make = async (page: Page) => {
+    if (name === 'Text') return void (await line(page, 'STAYS'))
+    await marking(page, 'Mask')
+    const drawn = page.waitForResponse(/\/draft$/)
+    await paint(page, [0.3, 0.3], [0.5, 0.35])
+    await drawn
+  }
+  const there = async (page: Page) => {
+    if (name === 'Text') await expect(side(page).getByRole('textbox').first()).toHaveValue('STAYS')
+    else {
+      await expect(top(page, 'Undo')).toBeEnabled()
+      await expect(page.getByRole('button', { name: 'Clear all marks' })).toBeEnabled()
+    }
+  }
+
+  test(`[FIX-015] ${name}: the engine has let go of the picture, and what was made on it is put on it again`, async ({ page, request }) => {
+    const [first, second] = await two(page, request, 1030121, name)
+    await make(page)
+    await fix(page, second)
+    await expect(top(page, 'Undo')).toBeDisabled()
+    await forget(page, kind)
+    await fix(page, first)
+    await expect(status(page, /^The engine had let go of the picture/)).toBeVisible()
+    await there(page)
+  })
+
+  test(`[FIX-016] ${name}: one request that fails on the way back loses nothing`, async ({ page, request }) => {
+    const [first, second] = await two(page, request, 1030131, name)
+    await make(page)
+    await fix(page, second)
+    await expect(top(page, 'Undo')).toBeDisabled()
+    await page.route(name === 'Text' ? '**/nyxdiffusion/text/resolve' : /\/run\/state$/, (route) => route.fulfill({ status: 500, json: { error: 'The server is busy.' } }))
+    await fix(page, first)
+    await expect(status(page, 'The server is busy.')).toBeVisible()
+    await there(page)
+  })
+
+  test(`[FIX-017] ${name}: a result gone on from is work not kept, and is asked about until it is kept`, async ({ page, request }) => {
+    const [first, second] = await two(page, request, 1030141, name)
+    let session = ''
+    await page.route(`**/nyxdiffusion/${kind}/apply`, (route) => { session = route.request().postDataJSON().session; return route.fulfill(stepped(session, 1)) })
+    if (name === 'Text') {
+      await line(page, 'GONE ON')
+      await page.getByRole('button', { name: 'Use as the image' }).click()
+      await expect(side(page).getByText('Click the text to replace on the image.')).toBeVisible()
+    } else {
+      const run = { run: true, done: true, count: 1, made: 1, expected: null, error: '', variants: [{ seed: 7, tips: null, asymmetry: null }] }
+      await page.route(/\/anatomy\/run(\/state)?$/, (route) => route.fulfill({ json: run }))
+      await page.route('**/nyxdiffusion/anatomy/pick', (route) => route.fulfill({ json: { version: 1 } }))
+      await make(page)
+      await side(page).getByRole('button', { name: /^Fix · / }).click()
+      await canvas(page).page().locator('button').filter({ has: page.locator('img[src*="variant-7"]') }).first().click()
+      await page.getByRole('button', { name: 'Continue here' }).click()
+      await expect(top(page, 'Undo')).toBeDisabled()
+    }
+    expect(await asks(page)).toBe(true)
+    await tool(page, 'Crop')
+    expect(await asks(page)).toBe(true)
+    await tool(page, name)
+    // Kept: nothing to ask about, also after another picture.
+    await page.route('**/nyxdiffusion/fix/keep', async (route) => {
+      const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+      await route.fulfill({ json: { tray, picture: tray[0] } })
+    })
+    await top(page, 'Keep').click()
+    await expect.poll(() => asks(page)).toBe(false)
+    await fix(page, second)
+    await expect(top(page, 'Keep')).toBeDisabled()
+    await fix(page, first)
+    await expect(top(page, 'Keep')).toBeEnabled()
+    expect(await asks(page)).toBe(false)
+  })
+}
+
+test('[FIX-018] Text: with the tool open and the picture let go of, the press does what it says', async ({ page, request }) => {
+  await two(page, request, 1030151, 'Text')
+  await line(page, 'STAYS')
+  await page.waitForTimeout(400)
+  await forget(page, 'text')
+  let asked = 0
+  await page.route('**/nyxdiffusion/text/blend', async (route) => {
+    asked += 1
+    await (asked === 1 ? route.fulfill({ status: 404, json: { error: 'This image is no longer open on the server. Open it again.' } }) : route.fulfill(blended(90)))
+  })
+  await side(page).getByRole('textbox').first().press('Control+Enter')
+  await expect(status(page, 'Blended in.')).toBeVisible()
+  await expect(side(page).getByRole('textbox').first()).toHaveValue('STAYS')
+  expect(asked).toBe(2)
+})
+
+test('[FIX-019] a step back or on that ends after another picture was opened is not shown on it', async ({ page, request }) => {
+  const [, second] = await two(page, request, 1030161, 'Text')
+  await line(page, 'SOUP')
+  await expect(page.getByRole('button', { name: 'Use as the image' })).toBeEnabled()
+  let go: () => void = () => undefined
+  const gone = new Promise<void>((done) => { go = done })
+  await page.route('**/nyxdiffusion/text/apply', async (route) => { await gone; await route.fulfill(stepped(route.request().postDataJSON().session, 1)).catch(() => undefined) })
+  await page.getByRole('button', { name: 'Use as the image' }).click()
+  await fix(page, second)
+  const field = await line(page, 'SECOND')
+  const answer = page.waitForResponse('**/nyxdiffusion/text/apply')
+  go()
+  await answer
+  await page.waitForTimeout(300)
+  await expect(field).toHaveValue('SECOND')
+  await expect(top(page, 'Undo')).toBeDisabled()
+})
+
+test('[FIX-020] Text: two quick strokes of the brush are both kept', async ({ page, request }) => {
+  await two(page, request, 1030171, 'Text')
+  const paints: { points: number[][] }[][] = []
+  await page.route('**/nyxdiffusion/text/resolve', async (route) => {
+    const { items } = route.request().postDataJSON()
+    if (items[0]?.recipe.paint) paints.push(items[0].recipe.paint)
+    await new Promise((done) => setTimeout(done, 500))
+    await route.fulfill({ json: { selections: items.map(() => area(60, 100)) } })
+  })
+  await line(page, 'SOUP')
+  await page.getByRole('radio', { name: 'Brush' }).click()
+  await paint(page, [0.2, 0.3], [0.4, 0.3])
+  await paint(page, [0.2, 0.4], [0.4, 0.4])
+  await expect(side(page).getByRole('button', { name: /Strokes\s*2/ })).toBeVisible()
+  expect(paints.at(-1)).toHaveLength(2)
+})
+
+test('[FIX-021] Text: a long stroke goes to the engine whole', async ({ page, request }) => {
+  await two(page, request, 1030181, 'Text')
+  let stroke: number[][] = []
+  await page.route('**/nyxdiffusion/text/resolve', async (route) => {
+    const { items } = route.request().postDataJSON()
+    stroke = items[0]?.recipe.paint?.[0].points ?? stroke
+    await route.fulfill({ json: { selections: items.map(() => area(60, 100)) } })
+  })
+  await line(page, 'SOUP')
+  await page.getByRole('radio', { name: 'Brush' }).click()
+  const box = (await canvas(page).locator('img').first().boundingBox())!
+  await page.mouse.move(box.x + 20, box.y + 40)
+  await page.mouse.down()
+  for (let row = 0; row < 5; row += 1) await page.mouse.move(box.x + (row % 2 ? 20 : box.width - 20), box.y + 60 + row * 40, { steps: 160 })
+  await page.mouse.up()
+  await expect.poll(() => stroke.length).toBeGreaterThan(5)
+  expect(stroke.length).toBeLessThanOrEqual(400)
+  const scale = 512 / box.width
+  expect(Math.abs(stroke.at(-1)![1] - (60 + 4 * 40) * scale)).toBeLessThan(3)
+  // The turns are where they were drawn.
+  expect(Math.max(...stroke.map(([x]) => x))).toBeGreaterThan(512 - 24 * scale)
+})
+
+test('[FIX-022] Text: lines joined and split again have each its own text and strokes', async ({ page, request }) => {
+  await two(page, request, 1030191, 'Text')
+  await page.route('**/nyxdiffusion/text/preview', (route) => route.fulfill({ json: { version: 1, empty: false, count: 1 } }))
+  await page.route('**/nyxdiffusion/text/resolve', (route) => {
+    const { items } = route.request().postDataJSON()
+    return route.fulfill({ json: { selections: items.map((_: unknown, index: number) => area(60, 100 + index * 150)) } })
+  })
+  let picked = 0
+  await page.route('**/nyxdiffusion/text/pick', (route) => { picked += 1; return route.fulfill({ json: { recipe: { at: [140, picked * 150] }, selection: area(60, picked * 150 - 50), reading: '' } }) })
+  await page.getByRole('radio', { name: 'Add a line' }).click()
+  for (const y of [0.17, 0.37, 0.56]) { await paint(page, [0.25, y], [0.25, y]); await expect(side(page).locator('ol').getByRole('textbox')).toHaveCount(picked) }
+  const fields = side(page).locator('ol').getByRole('textbox')
+  await fields.nth(0).fill('ONE')
+  await fields.nth(2).fill('THREE')
+  await page.getByRole('radio', { name: 'Brush' }).click()
+  await paint(page, [0.2, 0.7], [0.4, 0.7])
+  await expect(side(page).getByRole('button', { name: /Strokes\s*1/ })).toBeVisible()
+  await side(page).getByRole('button', { name: 'Join' }).click()
+  await expect(fields).toHaveCount(1)
+  await expect(fields.first()).toHaveValue('ONE\nTHREE')
+  await side(page).getByRole('button', { name: /^Split/ }).click()
+  await expect(fields).toHaveCount(3)
+  expect(await fields.evaluateAll((all) => all.map((field) => (field as HTMLTextAreaElement).value))).toEqual(['ONE', '', 'THREE'])
+  await expect(side(page).getByRole('button', { name: /Strokes\s*1/ })).toHaveCount(1)
+})
+
+test('[FIX-023] Anatomy: one drag of a slider is one step back', async ({ page, request }) => {
+  await two(page, request, 1030201, 'Anatomy')
+  await marking(page, 'Mask')
+  await paint(page, [0.3, 0.3], [0.5, 0.35])
+  await marking(page, '3D model')
+  await paint(page, [0.4, 0.6], [0.4, 0.4])
+  const spread = side(page).getByRole('slider', { name: 'Turn (yaw)', exact: true })
+  const thumb = (await spread.boundingBox())!
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(thumb.x + 70, thumb.y + thumb.height / 2, { steps: 20 })
+  await page.mouse.up()
+  await expect(spread).not.toHaveAttribute('aria-valuenow', '0')
+  await top(page, 'Undo').click()
+  await expect(spread).toHaveAttribute('aria-valuenow', '0')
+  await top(page, 'Undo').click()
+  await expect(spread).toHaveCount(0)
+  await top(page, 'Undo').click()
+  await expect(top(page, 'Undo')).toBeDisabled()
+})
+
+test('[FIX-024] Anatomy: Escape and letters in an open list are the list\'s', async ({ page, request }) => {
+  await two(page, request, 1030211, 'Anatomy')
+  await marking(page, '3D model')
+  await paint(page, [0.4, 0.6], [0.4, 0.4])
+  const list = side(page).getByRole('combobox').first()
+  await list.click()
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await page.keyboard.press('m')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Tools of Anatomy' })).toBeVisible()
+  await expect(side(page).locator('[data-tool-in-hand]')).toContainText('3D model')
+})
+
+test('[FIX-025] Anatomy: a colour chosen stays with its picture, and is of no other', async ({ page, request }) => {
+  const [first, second] = await two(page, request, 1030221, 'Anatomy')
+  const chosen = () => side(page).getByRole('button', { name: 'Sample instead' })
+  const bone = async () => { await marking(page, 'Bones'); await paint(page, [0.4, 0.6], [0.4, 0.4]) }
+  await bone()
+  if (!(await side(page).locator('input[type=color]').count())) await side(page).getByRole('button', { name: /^Draft/ }).first().click()
+  await side(page).locator('input[type=color]').fill('#336699')
+  await expect(chosen()).toBeVisible()
+  await fix(page, second)
+  await expect(top(page, 'Undo')).toBeDisabled()
+  await expect(chosen()).toHaveCount(0)
+  await bone()
+  await goTo(page, 'Library')
+  await fix(page, first)
+  await side(page).getByRole('button', { name: /^Draft/ }).first().click()
+  await expect(chosen()).toBeVisible()
+})

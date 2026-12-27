@@ -138,12 +138,26 @@ function SplitPicture({ regions }: { regions: Regions }) {
 /** Whether the request holds a reference that does not go with regions. */
 const otherRefs = (refs: { kind: string }[]) => refs.some((pick) => pick.kind !== 'pose')
 
+/** The regions as they were before a change of them, with what was typed or moved since kept. */
+function regionsBack(now: Regions | undefined, was: Regions | undefined, made: Regions | undefined): Regions | undefined {
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+  if (!now || !was || !made || now.prompts.length !== made.prompts.length) return was
+  const back = { ...now } as Record<string, unknown>
+  for (const key of new Set([...Object.keys(was), ...Object.keys(made)]) as Set<keyof Regions>) {
+    const [a, b, c] = [was[key], made[key], now[key]]
+    if (same(b, c)) back[key] = a
+    else if (Array.isArray(a) && Array.isArray(b) && Array.isArray(c)) back[key] = key === 'prompts' || key === 'negatives' || key === 'cards' ? a.map((one, index) => (same(b[index], c[index]) ? one : c[index])) : a.length === c.length ? c : a
+  }
+  return back as unknown as Regions
+}
+
 /** Show a notice with `Undo` that gives back the regions as they were. */
 function noticeWithUndo(notice: string, before: Regions | undefined) {
+  const made = useStore.getState().request?.regions
   useStore.setState({
     error: '',
     notice,
-    noticeUndo: { notice, run: () => useStore.setState({ request: { ...useStore.getState().request!, regions: before }, notice: '', noticeUndo: null }) },
+    noticeUndo: { notice, run: () => useStore.setState({ request: { ...useStore.getState().request!, regions: regionsBack(useStore.getState().request?.regions, before, made) }, notice: '', noticeUndo: null }) },
   })
 }
 
@@ -316,7 +330,14 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
   const [poseBusy, setPoseBusy] = useState(false)
   const [poseError, setPoseError] = useState('')
   // A refusal is of the Pose reference it was read from: another one, or none, clears it.
-  useEffect(() => setPoseError(''), [pose?.id])
+  // The bones are of that one too.
+  const posed = useRef(pose?.id)
+  useEffect(() => {
+    posed.current = pose?.id
+    setPoseError('')
+    setSkeleton('')
+    setShowPose(false)
+  }, [pose?.id])
 
   const layout = regions ? layoutOf(regions) : 'bands'
   const count = regions?.prompts.length ?? 0
@@ -494,6 +515,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
     setPoseError('')
     try {
       const answer = await api.regionsFromPose(pose.id, width, height)
+      if (posed.current !== pose.id) return // another one is chosen by now
       const before = useStore.getState().request?.regions ?? regions
       await readMap(answer.map)
       const made = withCount({ ...before, layout: 'paint', map: answer.map, ratios: equalShares(answer.figures) }, answer.figures)
@@ -501,7 +523,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
       setShowPose(true)
       setCurrent(0)
       setRegions(made)
-      const notices = [lostParts(before, answer.figures).length ? takenOut(lostParts(before, answer.figures)) : '', answer.note ?? ''].filter(Boolean)
+      const notices = [before.map ? t('The pose took the place of the painted mask.') : '', lostParts(before, answer.figures).length ? takenOut(lostParts(before, answer.figures)) : '', answer.note ?? ''].filter(Boolean)
       if (notices.length) noticeWithUndo(notices.join(' '), before)
     } catch (error) {
       setPoseError(error instanceof Error ? error.message : String(error))

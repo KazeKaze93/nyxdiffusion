@@ -48,17 +48,22 @@ export async function deleteOwn(card: CardRef & { title: string }, changed: () =
 
 /** Packs taken in from files, one after another; the last one's name, to be shown. */
 export async function addPacks(files: File[], changed: (source: string) => void) {
+  const said: string[] = []
+  const added: string[] = []
+  const bad: string[] = []
   for (const file of files) {
     try {
       const { source, count, already } = await api.addPack(file)
       changed(source)
-      const notice = already ? t('This pack is here already: {0}.', packName(source)) : t('Added the pack {0}: {1} {1|style|styles}.', packName(source), count)
-      const run = () => void api.removePack(source).then(() => changed(''), fail)
-      useStore.setState({ error: '', notice, noticeUndo: already ? null : { notice, run } })
+      said.push(already ? t('This pack is here already: {0}.', packName(source)) : t('Added the pack {0}: {1} {1|style|styles}.', packName(source), count))
+      if (!already) added.push(source)
     } catch (error) {
-      useStore.setState({ error: `${file.name}: ${(error as Error).message}` })
+      bad.push(`${file.name}: ${(error as Error).message}`)
     }
   }
+  const notice = said.join(' ')
+  const run = () => void Promise.all(added.map((source) => api.removePack(source))).catch(fail).then(() => changed(''))
+  useStore.setState({ error: bad.join(' '), ...(notice && { notice, noticeUndo: added.length ? { notice, run } : null }) })
 }
 
 export function StyleDialog({ ask, categories, onClose, onSaved }: { ask: StyleAsk | null; categories: string[]; onClose: () => void; onSaved: (card: CardRef) => void }) {

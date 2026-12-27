@@ -279,7 +279,8 @@ class MaskedLoras(object):
         are on the model for that call only. `previous` is a wrapper that was there already."""
         def wrapped(apply_model, args):
             x = args["input"]
-            kinds = args.get("cond_or_uncond") or ((args.get("c") or {}).get("transformer_options") or {}).get("cond_or_uncond") or [0]
+            options = (args.get("c") or {}).get("transformer_options") or {}
+            kinds = regions_core.kinds_of(dict(options, cond_or_uncond=args.get("cond_or_uncond") or options.get("cond_or_uncond")))
             handles = self.register(root, x.shape, kinds)
             self.calls["model"] += 1
             try:

@@ -260,7 +260,7 @@ function Finding() {
       </p>
       {session && (
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs" data-found-areas>
-          <span>{t('Possible text areas: {0}', session.found.length - dismissed.length)}</span>
+          <span>{t('Possible text areas: {0}', session.found.length - (session.held?.length ?? 0) - dismissed.length)}</span>
           {dismissed.length > 0 && (
             <button type="button" onClick={() => useStore.getState().dismiss(null)} className="text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
               {t('Bring back the excluded: {0}', dismissed.length)}

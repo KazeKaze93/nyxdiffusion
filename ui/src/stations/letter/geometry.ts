@@ -1,5 +1,5 @@
 import { painted } from './regionKinds'
-import type { BubbleShape, BubbleTail, BubbleTemplate, Region, Shape } from './types'
+import type { BubbleShape, BubbleTail, BubbleTemplate, Pin, Region, Shape } from './types'
 
 /** Areas that carry no text: they are told apart by their kind alone. */
 export const textless = (region: Region) => region.kind === 'keepout' || painted(region.kind)
@@ -370,3 +370,27 @@ export function placeKnob(args: {
 }
 
 export const BUBBLE_SHAPES: BubbleShape[] = ['oval', 'box', 'label', 'torn', 'message', 'soft', 'cloud', 'burst', 'thought', 'wavy', 'jagged', 'drip']
+
+/** What was placed on a picture, for the same picture larger or smaller (hires fix): each place where it stood in it. */
+export function scaledTo(places: { pins: Record<string, Pin>; regions: Region[] }, fx: number, fy: number): { pins: Record<string, Pin>; regions: Region[] } {
+  const by = Math.sqrt(fx * fy)
+  const point = ([x, y]: [number, number]): [number, number] => [Math.round(x * fx * 10) / 10, Math.round(y * fy * 10) / 10]
+  const shape = (one: Shape): Shape => ({ ...one, points: one.points.map(point), ...(one.type === 'polygon' ? {} : { width: one.width * by }) }) as Shape
+  return {
+    pins: Object.fromEntries(
+      Object.entries(places.pins).map(([key, pin]) => [
+        key,
+        { ...pin, ...(pin.cx === undefined ? {} : { cx: pin.cx * fx }), ...(pin.cy === undefined ? {} : { cy: pin.cy * fy }), ...(pin.size === undefined ? {} : { size: Math.round(pin.size * by) }) },
+      ]),
+    ),
+    regions: places.regions.map((region) => {
+      const { template } = region
+      const box = template && ([...point([template.box[0], template.box[1]]), ...point([template.box[2], template.box[3]])] as [number, number, number, number])
+      return {
+        ...region,
+        shapes: region.shapes.map(shape),
+        ...(template && box ? { template: { ...template, box, ...(template.tip ? { tip: point(template.tip) } : {}) } } : {}),
+      }
+    }),
+  }
+}

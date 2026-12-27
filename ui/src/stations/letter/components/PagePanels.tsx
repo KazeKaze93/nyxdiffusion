@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '../api'
 import { dragGutter, layoutRects, MAX_ZOOM, readingOrder, UPSCALE_WARN, viewCrop, type Gutter, type Rect } from '../pageLayout'
-import { useStore } from '../store'
+import { useStore, viewSoon } from '../store'
 import type { LayoutNode, PageImage, PanelFill, Slot } from '../types'
 import { t } from '@/lib/i18n'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
@@ -43,9 +43,11 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
   const [over, setOver] = useState(false)
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null)
   const box = useRef<HTMLDivElement>(null)
-  const wheelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const latest = useRef<View | null>(null)
-  useEffect(() => setDraft(null), [revision])
+  useEffect(() => {
+    setDraft(null)
+    latest.current = null
+  }, [revision])
 
   const panelW = rect[2] - rect[0]
   const panelH = rect[3] - rect[1]
@@ -74,15 +76,11 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
       const kept = { zoom, cx: (settled[0] + settled[2]) / 2, cy: (settled[1] + settled[3]) / 2 }
       latest.current = kept
       setDraft(kept)
-      clearTimeout(wheelTimer.current)
-      wheelTimer.current = setTimeout(() => {
-        latest.current = null
-        setPanelView(id, kept)
-      }, 350)
+      viewSoon(id, kept)
     }
     element.addEventListener('wheel', wheel, { passive: false })
     return () => element.removeEventListener('wheel', wheel)
-  }, [fill, panelW, panelH, id, setPanelView])
+  }, [fill, panelW, panelH, id])
 
   const down = (event: ReactPointerEvent) => {
     if (event.button !== 0) return

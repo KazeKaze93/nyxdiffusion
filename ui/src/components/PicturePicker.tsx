@@ -120,7 +120,7 @@ export function usePictureIntake(takes: Takes, onPick: (id: string) => void) {
     return () => { here.current = false }
   }, [])
   const during = async (work: () => Promise<string>) => {
-    if (working.current) return
+    if (working.current) return void useStore.setState({ notice: t('Wait until the pictures before are added.'), noticeUndo: null })
     working.current = true
     setBusy(true)
     try {
@@ -142,11 +142,19 @@ export function usePictureIntake(takes: Takes, onPick: (id: string) => void) {
     }
     let first = ''
     let sheet = ''
+    const bad: string[] = []
     for (const file of files) {
-      const { picture } = await api.addToLibrary(file, file.name, sheet)
-      sheet = picture.sheet
-      first ||= picture.id
+      try {
+        const { picture } = await api.addToLibrary(file, file.name, sheet)
+        sheet = picture.sheet
+        first ||= picture.id
+      } catch (error) {
+        // One that cannot be read does not stop those after it.
+        if (files.length === 1) throw error
+        bad.push(file.name)
+      }
     }
+    if (bad.length) useStore.setState({ error: t('Not added: {0}', bad.join(', ')) })
     return first
   })
   const takePicture = (id: string) => {

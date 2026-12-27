@@ -46,6 +46,7 @@ the guidance ones ("guidance"). They run on ComfyUI's sampling only.
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import cfg_fixes
+from .regions import KINDS
 
 # The ways the downscale node resizes, as both hosts' node lists them.
 RESIZE = ["bicubic", "nearest-exact", "bilinear", "area", "bislerp"]
@@ -690,6 +691,24 @@ CFG_FIXES = {"rescalecfg": cfg_fixes.rescale_cfg_patch, "dynthres": cfg_fixes.dy
              "autocfg": cfg_fixes.auto_cfg_patch, "skimmed": cfg_fixes.skimmed_patch}
 
 
+def _tell_negative(model):
+    # type: (Any) -> None
+    """SAG runs the negative once more and alone, where its number in the call is 0, as the
+    positive's is: its options say what it is, for the regions and their LoRAs (kinds_of)."""
+    functions = (getattr(model, "model_options", None) or {}).get("sampler_post_cfg_function")
+    if not functions:
+        return
+    own = functions[-1]
+
+    def told(args):
+        options = args["model_options"]
+        inner = dict(options.get("transformer_options") or {})
+        inner[KINDS] = [1]
+        return own(dict(args, model_options=dict(options, transformer_options=inner)))
+
+    model.model_options["sampler_post_cfg_function"] = list(functions[:-1]) + [told]
+
+
 def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=None):
     # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str], Optional[float]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
@@ -759,6 +778,8 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
         if name in ("easycache", "lazycache"):
             settings["verbose"] = False
         model = node(module, kind, model, settings)
+        if name == "sag":
+            _tell_negative(model)
     return model
 
 

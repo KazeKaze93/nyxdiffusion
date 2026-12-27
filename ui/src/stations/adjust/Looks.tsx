@@ -31,9 +31,12 @@ function choose(look: Look | null) {
   const state = useAdjust.getState()
   const brushes = brushesOf(state.stack)
   const given = look ? fromWire(look.stack) : empty()
-  const next: Stack = { ...given, parts: [...brushes, ...given.parts.filter((part) => part.mask.kind !== 'brush')].slice(0, MAX_PARTS) }
+  const parts = [...brushes, ...given.parts.filter((part) => part.mask.kind !== 'brush')]
+  const next: Stack = { ...given, parts: parts.slice(0, MAX_PARTS) }
   state.apply(next)
   state.setLook(look ? { name: look.name, stack: next } : null)
+  const over = parts.length - MAX_PARTS
+  if (over > 0) useStore.setState({ notice: t('{0} {0|part|parts} of the preset {0|was|were} left out: up to {1} on a picture.', over, MAX_PARTS), noticeUndo: null })
 }
 
 const countOf = (count: number) => t('{0} {0|picture|pictures}', count)
@@ -45,7 +48,8 @@ function watchEvery(jobId: string, done: (count: number) => string, after = '') 
     const job = state.jobs.find((entry) => entry.id === jobId)
     if (!job || job.state === 'waiting' || job.state === 'running') return
     stop()
-    if (job.state !== 'done') return
+    // Stopped or failed half-way, the pictures done have their new version all the same.
+    if (job.state !== 'done' && !job.pictures.length) return
     const notice = done(job.pictures.length)
     const run = async () => {
       try {
@@ -56,7 +60,7 @@ function watchEvery(jobId: string, done: (count: number) => string, after = '') 
         useStore.setState({ error: said(error) })
       }
     }
-    useStore.setState({ error: '', notice, noticeUndo: { notice, run: () => void run() } })
+    useStore.setState({ ...(job.state === 'done' && { error: '' }), notice, noticeUndo: { notice, run: () => void run() } })
   })
 }
 

@@ -89,6 +89,44 @@ class SamplingTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sampling.apply("model", options)
 
+    def test_sag_beside_regions_reads_the_negative_of_the_regions(self):
+        """[GEN-064] SAG runs the negative once more, alone: numbered 0 then, as the positive is. It
+        was given the regions' own words where their negatives belong."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+        from nyxdiffusion import regions
+
+        class Model:
+            def __init__(self):
+                self.model_options = {"transformer_options": {"patches": "kept"}, "sampler_post_cfg_function": ["first"]}
+
+        found = regions.Regions(regions.split(8, 4, [1, 1]), [torch.full((1, 5, 6), 1.0), torch.full((1, 5, 6), 2.0)],
+                                [torch.full((1, 5, 6), -1.0), torch.full((1, 5, 6), -2.0)])
+        seen = []
+
+        def pass_of(options, kinds):
+            # As calc_cond_batch: the numbers of the call beside what the options carry.
+            given = dict(options["transformer_options"], cond_or_uncond=kinds)
+            context = torch.zeros((len(kinds), 4, 6))
+            joined = found.attn2_patch(None, context, context, given)[1]
+            return [float(row[4, 0]) for row in joined], regions.kinds_of(given)
+
+        def node(module, kind, model, settings):
+            def sag(args):
+                seen.append((pass_of(args["model_options"], [0]), args["model_options"]["transformer_options"]["patches"]))
+                return "drawn"
+            model.model_options["sampler_post_cfg_function"] = model.model_options["sampler_post_cfg_function"] + [sag]
+            return model
+
+        model = sampling.apply(Model(), sampling.clean({"sag": True}), node=node)
+        self.assertEqual(model.model_options["sampler_post_cfg_function"][0], "first")
+        self.assertEqual(model.model_options["sampler_post_cfg_function"][-1]({"model_options": model.model_options}), "drawn")
+        self.assertEqual(seen, [(([-1.0], [1]), "kept")])
+        # The passes of the picture itself are told by their own numbers, as before.
+        self.assertEqual(pass_of(model.model_options, [1, 0]), ([-1.0, 1.0], [1, 0]))
+
     def test_hypertile_keeps_every_tile_to_its_own_place(self):
         """[GEN-060] Each tile attended to a band of rows from elsewhere, and a picture that is not
         square was cut by its width taken for its height: bands lay over the finished picture."""

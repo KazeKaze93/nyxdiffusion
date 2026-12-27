@@ -254,6 +254,9 @@ const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 /** The steps not kept yet, by the picture and version they were made on: there when one comes back. */
 const left = new Map<string, Pick<ReturnType<typeof useAdjust.getState>, 'stack' | 'opened' | 'past' | 'future' | 'look' | 'chosen'>>()
 
+/** What was changed while Keep worked, by picture: put over what was kept, as a step of its own. */
+const newer = new Map<string, ReturnType<typeof useAdjust.getState>['stack']>()
+
 /** Whole or Split under the picture, and where Split's line stands: kept for the next time,
  * apart from the large view's own setting. */
 function Adjusting({ picture }: { picture: Picture }) {
@@ -268,7 +271,10 @@ function Adjusting({ picture }: { picture: Picture }) {
     forgetMaps()
     useAdjust.getState().open(picture.id, source, graded?.from ? fromWire(graded.stack) : empty())
     const held = left.get(openedKey)
+    const since = newer.get(picture.id)
+    newer.delete(picture.id)
     if (held) useAdjust.setState(held)
+    else if (since) useAdjust.getState().apply(since)
     return () => {
       const { stack, opened, past, future, look, chosen } = useAdjust.getState()
       left.delete(openedKey)
@@ -443,6 +449,7 @@ function Adjusting({ picture }: { picture: Picture }) {
       try {
         const { temperature, tint } = await api.adjustNeutral(state.source, wire(state.stack), at[0], at[1])
         const now = useAdjust.getState()
+        if (now.source !== state.source) return // another picture is open by now
         now.apply(withStep(now.stack, 'white_balance', { temperature, tint }))
       } catch (error) {
         useStore.setState({ error: said(error) })
@@ -637,6 +644,13 @@ function Adjusting({ picture }: { picture: Picture }) {
   // ---- keep
   const differs = ready && !same(stack, opened)
   const canKeep = differs && changes(stack)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const keep = async () => {
     if (!canKeep) return
     const state = useAdjust.getState()
@@ -644,12 +658,18 @@ function Adjusting({ picture }: { picture: Picture }) {
       // The look's name goes with it only while the look is unchanged.
       const look = state.look && same(state.look.stack, state.stack) ? state.look.name : ''
       const { tray } = await api.adjustKeep(picture.id, state.source, wire(state.stack), look)
+      const now = useAdjust.getState()
+      const here = mounted.current && now.picture === picture.id && now.source === state.source
+      const last = here ? now.stack : left.get(openedKey)?.stack
+      const all = !last || same(last, state.stack)
+      if (last && !all) newer.set(picture.id, last)
+      left.delete(openedKey)
       const notice = lettered ? t('Kept. Its lettering is not on the new version yet.') : t('Kept.')
       useStore.setState({
         tray,
         error: '',
-        unkept: '',
-        kept: useStore.getState().kept + 1,
+        // What was changed since, or on another picture opened since, is not kept by this.
+        ...(here && all ? { unkept: '', kept: useStore.getState().kept + 1 } : {}),
         notice,
         noticeUndo: lettered ? { notice, label: t('Open Letter'), run: () => useStore.getState().openLetter(picture.id) } : null,
       })

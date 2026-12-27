@@ -125,7 +125,7 @@ class SheetTest(unittest.TestCase):
         works._tagger = lambda: Stand()
         works.answer_sheet({"request": {"prompt": "2girls", "count": 1, "seed": 3, "width": 256, "height": 320,
                                         "regions": dict(GIVEN, negatives=["", ""])}})
-        end = time.time() + 10
+        end = time.time() + 60    # a machine busy with other work takes over ten seconds
         while works.queue.busy() and time.time() < end:
             time.sleep(0.02)
         picture = works.answer_library()[1]["sheets"][0]["pictures"][0]

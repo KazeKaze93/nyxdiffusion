@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
 import { currentBase } from '@/lib/theme'
+import { keysTaken } from '@/lib/keysTaken'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
@@ -59,7 +60,10 @@ export function FixStation() {
   // Marks made or a result drawn, and not kept yet: leaving the page asks first.
   const marked = useStore((s) => s.past.length)
   const drawn = useStore((s) => s.resultVersion)
-  useUnkept(t('Anatomy has unsaved marks'), marked || drawn ? `${marked}:${drawn}` : '')
+  // A picture gone on from a variant is held by the engine alone, with no mark on it yet.
+  const gone = useStore((s) => s.session?.history ?? 0)
+  const session = useStore((s) => s.session?.session ?? '')
+  useUnkept(t('Anatomy has unsaved marks'), marked || drawn || gone ? `${session}:${marked}:${drawn}:${gone}` : '', true)
   // In the top bar of the page: what the tool's own row had before, and every tool has.
   const undone = useStore((s) => s.future.length)
   // Something to keep: a variant chosen, or a picture gone on from one.
@@ -105,6 +109,7 @@ export function FixStation() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (keysTaken(event)) return
       if (event.key === 'Escape') {
         if (typing(event.target)) {
           ;(event.target as HTMLElement).blur()

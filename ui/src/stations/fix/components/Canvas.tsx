@@ -38,7 +38,7 @@ type Gesture =
   | { kind: 'pan'; x: number; y: number; view: View }
   | { kind: 'paint'; points: Point[] }
   | { kind: 'line'; points: Point[] }
-  | { kind: 'handle'; grip: Grip; start: Point; origin: Point }
+  | { kind: 'handle'; grip: Grip; start: Point; origin: Point; moved: boolean }
 
 
 /** Keep getting the pointer's moves while it is outside the canvas. A pointer the browser
@@ -239,6 +239,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
   const box = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const [live, setLive] = useState<Point[] | null>(null)
+  const [erasing, setErasing] = useState(false)
   const [pointer, setPointer] = useState<Point | null>(null)
   const [hideMarks, setHideMarks] = useState(false)
 
@@ -282,9 +283,8 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
     capture(box.current, event.pointerId)
     const origin = gripPoint(marks, grip)
     if (!origin) return
-    beginEdit()
     useStore.setState({ selected: grip.id })
-    gesture.current = { kind: 'handle', grip, start: imagePoint(event), origin }
+    gesture.current = { kind: 'handle', grip, start: imagePoint(event), origin, moved: false }
   }
 
   const select = (id: string, event: React.PointerEvent) => {
@@ -305,6 +305,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
     if (event.button !== 0) return
     const first = imagePoint(event)
     gesture.current = tool === 'mask' ? { kind: 'paint', points: [first] } : { kind: 'line', points: [first] }
+    setErasing(tools.erase || event.altKey)
     setLive([first])
   }
 
@@ -318,6 +319,12 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
     }
     if (now.kind === 'handle') {
       const p = imagePoint(event)
+      if (!now.moved) {
+        // A press alone is no step of Undo.
+        if (dist(p, now.start) * view.scale < 1) return
+        now.moved = true
+        beginEdit()
+      }
       const to = round([now.origin[0] + p[0] - now.start[0], now.origin[1] + p[1] - now.start[1]])
       editLive((m) => movePoint(m, now.grip, to))
       return
@@ -326,6 +333,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
     const last = now.points[now.points.length - 1]
     if (dist(point, last) * view.scale < 2) return
     now.points.push(point)
+    setErasing(tools.erase || event.altKey)
     setLive([...now.points])
   }
 
@@ -336,7 +344,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
     if (!done || !session) return
     if (done.kind === 'pan') return
     if (done.kind === 'handle') {
-      endEdit()
+      if (done.moved) endEdit()
       return
     }
     const points = done.points
@@ -469,7 +477,7 @@ export function Canvas({ strip, empty }: { strip: React.ReactNode; empty: React.
                       <polyline
                         points={live.map((p) => p.join(',')).join(' ')}
                         fill="none"
-                        stroke={tools.erase ? 'black' : 'white'}
+                        stroke={erasing ? 'black' : 'white'}
                         strokeWidth={tools.brush}
                         strokeLinecap="round"
                         strokeLinejoin="round"

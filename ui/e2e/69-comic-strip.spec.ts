@@ -495,3 +495,91 @@ test('[LETTER-015] the bubbles stay when the engine starts anew under the open p
   await page.keyboard.press('v')
   await expect(bubble).toHaveCount(1)
 })
+
+test('[LETTER-020] a page the server has let go of is built there again, and saved', async ({ page }) => {
+  await comic(page, 'Gone', 1)
+  await put(page, 0)
+  let gone = ''
+  await page.route('**/letter/page/export', async (route) => {
+    const body = route.request().postDataJSON() as { session: string }
+    gone ||= body.session
+    await route.continue({ postData: JSON.stringify(body.session === gone ? { ...body, session: `gone-${gone}` } : body) })
+  })
+  await page.route('**/letter/page/compose', async (route) => {
+    const body = route.request().postDataJSON() as { session: string }
+    await route.continue({ postData: JSON.stringify(gone && body.session === gone ? { ...body, session: `gone-${gone}` } : body) })
+  })
+  await strip(page).getByRole('button', { name: 'Add this page to the comic' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await kept(page, 'Gone', 1)).toBe(1)
+})
+
+test('[LETTER-021] another picture of the same name and size in a panel is a change of the page', async ({ page }) => {
+  await comic(page, 'Same name', 1)
+  await page.getByRole('tab', { name: 'Files' }).click()
+  const [{ pictures: [first] }] = await sheets(page.request)
+  const body = await (await page.request.get(`/nyxdiffusion/image/${first.id}/full`)).body()
+  const input = page.locator('#cl-pictures-body input[type=file]')
+  await input.setInputFiles({ name: 'same.png', mimeType: 'image/png', buffer: body })
+  await expect(filled(page)).toHaveCount(1)
+  await strip(page).getByRole('button', { name: 'Add this page to the comic' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await filled(page).first().click()
+  const built = page.waitForResponse((answer) => answer.url().endsWith('/letter/page/compose'))
+  await input.setInputFiles({ name: 'same.png', mimeType: 'image/png', buffer: body })
+  await built
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+})
+
+test('[LETTER-022] one bad file does not take the others with it, and is named', async ({ page }) => {
+  await comic(page, 'Bad file', 1)
+  await page.getByRole('tab', { name: 'Files' }).click()
+  const [{ pictures: [first] }] = await sheets(page.request)
+  const good = await (await page.request.get(`/nyxdiffusion/image/${first.id}/full`)).body()
+  const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'image/png', buffer })
+  await page.locator('#cl-pictures-body input[type=file]').setInputFiles([file('one.png', good), file('broken.png', Buffer.from('no picture')), file('two.png', good)])
+  await expect(filled(page)).toHaveCount(2)
+  await expect(page.getByText(/Not added: broken\.png/).first()).toBeVisible()
+})
+
+test('[LETTER-023] a panel zoomed just before another page is opened is saved with its zoom', async ({ page }) => {
+  await twoPages(page, 'Zoom')
+  await page.keyboard.press('g')
+  await filled(page).first().hover()
+  await page.mouse.wheel(0, -400)
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  const { page: copy } = (await (await page.request.post('/nyxdiffusion/letter/page/load', { data: { project: 'Zoom', number: 1 } })).json()) as { page: { panels: Record<string, { zoom?: number }> } }
+  expect(Object.values(copy.panels).some((fill) => (fill.zoom ?? 1) > 1)).toBe(true)
+})
+
+test('[LETTER-024] a deleted page can be brought back after another page was copied, and after a try that failed', async ({ page }) => {
+  await twoPages(page, 'Back')
+  await act(page, 2, 'Delete')
+  await expect(tiles(page)).toHaveCount(1)
+  const back = strip(page).getByRole('button', { name: 'Bring the page back' })
+  await act(page, 1, 'Duplicate')
+  await expect(tiles(page)).toHaveCount(2)
+  await expect(back).toBeVisible()
+  await page.route('**/letter/comic/restore', (route) => route.fulfill({ status: 500, json: { error: 'The disk is busy.' } }))
+  await back.click()
+  await expect(page.getByText('The disk is busy.').first()).toBeVisible()
+  await page.unroute('**/letter/comic/restore')
+  await back.click()
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(back).toHaveCount(0)
+})
+
+test('[LETTER-025] a page is moved at the first try while the open one is not in the comic yet', async ({ page }) => {
+  await twoPages(page, 'Move')
+  // As after `Make a comic page`: open, changed, and not in the comic.
+  await page.waitForTimeout(600)
+  await restarted(page, (was) => ({ ...was, savedAs: null, sign: undefined }))
+  await expect(filled(page)).toHaveCount(2)
+  await expect(tiles(page)).toHaveCount(2)
+  await act(page, 1, 'Move right')
+  await expect(tiles(page)).toHaveCount(3)
+  await expect(page.getByText('The comic has changed meanwhile')).toHaveCount(0)
+  await expect.poll(() => kept(page, 'Move', 1)).toBe(0)
+  expect(await kept(page, 'Move', 2)).toBe(2)
+})

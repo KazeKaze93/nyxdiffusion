@@ -30,6 +30,7 @@ import type {
 } from './types'
 import { t } from '@/lib/i18n'
 import { leftWork } from '@/lib/leftWork'
+import { isGone } from '@/lib/refused'
 
 /** The marks the user placed: what Undo steps through. */
 export interface Marks {
@@ -79,6 +80,8 @@ const TOOLS: ToolSettings = {
 interface State {
   options: Options | null
   session: SessionInfo | null
+  /** How the open picture was opened: again so when the server has let go of it. */
+  from: HostMessage | null
   tab: string
   embedded: boolean
   /** ComfyUI: the node the editor is open for; its widget keeps the job. */
@@ -114,6 +117,7 @@ export const newId = () => `m${Date.now().toString(36)}${(uid++).toString(36)}`
 export const useStore = create<State>(() => ({
   options: null,
   session: null,
+  from: null,
   tab: 'txt2img',
   embedded: false,
   node: null,
@@ -146,6 +150,78 @@ const get = useStore.getState
 
 function fail(error: unknown) {
   set({ error: error instanceof Error ? error.message : String(error), busy: false })
+}
+
+// ---------------------------------------------------------------- whose answer it is
+
+const lefts = leftWork<{ shown: string; state: Partial<State> }>()
+
+/** Sessions opened anew because the server had let go of them: the former name to the present one. */
+const renamed = new Map<string, string>()
+const nameOf = (session: string): string => (renamed.has(session) ? nameOf(renamed.get(session)!) : session)
+const isOpen = (session: string) => get().session?.session === nameOf(session)
+
+/** An answer goes to the picture it was asked for: the open one, or the work left on another. */
+function give(session: string, change: Partial<State> | ((state: State) => Partial<State>)) {
+  const next = (state: State) => (typeof change === 'function' ? change(state) : change)
+  if (isOpen(session)) set(next(get()))
+  else {
+    lefts.change(
+      (work) => work.state.session?.session === nameOf(session),
+      (work) => ({ ...work, state: { ...work.state, ...next({ ...get(), ...work.state }) } }),
+    )
+  }
+}
+/** An error is said over the picture it is of; of a picture left, nothing is said over another. */
+const failOn = (session: string, error: unknown) => {
+  if (isOpen(session)) fail(error)
+}
+
+/** The server has let go of the open picture (it was started again, or others took the room): the
+ * picture is opened there anew, with the marks on it. Variants and what was gone on from are gone. */
+let coming: { session: string; done: Promise<boolean> } | null = null
+function openAnew(session: string) {
+  const lost = nameOf(session)
+  if (coming?.session !== lost) coming = { session: lost, done: putAgain(lost).finally(() => { coming = null }) }
+  return coming.done
+}
+async function putAgain(lost: string) {
+  const { session: before, from } = get()
+  if (!before || before.session !== lost || !from?.image) return false
+  const response = await fetch(from.image.url)
+  if (!response.ok) throw new Error(t('Could not read the gallery image ({0}).', response.status))
+  const session = await api.upload(await response.blob(), from.image.name)
+  if (get().session?.session !== lost) return false
+  renamed.set(lost, session.session)
+  window.clearTimeout(pollTimer)
+  set({
+    session,
+    busy: false,
+    error: '',
+    draft: null,
+    showing: 'image',
+    run: null,
+    seed: null,
+    resultVersion: 0,
+    status: before.history > 0
+      ? t('The engine had let go of the picture: it is opened again from the tray with the marks on it. What you went on from is gone.')
+      : t('The engine had let go of the picture: it is opened again, with the marks on it.'),
+  })
+  schedulePreview()
+  return true
+}
+
+/** Ask for a picture. One the server has let go of is opened anew, and asked for again; what stands
+ * on a result is gone with it (`again` is false): null. */
+async function ask<T>(session: string, call: (session: string) => Promise<T>, again: false): Promise<T | null>
+async function ask<T>(session: string, call: (session: string) => Promise<T>, again?: true): Promise<T>
+async function ask<T>(session: string, call: (session: string) => Promise<T>, again = true): Promise<T | null> {
+  try {
+    return await call(nameOf(session))
+  } catch (error) {
+    if (!isGone(error) || !isOpen(session) || !(await openAnew(session))) throw error
+    return again ? call(nameOf(session)) : null
+  }
 }
 
 // ---------------------------------------------------------------- the job
@@ -198,6 +274,7 @@ export function edit(change: (marks: Marks) => Marks) {
   const { marks, past } = get()
   const next = change(marks)
   if (next === marks) return
+  sliding = ''
   set({ marks: next, past: [...past, marks].slice(-80), future: [] })
   schedulePreview()
 }
@@ -209,6 +286,7 @@ export function editLive(change: (marks: Marks) => Marks) {
 
 /** The point a drag started from goes into Undo once, when it starts. */
 export function beginEdit() {
+  sliding = ''
   const { marks, past } = get()
   set({ past: [...past, marks].slice(-80), future: [] })
 }
@@ -217,7 +295,21 @@ export function endEdit() {
   schedulePreview()
 }
 
+/** The slider being moved over a mark: all its ticks are one step of Undo. */
+let sliding = ''
+function slide(id: string, change: object, marks: (marks: Marks) => Marks) {
+  const name = `${id}:${Object.keys(change).join()}`
+  if (sliding !== name) beginEdit()
+  sliding = name
+  editLive(marks)
+  schedulePreview()
+}
+export function endSlide() {
+  sliding = ''
+}
+
 export function undoMarks() {
+  sliding = ''
   const { past, marks, future } = get()
   if (!past.length) return
   set({ marks: past[past.length - 1], past: past.slice(0, -1), future: [marks, ...future] })
@@ -225,6 +317,7 @@ export function undoMarks() {
 }
 
 export function redoMarks() {
+  sliding = ''
   const { past, marks, future } = get()
   if (!future.length) return
   set({ marks: future[0], future: future.slice(1), past: [...past, marks] })
@@ -283,12 +376,14 @@ export function setGaze(gaze: [number, number]) {
 }
 
 /** Change one eye: whether it is redrawn, how far its lids cover the iris, its size. */
-export function setEye(id: string, change: Partial<EyeItem>) {
-  edit((m) => ({ ...m, eyes: m.eyes.map((e) => (e.id === id ? { ...e, ...change } : e)) }))
+export function setEye(id: string, change: Partial<EyeItem>, bySlider = false) {
+  const put = bySlider ? slide.bind(null, id, change) : edit
+  put((m) => ({ ...m, eyes: m.eyes.map((e) => (e.id === id ? { ...e, ...change } : e)) }))
 }
 
-export function setModelItem(id: string, change: Partial<ModelItem>) {
-  edit((m) => ({ ...m, models: m.models.map((e) => (e.id === id ? { ...e, ...change } : e)) }))
+export function setModelItem(id: string, change: Partial<ModelItem>, bySlider = false) {
+  const put = bySlider ? slide.bind(null, id, change) : edit
+  put((m) => ({ ...m, models: m.models.map((e) => (e.id === id ? { ...e, ...change } : e)) }))
 }
 
 /** A pose: its curls and spread, as the preset gives them. */
@@ -300,8 +395,9 @@ export function setPose(id: string, pose: string) {
   setModelItem(id, { pose, curl: [...preset[0]], spread: preset[1] })
 }
 
-export function setMouth(id: string, change: Partial<MouthItem>) {
-  edit((m) => ({ ...m, mouths: m.mouths.map((e) => (e.id === id ? { ...e, ...change } : e)) }))
+export function setMouth(id: string, change: Partial<MouthItem>, bySlider = false) {
+  const put = bySlider ? slide.bind(null, id, change) : edit
+  put((m) => ({ ...m, mouths: m.mouths.map((e) => (e.id === id ? { ...e, ...change } : e)) }))
 }
 
 /** Another copy of a donor's fragment: the same outline and line, a new place to drag. */
@@ -325,12 +421,16 @@ export function setPrompts(change: Partial<Prompts>) {
 
 /** A whole hand or foot of bones from one line, laid out by the server. */
 export async function addFan(line: Line) {
-  const { tools } = get()
+  const { tools, session: opened } = get()
+  if (!opened) return
+  const session = opened.session
   try {
     const answer = await api.fan(line, tools.fanKind, tools.thumb, tools.spread, 0)
-    edit((m) => ({ ...m, bones: [...m.bones, ...answer.bones.map((b) => ({ ...b, id: newId() }))] }))
+    const bones = answer.bones.map((b) => ({ ...b, id: newId() }))
+    if (isOpen(session)) edit((m) => ({ ...m, bones: [...m.bones, ...bones] }))
+    else give(session, ({ marks, past }) => ({ marks: { ...marks, bones: [...marks.bones, ...bones] }, past: [...past, marks].slice(-80), future: [] }))
   } catch (error) {
-    fail(error)
+    failOn(session, error)
   }
 }
 
@@ -338,6 +438,8 @@ export async function addFan(line: Line) {
 
 let previewTimer = 0
 let previewAsked = 0
+/** The marks the draft on the page is of. */
+let drawnFor: Marks | null = null
 
 export function schedulePreview() {
   window.clearTimeout(previewTimer)
@@ -357,9 +459,13 @@ async function preview() {
     const draft = await api.draft(session.session, currentJob())
     if (asked !== previewAsked || get().session !== session) return // a newer one is on its way
     const showing = get().showing
+    drawnFor = marks
     set({ draft, error: '', showing: showing === 'image' ? 'draft' : showing })
   } catch (error) {
-    if (asked === previewAsked) fail(error)
+    if (asked !== previewAsked || get().session !== session) return
+    // Opened anew, it is drawn there.
+    if (isGone(error)) await openAnew(session.session).catch((other) => failOn(session.session, other))
+    else fail(error)
   }
 }
 
@@ -386,7 +492,8 @@ export async function start(embedded: boolean) {
     const saved = options.settings
     set({
       options,
-      look: { ...LOOK, ...options.defaults.look, ...saved.look },
+      // A colour belongs to the open picture, which may be here already: it is no setting.
+      look: { ...LOOK, ...options.defaults.look, ...saved.look, color: get().look.color },
       levels: { ...LEVELS, ...options.defaults.levels, ...saved.levels },
       // How many variants: 1 the first time, then the last choice.
       model: { ...MODEL, ...options.defaults.model, ...saved.model, count: readVariants('anatomy') },
@@ -464,7 +571,7 @@ export async function hostOpened(message: HostMessage) {
   }
   // The picture before is no longer here: nothing of it can be kept as the one being opened.
   window.clearTimeout(pollTimer)
-  set({ session: null, seed: null, run: null, resultVersion: 0, marks: EMPTY, past: [], future: [], busy: true, status: t('Opening the image…'), error: '' })
+  set({ session: null, from: message, look: { ...get().look, color: null }, draft: null, showing: 'image', gaze: [0, 0], seed: null, run: null, resultVersion: 0, marks: EMPTY, past: [], future: [], busy: true, status: t('Opening the image…'), error: '' })
   try {
     const blob = await fetch(message.image.url).then((response) => {
       if (!response.ok) throw new Error(t('Could not read the gallery image ({0}).', response.status))
@@ -478,14 +585,16 @@ export async function hostOpened(message: HostMessage) {
   }
 }
 
-const lefts = leftWork<{ shown: string; state: Partial<State> }>()
-
 /** The editor is left on a version of a picture of the tray. */
 export function leaveOn(picture: string, shown: string) {
-  const { session, busy, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } = get()
+  const { session, from, look, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } = get()
   opened += 1 // a picture still on its way is not opened over the next one
+  previewAsked += 1
+  sliding = ''
   window.clearTimeout(pollTimer)
-  if (session && !busy) lefts.leave(picture, { shown, state: { session, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } })
+  window.clearTimeout(previewTimer)
+  if (session) lefts.leave(picture, { shown, state: { session, from, look, marks, past, future, selected, draft: drawnFor === marks ? draft : null, showing, run, seed, resultVersion, gaze, prompts, status } })
+  set({ session: null }) // an answer that comes from now on goes to the work left
 }
 
 /** The editor is opened on a version of a picture: as it was left, if it was. */
@@ -493,16 +602,22 @@ export async function comeBack(picture: string, shown: string, message: HostMess
   const work = lefts.back(picture, shown)
   if (!work) return hostOpened(message)
   const mine = ++opened
-  set({ ...work.state, busy: false, error: '' })
+  // Of the look only the colour is the picture's own.
+  set({ ...work.state, look: { ...get().look, color: work.state.look?.color ?? null }, busy: false, error: '' })
+  const session = work.state.session!.session
   try {
-    const run = await api.runState(work.state.session!.session)
-    if (mine !== opened) return
+    // The marks are held by the page: when the server has let go of the picture they are put on it anew.
+    const run = await ask(session, (id) => api.runState(id), false)
+    if (mine !== opened || !run) return
     if (get().run) set({ run })
-    if (get().run && !run.done) poll()
-  } catch {
-    // The server no longer has it (it was started again): opened anew.
-    if (mine === opened) await hostOpened(message)
+  } catch (error) {
+    if (mine !== opened) return
+    failOn(session, error)
   }
+  const { run } = get()
+  if (run && !run.done) poll()
+  // Left before the draft of the last mark came.
+  if (!get().draft) schedulePreview()
 }
 
 export async function openFile(file: File) {
@@ -515,7 +630,12 @@ export async function openFile(file: File) {
 }
 
 function opened_(session: SessionInfo) {
-  set({
+  set(fresh(get(), session))
+}
+/** The image of a session with nothing on it yet. */
+function fresh(state: State, session: SessionInfo): Partial<State> {
+  sliding = ''
+  return {
     session,
     busy: false,
     status: '',
@@ -529,8 +649,8 @@ function opened_(session: SessionInfo) {
     resultVersion: 0,
     showing: 'image',
     gaze: [0, 0],
-    prompts: { ...get().prompts, prompt: session.prompt, negative: session.negative },
-  })
+    prompts: { ...state.prompts, prompt: session.prompt, negative: session.negative },
+  }
 }
 
 // ---------------------------------------------------------------- the run
@@ -538,17 +658,17 @@ function opened_(session: SessionInfo) {
 let pollTimer = 0
 
 export async function runVariants() {
-  const { session, model, prompts } = get()
-  if (!session) return
+  const { session: before, model, prompts } = get()
+  if (!before) return
+  const session = before.session
   window.clearTimeout(pollTimer)
   set({ error: '', seed: null })
   try {
-    const run = await api.run(session.session, currentJob(), { ...model, ...prompts })
-    if (get().session !== session) return // another picture is here by now
-    set({ run })
-    poll()
+    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts }))
+    give(session, { run })
+    if (isOpen(session)) poll()
   } catch (error) {
-    if (get().session === session) fail(error)
+    failOn(session, error)
   }
 }
 
@@ -558,10 +678,11 @@ const MOST_UNANSWERED = 8
 function poll(unanswered = 0) {
   const { session } = get()
   if (!session) return
+  window.clearTimeout(pollTimer)
   pollTimer = window.setTimeout(async () => {
     try {
-      const run = await api.runState(session.session)
-      if (get().session !== session) return
+      const run = await ask(session.session, (id) => api.runState(id), false)
+      if (!run || get().session !== session) return
       const first = !get().run?.variants?.length && run.variants?.length
       set({ run, error: run.error || '' })
       if (first && run.variants) showVariant(run.variants[0].seed)
@@ -575,12 +696,13 @@ function poll(unanswered = 0) {
 }
 
 export async function stopRun() {
-  const { session } = get()
+  const session = get().session?.session
   if (!session) return
   try {
-    set({ run: await api.stop(session.session) })
+    const run = await ask(session, (id) => api.stop(id), false)
+    if (run) give(session, { run })
   } catch (error) {
-    fail(error)
+    failOn(session, error)
   }
 }
 
@@ -594,45 +716,58 @@ export function setShowing(showing: Showing) {
 
 /** The variant on show becomes the result: what "To gallery" and "Save" take. */
 export async function useVariant() {
-  const { session, seed } = get()
-  if (!session || seed === null) return
+  const { session: before, seed } = get()
+  if (!before || seed === null) return false
+  const session = before.session
   try {
-    const answer = await api.pick(session.session, seed)
-    set({ resultVersion: answer.version, status: `Variant ${seed} is the result.` })
+    const answer = await ask(session, (id) => api.pick(id, seed), false)
+    if (!answer) return false
+    give(session, { resultVersion: answer.version, status: t('Variant {0} is the result.', seed) })
     return true
   } catch (error) {
-    fail(error)
+    failOn(session, error)
     return false
   }
 }
 
 /** Go on fixing from the chosen variant: it becomes the image, the marks are cleared. */
 export async function goOn() {
-  const { session } = get()
+  const session = get().session?.session
   if (!session || !(await useVariant())) return
   try {
-    opened_(await api.apply(session.session))
-    set({ status: t('Going on from the chosen variant. Undo image brings the old one back.') })
+    const answer = await ask(session, (id) => api.apply(id), false)
+    if (answer) give(session, (state) => ({ ...fresh(state, answer), status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
   } catch (error) {
-    fail(error)
+    failOn(session, error)
   }
 }
 
 export async function undoImage() {
-  const { session } = get()
+  const session = get().session?.session
   if (!session) return
   try {
-    opened_(await api.undo(session.session))
+    const answer = await ask(session, (id) => api.undo(id), false)
+    if (answer) give(session, (state) => fresh(state, answer))
   } catch (error) {
-    fail(error)
+    failOn(session, error)
   }
 }
 
 export async function toGallery() {
-  const { session, seed } = get()
-  if (!session) return
-  if (seed !== null && !(await useVariant())) return
-  tellHost({ type: 'AF_TO_GALLERY', session: session.session })
+  const { session: before, seed } = get()
+  if (!before) return
+  const session = before.session
+  if (seed !== null) {
+    if (!(await useVariant())) return
+  } else {
+    try {
+      // Opened anew instead: what was to be kept is gone, and the page has said so.
+      if (!(await ask(session, (id) => api.runState(id), false))) return
+    } catch {
+      // Keeping says itself what is wrong.
+    }
+  }
+  if (isOpen(session) && nameOf(session) === session) tellHost({ type: 'AF_TO_GALLERY', session })
 }
 
 export async function save() {
@@ -641,7 +776,7 @@ export async function save() {
   if (seed !== null && !(await useVariant())) return
   try {
     const answer = await api.save(session.session, tab)
-    set({ status: `Saved: ${answer.path}` })
+    set({ status: t('Saved: {0}', answer.path) })
   } catch (error) {
     fail(error)
   }

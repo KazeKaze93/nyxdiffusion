@@ -150,3 +150,41 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
   await expect(page.getByLabel('In region 2')).toBeVisible()
   await panel(page).getByRole('button', { name: 'Remove regions' }).click()
 })
+
+test('[GEN-061] a painted mask replaced from the pose comes back by Undo', async ({ page, request }) => {
+  const card = 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAQUlEQVR4nGM8YaPBQA3ARBVTGEYNGpqBzYIppLHlBDE6b/hY0MRFTKMGEQSjYUQYjIbRiA4jxtEKkiAYfLFGNYMAVq8FmcVXzlIAAAAASUVORK5CYII='
+  expect((await request.post('/nyxdiffusion/references/add?name=runner.png', { data: Buffer.from(card, 'base64') })).ok()).toBe(true)
+  await split(page)
+  await page.getByRole('button', { name: /^Reference images/ }).click()
+  await page.getByRole('button', { name: 'runner: press to use it' }).click()
+  await panel(page).getByRole('button', { name: /^Open the regions:/ }).click()
+  await words(page, 1).fill('red hair')
+  await words(page, 2).fill('blue hair')
+  await page.getByRole('button', { name: 'Mask', exact: true }).click()
+  const share = page.getByText('Region 1', { exact: true }).locator('xpath=..')
+  await expect(share).toContainText('50%')
+  const frame = page.getByLabel('The painted regions').locator('xpath=..')
+  const area = (await frame.boundingBox())!
+  await page.mouse.move(area.x + area.width * 0.6, area.y + area.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(area.x + area.width * 0.9, area.y + area.height * 0.5, { steps: 10 })
+  await page.mouse.up()
+  await expect(share).not.toContainText('50%')
+  const painted = await share.innerText()
+  // The figures of the pose: a map of two halves for them, as the host would read it.
+  const map = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const context = canvas.getContext('2d')!
+    context.fillStyle = 'rgb(1,1,1)'
+    context.fillRect(0, 0, 32, 64)
+    context.fillStyle = 'rgb(2,2,2)'
+    context.fillRect(32, 0, 32, 64)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await page.route('**/regions/from-pose', (route) => route.fulfill({ json: { map, figures: 2, skeleton: '', note: '' } }))
+  await page.getByRole('button', { name: 'From the pose' }).click()
+  await expect(notice(page)).toContainText('The pose took the place of the painted mask.')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => share.innerText()).toBe(painted)
+})

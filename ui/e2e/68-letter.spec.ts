@@ -2,7 +2,7 @@ import { crc32, deflateSync } from 'node:zlib'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { choose, current, makeSheet, open, results, sheets } from './helpers'
+import { choose, current, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The Letter station: what is picked has its settings on the right, and everything that can be
 // done on the picture is done there. The picture is made here, with two bubbles in it; the
@@ -16,14 +16,14 @@ const DRAWN = [
 ]
 
 /** The picture: a plain blue-grey with the two bubbles. */
-function art() {
+function art(WIDE_ = WIDE, TALL_ = TALL) {
   const rows: Buffer[] = []
-  for (let y = 0; y < TALL; y += 1) {
-    const row = Buffer.alloc(1 + WIDE * 3)
-    for (let x = 0; x < WIDE; x += 1) {
+  for (let y = 0; y < TALL_; y += 1) {
+    const row = Buffer.alloc(1 + WIDE_ * 3)
+    for (let x = 0; x < WIDE_; x += 1) {
       let color = [70, 90, 120]
       for (const [cx, cy, rx, ry] of DRAWN) {
-        const far = Math.hypot((x - cx) / rx, (y - cy) / ry)
+        const far = Math.hypot(((x * WIDE) / WIDE_ - cx) / rx, ((y * TALL) / TALL_ - cy) / ry)
         if (far <= 1) color = far > 0.95 ? [0, 0, 0] : [255, 255, 255]
       }
       row.set(color, 1 + x * 3)
@@ -39,8 +39,8 @@ function art() {
     return out
   }
   const head = Buffer.alloc(13)
-  head.writeUInt32BE(WIDE, 0)
-  head.writeUInt32BE(TALL, 4)
+  head.writeUInt32BE(WIDE_, 0)
+  head.writeUInt32BE(TALL_, 4)
   head.set([8, 2, 0, 0, 0], 8)
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
 }
@@ -51,7 +51,8 @@ interface Asked {
   sfx: string
   hidden: string[]
   settings: Record<string, unknown>
-  regions: { id: string; text: string; fill: string; kind: string; rotation?: number; line_width?: number; line?: string; font?: string; template?: { box: number[]; tail: string; shape: string; tip?: number[]; angle?: number } }[]
+  pins: Record<string, { cx?: number; cy?: number; size?: number }>
+  regions: { id: string; shapes: { type: string }[]; text: string; fill: string; kind: string; rotation?: number; line_width?: number; line?: string; font?: string; template?: { box: number[]; tail: string; shape: string; tip?: number[]; angle?: number } }[]
 }
 /** What the page asked the server to draw last. */
 let asked: Asked
@@ -414,4 +415,86 @@ test('[LETTER-004] a word typed just before the comic page is asked for is kept 
   const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes('letter')))")
   expect(kept).toContain('Typed at the last moment')
   await stationTo(page, 'Library')
+})
+
+test('[LETTER-016] a picture the server has let go of is given to it again, and what is on it stays', async ({ page }) => {
+  await bubble(page, [230, 220, 380, 300], 'Before')
+  await page.keyboard.press('Escape')
+  let lost = 0
+  let gone = ''
+  await page.route('**/letter/render', async (route) => {
+    const body = route.request().postDataJSON() as { session: string }
+    gone ||= body.session
+    if (body.session !== gone) return route.continue()
+    lost += 1
+    return route.fulfill({ status: 404, json: { error: 'The image is gone from memory. Load it again.' } })
+  })
+  await bubble(page, [230, 320, 380, 390], 'After')
+  await expect.poll(() => lost).toBe(1)
+  await expect(named(page, 'Before')).toHaveCount(1)
+  await expect(named(page, 'After')).toHaveCount(1)
+  await expect(page.getByText('The image is gone from memory')).toHaveCount(0)
+  expect(asked.regions.map((region) => region.text)).toEqual(['Before', 'After'])
+  // The steps back are of the same picture.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await expect(named(page, 'After')).toHaveCount(0)
+  await expect(named(page, 'Before')).toHaveCount(1)
+})
+
+/** The picture in Letter gets a new version (hires fix) of this size, and Letter opens it. */
+async function finished(page: Page, wide: number, tall: number) {
+  const [sheet] = await sheets(page.request)
+  const id = sheet.pictures[0].id
+  await page.waitForTimeout(700) // what is placed is kept a moment after the change
+  await stationTo(page, 'Library')
+  const { settings } = (await (await page.request.get('/nyxdiffusion/options')).json()) as { settings: { finish?: unknown } }
+  expect((await page.request.post('/nyxdiffusion/finish', { data: { ids: [id], how: settings.finish ?? {} } })).ok()).toBe(true)
+  await settled(page.request)
+  expect((await page.request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.route(/\/nyxdiffusion\/image\/.*full/, (route) => route.fulfill({ contentType: 'image/png', body: art(wide, tall) }))
+  await open(page)
+  await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(rows(page).first()).toBeVisible()
+}
+
+test('[LETTER-017] bubbles put on a draft are on its larger version, where they stood', async ({ page }) => {
+  await bubble(page, [230, 220, 380, 300], 'Twice')
+  const before = asked.regions[0].template!.box
+  await finished(page, WIDE * 2, TALL * 2)
+  await expect(named(page, 'Twice')).toHaveCount(1)
+  await expect.poll(() => asked.regions[0]?.template?.box.map((side) => Math.round(side))).toEqual(before.map((side) => Math.round(side * 2)))
+})
+
+test('[LETTER-018] bubbles of a picture that has another shape now are not lost, and it is said', async ({ page }) => {
+  await bubble(page, [230, 220, 380, 300], 'Other shape')
+  await finished(page, WIDE, TALL * 2)
+  await expect(page.getByText(/^What was lettered on this picture at 600 × 400 px/)).toBeVisible()
+  await expect(named(page, 'Other shape')).toHaveCount(0)
+  await page.waitForTimeout(700)
+  await stationTo(page, 'Library')
+  const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('nyxdiffusion.letter.')))")
+  expect(kept).toContain('Other shape')
+})
+
+test('[LETTER-019] the eraser and the brush leave a locked and a hidden area alone', async ({ page }) => {
+  await bubble(page, [230, 220, 380, 300], 'Kept')
+  await page.keyboard.press('Escape')
+  const shapes = asked.regions[0].shapes.length
+  await named(page, 'Kept').hover()
+  await named(page, 'Kept').getByRole('button', { name: 'Lock' }).click()
+  await page.keyboard.press('e')
+  await drag(page, await at(page, 240, 260), await at(page, 370, 260))
+  await page.keyboard.press('v')
+  await named(page, 'Kept').hover()
+  await named(page, 'Kept').getByRole('button', { name: 'Hide' }).click()
+  await expect.poll(() => asked.regions.length).toBe(0)
+  await page.keyboard.press('e')
+  await drag(page, await at(page, 240, 240), await at(page, 370, 280))
+  await page.keyboard.press('v')
+  await named(page, 'Kept').hover()
+  await named(page, 'Kept').getByRole('button', { name: 'Show' }).click()
+  await expect.poll(() => asked.regions[0]?.shapes.length).toBe(shapes)
 })

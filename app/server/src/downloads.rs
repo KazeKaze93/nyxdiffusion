@@ -19,7 +19,9 @@
 //!   Where Civitai answers with the whole file instead, it starts over. When it still breaks and
 //!   Civitai lists the file's sha256, the .part stays: asking for the file again, even after a
 //!   restart, goes on from it, since the sha256 tells at the end whether the pieces make the
-//!   file. A cancel, a wrong sha256 and a file with no sha256 to check leave no .part.
+//!   file. So it is when the site does not answer, or says to ask later (429, 5xx): the same three
+//!   tries, and what came stays. A refusal (401, 403, 404) ends it at once and keeps it too; only a
+//!   site with nothing from there on (416) makes it start over. A cancel, a wrong sha256 and a file with no sha256 to check leave no .part.
 //! - The jobs live as long as the server does. An engine restart leaves them alone.
 //! - The same line takes the other sources' files (`Source`): Hugging Face's (hf.rs) are checked
 //!   by the sha256 Hugging Face lists, or by their size where it lists none, and get no sidecar.
@@ -428,6 +430,20 @@ impl Downloads {
         self.state().jobs.iter().any(|job| job.shown["id"] == json!(id) && job.stop)
     }
 
+    /// The pause before the rest is asked for again; `why` ends the download once all are spent.
+    async fn pause(&self, id: &str, breaks: &mut usize, why: String) -> Result<(), Ended> {
+        let Some(pause) = BREAK_PAUSES.get(*breaks) else { return Err(Ended::Broke(why)) };
+        *breaks += 1;
+        let until = tokio::time::Instant::now() + Duration::from_secs(*pause);
+        while tokio::time::Instant::now() < until {
+            if self.stopped(id) {
+                return Err(Ended::Stopped);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, size: Option<u64>, source: &Source, replaces: Option<Replaces>) -> Result<(), Ended> {
         let site = source.site(&self.data);
@@ -442,7 +458,7 @@ impl Downloads {
             std::fs::create_dir_all(&folder).map_err(|error| Ended::Failed(unwritten(error)))?;
             // What an earlier download of this file left, when the sha256 can tell at the end
             // whether it and the rest make the file.
-            let mut kept = !sha.is_empty() && part.is_file();
+            let kept = !sha.is_empty() && part.is_file();
             let (mut digest, mut written) = if kept {
                 tokio::task::block_in_place(|| hashed(&part)).map_err(|error| Ended::Failed(unwritten(error)))?
             } else {
@@ -472,24 +488,30 @@ impl Downloads {
                 }
             }
             let mut breaks = 0;
+            let mut anew = false;
             loop {
                 if self.stopped(id) {
                     return Err(Ended::Stopped);
                 }
                 let answer = match civitai::open_at(url.clone(), None, &site, WAIT, written).await {
                     Ok(answer) => answer,
-                    Err(_) if kept => {
-                        // The site does not give the rest of what was left (416 for a whole
-                        // file, the file changed): once, from the start.
-                        kept = false;
+                    Err(Trouble::NoRest(_)) if written > 0 && !anew => {
+                        // The site has no rest of what was left (416: the file changed): once,
+                        // from the start.
+                        anew = true;
                         start_over(&mut out).map_err(|error| Ended::Failed(unwritten(error)))?;
                         (digest, written) = (Sha256::new(), 0);
                         set_done(0);
                         continue;
                     }
-                    Err(trouble) => return Err(Ended::Failed(trouble.said())),
+                    // Nothing came of it before: there is nothing to go on with.
+                    Err(trouble) if written == 0 => return Err(Ended::Failed(trouble.said())),
+                    Err(Trouble::Away(why)) => {
+                        self.pause(id, &mut breaks, why).await?;
+                        continue;
+                    }
+                    Err(trouble) => return Err(Ended::Broke(trouble.said())),
                 };
-                kept = false;
                 let declared = answer.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()).and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
                 let mut size = declared;
                 let resumed = written > 0 && answer.status() == hyper::StatusCode::PARTIAL_CONTENT;
@@ -534,15 +556,7 @@ impl Downloads {
                 if resumed && written > from {
                     breaks = 0;
                 }
-                let Some(pause) = BREAK_PAUSES.get(breaks) else { return Err(Ended::Broke(why)) };
-                breaks += 1;
-                let until = tokio::time::Instant::now() + Duration::from_secs(*pause);
-                while tokio::time::Instant::now() < until {
-                    if self.stopped(id) {
-                        return Err(Ended::Stopped);
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
+                self.pause(id, &mut breaks, why).await?;
             }
             drop(out);
             Ok((hex(&digest.finalize()), written))
