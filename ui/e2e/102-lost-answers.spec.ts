@@ -36,10 +36,13 @@ test('[UI-060] keys pressed in the Export window stay out of the large view behi
   await makeSheet(request, 'a quiet harbour', 2)
   await open(page)
   await results(page)
-  await tiles(page).first().dblclick()
-  await page.getByRole('button', { name: 'Export…' }).click()
   let marks = 0
   await page.route('**/nyxdiffusion/mark', (route: Route) => ((marks += 1), route.continue()))
+  await tiles(page).first().dblclick()
+  // The double click marks and takes it back, the second once the first is answered: not of the keys below.
+  await expect.poll(() => marks).toBe(2)
+  marks = 0
+  await page.getByRole('button', { name: 'Export…' }).click()
   const names = dialog(page).getByRole('textbox', { name: 'File names' })
   await names.fill('')
   await names.pressSequentially('px-v')

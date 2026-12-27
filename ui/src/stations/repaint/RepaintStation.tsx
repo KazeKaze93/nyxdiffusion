@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Brush, Eraser, MousePointerClick, PaintBucket, Pipette } from 'lucide-react'
 
 import { ToolPanel } from '@/components/ToolPanel'
+import { FaceChoice } from '@/components/FaceChoice'
 import { PicturePicker } from '@/components/PicturePicker'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
@@ -16,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore } from '@/store'
-import type { Finds, ReferenceCard, Stroke } from '@/types'
+import type { Box, Finds, ReferenceCard, Stroke } from '@/types'
 import { t } from '@/lib/i18n'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { VariantStrip } from '@/components/VariantStrip'
@@ -133,6 +134,9 @@ export function RepaintStation() {
   const [cards, setCards] = useState<ReferenceCard[]>([])
   const [donor, setDonor] = useWork<string | null>('repaint.donor', '', null)
   const takeLimits = limits?.take
+  // The part of it that is the face, with the card it is of.
+  const [donorBox, setDonorBox] = useWork<{ id: string; box: Box } | null>('repaint.donorBox', '', null)
+  const faceBox = donorBox && donorBox.id === donor ? donorBox.box : undefined
   const [takeStrength, setTakeStrength] = useWork('repaint.take', '', takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useVariants('repaint')
@@ -217,7 +221,7 @@ export function RepaintStation() {
   const marked = painted || !!mask // there is a mask to erase from, to hide, to turn inside out
   const runs = take && takeStrength === 0 ? 1 : count
   const ready =
-    !!size && (marked || (!take && strokes.some((stroke) => stroke.colour))) && (take || (faceMode ? !!donor : prompt.trim().length > 0)) && !running && !masking
+    !!size && (marked || (!take && strokes.some((stroke) => stroke.colour))) && (take || (faceMode ? !!donor && !!faceBox : prompt.trim().length > 0)) && !running && !masking
 
   // The reference cards to take a face from, read when that mode is first chosen.
   useEffect(() => {
@@ -313,7 +317,7 @@ export function RepaintStation() {
       ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
       inpaint: switches.inpaint && canFit,
       take,
-      ...(faceMode && donor ? { face: donor } : {}),
+      ...(faceMode && donor ? { face: donor, faceBox } : {}),
       ...(whole ? { mask: whole } : {}),
     })
     setJobId(started)
@@ -565,8 +569,9 @@ export function RepaintStation() {
                   {t('Add…')}</button>
               </PicturePicker>
             </div>
+            {donor && <FaceChoice id={donor} name={cards.find((card) => card.id === donor)?.name ?? ''} box={faceBox} onBox={(box) => setDonorBox(box ? { id: donor, box } : null)} />}
             <p className="text-xs leading-snug text-muted-foreground">
-              {t('Reference images: choose “Use as a reference” on a library picture. The face detector finds the face.')}</p>
+              {t('Reference images: choose “Use as a reference” on a library picture.')}</p>
           </div>
         )}
         <Labeled
@@ -759,6 +764,8 @@ export function RepaintStation() {
               : faceMode
                 ? !donor
                   ? t('Choose a picture to take the face from, or add one.')
+                  : !faceBox
+                    ? t('The face on the chosen picture is not known yet.')
                   : !marked && !strokes.length
                     ? t('Mark the face to change: Auto-find › Faces, click the face or use the brush.')
                     : t('The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.')

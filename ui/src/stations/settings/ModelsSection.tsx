@@ -15,7 +15,7 @@ import type { Kit, KitId } from '@/types'
 /** The sets by what they do. One of an id not named here goes under the last of the tools. */
 const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Editing pictures'), ids: ['colour', 'edit', 'cutout', 'masks', 'erase'] },
-  { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags'] },
+  { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags', 'faces'] },
   { title: t('Animation'), ids: ['face'] },
   { title: t('Video'), note: t('The two share a text encoder and a VAE, which are downloaded once.'), ids: [...VIDEO_KITS] },
   { title: t('Generation'), ids: ['control', 'transparent'] },

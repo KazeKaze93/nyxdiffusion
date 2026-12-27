@@ -178,24 +178,83 @@ def found_mask(image, paths, finder, confidence=0.3, grow=4):
     return mask, count
 
 
-def face_crop(image, paths, finder, confidence=0.3, margin=0.2):
-    # type: (Image.Image, Sequence[str], Any, float, float) -> Optional[Image.Image]
-    """The surest face these detectors find on a picture, cut out square with `margin` of its
-    size around it (hair and chin in it); None when none is found. `finder` is detail.find."""
-    best = None  # type: Optional[Tuple[float, Tuple[int, int, int, int]]]
+def _shared(one, other):
+    # type: (Tuple[int, ...], Tuple[int, ...]) -> float
+    """How much of the smaller of two boxes lies in the other (0 to 1)."""
+    width = min(one[2], other[2]) - max(one[0], other[0])
+    height = min(one[3], other[3]) - max(one[1], other[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    least = min((box[2] - box[0]) * (box[3] - box[1]) for box in (one, other))
+    return width * height / float(max(1, least))
+
+
+def face_boxes(image, paths, finder, confidence=0.3, margin=0.2):
+    # type: (Image.Image, Sequence[str], Any, float, float) -> List[List[float]]
+    """The faces these detectors find on a picture, the largest first, each as a square with
+    `margin` of its size around it (hair and chin in it): [x0, y0, x1, y1] as shares of the
+    picture's sides. A face two detectors find is there once. `finder` is detail.find."""
+    found = []  # type: List[Tuple[float, Tuple[int, int, int, int]]]
     for path in paths:
         for score, mask in finder(image, path, confidence):
             box = mask.convert("L").resize(image.size).getbbox()
-            if box and (best is None or score > best[0]):
-                best = (score, box)
-    if best is None:
+            if box:
+                found.append((score, box))
+    kept = []  # type: List[Tuple[int, int, int, int]]
+    for _, box in sorted(found, key=lambda one: -one[0]):
+        if all(_shared(box, other) < 0.6 for other in kept):
+            kept.append(box)
+    squares = []
+    for x0, y0, x1, y1 in sorted(kept, key=lambda box: -(box[2] - box[0]) * (box[3] - box[1])):
+        side = min(int(max(x1 - x0, y1 - y0) * (1 + 2 * margin)), image.width, image.height)
+        left = int(min(max((x0 + x1) / 2.0 - side / 2.0, 0), image.width - side))
+        top = int(min(max((y0 + y1) / 2.0 - side / 2.0, 0), image.height - side))
+        squares.append([round(left / float(image.width), 4), round(top / float(image.height), 4),
+                        round((left + side) / float(image.width), 4), round((top + side) / float(image.height), 4)])
+    return squares
+
+
+NO_DETECTOR = ("There is no face detector here to find the face on “%s”: install Find faces in Settings › Optional models, "
+               "or use the whole picture.")
+NO_FACE = "No face was found on “%s”: choose another picture, or use the whole picture."
+SEVERAL_FACES = "There are %d faces on “%s”: choose one of them."
+
+
+def one_face(image, name, box, paths, finder):
+    # type: (Image.Image, str, Optional[List[float]], Sequence[str], Any) -> Image.Image
+    """The face to follow of a reference picture: the part `box` names (all of it: the whole
+    picture), or the one face found on it. RuntimeError with what to do where there is none or
+    there are several: nothing else is ever taken for the face in silence."""
+    if box:
+        return boxed(image, box)
+    if not paths:
+        raise RuntimeError(NO_DETECTOR % name)
+    found = face_boxes(image, paths, finder)
+    if not found:
+        raise RuntimeError(NO_FACE % name)
+    if len(found) > 1:
+        raise RuntimeError(SEVERAL_FACES % (len(found), name))
+    return boxed(image, found[0])
+
+
+def clean_box(given):
+    # type: (Any) -> Optional[List[float]]
+    """A part of a picture as [x0, y0, x1, y1], shares of its sides from 0 to 1; None for
+    anything else, and for a part of nothing."""
+    if not isinstance(given, (list, tuple)) or len(given) != 4:
         return None
-    x0, y0, x1, y1 = best[1]
-    side = int(max(x1 - x0, y1 - y0) * (1 + 2 * margin))
-    side = min(side, image.width, image.height)
-    left = int(min(max((x0 + x1) / 2.0 - side / 2.0, 0), image.width - side))
-    top = int(min(max((y0 + y1) / 2.0 - side / 2.0, 0), image.height - side))
-    return image.convert("RGB").crop((left, top, left + side, top + side))
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) or value != value for value in given):
+        return None
+    x0, y0, x1, y1 = (round(max(0.0, min(1.0, float(value))), 4) for value in given)
+    return [x0, y0, x1, y1] if x1 - x0 >= 0.005 and y1 - y0 >= 0.005 else None
+
+
+def boxed(image, box):
+    # type: (Image.Image, Sequence[float]) -> Image.Image
+    """The part of a picture a box of clean_box() names."""
+    x0, y0 = int(round(box[0] * image.width)), int(round(box[1] * image.height))
+    x1, y1 = int(round(box[2] * image.width)), int(round(box[3] * image.height))
+    return image.convert("RGB").crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1)))
 
 
 def to_data_url(mask):

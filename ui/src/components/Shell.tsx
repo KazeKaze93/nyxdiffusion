@@ -388,6 +388,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
     : reasons.length === 1
       ? t('{0} of the {1} picked {0|has|have} {2}: Hires fix goes without tiles there.', plain.length, going.length, reasons[0])
       : t('Hires fix of {0} of the {1} picked goes without tiles: {2}.', plain.length, going.length, reasons.join(', '))
+  const lost = finish.tiles && !only ? going.filter((picture) => (picture.params.refs ?? []).some((pick) => pick.kind === 'character')).length : 0
   const details = detailsOn(finish, detail)
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
@@ -501,6 +502,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
           ) : (
             <>
               {onePiece && <p className="-mt-1 text-2xs text-muted-foreground">{t('The finished picture is one piece: nothing changes.')}</p>}
+              {lost > 0 && <p className="-mt-1 text-2xs leading-snug text-warning">{t('{0} of the {1} picked {0|follows|follow} a character reference, which tiles cannot do. ADetailer still follows it in the face.', lost, going.length)}</p>}
               {finish.tiles && plainLine && <p className="-mt-1 text-2xs leading-snug text-warning">{plainLine}</p>}
             </>
           )}

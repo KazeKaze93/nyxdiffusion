@@ -26,7 +26,7 @@ import { CardMark, useCardMarks } from '@/components/CardMark'
 import { PanoramaView } from '@/components/PanoramaView'
 import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
-import { t } from '@/lib/i18n'
+import { fromServer, t } from '@/lib/i18n'
 import { ControlsMade } from '@/components/ControlMark'
 import { predictionWords } from '@/lib/sampling'
 
@@ -436,6 +436,8 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
               poseKept: how.pose,
             })}
             {how.tiles_not && <span className="text-muted-foreground"> {' '}{t('· not in tiles: it has')}{' '}{plainWhy(how.tiles_not)}</span>}
+            {how.look && ` · ${t('character followed')}`}
+            {how.look_not && <span className="text-muted-foreground"> · {t('character not followed: {0}', fromServer(how.look_not))}</span>}
           </p>,
         )}
       {picture.adjusted && block(t('Adjusted'), <p>{adjustedLine(picture.adjusted.stack)}</p>)}

@@ -194,8 +194,11 @@ class Both(unittest.TestCase):
         end = time.time() + 20
         while time.time() < end:
             try:
-                with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
-                    return
+                # The port is taken before the add-ons are tidied: an answer comes only after.
+                with socket.create_connection(("127.0.0.1", self.port), timeout=20) as wire:
+                    wire.sendall(b"GET /nyxdiffusion/addons/a/cover HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                    if wire.recv(1):
+                        return
             except OSError:
                 time.sleep(0.05)
         self.fail("nyxd-serve did not start")

@@ -347,6 +347,53 @@ class PassTest(unittest.TestCase):
         self.assertEqual(seen, ["circular", "zeros", "zeros"])
         self.assertEqual(conv.padding_mode, "zeros")
 
+    def finishing(self, family=None):
+        host = self.host()
+        host._run = lambda work: work()
+        host._for_pass = lambda params: None
+        host._checkpoint_for = lambda name: "one"
+        host._settings = lambda *_: {"steps": 20}
+        host._check_sampling = host._check_mix = lambda *_: None
+        host.family = lambda name: family
+        host.live = types.SimpleNamespace(box=None)
+        host._conditioning = lambda *_: ("model", "vae", "p", "n")
+        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._sampling_helpers = lambda: {}
+        host._turbo_on = lambda model, *_: model
+        host._start_of_finish = lambda *_: "own"
+        host._picture = lambda vae, samples: samples
+        return host
+
+    def test_a_finish_follows_the_character_and_goes_on_without_it_where_memory_ends(self):
+        """[GEN-068]"""
+        look = {"kind": "character", "weight": 1.0, "image": Image.new("RGB", (8, 8))}
+        image, seen = Image.new("RGB", (64, 64)), []
+        with mock.patch.object(engine.sampling, "apply", lambda model, *_, **__: model), mock.patch.object(engine, "_free_memory", lambda: None):
+            host = self.finishing()
+            host._like = lambda model, vae, looks, latent, width, height, denoise: ("following", {"samples": (len(looks), width, denoise)})
+            host._sample = lambda model, positive, negative, latent, *_, **__: seen.append((model, latent["samples"])) or ["reference", "picture"]
+            how = {"scale": 2, "denoise": 0.4}
+            self.assertEqual(host.finish(image, {"_references": [look]}, how)[0], ["picture"])
+            self.assertEqual(seen, [("following", (1, 128, 0.4))])
+            self.assertNotIn("look_not", how)
+
+            def short(model, positive, negative, latent, *_, **__):
+                if model == "following":
+                    raise RuntimeError("CUDA out of memory")
+                return ["picture"]
+
+            host._sample = short
+            self.assertEqual(host.finish(image, {"_references": [look]}, how)[0], ["picture"])
+            self.assertIn("not enough memory", how["look_not"])
+            # Anima's adapter is in the loaded model itself: taken out, whatever happens.
+            host, done = self.finishing("anima"), []
+            host._like_anima = lambda model, looks: done.append("on") or model
+            host._unlike_anima = lambda model: done.append("off")
+            host._sample = lambda *_, **__: 1 / 0
+            with self.assertRaises(ZeroDivisionError):
+                host.finish(image, {"_references": [look]}, {"scale": 2, "denoise": 0.4})
+            self.assertEqual(done, ["on", "off"])
+
     def test_a_finish_keeps_the_schedule_the_picture_was_made_with(self):
         """[GEN-036] "Discard penultimate sigma" was lost in the Hires fix."""
         host = self.host()

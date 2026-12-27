@@ -1,4 +1,5 @@
-"""A picture's pose reference kept in finishing (how["pose"]), as the host's hires option does."""
+"""What of a picture's references is followed again in finishing: its pose when asked for
+(how["pose"]), its character always."""
 import os
 import shutil
 import sys
@@ -9,6 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
+from unittest import mock  # noqa: E402
+
+from nyxdiffusion import detail  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
@@ -17,10 +21,18 @@ from nyxdiffusion.web import Works  # noqa: E402
 class Host(FakeHost):
     def __init__(self):
         FakeHost.__init__(self)
-        self.given = []
+        self.given, self.repaints = [], []
+        self.ways = ["pose", "character"]
+
+    def detectors(self):
+        return ["face_yolov8m.pt", "hand_yolov8s.pt"]
+
+    def repaint(self, image, mask, params, how):
+        self.repaints.append(how)
+        return image, ""
 
     def references(self, model=None):
-        return [{"kind": "pose", "with": "a skeleton"}, {"kind": "character", "with": "a look"}]
+        return [{"kind": kind, "with": "a way"} for kind in self.ways]
 
     def finish(self, image, params, how):
         self.given.append(params)
@@ -49,12 +61,64 @@ class FinishPoseTest(unittest.TestCase):
     def test_off_unless_asked_for(self):
         how, params = self.finish({})
         self.assertIs(how["pose"], False)
-        self.assertNotIn("_references", params)
+        self.assertEqual([one["kind"] for one in params["_references"]], ["character"])
 
-    def test_the_pose_alone_is_handed_to_the_host(self):
+    def last(self):
+        return [record for record in self.works.library.records() if record.get("kind") == "final"][-1]["params"]["finish"]
+
+    def test_the_character_is_followed_in_finishing_too(self):
+        """[GEN-068] Hires fix handed over the pose alone: the character it was made to follow was lost."""
+        _, params = self.finish({})
+        self.assertEqual([(one["kind"], one["weight"], one["image"].size) for one in params["_references"]], [("character", 1.0, (32, 48))])
+        self.assertIs(self.last()["look"], True)
+        self.assertNotIn("look_not", self.last())
+        # Where it cannot be, the picture is finished and says why.
+        self.finish({"tiles": True})
+        self.assertIn("Tiled Hires fix", self.last()["look_not"])
+        self.assertIs(self.last()["tiles"], True)                 # the tiles asked for stay
+        self.assertNotIn("look", self.last())
+        self.host.ways = ["pose"]
+        _, params = self.finish({})
+        self.assertNotIn("_references", params)
+        self.assertIn("This checkpoint cannot", self.last()["look_not"])
+        self.host.ways = ["pose", "character"]
+        for card in self.works.references.list():
+            self.works.references.delete(card["id"])
+        self.finish({})
+        self.assertIn("not here any more", self.last()["look_not"])
+
+    def test_going_over_a_face_follows_the_character_and_a_hand_does_not(self):
+        """[GEN-069] ADetailer drew the face again from the words alone."""
+        places = {"face_yolov8m.pt": [(8, 8, 24, 24)], "hand_yolov8s.pt": [(40, 60, 50, 70)]}
+
+        def finder(image, path, confidence):
+            found = []
+            for box in places[path]:
+                mask = Image.new("L", image.size, 0)
+                mask.paste(255, box)
+                found.append((0.9, mask))
+            return found
+
+        run = detail.run
+        with mock.patch.object(detail, "find", finder), mock.patch.object(detail, "available", lambda: True), \
+                mock.patch.object(detail, "run", lambda *given, **named: run(*given, **dict(named, finder=finder))):
+            job = Job("finish", {"ids": [self.record["id"]], "how": self.works.clean_finish({})}, 1)
+            self.works._run_finish(job)
+            face, hand = self.host.repaints
+            self.assertEqual([one["image"].size for one in face["looks"]], [(22, 22)])    # the face found on it, cut out
+            self.assertIs(face["looks_own"], True)
+            self.assertNotIn("looks", hand)
+            done = [record for record in self.works.library.records() if record.get("kind") == "final"][-1]["params"]["detailed"]
+            self.assertEqual([one.get("look") for one in done], [True, None])
+            # In tiles the pass goes without it; the face, on a piece of its own, does not.
+            del self.host.repaints[:]
+            self.works._run_finish(Job("finish", {"ids": [self.record["id"]], "how": self.works.clean_finish({"tiles": True})}, 1))
+            self.assertIn("looks", self.host.repaints[0])
+
+    def test_the_pose_goes_along_when_it_is_asked_for(self):
         how, params = self.finish({"pose": True})
         self.assertIs(how["pose"], True)
-        self.assertEqual([(one["kind"], one["weight"]) for one in params["_references"]], [("pose", 0.8)])
+        self.assertEqual([(one["kind"], one["weight"]) for one in params["_references"]], [("pose", 0.8), ("character", 1.0)])
         self.assertEqual(params["_references"][0]["image"].size, (32, 48))
         # What is kept with the finished picture has no opened pictures in it.
         final = [record for record in self.works.library.records() if record.get("kind") == "final"][-1]
@@ -106,7 +170,7 @@ class FinishPoseTest(unittest.TestCase):
         self.assertNotIn("_references", given)
 
     def test_a_picture_without_a_pose_reference_finishes_as_before(self):
-        params = dict(self.record["params"], refs=[pick for pick in self.record["params"]["refs"] if pick["kind"] != "pose"])
+        params = dict(self.record["params"], refs=[])
         self.record = self.works.library.add(Image.new("RGB", (64, 96), (200, 200, 200)), params, "sheet-2")
         _, given = self.finish({"pose": True})
         self.assertNotIn("_references", given)

@@ -6,6 +6,7 @@ import type { CivitaiDownload, Kit, KitId } from '@/types'
 export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   colour: { title: t('Colour a black-and-white photo'), about: t('Fix › Colorize guesses the colours of skin, sky, leaves and more with it.') },
   face: { title: t('Animate a face'), about: t('Fix › LivePortrait makes a video in which the face of the picture follows a video of yours.') },
+  faces: { title: t('Find faces'), about: t('Finds the face on a reference image, for Another face in Inpaint and for ADetailer.') },
   'text-light': { title: t('Find text: fast'), about: t('Finds and reads the letters in a picture. Small and quick.') },
   'text-full': { title: t('Find text: precise'), about: t('Also finds large, faint and handwritten letters. Slower.') },
   edit: { title: t('Edit with words'), about: t('For Fix › Change and Relight: say what to change, and the model redraws the picture.') },

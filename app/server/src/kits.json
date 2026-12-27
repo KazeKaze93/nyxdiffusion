@@ -78,6 +78,21 @@
   ]
  },
  {
+  "id": "faces",
+  "name": "YOLOv8m face",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "Bingsu/adetailer",
+    "rev": "53cc19de382014514d9d4038601d261a7faa9b7b",
+    "path": "face_yolov8m.pt",
+    "folder": "ultralytics_bbox",
+    "size": 52026019,
+    "sha256": "717923c19b3f4bbf5250b728f1fa6b2cb72a33aed1d236ea9caf0e21ad943e5f"
+   }
+  ]
+ },
+ {
   "id": "text-light",
   "name": "PP-OCRv4 mobile",
   "license": "Apache-2.0",

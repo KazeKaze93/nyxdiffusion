@@ -201,15 +201,61 @@ class FaceFromPictureTest(unittest.TestCase):
         self.assertEqual(face_words("1girl, solo, black hair, blue eyes, best quality"), "1girl, best quality, face, portrait")
         self.assertEqual(face_words("no humans, scenery"), "face, portrait")
 
-    def test_the_surest_face_of_the_donor_is_cut_out_square(self):
+    def test_the_faces_of_a_picture_are_told_as_squares_the_largest_first(self):
         image = Image.new("RGB", (400, 300))
 
         def finder(picture, path, confidence):
-            return [(0.4, square(picture.size, (10, 10, 40, 40))), (0.9, square(picture.size, (200, 100, 260, 180)))]
+            # The second detector finds the large face again, a little off.
+            return [(0.9, square(picture.size, (10, 10, 40, 40))), (0.4, square(picture.size, (200, 100, 260, 180)))][0 if path == "a.pt" else 1:]
 
-        crop = segment.face_crop(image, ["face.pt"], finder, margin=0.25)
-        self.assertEqual(crop.size, (121, 121))       # 81 tall, a quarter of it on each side
-        self.assertIsNone(segment.face_crop(image, ["face.pt"], lambda picture, path, confidence: []))
+        found = segment.face_boxes(image, ["a.pt", "b.pt"], finder, margin=0.25)
+        self.assertEqual(len(found), 2)
+        self.assertEqual(segment.boxed(image, found[0]).size, (121, 121))       # 81 tall, a quarter of it on each side
+        self.assertLess(found[1][0], 0.05)
+        # At the edge the square is moved in, never cut or empty.
+        edge = segment.face_boxes(image, ["a.pt"], lambda *_: [(0.9, square(image.size, (360, 0, 400, 60)))])[0]
+        self.assertEqual((edge[1], edge[2]), (0.0, 1.0))
+        self.assertEqual(segment.face_boxes(image, ["a.pt"], lambda *_: []), [])
+
+    def test_a_part_of_a_picture_given_by_hand_is_read_or_left(self):
+        self.assertEqual(segment.clean_box([0, 0, 1, 1]), [0.0, 0.0, 1.0, 1.0])
+        self.assertEqual(segment.clean_box([-1, 0.25, 0.5, 9]), [0.0, 0.25, 0.5, 1.0])
+        for wrong in (None, "0", [0, 0, 1], [0, 0, 1, "1"], [0, 0, 1, True], [0, 0, 1, float("nan")], [0.5, 0, 0.5, 1], [0.6, 0, 0.4, 1]):
+            self.assertIsNone(segment.clean_box(wrong), wrong)
+
+    def test_no_face_or_several_is_said_and_never_the_whole_picture_taken(self):
+        """[FIX-030] Another face used the whole picture in silence when it found no face on it."""
+        found = []
+
+        def finder(picture, path, confidence):
+            return [(0.9, square(picture.size, box)) for box in found]
+
+        seen = []
+        with mock.patch.object(FakeHost, "faces", lambda host: True), \
+                mock.patch.object(FakeHost, "repaint", lambda host, image, mask, params, how: seen.append(how["looks"][0]["image"].size) or (image, "")), \
+                mock.patch.object(FakeHost, "detectors", lambda host: ["face_yolov8m.pt"]), \
+                mock.patch.object(detail, "available", lambda: True), mock.patch.object(detail, "find", finder):
+            body = {"id": self.picture["id"], "prompt": "", "face": self.card["id"], "mask": self.mask, "count": 1, "strength": 0.8}
+
+            def run(**more):
+                self.assertEqual(self.works.answer_repaint(dict(body, **more))[0], 200)
+                self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+                return self.works.answer_jobs()[1]["jobs"][-1]
+
+            self.assertIn("No face was found on “donor”", run()["error"])
+            found[:] = [(20, 20, 60, 60), (120, 120, 180, 180)]
+            self.assertIn("There are 2 faces on “donor”", run()["error"])
+            self.assertEqual(seen, [])
+            # One of them chosen, the whole picture by the user's own word, and the only one there is.
+            boxes = self.works.answer_reference_faces({"ref": self.card["id"]})[1]
+            self.assertEqual((len(boxes["faces"]), boxes["detector"]), (2, True))
+            self.assertFalse(run(face_box=boxes["faces"][1]).get("error"))
+            self.assertFalse(run(face_box=[0, 0, 1, 1]).get("error"))
+            del found[1]
+            self.assertFalse(run().get("error"))
+            self.assertEqual(seen[1], (200, 240))
+            self.assertTrue(all(size[0] == size[1] < 80 for size in (seen[0], seen[2])), seen)
+        self.assertEqual(self.works.answer_reference_faces({"ref": "gone"})[0], 404)
 
     def test_a_host_that_cannot_says_so(self):
         body = {"id": self.picture["id"], "prompt": "", "face": self.card["id"], "mask": self.mask, "count": 1}
@@ -225,6 +271,12 @@ class FaceFromPictureTest(unittest.TestCase):
 
         with mock.patch.object(FakeHost, "faces", lambda host: True), mock.patch.object(FakeHost, "repaint", repaint):
             body = {"id": self.picture["id"], "prompt": "", "face": self.card["id"], "mask": self.mask, "count": 1, "strength": 0.8}
+            # No detector here: said, and the whole card only when it is asked for.
+            self.works.answer_repaint(body)
+            self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+            self.assertIn("no face detector", self.works.answer_jobs()[1]["jobs"][-1]["error"])
+            self.assertEqual(seen, [])
+            body["face_box"] = [0, 0, 1, 1]
             status, said = self.works.answer_repaint(body)
             self.assertEqual(status, 200, said)
             self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
@@ -232,7 +284,7 @@ class FaceFromPictureTest(unittest.TestCase):
             self.assertEqual(self.works.answer_repaint(dict(body, take=True))[0], 400)
         self.assertEqual(seen[0]["prompt"], "1girl, masterpiece, face, portrait")
         self.assertEqual(seen[0]["looks"][0]["weight"], 1.0)
-        self.assertEqual(seen[0]["looks"][0]["image"].size, (200, 240))    # no detector here: the whole card
+        self.assertEqual(seen[0]["looks"][0]["image"].size, (200, 240))
         made = self.works.library.get(self.works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
         self.assertEqual(made["params"]["repaint"]["face"], self.card["id"])
         self.assertNotIn("looks", made["params"]["repaint"])

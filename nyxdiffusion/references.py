@@ -150,6 +150,11 @@ class References(object):
             pose = (self._cards.get(card_id) or {}).get("pose")
         return pose if isinstance(pose, dict) and isinstance(pose.get("figures"), list) else None
 
+    def name_of(self, card_id):
+        # type: (str) -> str
+        with self._lock:
+            return str((self._cards.get(card_id) or {}).get("name") or "")
+
     def open(self, card_id):
         # type: (str) -> Optional[Image.Image]
         path = self.path(card_id)
