@@ -369,10 +369,14 @@ fn start_engine(app: AppHandle, state: tauri::State<AppState>) {
 /// offered before anything runs on them.
 fn ask_to_repair(app: &AppHandle) {
     let words = &app.state::<AppState>().words;
-    let text = [
+    let mut text = vec![
         words.tr("Something stopped the last installation halfway, so files of two versions are mixed and NyxDiffusion may not work properly. Your pictures, settings and models are not affected."),
         words.tr("Download the installer and install again?"),
-    ].join("\n\n");
+    ];
+    if app.state::<update::Updates>().view().password {
+        text.push(words.tr("Linux will ask for the administrator’s password."));
+    }
+    let text = text.join("\n\n");
     let buttons = MessageDialogButtons::OkCancelCustom(words.tr("Install again"), words.tr("Start as it is"));
     let handle = app.clone();
     dialog(app, words.tr("The installation did not finish"), text, MessageDialogKind::Warning, buttons, move |go| {

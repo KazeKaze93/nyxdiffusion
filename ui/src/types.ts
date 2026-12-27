@@ -381,7 +381,7 @@ export interface OpenverseSource {
   title: string
   creator: string
   creatorUrl: string
-  /** cc0, pdm, by or by-sa. */
+  /** cc0, pdm, by, by-sa, by-nc, by-nc-sa, by-nd, by-nc-nd, sampling+ or nc-sampling+. */
   license: string
   licenseVersion: string
   licenseUrl: string
@@ -1438,7 +1438,7 @@ export interface HdriItem {
   fetched: string[]
 }
 
-/** A font of Google's collection, as GET /fonts/catalog lists it. */
+/** A font of Fontsource's catalogue, as GET /fonts/catalog lists it. */
 export interface CatalogFont {
   id: string
   family: string
@@ -1450,6 +1450,8 @@ export interface CatalogFont {
   license: string
   /** Its files are in the data folder's fonts. */
   fetched: boolean
+  /** Its licence's text lies beside them. */
+  licenceHere: boolean
 }
 
 /** Where a file from Hugging Face can go: the host's folder of each kind. */

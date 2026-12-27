@@ -1,12 +1,14 @@
-"""Fonts from Google's collection (app/server/src/fontsource.rs), against a stand-in Fontsource
+"""Fonts of Fontsource's catalogue (app/server/src/fontsource.rs), against a stand-in Fontsource
 and a stand-in of Google's fonts repository: GET /fonts/catalog and POST /fonts/download, whose
 files go through the download line (GET /civitai/downloads) into <data>/fonts/<family>/.
 
 Held: the catalogue filtered by words, kind and script, kept and capped, odd entries left out;
 a family's files named by its METADATA.pb in its licence's folder, fetched with the licence's
-text beside them; refusals that ask nothing; a family there already; a family partly there; a
+text beside them; a font that is not Google's put together of its cuts, under any licence; a licence whose
+text cannot be fetched, said; refusals that ask nothing; a family there already; a family partly there; a
 fetched font in Letter's list on the server and in the engine's.
 """
+import io
 import os
 import shutil
 import sys
@@ -30,6 +32,8 @@ WHICH = "Which font? Give its Fontsource id."
 FONT = next((path for path in (os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "arial.ttf"),
                                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/Library/Fonts/Arial.ttf") if os.path.isfile(path)), None)
 FONT_BYTES = open(FONT, "rb").read() if FONT else b"\x00\x01\x00\x00" + b"\x00" * 60
+# Has Latin, Cyrillic and letters with marks, made of parts.
+CUT_OF = os.path.join(REPO, "fonts", "bundled", "PTSans-Regular.ttf")
 LICENCE = b"SIL OPEN FONT LICENSE Version 1.1\n"
 
 
@@ -42,18 +46,20 @@ def entry(font_id, family, category="display", subsets=("latin",), licence="OFL-
 
 CATALOGUE = [entry("bangers", "Bangers"), entry("comic-neue", "Comic Neue", "handwriting", ("latin", "cyrillic")),
              entry("roboto-slab", "Roboto Slab", "serif", ("latin", "cyrillic", "greek"), licence="Apache-2.0"),
-             entry("gpl-font", "Gpl Font", licence="GPL-3.0"),
+             entry("gpl-font", "Gpl Font", licence="GPL-3.0", subsets=("cyrillic", "extra", "latin"), type="other"),
              entry("Bad Id", "Bad"), entry("no-family", ""), {"id": "no-licence", "family": "No Licence"}, "not an object"]
 
 
 class FontsTest(CivitaiRig):
 
     def setUp(self):
-        self.old_env = {name: os.environ.get(name) for name in ("NYXD_FONTSOURCE", "NYXD_GOOGLE_FONTS", "NYXD_FONT_SAMPLES")}
+        self.old_env = {name: os.environ.get(name) for name in ("NYXD_FONTSOURCE", "NYXD_GOOGLE_FONTS", "NYXD_FONT_SAMPLES", "NYXD_FONT_PACKAGES", "NYXD_FONT_LISTS")}
         place = "http://127.0.0.1:%d" % self.stand.server_address[1]
         os.environ["NYXD_FONTSOURCE"] = place
         os.environ["NYXD_GOOGLE_FONTS"] = place + "/repo"
         os.environ["NYXD_FONT_SAMPLES"] = place + "/samples"
+        os.environ["NYXD_FONT_PACKAGES"] = place + "/packages"
+        os.environ["NYXD_FONT_LISTS"] = place + "/lists"
         CivitaiRig.setUp(self)
         self.agents = []
         self.script(CATALOGUE)
@@ -101,14 +107,16 @@ class FontsTest(CivitaiRig):
         self.assertEqual([font["id"] for font in answer["fonts"]], ["bangers", "comic-neue", "roboto-slab", "gpl-font"])
         self.assertEqual(answer["total"], 4)
         self.assertEqual(answer["fonts"][1], {"id": "comic-neue", "family": "Comic Neue", "category": "handwriting", "subsets": ["latin", "cyrillic"],
-                                              "weights": [400], "styles": ["normal"], "variable": False, "license": "OFL-1.1", "fetched": False})
+                                              "weights": [400], "styles": ["normal"], "variable": False, "license": "OFL-1.1", "fetched": False, "licenceHere": False})
+        self.assertEqual(answer["licences"], ["OFL-1.1", "Apache-2.0", "GPL-3.0"], "the most frequent first")
         self.assertEqual(self.paths(), ["/v1/fonts"])
-        self.assertEqual(Stand.seen[0][1], "/v1/fonts?type=google")
+        self.assertEqual(Stand.seen[0][1], "/v1/fonts", "Google's and the others")
         self.assertEqual(self.agents, [AGENT])
 
         cases = [("q=ROBO", ["roboto-slab"]), ("q=%20comic%20", ["comic-neue"]), ("q=nothing", []), ("q=slab%20%20roboto", ["roboto-slab"]), ("q=neue_comic", []), ("q=neue,comic", ["comic-neue"]), ("category=serif", ["roboto-slab"]),
-                 ("subset=cyrillic", ["comic-neue", "roboto-slab"]), ("subset=greek&category=serif&q=slab", ["roboto-slab"]),
-                 ("subset=cyrillic&category=display", []), ("category=", ["bangers", "comic-neue", "roboto-slab", "gpl-font"])]
+                 ("licence=GPL-3.0", ["gpl-font"]), ("licence=OFL-1.1&q=neue", ["comic-neue"]), ("licence=MIT", []), ("licence=", ["bangers", "comic-neue", "roboto-slab", "gpl-font"]),
+                 ("subset=cyrillic", ["comic-neue", "roboto-slab", "gpl-font"]), ("subset=greek&category=serif&q=slab", ["roboto-slab"]),
+                 ("subset=cyrillic&category=display", ["gpl-font"]), ("category=", ["bangers", "comic-neue", "roboto-slab", "gpl-font"])]
         for query, ids in cases:
             status, answer = self.ask("GET", "/fonts/catalog?" + query)
             self.assertEqual((status, [font["id"] for font in answer["fonts"]], answer["total"]), (200, ids, len(ids)), query)
@@ -169,23 +177,23 @@ class FontsTest(CivitaiRig):
     def test_a_family_fetched(self):
         status, answer = self.ask("POST", "/fonts/download", {"id": "bangers"})
         self.assertEqual(status, 200, answer)
-        self.assertEqual((answer["family"], [job["file"] for job in answer["jobs"]]), ("Bangers", ["OFL.txt", "Bangers-Regular.ttf"]))
+        self.assertEqual((answer["family"], [job["file"] for job in answer["jobs"]]), ("Bangers", ["Bangers-Regular.ttf"]))
         self.assertEqual({(job["kind"], job["folder"], job["source"], job["name"], job["model"]) for job in answer["jobs"]},
                          {("fonts", self.family("Bangers"), "fonts", "Bangers", "bangers")})
         jobs = self.ended()
-        self.assertEqual([job["state"] for job in jobs], ["done", "done"])
+        self.assertEqual([job["state"] for job in jobs], ["done"])
         with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
             self.assertEqual(handle.read(), LICENCE)
         with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "rb") as handle:
             self.assertEqual(handle.read(), FONT_BYTES)
-        # The two files come at once (two download slots), in either order.
-        self.assertEqual(self.paths()[:2], ["/v1/fonts", "/repo/ofl/bangers/METADATA.pb"])
-        self.assertEqual(sorted(self.paths()[2:]), ["/repo/ofl/bangers/Bangers-Regular.ttf", "/repo/ofl/bangers/OFL.txt"])
+        self.assertEqual(self.paths(), ["/v1/fonts", "/repo/ofl/bangers/METADATA.pb", "/repo/ofl/bangers/OFL.txt", "/repo/ofl/bangers/Bangers-Regular.ttf"],
+                         "the licence first")
         self.assertEqual(set(self.agents), {AGENT})
         self.assertEqual([seen[2] for seen in Stand.seen], [None] * 4, "no key goes anywhere")
 
         # Listed as fetched; asked again, refused with nothing asked.
-        self.assertTrue(next(font for font in self.ask("GET", "/fonts/catalog")[1]["fonts"] if font["id"] == "bangers")["fetched"])
+        listed = next(font for font in self.ask("GET", "/fonts/catalog")[1]["fonts"] if font["id"] == "bangers")
+        self.assertEqual((listed["fetched"], listed["licenceHere"]), (True, True))
         Stand.seen[:] = []
         self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (400, {"error": "Bangers is there already."}))
         self.assertEqual(self.paths(), ["/repo/ofl/bangers/METADATA.pb"])
@@ -193,8 +201,9 @@ class FontsTest(CivitaiRig):
     def test_the_licence_says_the_folder(self):
         status, answer = self.ask("POST", "/fonts/download", {"id": "roboto-slab"})
         self.assertEqual(status, 200, answer)
-        self.assertEqual([job["file"] for job in answer["jobs"]], ["LICENSE.txt", "RobotoSlab[wght].ttf"])
-        self.assertEqual([job["state"] for job in self.ended()], ["done", "done"])
+        self.assertEqual([job["file"] for job in answer["jobs"]], ["RobotoSlab[wght].ttf"])
+        self.assertEqual([job["state"] for job in self.ended()], ["done"])
+        self.assertTrue(os.path.isfile(os.path.join(self.family("Roboto Slab"), "LICENSE.txt")))
         self.assertTrue(os.path.isfile(os.path.join(self.family("Roboto Slab"), "RobotoSlab[wght].ttf")))
         self.assertIn("/repo/apache/robotoslab/RobotoSlab%5Bwght%5D.ttf", self.paths())
 
@@ -214,21 +223,116 @@ class FontsTest(CivitaiRig):
         with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "wb") as handle:
             handle.write(b"kept as it is")
         status, answer = self.ask("POST", "/fonts/download", {"id": "bangers"})
-        self.assertEqual((status, [job["file"] for job in answer["jobs"]]), (200, ["OFL.txt"]))
-        self.ended()
+        self.assertEqual((status, answer["jobs"]), (200, []))
         with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
             self.assertEqual(handle.read(), LICENCE)
         with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "rb") as handle:
             self.assertEqual(handle.read(), b"kept as it is")
         self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (400, {"error": "Bangers is there already."}))
 
+    # ------------------------------------------------------------ a font that is not Google's
+
+    def cuts(self, texts, broken=None):
+        """The GPL font as Fontsource gives it: a real font cut by script, one cut for each of `texts`."""
+        from fontTools import subset
+        from fontTools.ttLib import TTFont
+
+        for script, text in texts.items():
+            font = TTFont(CUT_OF)
+            tool = subset.Subsetter(subset.Options(layout_features=["*"], hinting=True, notdef_outline=True))
+            tool.populate(text=text)
+            tool.subset(font)
+            out = io.BytesIO()
+            font.save(out)
+            Stand.script[("GET", "/samples/gpl-font@1.0.0/%s-400-normal.ttf" % script)] = (200, {}, broken if broken is not None and script == "extra" else out.getvalue())
+        Stand.script[("GET", "/v1/fonts/gpl-font")] = ok({"id": "gpl-font", "defSubset": "latin", "npmVersion": "1.0.0", "source": "https://fonts.example/gpl", "variants": {}})
+        Stand.script[("GET", "/lists/gpl-font@1.0.0")] = ok({"files": [{"name": "/400.css"}] + [{"name": "/files/gpl-font-%s-400-normal.woff2" % script} for script in texts]})
+        Stand.script[("GET", "/packages/gpl-font@1.0.0/LICENSE")] = (200, {}, b"GNU GENERAL PUBLIC LICENSE\n")
+
+    TEXTS = {"cyrillic": "Съешь ёжик, Ж й", "extra": "ąéÉñ", "latin": "Hello, AVA fi 123"}
+
+    def test_a_font_under_another_licence_comes_whole(self):
+        """[FONT-002] Not refused for its licence; its cuts by script are one font."""
+        from fontTools.pens.recordingPen import DecomposingRecordingPen
+        from fontTools.ttLib import TTFont
+
+        self.cuts(self.TEXTS)
+        status, answer = self.ask("POST", "/fonts/download", {"id": "gpl-font"})
+        self.assertEqual((status, [job["file"] for job in answer["jobs"]]), (200, ["GplFont-Regular.ttf"]), answer)
+        self.assertEqual([(job["state"], job["error"]) for job in self.ended()], [("done", "")])
+        self.assertEqual(sorted(os.listdir(self.family("Gpl Font"))), ["GplFont-Regular.ttf", "LICENSE.txt"])
+        whole, was = TTFont(os.path.join(self.family("Gpl Font"), "GplFont-Regular.ttf"), checkChecksums=2), TTFont(CUT_OF)
+        self.assertEqual(str(whole["name"].getDebugName(1)), str(was["name"].getDebugName(1)))
+
+        def drawn(font, letter):
+            glyphs, name = font.getGlyphSet(), font.getBestCmap()[ord(letter)]
+            pen = DecomposingRecordingPen(glyphs)
+            glyphs[name].draw(pen)
+            return pen.value, font["hmtx"][name]
+        letters = sorted(set("".join(self.TEXTS.values())))
+        for letter in letters:
+            self.assertEqual(drawn(whole, letter), drawn(was, letter), letter)
+        self.assertEqual(sorted(whole.getBestCmap()), [ord(letter) for letter in letters])
+        self.assertEqual(sorted(whole["cmap"].getcmap(3, 1).cmap), [ord(letter) for letter in letters], "for what reads the old table only")
+        # Every table is read, not only those above.
+        whole.ensureDecompiled()
+        # The engine's drawing takes it, and Letter's list has it once.
+        from PIL import Image, ImageDraw, ImageFont
+        path = os.path.join(self.family("Gpl Font"), "GplFont-Regular.ttf")
+        for text in ("Hello", "Съешь", "ąé"):
+            pictures = []
+            for file in (path, CUT_OF):
+                pictures.append(Image.new("L", (300, 90)))
+                ImageDraw.Draw(pictures[-1]).text((5, 5), text, 255, font=ImageFont.truetype(file, 40, layout_engine=ImageFont.Layout.BASIC))
+            self.assertEqual(pictures[0].tobytes(), pictures[1].tobytes(), text)
+            self.assertIsNotNone(pictures[0].getbbox())
+
+    def test_a_licence_text_that_cannot_be_fetched_is_said(self):
+        """[FONT-003] Nothing is taken without a word; asked again so, the font comes and is marked."""
+        self.cuts(self.TEXTS)
+        for font_id, path, family, licence in (("gpl-font", "/packages/gpl-font@1.0.0/LICENSE", "Gpl Font", "GPL-3.0"), ("bangers", "/repo/ofl/bangers/OFL.txt", "Bangers", "OFL-1.1")):
+            for lost in ((404, {}, b""), (503, {}, b""), (200, {}, b" \n")):
+                Stand.script[("GET", path)] = lost
+                self.assertEqual(self.ask("POST", "/fonts/download", {"id": font_id}),
+                                 (409, {"error": "The text of this font's licence (%s) could not be fetched, so the font was not installed." % licence, "unlicensed": True}))
+                self.assertFalse(os.path.exists(self.family(family)))
+            for odd in ("yes", 1, False):
+                self.assertEqual(self.ask("POST", "/fonts/download", {"id": font_id, "unlicensed": odd})[0], 409)
+            self.assertEqual(self.ask("POST", "/fonts/download", {"id": font_id, "unlicensed": True})[0], 200)
+            self.assertEqual({job["state"] for job in self.ended()}, {"done"})
+            listed = next(font for font in self.ask("GET", "/fonts/catalog")[1]["fonts"] if font["id"] == font_id)
+            self.assertEqual((listed["fetched"], listed["licenceHere"]), (True, False))
+            # Its text there again: the same press fetches it alone.
+            Stand.script[("GET", path)] = (200, {}, LICENCE)
+            self.assertEqual((lambda answer: (answer[0], answer[1].get("jobs")))(self.ask("POST", "/fonts/download", {"id": font_id})), (200, []))
+            self.assertTrue(next(font for font in self.ask("GET", "/fonts/catalog")[1]["fonts"] if font["id"] == font_id)["licenceHere"])
+
+    def test_cuts_that_do_not_make_a_font(self):
+        self.cuts(self.TEXTS, broken=b"<html>")
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"})[0], 200)
+        self.assertEqual([(job["state"], job["error"]) for job in self.ended()], [("failed", "This font's parts could not be put together.")])
+        self.assertEqual(os.listdir(self.family("Gpl Font")), ["LICENSE.txt"], "no half of a font")
+        Stand.script[("GET", "/samples/gpl-font@1.0.0/extra-400-normal.ttf")] = (404, {}, b"")
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"})[0], 200)
+        self.assertEqual(self.ended()[-1]["error"], "Fontsource has no such thing.")
+        self.assertFalse(next(font for font in self.ask("GET", "/fonts/catalog")[1]["fonts"] if font["id"] == "gpl-font")["fetched"])
+
+    def test_a_font_without_truetype_files_is_said_before_anything_is_taken(self):
+        self.cuts(self.TEXTS)
+        Stand.script[("GET", "/samples/gpl-font@1.0.0/latin-400-normal.ttf")] = (404, {}, b"")
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"}),
+                         (404, {"error": "Fontsource has no TrueType files of this font, so it cannot be installed from here. Its own site may have it: https://fonts.example/gpl."}))
+        Stand.script[("GET", "/lists/gpl-font@1.0.0")] = ok({"files": []})
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"}), (404, {"error": "Fontsource has no files of this font."}))
+        self.assertFalse(os.path.exists(self.family("Gpl Font")))
+        self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"], [])
+
     def test_refusals(self):
         for body in ({}, {"id": ""}, {"id": "Roboto"}, {"id": "../x"}, {"id": "a/b"}, {"id": 7}, {"id": "x" * 101}, "odd"):
             self.assertEqual(self.ask("POST", "/fonts/download", body), (400, {"error": WHICH}), body)
         self.assertEqual(Stand.seen, [])
         self.assertEqual(self.ask("POST", "/fonts/download", {"id": "nowhere"}), (404, {"error": "Fontsource has no such font."}))
-        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"}),
-                         (400, {"error": "NyxDiffusion takes fonts under the OFL, Apache or Ubuntu licences only."}))
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"}), (404, {"error": "Fontsource has no files of this font."}))
         self.assertEqual(self.ask("POST", "/fonts/download", {"id": "comic-neue"}), (404, {"error": "This font's files are not in Google's fonts repository."}))
         for metadata in (b"", b'fonts {\n  filename: "../evil.ttf"\n}\n', b'  filename: "readme.md"\n'):
             Stand.script[("GET", "/repo/ofl/bangers/METADATA.pb")] = (200, {}, metadata)

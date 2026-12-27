@@ -55,7 +55,7 @@ const PREVIEW_MOST: usize = 20 * 1024 * 1024;
 const BREAK_PAUSES: [u64; 3] = [1, 3, 10];
 const PREVIEWS: [&str; 4] = [".preview.png", ".preview.jpeg", ".preview.jpg", ".preview.webp"];
 
-fn unwritten(error: impl std::fmt::Display) -> String {
+pub(crate) fn unwritten(error: impl std::fmt::Display) -> String {
     format!("The file could not be written: {error}.")
 }
 
@@ -143,6 +143,8 @@ pub enum Source {
     Mirror,
     /// A file of another public site, asked for with no key: its name for the messages.
     Web(&'static str),
+    /// A font of Fontsource's cuts by script, put into one file (fontjoin.rs): their addresses.
+    Cuts(Vec<String>),
 }
 
 impl Source {
@@ -155,6 +157,7 @@ impl Source {
             Source::Hub => crate::hf::site(data),
             Source::Mirror => crate::kits::mirror(),
             Source::Web(name) => Site::web(name),
+            Source::Cuts(_) => Site::web(crate::fontsource::NAME),
         }
     }
 }
@@ -464,6 +467,42 @@ impl Downloads {
         Ok(())
     }
 
+    /// The cuts of a font one after another, and the one font of them.
+    async fn joined(&self, id: &str, cuts: &[String], site: &Site, target: &Path, part: &Path) -> Result<(), Ended> {
+        let (mut came, mut done, mut breaks) = (Vec::new(), 0, 0);
+        while came.len() < cuts.len() {
+            if self.stopped(id) {
+                return Err(Ended::Stopped);
+            }
+            match crate::fontsource::fetch(cuts[came.len()].clone(), site, crate::fontsource::CUT_MOST).await {
+                Ok(cut) => {
+                    done += cut.len();
+                    came.push(cut);
+                    self.set(id, |job| {
+                        job.insert("done".into(), json!(done));
+                    });
+                }
+                Err(Trouble::Away(why) | Trouble::Busy(why)) => self.pause(id, &mut breaks, why).await?,
+                Err(trouble) => return Err(Ended::Failed(trouble.said())),
+            }
+        }
+        let font = tokio::task::block_in_place(|| crate::fontjoin::join(&came)).map_err(|why| Ended::Failed(why.into()))?;
+        let written = tokio::task::block_in_place(|| {
+            std::fs::create_dir_all(target.parent().unwrap_or(target))?;
+            std::fs::write(part, &font)?;
+            std::fs::rename(part, target)
+        });
+        written.map_err(|error| {
+            let _ = std::fs::remove_file(part);
+            Ended::Failed(unwritten(error))
+        })?;
+        self.set(id, |job| {
+            job.insert("size".into(), json!(done));
+            job.insert("path".into(), json!(target.to_string_lossy()));
+        });
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, size: Option<u64>, source: &Source, replaces: Option<Replaces>) -> Result<(), Ended> {
         let site = source.site(&self.data);
@@ -474,6 +513,9 @@ impl Downloads {
         let mut part = target.clone().into_os_string();
         part.push(".part");
         let part = PathBuf::from(part);
+        if let Source::Cuts(cuts) = source {
+            return self.joined(id, cuts, &site, &target, &part).await;
+        }
         let came = async {
             std::fs::create_dir_all(&folder).map_err(|error| Ended::Failed(unwritten(error)))?;
             // What an earlier download of this file left, when the sha256 can tell at the end

@@ -124,6 +124,36 @@ test('references: one place to drop a picture, which is kept and not read for it
   expect(await count()).toBe(before + 1)
 })
 
+test('Openverse: any licence, said on the picture in plain words, and found by it', async ({ page }) => {
+  const asked: (string | null)[] = []
+  const one = (number: number, license: string) => ({ id: `94f51e61-f870-47f7-bdec-49cd2eb5f17${number}`, title: `Picture ${number}`, creator: 'Kenneth Moore', creatorUrl: '', license, licenseVersion: '2.0',
+    licenseUrl: '', landing: '', attribution: '', provider: 'flickr', url: 'https://example.com/a.jpg', thumbnail: '', width: 40, height: 30 })
+  await page.route('**/nyxdiffusion/openverse/thumb?*', (route) => route.fulfill({ status: 502, json: { error: 'no' } }))
+  await page.route('**/nyxdiffusion/openverse/search?*', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('licence'))
+    return route.fulfill({ json: { pictures: [one(1, 'by'), one(2, 'by-nc'), one(3, 'by-nc-nd')], page: 1, pages: 1, count: 3 } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
+  await page.getByRole('button', { name: 'Find on Openverse' }).click()
+  await page.setViewportSize({ width: 960, height: 520 })
+  const dialog = page.getByRole('dialog', { name: 'Reference images from Openverse' })
+  await dialog.getByRole('searchbox', { name: 'Search Openverse' }).fill('sea')
+  const tile = (name: string) => dialog.getByRole('listitem', { name })
+  await expect(tile('Picture 1')).toContainText('CC BY 2.0')
+  await expect(tile('Picture 1')).not.toContainText('commercial')
+  await expect(tile('Picture 2')).toContainText('CC BY-NC 2.0not for commercial use')
+  await expect(tile('Picture 3')).toContainText('CC BY-NC-ND 2.0not for commercial use, no changed versions')
+  await expect(tile('Picture 3').getByRole('button', { name: 'Add' })).toBeEnabled()
+  for (const [name, value] of [['For any use, changes too', 'free'], ['CC BY-NC-ND', 'by-nc-nd'], ['Any licence', '']] as const) {
+    await dialog.getByRole('combobox', { name: 'Licence' }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+    await expect.poll(() => asked.at(-1)).toBe(value)
+  }
+  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+})
+
 test('Openverse: thumbnails by the server, asked again once, a quiet tile and a retry after that', async ({ page }) => {
   const id = (number: number) => `${number}4f51e61-f870-47f7-bdec-49cd2eb5f173`
   const one = (number: number) => ({

@@ -213,7 +213,7 @@ Where a pass differs from ComfyUI's own nodes:
 
 A reference image is a picture the model is asked to follow. Add one from your disk under `Reference images`, or press `Use as a reference` in the large view. Three at most are in use at once, each with a weight.
 
-`Find on Openverse` searches openly licensed pictures (CC0, public domain, BY, BY-SA) and keeps the author, licence and page with the one you take: give credit where the licence asks for it.
+`Find on Openverse` searches openly licensed pictures, says each one's licence (NC: not for commercial use, ND: no changed versions) and finds by it, and keeps the author, licence and page with the one you take: give credit where the licence asks for it.
 
 | Followed for | What comes over |
 |---|---|
@@ -477,7 +477,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
 - **Downloads** go one at a time into your model folders. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
-- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first.
+- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it.
 - **Posting**: `Post a draft to Civitai…` in the tray's menu. Publishing stays on Civitai's site.
 
 ## Merge

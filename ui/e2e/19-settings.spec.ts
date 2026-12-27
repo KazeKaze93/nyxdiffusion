@@ -284,7 +284,7 @@ test('section 3a: Tag suggestions: where the tags come from, Danbooru fetched ag
   await expect(page.getByText(/^Last updated: /)).toBeVisible()
 })
 
-test('section 3a: Fonts: Google’s collection searched by name, kind and script, a family fetched', async ({ page }) => {
+test('section 3a: Fonts: searched by name, kind and script, a family fetched', async ({ page }) => {
   const font = (id: string, family: string, category: string, subsets: string[], fetched = false) => ({
     id, family, category, subsets, weights: [400], styles: ['normal'], variable: false, license: 'OFL-1.1', fetched,
   })
@@ -313,7 +313,7 @@ test('section 3a: Fonts: Google’s collection searched by name, kind and script
   const list = page.getByRole('list', { name: 'Fonts' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
   await expect(list.getByRole('listitem', { name: 'Roboto Slab' })).toContainText('Installed')
-  await expect(list.getByRole('listitem', { name: 'Comic Neue' })).toContainText('Handwriting · Latin, Cyrillic · OFL-1.1')
+  await expect(list.getByRole('listitem', { name: 'Comic Neue' })).toContainText('OFL-1.1·Handwriting · Latin, Cyrillic')
 
   await page.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Display' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(1)
@@ -323,7 +323,7 @@ test('section 3a: Fonts: Google’s collection searched by name, kind and script
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await page.getByRole('searchbox', { name: 'Search fonts' }).fill('comic')
   await expect(list.getByRole('listitem')).toHaveCount(1)
-  expect(asked[asked.length - 1].toString()).toBe('q=comic&category=&subset=cyrillic')
+  expect(asked[asked.length - 1].toString()).toBe('q=comic&category=&subset=cyrillic&licence=')
   await page.getByRole('searchbox', { name: 'Search fonts' }).fill('nothing')
   await expect(page.getByText('No font matches.')).toBeVisible()
 
@@ -337,4 +337,51 @@ test('section 3a: Fonts: Google’s collection searched by name, kind and script
   all[0].fetched = true
   jobs = [{ ...jobs[0], state: 'done', path: 'D:/data/fonts/Bangers/Bangers-Regular.ttf' }]
   await expect(list.getByRole('listitem', { name: 'Bangers' })).toContainText('Installed')
+})
+
+test('[FONT-002] [FONT-003] Fonts: the licence on every font and to find by; one without its text is said and asked about', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  const font = (id: string, family: string, license: string, more = {}) => ({ id, family, category: 'other', subsets: ['extra', 'latin'], weights: [400], styles: ['normal'], variable: false, license, fetched: false, licenceHere: false, ...more })
+  const all = [font('aileron', 'Aileron', 'CC0-1.0'), font('pass', 'Pass', 'OFL-1.1 AND CC-BY-4.0'), font('old', 'Old', 'MIT', { fetched: true }), font('whole', 'Whole', 'MIT', { fetched: true, licenceHere: true })]
+  const licences: string[] = []
+  const fetched: unknown[] = []
+  await page.route('**/nyxdiffusion/fonts/catalog?*', (route) => {
+    const licence = new URL(route.request().url()).searchParams.get('licence') ?? ''
+    licences.push(licence)
+    const fonts = all.filter((one) => !licence || one.license === licence)
+    return route.fulfill({ json: { fonts, total: fonts.length, licences: ['MIT', 'CC0-1.0', 'OFL-1.1 AND CC-BY-4.0'] } })
+  })
+  await page.route('**/nyxdiffusion/fonts/download', (route) => {
+    const body = route.request().postDataJSON() as { id: string; unlicensed?: boolean }
+    fetched.push(body)
+    if (body.id === 'old') all[2].licenceHere = true
+    return body.unlicensed || body.id === 'old'
+      ? route.fulfill({ json: { family: '', folder: '', jobs: [] } })
+      : route.fulfill({ status: 409, json: { error: "The text of this font's licence (CC0-1.0) could not be fetched, so the font was not installed.", unlicensed: true } })
+  })
+  await open(page)
+  await openSettings(page)
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Fonts', exact: true }).click()
+  const row = (name: string) => page.getByRole('list', { name: 'Fonts' }).getByRole('listitem', { name, exact: true })
+  await expect(row('Aileron').getByRole('link', { name: 'CC0-1.0' })).toHaveAttribute('href', 'https://spdx.org/licenses/CC0-1.0.html')
+  await expect(row('Pass').getByText('OFL-1.1 AND CC-BY-4.0')).toBeVisible()
+  await expect(row('Pass').getByRole('link')).toHaveCount(0)
+
+  await row('Aileron').getByRole('button', { name: 'Install' }).click()
+  await expect(row('Aileron').getByRole('alert')).toContainText('The text of this font\'s licence (CC0-1.0) could not be fetched')
+  await row('Aileron').getByRole('button', { name: 'Install without it' }).click()
+  await expect.poll(() => fetched).toEqual([{ id: 'aileron' }, { id: 'aileron', unlicensed: true }])
+  await expect(row('Aileron').getByRole('alert')).toHaveCount(0)
+
+  // An installed one without the text: said, and the text alone is fetched.
+  await expect(row('Whole')).not.toContainText('The text of its licence')
+  await expect(row('Old')).toContainText('The text of its licence is not here.')
+  await row('Old').getByRole('button', { name: 'Fetch it' }).click()
+  await expect(row('Old')).not.toContainText('The text of its licence')
+
+  await page.getByRole('combobox', { name: 'Licence' }).click()
+  await page.getByRole('option', { name: 'MIT' }).click()
+  await expect(page.getByRole('list', { name: 'Fonts' }).getByRole('listitem')).toHaveCount(2)
+  expect(licences.at(-1)).toBe('MIT')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
