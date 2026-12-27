@@ -69,9 +69,14 @@ class Both(unittest.TestCase):
         os.makedirs(self.engine_folder)
         self.process = None
         self.works = None
+        # The engine that is not there: its port is held without listening, or a test beside this one takes it
+        # and what is passed on to the engine waits for an answer that never comes.
+        self.no_engine = socket.socket()
+        self.no_engine.bind(("127.0.0.1", 0))
 
     def tearDown(self):
         self.stop()
+        self.no_engine.close()
         shutil.rmtree(self.root, ignore_errors=True)
 
     def stop(self):
@@ -87,7 +92,7 @@ class Both(unittest.TestCase):
         shutil.copytree(self.engine_folder, self.server_folder)
         self.works = web.Works(FakeHost(), self.engine_folder)
         self.port = free_port()
-        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
+        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.no_engine.getsockname()[1]), "--data", self.server_folder,
                                          "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         end = time.time() + 20
         while time.time() < end:
