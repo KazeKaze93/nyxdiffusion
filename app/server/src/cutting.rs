@@ -13,6 +13,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Map, Value};
 
+use crate::sound_drive::{self, Effect, Follows, Kind};
+
 pub const MOST_CLIPS: usize = 50;
 pub const MOST_TITLES: usize = 300;
 pub const MOST_LETTERS: usize = 200;
@@ -33,6 +35,9 @@ pub const SOUND_SWITCH: &str = "Original video sound is on or off.";
 pub const MUSIC: &str = "Choose music from the library, with volume and fade-out settings.";
 pub const MUSIC_VOLUME: &str = "The music's volume is 0 to 200%.";
 pub const MUSIC_FADE: &str = "The music's fade-out is 0 to 10 seconds.";
+pub const EFFECT: &str = "The effect to the music is zoom, flash or split; it follows the beat or the loudness.";
+pub const EFFECT_STRENGTH: &str = "The effect's strength is 0 to 100%.";
+pub const NO_BEAT: &str = "No clear beat is heard in this music. Let the effect follow the loudness.";
 pub const TITLE_COUNT: &str = "An edit has at most 300 titles.";
 pub const PLACE: &str = "A title goes at the top, the middle or the bottom.";
 pub const SIZE: &str = "A title is small, medium or large.";
@@ -63,6 +68,8 @@ pub struct Music {
     pub volume: f64,
     /// Seconds of the fade-out at the film's end.
     pub fade: f64,
+    /// What the picture does to it.
+    pub effect: Option<Effect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +152,10 @@ const PLACES: [(&str, Place); 3] = [("top", Place::Top), ("middle", Place::Middl
 const SIZES: [(&str, Size); 3] = [("small", Size::Small), ("medium", Size::Medium), ("large", Size::Large)];
 const SHAPES: [(&str, Shape); 4] = [("film", Shape::Film), ("16:9", Shape::Wide), ("9:16", Shape::Tall), ("1:1", Shape::Square)];
 const FITS: [(&str, Fit); 2] = [("crop", Fit::Crop), ("bars", Fit::Bars)];
+const KINDS: [(&str, Kind); 3] = [("zoom", Kind::Zoom), ("flash", Kind::Flash), ("split", Kind::Split)];
+const FOLLOWS: [(&str, Follows); 2] = [("beat", Follows::Beat), ("loudness", Follows::Loudness)];
+/// The effect's commands for each frame, beside the graph.
+const EFFECT_FILE: &str = "effect.txt";
 
 fn name_of<T: Copy + PartialEq>(words: &[(&'static str, T)], value: T) -> &'static str {
     words.iter().find(|(_, one)| *one == value).map(|(word, _)| *word).unwrap_or_default()
@@ -227,7 +238,16 @@ pub fn clean(given: Option<&Value>) -> Result<Edit, String> {
             let id = music.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or(MUSIC)?;
             let volume = ranged(music, "volume", 1.0, 0.0..=2.0, MUSIC_VOLUME)?;
             let fade = ranged(music, "fade", 0.0, 0.0..=10.0, MUSIC_FADE)?;
-            Some(Music { id: id.to_string(), volume, fade })
+            let effect = match music.get("effect") {
+                None | Some(Value::Null) => None,
+                Some(Value::Object(effect)) if effect.contains_key("kind") => Some(Effect {
+                    kind: word(effect, "kind", Kind::Zoom, &KINDS, EFFECT)?,
+                    follows: word(effect, "follows", Follows::Beat, &FOLLOWS, EFFECT)?,
+                    strength: ranged(effect, "strength", 0.5, 0.0..=1.0, EFFECT_STRENGTH)?,
+                }),
+                Some(_) => return Err(EFFECT.into()),
+            };
+            Some(Music { id: id.to_string(), volume, fade, effect })
         }
         Some(_) => return Err(MUSIC.into()),
     };
@@ -268,7 +288,13 @@ impl Edit {
             .iter()
             .map(|title| json!({"text": title.text, "from": title.from, "to": title.to, "place": name_of(&PLACES, title.place), "size": name_of(&SIZES, title.size)}))
             .collect();
-        let music = self.music.as_ref().map(|music| json!({"id": music.id, "volume": music.volume, "fade": music.fade}));
+        let music = self.music.as_ref().map(|music| {
+            let mut said = json!({"id": music.id, "volume": music.volume, "fade": music.fade});
+            if let Some(effect) = music.effect {
+                said["effect"] = json!({"kind": name_of(&KINDS, effect.kind), "follows": name_of(&FOLLOWS, effect.follows), "strength": effect.strength});
+            }
+            said
+        });
         json!({"clips": clips, "music": music, "sound": self.sound, "titles": titles, "shape": name_of(&SHAPES, self.shape), "fit": name_of(&FITS, self.fit)})
     }
 }
@@ -393,6 +419,11 @@ pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &st
         }
         at += lengths[i] - fades[i];
         last = made;
+    }
+    // The clips move to the music, the titles over them stand still.
+    if let Some(effect) = edit.music.as_ref().and_then(|music| music.effect) {
+        parts.push(sound_drive::filter(effect.kind, size, EFFECT_FILE, &last, "fx"));
+        last = "fx".into();
     }
     for (k, title) in edit.titles.iter().enumerate() {
         let letters = font_size(size, title.size);
@@ -577,6 +608,11 @@ pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sour
         }
         let graph = graph(edit, &sources.sounds, size, fps, &font_name);
         std::fs::write(work.join("graph.txt"), &graph.text).map_err(|error| error.to_string())?;
+        if let (Some(Music { effect: Some(effect), fade, .. }), Some(music)) = (&edit.music, &sources.music) {
+            let frames = (edit.length() * f64::from(fps)).round() as usize + 1;
+            let row = sound_drive::drive(effect, &sound_drive::samples(ffmpeg, music)?, frames, f64::from(fps), *fade).ok_or(NO_BEAT)?;
+            std::fs::write(work.join(EFFECT_FILE), sound_drive::commands(effect.kind, size, &row, f64::from(fps))).map_err(|error| error.to_string())?;
+        }
         let args = arguments(edit, sources, "graph.txt", graph.audio, size, fps, out);
         let done = crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg))
             .args(args)
@@ -672,7 +708,7 @@ mod tests {
             "fit": "bars",
         }));
         let made = clean(Some(&given)).unwrap();
-        assert_eq!(made.music, Some(Music { id: "m".into(), volume: 0.5, fade: 2.0 }));
+        assert_eq!(made.music, Some(Music { id: "m".into(), volume: 0.5, fade: 2.0, effect: None }));
         assert_eq!(made.titles, vec![Title { text: "Hello\nthere".into(), from: 0.5, to: 7.0, place: Place::Top, size: Size::Large }]);
         assert_eq!((made.sound, made.shape, made.fit), (false, Shape::Tall, Fit::Bars));
         // What is written is read back the same.
@@ -956,6 +992,99 @@ mod tests {
         assert_eq!(probed("  Duration: 00:00:00.00, start\n"), Probed { seconds: None, sound: false });
         assert_eq!(probed("  Duration: 00:00"), Probed { seconds: None, sound: false });
         assert_eq!(probed(""), Probed { seconds: None, sound: false });
+    }
+
+    #[test]
+    fn an_effect_to_the_music_read_and_written_back() {
+        let with = |effect: Value| clean(Some(&edit(json!({"music": {"id": "m", "effect": effect}}))));
+        let made = with(json!({"kind": "flash"})).unwrap();
+        assert_eq!(made.music.as_ref().unwrap().effect, Some(Effect { kind: Kind::Flash, follows: Follows::Beat, strength: 0.5 }));
+        assert_eq!(made.wire()["music"]["effect"], json!({"kind": "flash", "follows": "beat", "strength": 0.5}));
+        assert_eq!(clean(Some(&made.wire())), Ok(made));
+        // An edit without one is written as before it was there, and so is its graph.
+        let plain = with(Value::Null).unwrap();
+        assert_eq!(plain.wire()["music"], json!({"id": "m", "volume": 1.0, "fade": 0.0}));
+        assert!(!graph(&plain, &[false, false], (64, 64), 24, "").text.contains("sendcmd"));
+        for wrong in [json!("zoom"), json!({}), json!({"kind": "shake"}), json!({"kind": "zoom", "follows": "words"})] {
+            assert_eq!(with(wrong).unwrap_err(), EFFECT);
+        }
+        for strength in [-0.1, 1.1] {
+            assert_eq!(with(json!({"kind": "zoom", "strength": strength})).unwrap_err(), EFFECT_STRENGTH);
+        }
+        // The titles stand over it: they are drawn after.
+        let titled = clean(Some(&edit(json!({"music": {"id": "m", "effect": {"kind": "zoom"}}, "titles": [{"text": "x", "from": 0, "to": 1}]})))).unwrap();
+        let text = graph(&titled, &[false, false], (64, 64), 24, "f.ttf").text;
+        assert!(text.find("sendcmd").unwrap() < text.find("drawtext").unwrap() && text.contains("[fx]drawtext"), "{text}");
+    }
+
+    /// A white cross on grey for `seconds`, with the music of `clicks` beats a minute, given `effect`;
+    /// answers its frames as RGB, 96 x 64 at 24 a second.
+    fn driven(name: &str, bpm: f64, effect: Value) -> Result<Vec<Vec<u8>>, String> {
+        let film = scratch(&format!("{name}.mp4"));
+        let cross = "color=c=0x606060:s=96x64:r=24:d=4,drawbox=x=46:y=0:w=4:h=64:color=white:t=fill,drawbox=x=0:y=30:w=96:h=4:color=white:t=fill";
+        let run = |args: &[&str]| {
+            let done = Command::new(ffmpeg()).args(["-y", "-v", "error"]).args(args).output().unwrap();
+            assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+            done.stdout
+        };
+        run(&["-f", "lavfi", "-i", cross, "-c:v", "libopenh264", "-b:v", "3000000", "-pix_fmt", "yuv420p", &film.to_string_lossy()]);
+        let music = scratch(&format!("{name}.wav"));
+        std::fs::write(&music, sound_drive::tests::wav(&sound_drive::tests::clicks(bpm, 12.0, 0.25))).unwrap();
+        let made = clean(Some(&json!({"clips": [clip("a", 0.0, 4.0, 1.0, 0.0)], "music": {"id": "m", "effect": effect}}))).unwrap();
+        let out = scratch(&format!("{name}-out.mp4"));
+        let sources = Sources { films: vec![film], sounds: vec![false], music: Some(music) };
+        render(&ffmpeg(), &scratch(&format!("{name}-work")), None, &made, &sources, (96, 64), 24, &out)?;
+        Ok(run(&["-i", &out.to_string_lossy(), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).as_chunks::<{ 96 * 64 * 3 }>().0.iter().map(|frame| frame.to_vec()).collect())
+    }
+
+    /// The value of a colour at a place of a frame.
+    fn at(frame: &[u8], x: usize, y: usize, colour: usize) -> i32 {
+        i32::from(frame[(y * 96 + x) * 3 + colour])
+    }
+
+    #[test]
+    fn the_picture_flashes_on_the_beat_and_goes_back() {
+        let frames = driven("flash", 120.0, json!({"kind": "flash", "strength": 1})).unwrap();
+        assert_eq!(frames.len(), 96);
+        let light: Vec<i32> = frames.iter().map(|frame| at(frame, 20, 12, 1)).collect();
+        // Beats at 0.25 s and each half second: frames 6, 18, 30...
+        for beat in (6..90).step_by(12) {
+            let near = light[beat - 1..=beat + 2].iter().max().unwrap();
+            assert!(*near > 130 && *near < 175, "{beat}: {light:?}");
+            assert!((light[beat - 3] - 96).abs() < 12, "{beat}: {light:?}");
+        }
+    }
+
+    #[test]
+    fn the_zoom_keeps_the_middle_in_its_place() {
+        let frames = driven("zoom", 120.0, json!({"kind": "zoom", "strength": 1})).unwrap();
+        assert_eq!(frames.len(), 96);
+        let across = |frame: &Vec<u8>| {
+            let lit: Vec<usize> = (0..96).filter(|x| at(frame, *x, 10, 1) > 170).collect();
+            (lit.first().copied().unwrap_or(0) + lit.last().copied().unwrap_or(0), lit.len())
+        };
+        for (n, frame) in frames.iter().enumerate() {
+            let (middle, wide) = across(frame);
+            assert!((middle as i32 - 95).abs() <= 2 && wide >= 3, "{n}: {middle} {wide}");
+        }
+        // Moving at all: the frame of a beat is not the frame before it.
+        let moved = frames[6..9].iter().map(|frame| frame.iter().zip(&frames[4]).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>()).max().unwrap();
+        assert!(moved > 20_000, "{moved}");
+    }
+
+    #[test]
+    fn red_and_blue_part_on_the_beat() {
+        let frames = driven("split", 120.0, json!({"kind": "split", "strength": 1})).unwrap();
+        let apart = |frame: &Vec<u8>| (0..96).map(|x| (at(frame, x, 10, 0) - at(frame, x, 10, 2)).abs()).sum::<i32>();
+        let loudest = (5..9).map(|n| apart(&frames[n])).max().unwrap();
+        assert!(loudest > 3 * apart(&frames[3]) + 100, "{loudest} {}", apart(&frames[3]));
+    }
+
+    #[test]
+    fn music_without_a_beat_is_refused_with_the_way_out() {
+        assert_eq!(driven("none", 0.0, json!({"kind": "zoom"})).unwrap_err(), NO_BEAT);
+        // Followed by its loudness, it does no more than nothing.
+        assert_eq!(driven("steady", 0.0, json!({"kind": "zoom", "follows": "loudness"})).unwrap().len(), 96);
     }
 
     fn ffmpeg() -> PathBuf {

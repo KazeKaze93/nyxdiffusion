@@ -307,3 +307,19 @@ test('[VIDEO-040] titles past the end of the film are left out, and it is said',
   expect(srt).toContain('Heard')
   expect(srt).not.toContain('Late')
 })
+
+test('[VIDEO-041] a long line of clips scrolls in its own place: the editor stays inside the window', async ({ page, request }) => {
+  const [film] = await filmIds(request)
+  const clip = { id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }
+  await page.addInitScript((edit) => localStorage.setItem('nyxdiffusion.video.edit', edit), JSON.stringify({ clips: [clip, clip, clip, clip, clip, clip], music: null, sound: true, shape: 'film', fit: 'crop', titles: [] }))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  await expect(editor.locator('[data-clip]')).toHaveCount(6)
+  for (const width of [1366, 1000, 960]) {
+    await page.setViewportSize({ width, height: 700 })
+    const back = (await editor.getByRole('button', { name: 'Back to videos' }).boundingBox())!
+    expect(back.x + back.width, `${width}`).toBeLessThanOrEqual(width)
+  }
+})

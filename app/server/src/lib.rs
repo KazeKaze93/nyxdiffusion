@@ -88,6 +88,7 @@ pub mod recycle;
 pub mod references;
 pub mod setups;
 pub mod slices;
+pub mod sound_drive;
 pub mod sound_import;
 pub mod srgb;
 pub mod storage;
@@ -4772,7 +4773,7 @@ fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: u32, o
 }
 
 /// POST /video/edit/preview {edit}: the edit as a small film (480 pixels on its long side at
-/// most, 12 frames a second at most), as video/mp4.
+/// most, 12 frames a second at most, 24 with an effect to the music), as video/mp4.
 async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let asked = match edit_asked(&shared, &body).await {
         Ok(asked) => asked,
@@ -4781,7 +4782,7 @@ async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Byte
     let code = shared.config.code.clone();
     let written = on_files(move || {
         let out = std::env::temp_dir().join(format!("nyxd-edit-{}.mp4", library::token()));
-        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(12), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(if asked.edit.music.as_ref().is_some_and(|music| music.effect.is_some()) { sound_drive::PREVIEW_FPS } else { 12 }), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
         let _ = std::fs::remove_file(&out);
         done
     })

@@ -16,7 +16,7 @@ pub const MAX_SOUND: usize = 256 * 1024 * 1024;
 /// Said of a file with no sound ffmpeg can read.
 pub const NOT_SOUND: &str = "That file has no sound that can be read.";
 /// The rate the loudness picture is read at: enough for a picture 1024 wide.
-const READ_RATE: u32 = 8000;
+pub const READ_RATE: u32 = 8000;
 
 /// ffmpeg's arguments that write the first sound of `input` as a .flac, pictures left out.
 pub fn flac_arguments(input: &Path, out: &Path) -> Vec<String> {
