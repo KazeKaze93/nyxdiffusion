@@ -3,6 +3,7 @@
  "name": "Русский",
  "strings": {
   "Clean-up": "Очистка",
+  "Done otherwise": "Сделано иначе",
   "Higher for a noisy or textured picture.": "Выше для шумной или фактурной картинки.",
   "How large a cell of the tones' dots is, in pixels of the full picture.": "Размер ячейки растра в пикселях исходной картинки.",
   "How many grey tones lie between black and white, drawn as screentone dots. 0 leaves lines on white paper.": "Количество оттенков серого между чёрным и белым, переданных растровыми точками. При 0 остаются линии на белом фоне.",
@@ -11,7 +12,9 @@
   "Line art": "Контурный рисунок",
   "Line width": "Толщина линий",
   "Lower for a cleaner drawing.": "Ниже для более чистого рисунка.",
+  "Not in tiles: {0}.": "Не плитками: {0}.",
   "Takes away specks of ink smaller than this many pixels of the full picture.": "Удаляет точки краски меньше указанного размера в пикселях исходной картинки.",
+  "The checkpoint {0} is not here: {1} was used.": "Чекпоинта {0} здесь нет: взят {1}.",
   "Tone cell size": "Ячейка растра",
   "Tones": "Тона",
   "All the way for a page to colour in or a manga page.": "До конца для раскраски или страницы манги.",

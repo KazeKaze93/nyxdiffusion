@@ -15,6 +15,7 @@ Two kinds of models: a checkpoint, which holds the model, its text encoder and i
 file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
 """
 import collections
+import contextlib
 import gc
 import importlib
 import io
@@ -1110,6 +1111,7 @@ class ComfyHost(Host):
         self._turn = threading.RLock()  # what keeps passes one at a time (_here)
         self._background_lock = threading.Lock()  # figure_mask's, called beside the queue
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
+        self._aside = None          # type: Optional[str]  # that one while work of the watched folder uses another (aside)
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
         self._cutoff = None         # Cutoff's settings for the pass going on (_for_pass), None: off
@@ -1136,9 +1138,18 @@ class ComfyHost(Host):
         """ComfyUI has no checkpoint that is "the loaded one": each workflow names its own.
         Here it is the one NyxDiffusion used last, and before that the first there is."""
         names = self.models()
-        if self._checkpoint in names:
-            return self._checkpoint
+        used = self._checkpoint if self._aside is None else self._aside
+        if used in names:
+            return used
         return names[0] if names else ""
+
+    @contextlib.contextmanager
+    def aside(self):
+        self._aside = self._checkpoint
+        try:
+            yield
+        finally:
+            self._checkpoint, self._aside = self._aside, None
 
     def models(self):
         """The checkpoints, then the models loaded in parts that NyxDiffusion can put together.
@@ -2030,7 +2041,8 @@ class ComfyHost(Host):
                 model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             loaded = (name, model, clip, vae)
             with self._lock:
-                self._loaded, self._checkpoint = loaded, name
+                self._loaded = loaded
+        self._checkpoint = name  # also when it was loaded already: by work done aside, or for an edit
         model, clip = loaded[1], self._skipped(loaded[2])
         if self._merge is not None and self._merge.get("a") == name:
             model, clip = self._merged(model, clip, self._merge)

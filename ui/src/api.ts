@@ -112,11 +112,13 @@ export interface WatchTold {
   /** Those left out, the last ones first: `why` is a word of ours or what the engine said. */
   left?: { name: string; why: string; failed: boolean }[]
   leftAll?: number
+  /** Those done otherwise than asked, the last ones first: the checkpoint that is not here, and why not in tiles. */
+  noted?: { name: string; notes: { gone?: string; why?: string[] } | null }[]
+  notedAll?: number
   now?: { name: string; progress: number } | null
   /** The user's own jobs go first, or there is no engine. */
   held?: boolean
   engine?: boolean
-  loaded?: string
 }
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'

@@ -4,6 +4,7 @@ The core knows nothing of A1111 or ComfyUI. Each host gives one object of this k
 A1111 family's is in scripts/nyxdiffusion_script.py.
 """
 import colorsys
+import contextlib
 import json
 import math
 import os
@@ -67,6 +68,12 @@ class Host(object):
         # type: () -> str
         """The checkpoint that is loaded now."""
         return ""
+
+    @contextlib.contextmanager
+    def aside(self):
+        """For work the user did not start by hand (the watched folder): model() stays what it was,
+        for them and for what they ask meanwhile, whatever checkpoint the work loads."""
+        yield
 
     def models(self):
         # type: () -> List[str]

@@ -51,6 +51,8 @@ pub trait World {
     fn submit(&self, watch: &Watch, picture: &str) -> String;
     /// How a job stands.
     fn job(&self, id: &str) -> Stands;
+    /// What the engine noted on a job that is done (`Job.notes`).
+    fn notes(&self, id: &str) -> Value;
     /// The file of the newest version made of a picture, when there is one.
     fn made_of(&self, picture: &str) -> Option<PathBuf>;
 }
@@ -103,7 +105,8 @@ struct Row {
     sha: String,
     /// old (there before the watch, not asked for), waiting, sent, done, failed, left
     state: String,
-    /// A word of ours (large, same, unread) or what the engine said.
+    /// A word of ours (large, same, unread) or what the engine said; of one that is done, how it
+    /// was done otherwise than asked (`otherwise`).
     why: String,
     /// The picture of the library it became, and the job it is in.
     picture: String,
@@ -187,6 +190,18 @@ fn whole(data: &[u8]) -> bool {
         return data.len() >= said + 8;
     }
     true
+}
+
+/// What was done otherwise than asked, of a job's notes: another checkpoint in place of one that is
+/// not here, the plain way instead of tiles. "" when all went as asked.
+fn otherwise(notes: &Value) -> String {
+    let mut said = Map::new();
+    for key in ["gone", "why"] {
+        if let Some(note) = notes.get(key).filter(|note| crate::library::truthy(Some(note))) {
+            said.insert(key.into(), note.clone());
+        }
+    }
+    if said.is_empty() { String::new() } else { py::dumps(&Value::Object(said)) }
 }
 
 fn sha_of(data: &[u8]) -> String {
@@ -520,6 +535,10 @@ impl Watching {
         left.sort_by(|a, b| b.1.at.total_cmp(&a.1.at).then_with(|| a.0.cmp(b.0)));
         let all = left.len();
         let left: Vec<Value> = left.into_iter().take(TOLD).map(|(name, row)| json!({"name": name, "why": row.why, "failed": row.state == "failed"})).collect();
+        let mut noted: Vec<(&String, &Row)> = kept.files.iter().filter(|(_, row)| row.state == "done" && !row.why.is_empty()).collect();
+        noted.sort_by(|a, b| b.1.at.total_cmp(&a.1.at).then_with(|| a.0.cmp(b.0)));
+        let noted_all = noted.len();
+        let noted: Vec<Value> = noted.into_iter().take(TOLD).map(|(name, row)| json!({"name": name, "notes": serde_json::from_str::<Value>(&row.why).unwrap_or(Value::Null)})).collect();
         let waiting = kept.count("waiting") + kept.fresh.keys().filter(|name| kept.files.get(*name).is_none_or(|row| row.state != "waiting")).count();
         told.insert("state".into(), json!(if kept.state == "paused" && sent.is_some() { "pausing" } else { kept.state.as_str() }));
         told.insert("why".into(), json!(kept.why));
@@ -533,6 +552,8 @@ impl Watching {
         told.insert("failed".into(), json!(kept.count("failed")));
         told.insert("left".into(), json!(left));
         told.insert("leftAll".into(), json!(all));
+        told.insert("noted".into(), json!(noted));
+        told.insert("notedAll".into(), json!(noted_all));
         told.insert("now".into(), sent.map_or(Value::Null, |(name, _)| json!({"name": name, "progress": 0.0})));
         told.insert("held".into(), json!(kept.held && kept.state == "on" && waiting > 0));
         told
@@ -624,6 +645,7 @@ impl Watching {
         let Some((name, row)) = kept.sent() else { return };
         let stands = if row.job.is_empty() { Stands::Unknown } else { world.job(&row.job) };
         let made = || world.made_of(&row.picture);
+        let noted = if stands == Stands::Done { otherwise(&world.notes(&row.job)) } else { String::new() };
         match stands {
             Stands::Going => {}
             Stands::Done | Stands::Unknown => match made() {
@@ -635,7 +657,7 @@ impl Watching {
                     kept.again.remove(&name);
                     kept.change(&name, |row| {
                         row.state = "done".into();
-                        row.why = String::new();
+                        row.why = noted;
                         row.at = now;
                     });
                 }
@@ -772,6 +794,7 @@ mod tests {
         jobs: RefCell<Vec<(String, Stands)>>,
         taken: RefCell<Vec<String>>,
         made: RefCell<HashMap<String, PathBuf>>,
+        notes: RefCell<Value>,
         folder: PathBuf,
     }
 
@@ -797,6 +820,9 @@ mod tests {
         fn job(&self, id: &str) -> Stands {
             id.parse::<usize>().ok().and_then(|at| self.jobs.borrow().get(at).map(|job| job.1.clone())).unwrap_or(Stands::Unknown)
         }
+        fn notes(&self, _: &str) -> Value {
+            self.notes.borrow().clone()
+        }
         fn made_of(&self, picture: &str) -> Option<PathBuf> {
             self.made.borrow().get(picture).cloned()
         }
@@ -811,6 +837,7 @@ mod tests {
                 jobs: RefCell::default(),
                 taken: RefCell::default(),
                 made: RefCell::default(),
+                notes: RefCell::new(json!({})),
                 folder: folder.to_path_buf(),
             }
         }
@@ -990,6 +1017,26 @@ mod tests {
         std::fs::OpenOptions::new().append(true).open(place.folder.join("a.png")).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
         place.looks(&watching, &world, 4);
         assert_eq!(*world.taken.borrow(), ["a.png", "a.png"]);
+    }
+
+    /// [GEN-081]
+    #[test]
+    fn what_was_done_otherwise_than_asked_is_said_and_kept() {
+        let place = Place::new("noted");
+        let (watching, world) = place.begun(false);
+        place.put("a.png", 1);
+        place.put("b.png", 2);
+        place.looks(&watching, &world, 2);
+        *world.notes.borrow_mut() = json!({"gone": "gone_xl", "plain": 1, "why": ["It has regions."], "skipped": 0});
+        world.finish(b"a");
+        place.looks(&watching, &world, 1);
+        *world.notes.borrow_mut() = json!({});
+        world.finish(b"b");
+        place.looks(&watching, &world, 1);
+        let said = json!([{"name": "a.png", "notes": {"gone": "gone_xl", "why": ["It has regions."]}}]);
+        assert_eq!((counts(&watching), watching.told()["noted"].clone(), watching.told()["notedAll"].clone()), ((0, 2, 0), said.clone(), json!(1)));
+        drop(watching);
+        assert_eq!(Watching::new(&place.data).told()["noted"], said);
     }
 
     #[test]
