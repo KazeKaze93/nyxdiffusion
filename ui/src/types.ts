@@ -338,6 +338,10 @@ export interface RefPick {
   weight: number
   /** Of a face: which part of the picture it is. */
   box?: Box
+  /** Of a character: one of several that take turns, each picture of the batch following one. */
+  turn?: true
+  /** Of a character: the share of the steps it is followed from; before it the frame is laid out without it. */
+  start?: number
 }
 
 /** A picture kept to be followed. */
@@ -386,6 +390,8 @@ export interface ReferenceCard {
   width: number
   height: number
   created: number
+  /** The picture of the library it was kept from. */
+  from?: string
   /** A pose set by hand, whose skeleton the card's picture is. */
   pose?: { figures: PoseFigure[]; width: number; height: number }
   /** A picture found on Openverse: where it came from, who made it, its licence. */

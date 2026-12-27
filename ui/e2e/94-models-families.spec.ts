@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open } from './helpers'
+import { goTo, makeSheet, open, sheets } from './helpers'
 
 // The user's words of 26.12: filters by family, the tag that pushed the text of a card, the
 // model chosen from the top bar, and what the family of a checkpoint is for.
@@ -157,6 +157,7 @@ test('[MODEL-014] the family of an SDXL checkpoint says what it is for, and that
 
 test('[MODEL-015] Library and Statistics are filtered by the family of the checkpoint', async ({ page, request }) => {
   await makeSheet(request, 'a kettle of one family', 2)
+  const kettles = (await sheets(request))[0].pictures.map((one) => one.id)
   await page.route('**/nyxdiffusion/models?kind=checkpoints*', async (route) => {
     const answer = await route.fetch()
     const body = (await answer.json()) as { models: Entry[] }
@@ -189,8 +190,10 @@ test('[MODEL-015] Library and Statistics are filtered by the family of the check
   await page.getByRole('button', { name: 'Clear the filter Model family' }).first().click()
   // A checkpoint that is gone from the disk tells no family.
   await field.getByRole('button', { name: 'Model family: Any' }).click()
+  await expect(page.locator(`[data-found="${kettles[0]}"]`)).toBeVisible()
   await page.getByRole('option', { name: /^not stated/ }).click()
-  await expect(page.locator('[data-found]')).toHaveCount(0)
+  // Others may be there: a watched folder of another file has pictures of a checkpoint that is not on the disk.
+  for (const id of kettles) await expect(page.locator(`[data-found="${id}"]`)).toHaveCount(0)
 
   await goTo(page, 'Statistics')
   const counted = page.waitForRequest((one) => /\/stats\?.*models=/.test(one.url()))

@@ -223,6 +223,12 @@ def made_for(name, family):
     return values
 
 
+def _sigma_at(sampling, share):
+    """The noise a pass has just before the step at this share of them (on the line itself the
+    rounding would decide), or None for its beginning."""
+    return float(sampling.percent_to_sigma(max(0.001, float(share) - 0.01))) if share else None
+
+
 def _v3(node, *inputs):
     """What a node of ComfyUI's newer kind (comfy_api IO.ComfyNode) gives for these inputs, run
     the way ComfyUI runs it: on a clone of its class with its hidden inputs (none outside a
@@ -3901,16 +3907,26 @@ class ComfyHost(Host):
     def _reading(self, looks, clip, vae, prompt, negative, positive, negative_c, family):
         """(positive, negative) with the reference pictures `looks` read beside the drawing, the way
         the family's own template does: FLUX.2 Klein as latents; Qwen-Image 2.1 by its text
-        encoder too, so its words are encoded anew. Each at about a million pixels."""
+        encoder too, so its words are encoded anew. Each at about a million pixels. With a "start"
+        they are read from that share of the steps on, and the words alone lead before it."""
         import node_helpers
 
         if family == "qwenimage21":
             from comfy_extras import nodes_qwen
 
             images = dict(("image_%d" % (place + 1), edit_pixels(one["image"], *one["image"].size)) for place, one in enumerate(looks))
-            return _v3(nodes_qwen.TextEncodeQwenImage21, clip, prompt, negative, vae, 1024, images)[:2]
-        read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size))) for one in looks]
-        return tuple(node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True) for one in (positive, negative_c))
+            seen = _v3(nodes_qwen.TextEncodeQwenImage21, clip, prompt, negative, vae, 1024, images)[:2]
+        else:
+            read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size))) for one in looks]
+            seen = tuple(node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True) for one in (positive, negative_c))
+        start = min(float(one.get("start") or 0.0) for one in looks)
+        if not start:
+            return seen
+        # Just before the step at that share: on the line itself both would lead it.
+        at = max(0.001, start - 0.01)
+        return tuple(node_helpers.conditioning_set_values(before, {"start_percent": 0.0, "end_percent": at})
+                     + node_helpers.conditioning_set_values(after, {"start_percent": at, "end_percent": 1.0})
+                     for before, after in zip((positive, negative_c), seen))
 
     def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None):
         """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
@@ -4533,7 +4549,7 @@ class ComfyHost(Host):
                 float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
         try:
             if adapted is not None:
-                model = self._like_anima(model, looks)
+                model = self._like_anima(model, looks, again=True)
             samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength), turns=turns)
         finally:
             if adapted is not None:
@@ -4645,10 +4661,12 @@ class ComfyHost(Host):
             self._patch = (name, ModelPatchLoader().load_model_patch(name)[0])
         return AnimaLLLiteApply().apply_patch(model, self._patch[1], guide, float(reference["weight"]), 0.0, 1.0)[0]
 
-    def _like_anima(self, model, looks):
+    def _like_anima(self, model, looks, again=False):
         """An Anima model made to follow the one in a reference picture, with Anima's IP-Adapter:
         the picture is read by SigLIP2 and every block of the model may look at what was read.
         The nodes of ComfyUI-Anima_IP-Adapter, copied unchanged; see SOURCES.md.
+
+        `again`: a pass over a picture that is there, which follows from its beginning.
 
         One picture: the adapter takes one. Its weight is the adapter's strength. The adapter
         writes into the blocks of the loaded model itself, and those are shared by every later
@@ -4671,7 +4689,18 @@ class ComfyHost(Host):
             animaip.SIGLIP2_DIR = reader  # a folder that is there: nothing is fetched
             self._adapter = (name, taken.AnimaIPAdapterLoader().load(name, False)[0])
         shown = torch.from_numpy(np.asarray(looks[0]["image"].convert("RGB")).astype(np.float32) / 255.0)[None]
-        return taken.AnimaIPAdapterApply().apply(model, self._adapter[1], shown, float(looks[0]["weight"]))[0]
+        made = taken.AnimaIPAdapterApply().apply(model, self._adapter[1], shown, float(looks[0]["weight"]))[0]
+        since = None if again else _sigma_at(model.get_model_object("model_sampling"), looks[0].get("start"))
+        if since is not None:
+            plain, following = model.model_options.get("model_function_wrapper"), made.model_options["model_function_wrapper"]
+
+            def later(run, given):
+                if float(given["timestep"].max()) <= since:
+                    return following(run, given)
+                return plain(run, given) if plain else run(given["input"], given["timestep"], **given["c"])
+
+            made.set_model_unet_function_wrapper(later)
+        return made
 
     @staticmethod
     def _unlike_anima(model):
@@ -4697,7 +4726,9 @@ class ComfyHost(Host):
 
         The weight of a reference is the share of the steps it is followed for, from the
         first: 0.5 is the first half, 1 and above all of them. A pass that starts from a picture
-        does the last `denoise` of the way: its weight is the share of that."""
+        does the last `denoise` of the way: its weight is the share of that. One with a "start" is
+        followed from that share of the steps on: before it the frame is laid out without it. A
+        pass over a picture has its frame already, and follows from its beginning."""
         import torch
 
         shown = [vae.encode(self._fitted(one["image"], width, height)[:, :, :, :3]) for one in looks]
@@ -4705,6 +4736,7 @@ class ComfyHost(Host):
         sampling = model.get_model_object("model_sampling")
         begun = 1.0 - max(0.0, min(1.0, float(denoise)))
         until = [float(sampling.percent_to_sigma(begun + (1.0 - begun) * max(0.0, min(1.0, float(one["weight"]))))) for one in looks]
+        since = [_sigma_at(sampling, one.get("start")) if begun == 0 else None for one in looks]
 
         def follow(q, k, v, extra_options):
             sigmas = extra_options.get("sigmas")
@@ -4715,7 +4747,7 @@ class ComfyHost(Host):
             wide = k.clone().repeat(1, batch, 1)
             for start in range(0, q.shape[0] - batch + 1, batch):  # the positive and the negative halves
                 for place in range(count):
-                    if now is None or now >= until[place]:
+                    if now is None or (now >= until[place] and (since[place] is None or now <= since[place])):
                         wide[start + count, (place + 1) * tokens:(place + 2) * tokens] = q[start + place]
             return q, wide, wide
 
@@ -5477,7 +5509,7 @@ class ComfyHost(Host):
                 try:
                     # The character it was made to follow, followed again at this size.
                     if adapted:
-                        model = self._like_anima(model, looks)
+                        model = self._like_anima(model, looks, again=True)
                     elif looks:
                         model, latent = self._like(model, vae, looks, latent, width, height, denoise=float(how["denoise"]))
                     samples = self._sample(model, positive, negative, latent, request,

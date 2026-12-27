@@ -167,7 +167,7 @@ interface State {
   deleteReference: (id: string) => Promise<void>
   /** Put a reference card into the request, or take it out. */
   toggleRef: (id: string) => void
-  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight' | 'box'>>) => void
+  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight' | 'box' | 'turn' | 'start'>>) => void
   /** A reference of the request swapped for another card (a pose set by hand), as it was chosen. */
   replaceRef: (id: string, next: string, cards: ReferenceCard[]) => void
   /** Put a guide into the request, at the end; gives its place, or -1 when there is no room. */
@@ -339,6 +339,8 @@ name`. */
   takeSheet: (id: string) => Promise<void>
   /** The same batch again on new seeds; the form stays as it is. */
   repeatSheet: (id: string) => Promise<void>
+  /** A new batch of this one's settings that leans to its picked pictures (pickedBlock says when not). */
+  batchFromPicked: (id: string, most: number) => Promise<void>
   showCleared: () => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
@@ -753,6 +755,32 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   return ''
 }
 
+/** How a new batch leans to the pictures picked: each picture follows one of them, in turn, so that
+ * two are never read as two people; and from a share of the steps on, since the first steps lay out
+ * the frame, and a batch that followed them there would be one picture many times. */
+const PICKED = { kind: 'character', weight: 1, turn: true, start: 0.2 } as const
+
+/** The references of a batch without those an earlier batch from the picked put in: the pictures
+ * picked now take their place. */
+export const keptRefs = (refs: RefPick[] | undefined, cards: ReferenceCard[]) =>
+  (refs ?? []).filter((pick) => !(pick.turn && cards.find((card) => card.id === pick.id)?.from))
+
+/** How many of the picked pictures of a batch a new one can lean to with its model (`ways`), and
+ * why none where it cannot. */
+export function fromPicked(sheet: Sheet, ways: RefWay[], cards: ReferenceCard[], anima: boolean): { most: number; why: string } {
+  const params = sheet.pictures[0]?.params
+  const no = (why: string) => ({ most: 0, why })
+  if (!params || !sheet.pictures.some((picture) => picture.picked)) return no(t('Pick a picture of this batch first.'))
+  if (params.matrix) return no(t('Not for an X/Y/Z plot.'))
+  if (params.regions) return no(t('Not with regions.'))
+  if (params.switch) return no(t('Not when the pass goes on with a second model.'))
+  if (!ways.some((way) => way.kind === 'character')) return no(t('This model cannot follow a Character reference.'))
+  const kept = keptRefs(params.refs, cards)
+  if (anima && kept.some((pick) => pick.kind === 'character' || pick.kind === 'face')) return no(t('Anima follows one character, and this batch has its own already.'))
+  if (kept.length >= 3) return no(t('This batch has three reference images already.'))
+  return { most: 3 - kept.length, why: '' }
+}
+
 /** Why the pictures of the sheet go one at a time though more at once are asked for, or ''
  * (nyxdiffusion/batching.py why_not(), as far as the page can tell). */
 export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>): string {
@@ -1085,6 +1113,8 @@ export const useStore = create<State>((write, get, store) => {
     const first = sheet?.pictures[0]
     if (!options || !request || !sheet || !first) return null
     const { own, ...params } = first.params
+    // References that took turns: each picture has its own one, the batch had them all.
+    params.refs = [...new Map(sheet.pictures.flatMap((picture) => picture.params.refs ?? []).map((pick) => [pick.id, pick])).values()]
     const words = own ?? { prompt: params.prompt, negative: params.negative }
     const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
@@ -1515,6 +1545,24 @@ ${one.name}`, one])) } }))
       if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
       try {
         startedHere((await api.sheet(sendable(get(), { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+    batchFromPicked: async (id, most) => {
+      const picked = get().sheets.find((one) => one.id === id)?.pictures.filter((picture) => picture.picked) ?? []
+      const made = await formOf(id)
+      if (!made || !picked.length) return
+      if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
+      try {
+        const kept = keptRefs(made.request.refs, get().refCards)
+        const refs = [...kept]
+        for (const picture of picked.slice(-Math.min(most, 3 - kept.length))) {
+          const { card, cards } = await api.referenceFrom(picture.id)
+          set({ refCards: cards })
+          if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
+        }
+        startedHere((await api.sheet(sendable(get(), { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }

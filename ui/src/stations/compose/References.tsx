@@ -269,7 +269,7 @@ export function ChosenReferences() {
                   label={t('What of {0} is followed', card?.name || t('the picture'))}
                   className="flex-1"
                   value={pick.kind}
-                  onValueChange={(value) => setRef(pick.id, { kind: value as RefKind, box: undefined })}
+                  onValueChange={(value) => setRef(pick.id, { kind: value as RefKind, box: undefined, turn: undefined, start: undefined })}
                   items={ways.map((entry) => ({ value: entry.kind, label: WORDS[entry.kind].label, disabled: regions && entry.kind !== 'pose' }))}
                 />
                 <button
@@ -316,6 +316,8 @@ export function ChosenReferences() {
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
                 {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.')}`}
+                {!!pick.start && ` ${t('Followed from {0}% of the steps on: the frame is laid out without it.', Math.round(pick.start * 100))}`}
+                {pick.turn && ` ${t('Takes turns: each picture of the batch follows one such reference.')}`}
                 {klein && (pick.kind === 'character' || pick.kind === 'face') && ` ${t('Dark skin of a drawn character can come out lighter: name its color in the prompt.')}`}
                 {way?.words && ` ${t('Added to the prompt: “{0}”', way.words)}`}
               </p>

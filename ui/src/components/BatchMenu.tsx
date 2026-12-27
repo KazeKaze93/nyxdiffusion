@@ -1,11 +1,13 @@
-import { useMemo } from 'react'
-import { Check, Copy, EyeOff, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, Copy, EyeOff, Images, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
+import { api } from '@/api'
 import { t } from '@/lib/i18n'
 import { copyText, parametersOf } from '@/lib/parameters'
-import { useStore } from '@/store'
-import type { Sheet } from '@/types'
+import { cn } from '@/lib/utils'
+import { fromPicked, useStore } from '@/store'
+import type { RefWay, Sheet } from '@/types'
 
 const ROW =
   'flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-sm outline-none data-[disabled]:text-disabled-foreground data-[highlighted]:bg-accent [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
@@ -14,13 +16,37 @@ const ROW =
 export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
   const plot = !!sheet.pictures[0]?.params.matrix
   const asked = useStore((state) => !!state.matrixAsked[sheet.id]?.sent)
-  const { hideSheet, mark, repeatMatrix, repeatSheet, takeSheet } = useStore.getState()
+  const { batchFromPicked, hideSheet, mark, repeatMatrix, repeatSheet, takeSheet } = useStore.getState()
+  const cards = useStore((state) => state.refCards)
+  const model = String(sheet.pictures[0]?.params.model ?? '')
+  const anima = useStore((state) => state.options?.modelDefaults?.[model]?.family === 'anima')
+  // What the batch's own model can follow, asked as the menu opens: the form may stand on another.
+  const [open, setOpen] = useState(false)
+  const [ways, setWays] = useState<RefWay[] | null>(null)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    api.references(model).then(
+      (answer) => {
+        if (!live) return
+        useStore.setState({ refCards: answer.cards })
+        setWays(answer.ways)
+      },
+      () => live && setWays([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [open, model])
   // Made by a generation, not taken in from a file: it can be made again.
   const made = useMemo(() => sheet.pictures.length > 0 && sheet.pictures[0].params.imported === undefined && !sheet.pictures[0].params.page, [sheet])
   if (!sheet.pictures.length) return null
   const unpicked = sheet.pictures.filter((picture) => !picture.picked && !picture.rejected)
+  const picked = sheet.pictures.filter((picture) => picture.picked).length
+  const lean = ways ? fromPicked(sheet, ways, cards, anima) : { most: 0, why: '' }
+  const taken = Math.min(picked, lean.most)
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
         aria-label={t('Batch: {0}', name)}
         title={t('What can be done with this batch')}
@@ -33,6 +59,15 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
           <DropdownMenu.Item className={ROW} disabled={!made || (plot && !asked)} onSelect={() => void (plot ? repeatMatrix(sheet.id) : repeatSheet(sheet.id))}>
             <RefreshCw aria-hidden />
             {t('Generate again with new seeds')}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={cn(ROW, 'h-auto min-h-8 items-start py-1.5')} disabled={!made || !taken} onSelect={() => void batchFromPicked(sheet.id, lean.most)}>
+            <Images aria-hidden className="mt-0.5" />
+            <span className="flex max-w-64 flex-col">
+              {t('New batch from the picked')}
+              <span className="text-2xs leading-snug text-muted-foreground">
+                {lean.why || (picked > taken && taken ? t('Leans to the last {0} of the {1} picked, each picture to one of them. Takes longer than a usual batch.', taken, picked) : t('Same settings, new seeds, each picture leaning to one of the picked. Takes longer than a usual batch.'))}
+              </span>
+            </span>
           </DropdownMenu.Item>
           <DropdownMenu.Item className={ROW} disabled={!made} onSelect={() => void takeSheet(sheet.id)}>
             <SlidersHorizontal aria-hidden />

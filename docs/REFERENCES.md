@@ -55,6 +55,14 @@ From trying Face with `flux-2-klein-4b`, on 6 photographed and 3 drawn people wh
 - The dark skin of two drawn characters came out lighter, and the measure does not see it. Named in the prompt (`with dark brown skin`) it stayed dark in all 8 pictures tried, against none of 8 without the words; in one the hair turned dark too. The page says so beside the reference.
 - With one person in the reference, Face and Character differ little. Face is for a reference with several people, or with a scene that must not come over.
 
+## New batch from the picked
+
+Each picture of the new batch follows one of the picked pictures, in turn, as a Character reference, from 20% of the steps on. From trying it with a drawn SDXL checkpoint, Anima, FLUX.2 Klein 4B and Qwen-Image 2.1 Turbo, two prompts, two picked pictures, four pictures a batch:
+
+- Followed from the first step, the batch was the picked pictures over again: the same pose and frame. With Klein and Qwen the layout was as good as a copy (0.98 likeness of the layout to the picked one).
+- From 20% on the poses and the frames differed about as much as without references, and the character stayed nearer to the picked one. From 30% on the SDXL checkpoint began to lose the color of the hair.
+- Two references in one picture were read by Qwen-Image 2.1 as two people. One in each picture gave one person in every picture. A batch that follows takes longer than a usual one.
+
 ## Z-Image
 
 No reference pictures.

@@ -24,6 +24,7 @@ MAX_IN_REQUEST = 3
 MAX_SIDE = 2048            # a larger picture is made smaller when it is taken in
 THUMB_SIDE = 320
 WEIGHT = (0.1, 2.0)
+START_MOST = 0.9  # a character may be left out of this share of the steps at most, from the first
 MAX_BYTES = 64 * 1024 * 1024
 MAX_NAME = 80
 
@@ -56,6 +57,15 @@ def style_adapter(models, usable):
         if encoder in usable:
             return {"model": name, "encoder": encoder}
     return None
+
+
+def dealt(picks, number):
+    # type: (List[Dict[str, Any]], int) -> List[Dict[str, Any]]
+    """The references of the picture `number` of a batch: all those for every picture, and one of
+    those that take turns."""
+    turns = [pick for pick in picks if pick.get("turn")]
+    mine = turns[number % len(turns)] if turns else None
+    return [pick for pick in picks if not pick.get("turn") or pick is mine]
 
 
 class References(object):
@@ -94,11 +104,12 @@ class References(object):
         os.replace(temp, self.index_file)
         self._lock.saved()
 
-    def add(self, image, name="", pose=None):
-        # type: (Image.Image, str, Optional[Dict[str, Any]]) -> Dict[str, Any]
+    def add(self, image, name="", pose=None, source=""):
+        # type: (Image.Image, str, Optional[Dict[str, Any]], str) -> Dict[str, Any]
         """Keep a picture as a reference card. A very large one is made smaller: no host
         follows a reference at more than its own size. `pose`: a pose set by hand, {"figures",
-        "width", "height"} (nyxdiffusion.pose_edit), whose skeleton the picture is."""
+        "width", "height"} (nyxdiffusion.pose_edit), whose skeleton the picture is. `source`: the picture of the
+        library it is, kept as "from" (of_picture)."""
         if image.mode in ("RGBA", "LA"):
             # Its clear parts white, as the library shows them: what lies under them is not a picture.
             flat = Image.new("RGB", image.size, (255, 255, 255))
@@ -112,6 +123,8 @@ class References(object):
                 "created": time.time()}
         if pose is not None:
             card["pose"] = pose
+        if source:
+            card["from"] = source
         os.makedirs(self.folder, exist_ok=True)
         with self._lock:
             image.save(self._file(card_id, False), "PNG")
@@ -130,6 +143,12 @@ class References(object):
             return -created if isinstance(created, (int, float)) and not isinstance(created, bool) else 0
         with self._lock:
             return sorted((dict(card) for card in self._cards.values()), key=made)
+
+    def of_picture(self, picture_id):
+        # type: (str) -> Optional[Dict[str, Any]]
+        """The card kept of a picture of the library, the first one; None when there is none."""
+        with self._lock:
+            return next((dict(card) for card in self._cards.values() if picture_id and card.get("from") == picture_id), None)
 
     def has(self, card_id):
         with self._lock:
@@ -181,7 +200,9 @@ class References(object):
         # type: (Any, List[str]) -> List[Dict[str, Any]]
         """The references of a request as [{"id", "kind", "weight"}]: cards that exist, in a
         way the host can follow, each card once, in the order given. A face has its "box" too
-        (segment.clean_box), where one was chosen."""
+        (segment.clean_box), where one was chosen. A character may have "turn" (each picture of
+        the batch follows one of those that say so, dealt()) and "start", the share of the steps
+        it is followed from."""
         picks = []
         seen = set()
         for pick in given if isinstance(given, list) else []:
@@ -198,6 +219,14 @@ class References(object):
             box = clean_box(pick.get("box")) if kind == "face" else None
             if box:
                 picks[-1]["box"] = box
+            if kind == "character":
+                if pick.get("turn") is True:
+                    picks[-1]["turn"] = True
+                start = pick.get("start")
+                if not isinstance(start, bool) and isinstance(start, (int, float)) and start == start:
+                    start = round(max(0.0, min(START_MOST, float(start))), 2)
+                    if start:
+                        picks[-1]["start"] = start
             if len(picks) >= MAX_IN_REQUEST:
                 break
         return picks
