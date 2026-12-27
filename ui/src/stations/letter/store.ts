@@ -8,6 +8,8 @@ import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, spli
 import { firstLook, LOOKS } from './regionKinds'
 import type { BubbleTemplate, ComicPageEntry, Flags, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, Pin, Region, RegionKind, RegionLook, RenderInfo, SectionId, Settings, Shape, Slot, Source, Texts, Stamp, Tool } from './types'
 import { fromServer, t } from '@/lib/i18n'
+import { isGone, Refused } from '@/lib/refused'
+import { useStore as useWorks } from '@/store'
 
 const FONT_KEYS = ['font', 'caption_font', 'sfx_font']
 
@@ -257,6 +259,8 @@ const MAX_TRAY = 32
 let savedLettering: { pins: Slot['pins']; regions: Region[]; flags?: Slot['flags']; texts?: Texts } | null = null
 /** Where the page that was left is saved. */
 let leftSavedAs: { project: string; number: number } | null = null
+/** What that saved copy holds (signOf), to tell after a restart whether the page was changed since. */
+let leftSign: string | null = null
 
 const NO_WORDS: Texts = { text: '', caption: '', sfx: '' }
 /** The words of the source that is not shown: a page has its own, and so has a picture. */
@@ -281,13 +285,15 @@ function savedPage(): PageDoc {
   try {
     const raw = window.localStorage.getItem(PAGE_KEY)
     if (!raw) return NEW_PAGE
-    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering; savedAs?: typeof leftSavedAs }
+    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering; savedAs?: typeof leftSavedAs; sign?: string }
     if (!saved || !saved.layout || !Array.isArray(saved.size)) return NEW_PAGE
     if (saved.lettering && Array.isArray(saved.lettering.regions)) savedLettering = saved.lettering
     if (savedLettering?.texts) words.page = savedLettering.texts
     if (saved.savedAs && typeof saved.savedAs.project === 'string') leftSavedAs = saved.savedAs
+    if (leftSavedAs && typeof saved.sign === 'string') leftSign = saved.sign
     delete saved.lettering
     delete saved.savedAs
+    delete saved.sign
     return { ...NEW_PAGE, ...saved, tray: Array.isArray(saved.tray) ? saved.tray : [] }
   } catch {
     return NEW_PAGE
@@ -336,7 +342,7 @@ export function signOf(state: Pick<State, 'page' | 'slots' | 'source' | 'text' |
   const panels = Object.fromEntries(Object.entries(page.panels).map(([id, fill]) => [id, [fill.name, fill.width, fill.height, fill.cx, fill.cy, fill.zoom]]))
   const written = state.source === 'page' ? { text: state.text, caption: state.caption, sfx: state.sfx } : words.page
   const lettering = slots.page ?? savedLettering // the second until the page is built for the first time
-  return stable([{ ...page, panels, tray: [], project: '', number: 0 }, lettering?.pins ?? {}, lettering?.regions ?? [], lettering?.flags ?? {}, written])
+  return stable([{ ...page, panels, tray: [], project: '', number: 0, lost: undefined }, lettering?.pins ?? {}, lettering?.regions ?? [], lettering?.flags ?? {}, written])
 }
 
 /** Whether a note of the server says something the page does not show itself: an empty or a soft panel says so on the canvas. */
@@ -350,6 +356,9 @@ export function pageChanged(state: State): boolean {
   if (state.savedAs) return state.signs[pageKey(state.savedAs)] !== signOf(state)
   return Object.keys(state.page.panels).length > 0 || state.slots.page.regions.length > 0 || !!(state.text || state.caption || state.sfx)
 }
+
+/** Panels of the open page that lost their pictures (compose) and have none yet. */
+const emptied = (page: PageDoc) => (page.lost ?? []).some((id) => !page.panels[id])
 
 function withTray(tray: PageImage[], added: PageImage[]): PageImage[] {
   const plain = added.map(({ session, width, height, name, path, origin, picture }) => ({ session, width, height, name, path, origin, picture }))
@@ -618,12 +627,16 @@ export const useStore = create<State>((set, get) => {
       ] as PageImage[]
       const fresh: Record<string, PageImage> = {}
       for (const image of lost) {
-        if (!image.path || fresh[image.session]) continue
-        try {
-          const opened = await api.openOutput(image.path)
-          fresh[image.session] = { ...image, session: opened.session, width: opened.width, height: opened.height }
-        } catch {
-          // gone from the folder too: the panel is left empty below
+        for (const path of [image.path, (image as PanelFill).kept]) {
+          if (!path || fresh[image.session]) continue
+          try {
+            const opened = await api.openOutput(path)
+            fresh[image.session] = { ...image, session: opened.session, width: opened.width, height: opened.height }
+          } catch (error) {
+            // Gone from the folder too: the panel is left empty below. A request that failed says
+            // nothing of the file: the page stays as it is.
+            if (!(error instanceof Refused && (error.status === 404 || error.status === 400))) throw error
+          }
         }
       }
       const reopened = Object.keys(fresh).length > 0
@@ -638,6 +651,10 @@ export const useStore = create<State>((set, get) => {
           // The page built for the first time since the window opened: what was lettered on it comes back.
           base = { ...base, pins: savedLettering.pins ?? {}, regions: savedLettering.regions, flags: savedLettering.flags ?? {} }
           savedLettering = null
+        } else if (base !== slot && slot) {
+          // The server lost the page itself while it was open here: its lettering and its steps go to the new one.
+          base = { ...base, pins: slot.pins, regions: slot.regions, flags: slot.flags }
+          for (const entry of [...past, ...future]) if (entry.source === 'page' && entry.session === slot.session) entry.session = result.session
         }
         const panels: Record<string, PanelFill> = {}
         for (const [id, fill] of Object.entries(state.page.panels)) {
@@ -652,7 +669,7 @@ export const useStore = create<State>((set, get) => {
         return {
           busy: false,
           pageInfo: result.panels,
-          page: changed ? { ...state.page, panels, tray } : state.page,
+          page: changed ? { ...state.page, panels, tray, lost: [...(state.page.lost ?? []), ...result.missing].filter((id) => !panels[id]) } : state.page,
           slots: { ...state.slots, page: { ...base, width: result.width, height: result.height, revision: result.revision, applied: '' } },
         }
       })
@@ -733,6 +750,22 @@ export const useStore = create<State>((set, get) => {
     await new Promise((done) => setTimeout(done, 0))
     get().commit()
     while (get().busy || composing || rendering) await new Promise((done) => setTimeout(done, 30))
+  }
+
+  /** Whether the open page has empty panels only because their pictures are gone, while its saved copy has them. */
+  const poorer = async () => {
+    const { page, savedAs, signs } = get()
+    if (!savedAs) return false
+    if (emptied(page)) return true
+    if (signs[pageKey(savedAs)] !== undefined) return false
+    // Left by a program that did not write down what was lost: the saved copy tells.
+    try {
+      const copy = await api.loadPage(savedAs.project, savedAs.number)
+      return Object.keys(copy.page.panels ?? {}).some((id) => !page.panels[id])
+    } catch (error) {
+      if (isGone(error)) return false
+      throw error
+    }
   }
 
   /** The number after the last saved page of a comic. */
@@ -841,7 +874,7 @@ export const useStore = create<State>((set, get) => {
     comics: null,
     comicsFailed: false,
     deletedFrom: null,
-    signs: {},
+    signs: leftSavedAs && leftSign !== null ? { [pageKey(leftSavedAs)]: leftSign } : {},
     savedAs: leftSavedAs,
     pending: null,
 
@@ -1834,7 +1867,7 @@ export const useStore = create<State>((set, get) => {
       const before = liveEntry()
       savedLettering = null
       set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [], flags: {} } } : state.slots }))
-      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, number: await nextNumber(page.project) }, before)
+      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, lost: undefined, number: await nextNumber(page.project) }, before)
       // Nor with the words of the picture Letter held: the step above keeps them for Undo.
       set({ text: '', caption: '', sfx: '' })
       persist()
@@ -1857,7 +1890,16 @@ export const useStore = create<State>((set, get) => {
 
     savePage: async () => {
       await settled()
-      const { page, savedAs } = get()
+      const { page } = get()
+      let { savedAs } = get()
+      const was = savedAs
+      try {
+        // Without pictures its saved copy still has, it is a page of its own.
+        if (await poorer()) savedAs = null
+      } catch (error) {
+        fail(error)
+        return false
+      }
       if (!savedAs) {
         // A page's place is after the last one of its comic. Not a step of the page: nothing is drawn anew.
         const project = folderName(page.project)
@@ -1869,6 +1911,9 @@ export const useStore = create<State>((set, get) => {
         set((state) => ({ page: { ...state.page, project, number } }))
       }
       if (!(await get().exportPage())) return false
+      if (was && !savedAs) {
+        useWorks.setState({ notice: t('Page {0} stays as it was saved: this one lacks some of its pictures and became page {1}.', was.number, get().page.number), noticeUndo: null })
+      }
       await get().loadComics()
       return true
     },
@@ -1876,7 +1921,17 @@ export const useStore = create<State>((set, get) => {
     keepOpen: async () => {
       if (get().source !== 'page') return true
       await settled()
-      return pageChanged(get()) ? get().savePage() : true
+      if (!pageChanged(get())) return true
+      try {
+        if (await poorer()) {
+          useWorks.setState({ notice: t('Page {0} was not saved here: some of its pictures are gone. Its copy in the comic is as it was.', get().page.number), noticeUndo: null })
+          return true
+        }
+      } catch (error) {
+        fail(error)
+        return false
+      }
+      return get().savePage()
     },
 
     newPage: () =>
@@ -1958,7 +2013,8 @@ export const useStore = create<State>((set, get) => {
     exportPage: async () => {
       const slot = get().slots.page
       if (!slot) return false
-      const { project, number } = get().page
+      const { page } = get()
+      const { project, number } = page
       const debug = window.localStorage.getItem(DEBUG_KEY) === '1'
       const sign = signOf(get())
       try {
@@ -1979,6 +2035,17 @@ export const useStore = create<State>((set, get) => {
           error: null,
           savedAs: at,
           signs: { ...state.signs, [pageKey(at)]: sign },
+          page: {
+            ...state.page,
+            lost: undefined,
+            // Where the comic keeps the pictures of the panels, of those that are still the ones saved.
+            panels: Object.fromEntries(
+              Object.entries(state.page.panels).map(([id, fill]) => {
+                const kept = page.panels[id]?.session === fill.session ? saved.kept?.[id] : undefined
+                return [id, kept ? { ...fill, kept } : fill]
+              }),
+            ),
+          },
         }))
         return true
       } catch (error) {
@@ -1995,13 +2062,13 @@ let pageTimer: ReturnType<typeof setTimeout> | undefined
 useStore.subscribe((state, before) => {
   const lettered = state.slots.page
   const was = before.slots.page
-  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins && lettered?.flags === was?.flags && state.savedAs === before.savedAs && (state.source !== 'page' || (state.text === before.text && state.caption === before.caption && state.sfx === before.sfx))) return
+  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins && lettered?.flags === was?.flags && state.savedAs === before.savedAs && state.signs === before.signs && (state.source !== 'page' || (state.text === before.text && state.caption === before.caption && state.sfx === before.sfx))) return
   clearTimeout(pageTimer)
   pageTimer = setTimeout(() => {
     try {
       const now = useStore.getState()
       const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags, texts: now.source === 'page' ? { text: now.text, caption: now.caption, sfx: now.sfx } : words.page } : savedLettering
-      window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs }))
+      window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs, sign: now.savedAs ? now.signs[pageKey(now.savedAs)] : undefined }))
     } catch {
       // storage full or switched off: the page lives as long as the window
     }

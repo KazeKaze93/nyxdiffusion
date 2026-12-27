@@ -1,4 +1,5 @@
 import { translateAnswer } from '@/lib/i18n'
+import { Refused } from '@/lib/refused'
 import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
 
 const BASE = '/nyxdiffusion/letter'
@@ -12,7 +13,7 @@ async function unwrap<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
-    throw new Error(translateAnswer(message) || `${response.status} ${response.statusText}`)
+    throw new Refused(translateAnswer(message) || `${response.status} ${response.statusText}`, response.status)
   }
   return body as T
 }
@@ -91,7 +92,7 @@ export const api = {
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
   exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts }) =>
-    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string }>('/page/export', {
+    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string> }>('/page/export', {
       session,
       project,
       number,

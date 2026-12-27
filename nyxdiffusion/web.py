@@ -5581,7 +5581,20 @@ def lettering_routes(lettering, works):
     pages_root = os.path.join(works.folder, "letter")
 
     def folders():
-        return [works.library.images]
+        # The pictures a comic keeps of its pages too: a page left open is built of them again after a restart.
+        comics = os.path.join(pages_root, "comic-pages")
+        names = os.listdir(comics) if os.path.isdir(comics) else []
+        return [works.library.images] + [os.path.join(comics, name, "_edit", "sources") for name in names]
+
+    def export(body):
+        """The page written, and where the comic keeps the picture of each panel: {"kept": {panel: path}}."""
+        status, done = lettering.answer_page_export(body, pages_root)
+        if status == 200 and done.get("edit"):
+            with open(done["edit"], encoding="utf-8") as handle:
+                panels = json.load(handle)["page"]["panels"]
+            folder = os.path.dirname(done["edit"])
+            done["kept"] = dict((ident, os.path.normpath(os.path.join(folder, fill["source"]))) for ident, fill in panels.items())
+        return status, done
 
     def thumb(parts):
         session = lettering.get_session(parts["id"])
@@ -5612,7 +5625,7 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/render", "json", lettering.answer_render),
         ("POST", "/letter/page/compose", "json", lettering.answer_page_compose),
         ("POST", "/letter/page/place", "json", lettering.answer_page_place),
-        ("POST", "/letter/page/export", "json", lambda body: lettering.answer_page_export(body, pages_root)),
+        ("POST", "/letter/page/export", "json", export),
         ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
         ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),

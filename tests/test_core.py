@@ -1247,7 +1247,16 @@ class FixTest(Temp):
         works.library.mark(kept_page["id"], {"picked": True, "station": "done"})
         self.assertEqual(sorted(entry["id"] for entry in works.page_pictures()), sorted([first["id"], second["id"]]))
         works.library.mark(kept_page["id"], {"picked": False})
-        # Only the library's files open: nothing from elsewhere on the disk.
+        # A page kept in its comic says where the pictures of its panels are, and those open again
+        # when the engine has forgotten the page ([LETTER-010]); the page's own picture does not.
+        opened = by_path[("POST", "/letter/page/open")]({"path": works.library.path(first["id"])})[1]
+        doc = {"size": [600, 800], "layout": {"panel": "1"}, "panels": {"1": {"session": opened["session"]}}}
+        page = lettering.answer_page_compose({"page": doc})[1]["session"]
+        code, saved = by_path[("POST", "/letter/page/export")]({"session": page, "project": "Kept", "number": 1, "doc": doc})
+        self.assertEqual((code, list(saved["kept"])), (200, ["1"]))
+        self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": saved["kept"]["1"]})[0], 200)
+        self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": saved["path"]})[0], 404)
+        # Only these files open: nothing from elsewhere on the disk.
         outside = os.path.join(self.folder, "outside.png")
         Image.new("RGB", (64, 64)).save(outside)
         self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": outside})[0], 404)

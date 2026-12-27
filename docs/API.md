@@ -246,8 +246,8 @@ The copied tools keep their own routes under their own prefixes: `/nyxdiffusion/
 
 Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own routes too, with these differences:
 
-- `GET /letter/page/recent` *server* lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` *server* and `page/open` take only files of the library.
-- `page/export`, `page/saved` *server* and `page/load` keep pages in `letter/comic-pages/` of the data folder.
+- `GET /letter/page/recent` *server* lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` *server* takes only files of the library, `page/open` those and the pictures a comic keeps of its pages (`_edit/sources`).
+- `page/export`, `page/saved` *server* and `page/load` keep pages in `letter/comic-pages/` of the data folder; `page/export` answers with `kept`, the copy it keeps of each panel's picture.
 - `GET comic/export?project=&as=slices` *server*: the comic for reading by scrolling, a ZIP. `width` 320–2048 (800), `height` 320–8192 (1280, the most a slice has), `space` 0–1000 between pages, `colour` of the space, `format` `jpeg`/`png`. The headers `x-nyxd-slices` and `x-nyxd-through` tell how many slices there are and how many cuts went through a drawing.
 - `GET /letter/font?name=` *server* gives a font's file by the name Letter's list gives it (`fonts.rs` names fonts as FreeType does for Pillow).
 - `page/specs` and `page/import` name a path on the engine's machine and are answered only from that machine.

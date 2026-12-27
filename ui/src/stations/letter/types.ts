@@ -187,6 +187,8 @@ export interface PanelFill extends PageImage {
   cx?: number
   cy?: number
   zoom?: number
+  /** The copy the comic keeps of it since the page was saved: it is opened again when `path` is not there. */
+  kept?: string
 }
 
 /** A comic page being built: its paper, how it is cut, what each panel shows, and where it is exported. */
@@ -202,6 +204,8 @@ export interface PageDoc {
   number: number
   /** Images put aside for the page, to put into its panels. */
   tray: PageImage[]
+  /** Panels whose pictures were gone and could not be opened again: such a page is not saved over its fuller copy. */
+  lost?: string[]
   /** The bubbles' font on this page only (a spec's font): the editor's own font is left as it is. */
   font?: string
 }
