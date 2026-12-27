@@ -22,6 +22,11 @@ A family:
   first_frame, last_frame
              whether a film may start, and end, on a picture
   cache      whether a film may be made with a step cache (CACHE): the families it was measured on
+  pair       the model is two files (Wan 2.2 14B): one for the noisy steps, one for the rest, told
+             by half_of() and put together by paired(); its fast LoRA is two files the same way
+  switch     of a pair: the share of the steps the first file makes
+  fast_sampling, last_sampling
+             what the sampling has instead with the fast LoRA, and with a picture to end on
   cfg, shift, negative
              the guidance, the shift of its sampling (ModelSamplingSD3), the negative prompt
              of ComfyUI's workflow; no negative: guided by the prompt alone (CFG 1)
@@ -110,6 +115,22 @@ FAMILIES = {
                 "fps": 16, "talk_fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False,
                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
                 "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 640, "height": 640}},
+    # Wan 2.2 14B: two files, the high noise one for the first half of the steps and the low noise
+    # one for the rest. As ComfyUI's templates video_wan2_2_14B_t2v, _i2v and _flf2v: euler/simple,
+    # 20 steps, CFG 3.5, shift 5 (4 and 8 with a picture to end on); with lightx2v's pair of LoRAs
+    # 4 steps at CFG 1, shift 5.
+    "wan22_t2v": {"graph": "wan", "tell": [], "pair": True, "switch": 0.5,
+                  "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                  "fast": ("lightx2v", "t2v"), "fast_sampling": {"cfg": 1.0},
+                  "fps": 16, "grid": (4, 1), "first_frame": False, "last_frame": False,
+                  "sampler": "euler", "scheduler": "simple", "cfg": 3.5, "shift": 5.0, "negative": WAN_NEGATIVE,
+                  "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 640, "height": 640}},
+    "wan22_i2v": {"graph": "wan22_i2v", "tell": [], "pair": True, "switch": 0.5,
+                  "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                  "fast": ("lightx2v", "i2v"), "fast_sampling": {"cfg": 1.0, "shift": 5.0}, "last_sampling": {"cfg": 4.0, "shift": 8.0},
+                  "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True, "picture_needed": True,
+                  "sampler": "euler", "scheduler": "simple", "cfg": 3.5, "shift": 5.0, "negative": WAN_NEGATIVE,
+                  "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 640, "height": 640}},
     # LTX-Video (0.9.x): a checkpoint with its VAE inside, the T5 encoder beside it.
     "ltxv": {"graph": "ltxv", "tell": [("patchify_proj.weight", "adaln_single.linear.weight")], "without": ("audio_patchify_proj.weight",),
              "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
@@ -163,43 +184,135 @@ WAN_NOT_YET = [
 ]
 # Wan 2.2 14B is two files, one for the noisy steps and one for the rest. Their headers are those
 # of a Wan 2.1 14B file, tensor for tensor: only the name of the file says which it is.
-HALF = re.compile(r"(?<![a-z])(high|low)[ _.-]*noise", re.IGNORECASE)
-HALF_WORD = re.compile(r"(?<![a-z])(high|low)(?![a-z])", re.IGNORECASE)
+HALF = re.compile(r"(?<![a-z])(high|low)([ _.-]*noise)", re.IGNORECASE)
+HALF_WORD = re.compile(r"(?<![a-z])(high|low)()(?![a-z])", re.IGNORECASE)
 WAN22 = re.compile(r"wan[ _.-]*(?:video)?[ _.-]*v?2[ _.-]?2(?!\d)", re.IGNORECASE)
+WAN_FUN = re.compile(r"(?<![a-z])fun(?![a-z])", re.IGNORECASE)
+WAN_FAST = re.compile(r"lightx2v|lightning|(?<!\d)4[ _.-]?steps?(?![a-z])", re.IGNORECASE)
 WAN_14B = 5120
+WAN_5B = 3072
+WAN22_CALLED = "Wan 2.2 14B"
 
 
-def not_yet(name, header):
-    # type: (str, Any) -> str
-    """What a Wan model that is not made here yet is called, by its file's name and header; ""
-    for any other file."""
+def _halves_said(name):
+    # type: (str) -> List[Any]
+    """Where a file's name says which half of a Wan 2.2 pair it is."""
+    return list(HALF.finditer(name)) or (list(HALF_WORD.finditer(name)) if WAN22.search(name) else [])
+
+
+def half_of(name):
+    # type: (str) -> str
+    """"high" or "low", the half of a Wan 2.2 pair a file is by its name; "" where the name does
+    not say, or says both."""
+    said = set(one.group(1).lower() for one in _halves_said(name))
+    return said.pop() if len(said) == 1 else ""
+
+
+def other_half(name):
+    # type: (str) -> str
+    """The name of the file that makes a pair with this one, "" for a file that is no half."""
+    if not half_of(name):
+        return ""
+
+    def swapped(one):
+        word = "low" if one.group(1).lower() == "high" else "high"
+        return (word.upper() if one.group(1).isupper() else word.capitalize() if one.group(1)[0].isupper() else word) + one.group(2)
+
+    return (HALF if HALF.search(name) else HALF_WORD).sub(swapped, name)
+
+
+def pair_name(name):
+    # type: (str) -> str
+    """What the pair a file belongs to is called: the file's name without its half."""
+    stem, _ending = os.path.splitext(name)
+    folders = []
+    for part in re.split(r"[\\/]", (HALF if HALF.search(stem) else HALF_WORD).sub("\0", stem)):
+        part = re.sub(r"([ _.-]*)\0([ _.-]*)", lambda one: (one.group(1) or one.group(2))[:1], part).strip(" _.-")
+        if part:
+            folders.append(part)
+    return "%s (high + low noise)" % ("/".join(folders) or "Wan 2.2")
+
+
+def paired(names):
+    # type: (Iterable[str]) -> Tuple[Dict[str, Tuple[str, str]], List[str]]
+    """({what the pair is called: (the high noise file, the low noise one)}, the files left
+    without the other half). Two files are a pair when only the half differs in their names."""
+    here = dict((name.replace("\\", "/").lower(), name) for name in names)
+    pairs, alone = {}, []  # type: Dict[str, Tuple[str, str]], List[str]
+    for key, name in sorted(here.items()):
+        other = here.get(other_half(key))
+        if other is None:
+            alone.append(name)
+        elif half_of(name) == "high":
+            called = pair_name(name)
+            pairs[called if called not in pairs else name] = (name, other)
+    return pairs, alone
+
+
+def _wan_shape(header):
+    # type: (Any) -> Tuple[Any, List[int]]
+    """(what gives the shape of a tensor or None, that of the patches) of a Wan model's header;
+    no patches for any other file."""
     shapes = header if isinstance(header, dict) else {}
 
     def shape(one):
         return next(((about or {}).get("shape") or [] for key, about in shapes.items() if key == one or key.endswith("." + one)), None)
 
     patches = shape("patch_embedding.weight")
-    if shape("head.modulation") is None or not patches:
+    return shape, patches if patches and len(patches) > 1 and shape("head.modulation") is not None else []
+
+
+def half_family(name, header):
+    # type: (str, Any) -> str
+    """The family of a file that is one of the two of Wan 2.2 14B, "" for any other: from a
+    picture 36 channels without Wan 2.1's CLIP features, from words 16 and a name that says
+    which half it is (without one it is a Wan 2.1)."""
+    shape, patches = _wan_shape(header)
+    if not patches or patches[0] != WAN_14B or patches[1] not in (16, 36) or not_yet(name, header):
+        return ""
+    if shape("img_emb.proj.0.weight") is not None or shape("casual_audio_encoder.encoder.final_linear.weight") is not None:
+        return ""
+    if patches[1] == 36:
+        return "wan22_i2v"
+    return "wan22_t2v" if half_of(name) else ""
+
+
+def not_yet(name, header):
+    # type: (str, Any) -> str
+    """What a Wan model that is not made here yet is called, by its file's name and header; ""
+    for any other file."""
+    shape, patches = _wan_shape(header)
+    if not patches:
         return ""
     for tensor, called in WAN_NOT_YET:
         if shape(tensor) is not None:
             return called
-    # The 14B, from words (16 channels) or from a picture (36, without Wan 2.1's CLIP features).
-    if patches[0] != WAN_14B or len(patches) < 2 or patches[1] not in (16, 36) or shape("img_emb.proj.0.weight") is not None:
+    if shape("ref_conv.weight") is not None or (patches[1] in (48, 52) and patches[0] != WAN_5B):
+        return "Wan Fun Control"
+    if patches[0] != WAN_14B or shape("img_emb.proj.0.weight") is not None or shape("casual_audio_encoder.encoder.final_linear.weight") is not None:
         return ""
-    if shape("casual_audio_encoder.encoder.final_linear.weight") is not None:
-        return ""
-    half = HALF.search(name) or (HALF_WORD.search(name) if WAN22.search(name) else None)
-    if half:
-        return "Wan 2.2 14B, %s noise" % half.group(1).lower()
-    return "Wan 2.2 14B" if patches[1] == 36 else ""
+    if patches[1] == 36 and WAN_FUN.search(name):
+        return "Wan 2.2 Fun"
+    # A pair with a fast LoRA already in it: at the steps and the CFG of the plain one it is burnt.
+    if (patches[1] == 36 or (patches[1] == 16 and half_of(name))) and WAN_FAST.search(name):
+        return WAN22_CALLED + ", 4 steps"
+    return ""
+
+
+def half_called(name):
+    # type: (str) -> str
+    """What a file of Wan 2.2 14B that has no other half here is called."""
+    half = half_of(name)
+    return "%s, %s noise" % (WAN22_CALLED, half) if half else WAN22_CALLED
 
 
 def why_not_yet(name, called):
     # type: (str, str) -> str
-    """Why a model of not_yet() makes no films, for the page."""
-    if called.startswith("Wan 2.2 14B"):
-        return "The model %s is one of the two files of Wan 2.2 14B (high and low noise). This pair is not supported yet." % name
+    """Why a model of not_yet(), or half a pair (half_called), makes no films, for the page."""
+    if called == half_called(name) and half_of(name):
+        return "The model %s is one of the two files of Wan 2.2 14B. The other one is missing: %s." % (name, other_half(name))
+    if called == WAN22_CALLED:
+        return "The model %s is one of the two files of Wan 2.2 14B, but its name does not say which: it needs high_noise or low_noise in it." % name
     return "The model %s is a %s model: such models are not supported yet." % (name, called)
 
 
@@ -333,6 +446,21 @@ def clean(body, family, seed=None):
     return request
 
 
+def sampling_of(request, ends):
+    # type: (Dict[str, Any], bool) -> Dict[str, Any]
+    """A family as this request samples it: with its own values for a picture to end on (`ends`),
+    and over them those of the fast LoRA, as its makers sample it."""
+    parts = FAMILIES[request["family"]]
+    made = dict(parts, **((parts.get("last_sampling") or {}) if ends else {}))
+    return dict(made, **((parts.get("fast_sampling") or {}) if request.get("fast") else {}))
+
+
+def switched(steps, share):
+    # type: (int, float) -> int
+    """After how many steps the second file of a pair goes on: a share of them, one at least."""
+    return max(1, min(int(steps), int(round(steps * share))))
+
+
 def caching(family, request):
     # type: (str, Dict[str, Any]) -> Dict[str, Any]
     """The step cache of a request as sampling.apply takes it, {} for none: ComfyUI's EasyCache, on
@@ -459,6 +587,8 @@ def describe(request):
     keys = request.get("keys")
     if isinstance(keys, dict):
         settings.append(("Stretch", "%s of %s" % (int(keys.get("part", 0)) + 1, keys.get("of"))))
+    if request.get("files"):  # of a pair, whose name is not a file's
+        settings.append(("Model files", " + ".join(request["files"])))
     line = ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
     return "%s\n%s" % (str(request.get("prompt") or ""), line)
 
@@ -518,10 +648,11 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             # Wan S2V makes nothing without a voice.
                             "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
-                            "cache": bool(parts.get("cache")),
+                            "cache": bool(parts.get("cache")), "pictureNeeded": bool(parts.get("picture_needed")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
-            "later": [{"name": name, "is": called} for name, called in sorted((later or {}).items(), key=lambda item: item[0].lower())],
+            # "missing": the file a half of a pair needs beside it.
+            "later": [dict({"name": name, "is": called}, **({"missing": other_half(name)} if half_of(name) and called == half_called(name) else {})) for name, called in sorted((later or {}).items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
             "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),

@@ -38,3 +38,31 @@ test('a Wan film from one picture to another', async ({ page, request }) => {
   const made = after.find((one: { id: string }) => one.id === sheet).pictures[0]
   expect([made.params.family, made.params.first, made.params.last, made.params.fps]).toEqual(['wan_flf2v', ids[0], ids[1], 16])
 })
+
+test('[VIDEO-035] the two files of Wan 2.2 14B are one model, which starts or ends on a picture', async ({ page, request }) => {
+  await makeSheet(request, 'a square alone', 1)
+  const id = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  const name = 'fake-wan2.2_i2v_14B (high + low noise)'
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name, exact: true }).click()
+  await form.getByLabel('Prompt', { exact: true }).fill('the square rolls away')
+  const make = form.getByRole('button', { name: 'Generate 1 video' })
+  await expect(make).toBeDisabled()
+  await expect(form).toContainText('This model makes a video from a picture: choose a first or a last frame.')
+  await putFrame(page, 'Last frame', id)
+  await expect(make).toBeEnabled()
+  await expect(form).not.toContainText('This model makes a video from a picture')
+
+  const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
+  await make.click()
+  const { sheet } = await (await making).json()
+  await settled(request)
+  const { sheets: after } = await (await request.get('/nyxdiffusion/videos')).json()
+  const { params } = after.find((one: { id: string }) => one.id === sheet).pictures[0]
+  expect([params.model, params.last, params.steps, params.files.length]).toEqual([name, id, 4, 2])
+})

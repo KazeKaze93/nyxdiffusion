@@ -334,7 +334,8 @@ def kit_folders_of(host, data_dir):
     made["textfix"] = [neural.model_dir()]
     made.update(part_folders_of(host))
     listed = model_folders_of(host)
-    made["checkpoints"] = listed.get("checkpoints") or []
+    for kind in ("checkpoints", "loras"):
+        made[kind] = listed.get(kind) or []
     for kind, reader in (("inpaint", fill), ("sams", segment), ("taggers", tagger)):
         made[kind] = reader.folders_of(listed, data_dir)
         # Several names beside each model folder: the one that is there goes before the usual name,
@@ -3575,6 +3576,8 @@ class Works(object):
             return 400, {"error": "A picture to pass through is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
             return 400, {"error": "The video to continue is no longer in the library."}
+        if video.FAMILIES[request["family"]].get("picture_needed") and not (request["first"] or request["last"] or request["after"]):
+            return 400, {"error": "This model makes a video from a picture: choose a first or a last frame."}
         wrong = self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
@@ -3735,8 +3738,9 @@ class Works(object):
                 params["frames"] = made["frames"]
                 if made.get("lora"):
                     params["lora"] = made["lora"]
-                if "skipped" in made:
-                    params["skipped"] = made["skipped"]
+                for key in ("skipped", "files"):
+                    if key in made:
+                        params[key] = made[key]
                 about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),
                          "sound": made.get("sound")}
                 record = self.library.add_video(film, made["cover"], params, request["sheet"], about, video.describe(params),

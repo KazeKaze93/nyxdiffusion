@@ -15,6 +15,7 @@ Two kinds of models: a checkpoint, which holds the model, its text encoder and i
 file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
 """
 import collections
+import gc
 import importlib
 import io
 import json
@@ -1059,6 +1060,36 @@ ENGINE_DIR = ""
 STYLE_GRID = ""
 
 
+class _Halves(object):
+    """A video model of two files: each half loaded when its steps come. Both stay in memory for
+    the next film where they fit; where they do not, one is let go of before the other is read."""
+
+    ROOM = 1.25  # of the file: ComfyUI may hold it in another precision for a while
+
+    def __init__(self, files):
+        self.files = tuple(files)
+        self._held = {}  # type: Dict[int, Any]
+
+    def half(self, number):
+        # type: (int) -> Any
+        import comfy.model_management
+        import folder_paths
+        import nodes
+        import torch
+
+        if number not in self._held:
+            name = self.files[number]
+            path = folder_paths.get_full_path("diffusion_models", name)
+            if path is None or not os.path.isfile(path):
+                raise RuntimeError("The model file %s is not here any more." % name)
+            if self._held and comfy.model_management.get_free_memory(torch.device("cpu")) < os.path.getsize(path) * self.ROOM:
+                self._held.clear()
+                gc.collect()
+                comfy.model_management.cleanup_models_gc()
+            self._held[number] = nodes.UNETLoader().load_unet(name, "default")[0]
+        return self._held[number]
+
+
 class ComfyHost(Host):
     name = "comfyui"
 
@@ -2024,11 +2055,14 @@ class ComfyHost(Host):
         return self._video_files()[1]
 
     def _video_files(self):
-        # type: () -> Tuple[Dict[str, str], Dict[str, str]]
+        # type: () -> Tuple[Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]]]
+        """({name: family}, {name: what it is} of those not made with, {name: (high, low)} of the
+        models that are two files)."""
         try:
             import folder_paths
         except Exception:
-            return {}, {}
+            return {}, {}, {}
+        halves, pairs = {}, {}  # type: Dict[str, List[str]], Dict[str, Tuple[str, str]]
         found, later = {}, {}  # type: Dict[str, str], Dict[str, str]
         for kind in ("diffusion_models", "checkpoints"):
             for name in _files(kind):
@@ -2041,37 +2075,68 @@ class ComfyHost(Host):
                 if called:
                     later.setdefault(name, called)
                     continue
+                half = video.half_family(name, header) if kind == "diffusion_models" else ""
+                if half:
+                    halves.setdefault(half, []).append(name)
+                    continue
                 family = video.family_of_names(header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
-        return found, dict((name, called) for name, called in later.items() if name not in found)
+        for family, names in halves.items():
+            whole, alone = video.paired(names)
+            for name, files in whole.items():
+                found[name], pairs[name] = family, files
+            later.update((name, video.half_called(name)) for name in alone)
+        return found, dict((name, called) for name, called in later.items() if name not in found), pairs
 
     def video_fast(self, family):
         # type: (str) -> str
         """The LoRA that makes a model of this family in few steps, "" when there is none. It is
         looked for among the LoRAs, then among the diffusion models, where it is often put
-        beside the model it is for (ComfyUI's own LoRA loader does not look there)."""
-        return self._video_fast(family)[0]
+        beside the model it is for (ComfyUI's own LoRA loader does not look there). Both files'
+        names for a pair."""
+        return " + ".join(self._video_fast(family)[0])
 
     def _video_fast(self, family):
-        # type: (str) -> Tuple[str, str]
-        """(name, the kind of folder it is in) of the fast LoRA of a family, ("", "") without one."""
-        words = video.FAMILIES[family]["fast"]
+        # type: (str) -> Tuple[Tuple[str, ...], str]
+        """(names, the kind of folder they are in) of the fast LoRA of a family: one, or the high
+        and the low noise ones of a pair; ((), "") without one."""
+        parts = video.FAMILIES[family]
+        words = parts["fast"]
         if not words:
-            return "", ""
+            return (), ""
         for kind in ("loras", "diffusion_models"):
-            for name in sorted(_files(kind), key=str.lower):
-                low = os.path.basename(name).lower()
-                if all(word in low for word in words) and low.endswith(".safetensors"):
-                    return name, kind
-        return "", ""
+            fit = [name for name in sorted(_files(kind), key=str.lower)
+                   if name.lower().endswith(".safetensors") and all(word in os.path.basename(name).lower() for word in words)]
+            if parts.get("pair"):
+                # Whole models with the LoRA in them have the same words in their names.
+                pairs = video.paired(name for name in fit if video.half_of(name) and (kind == "loras" or self._is_lora(kind, name)))[0]
+                if pairs:
+                    return pairs[max(pairs, key=str.lower)], kind  # the latest version of several
+            elif "high_noise" not in words:  # half of a pair is no LoRA for a model of one file
+                fit = [name for name in fit if not video.half_of(name)]
+            if fit and not parts.get("pair"):
+                return (fit[0],), kind
+        return (), ""
 
-    def _fast(self, model, family):
+    @staticmethod
+    def _is_lora(kind, name):
+        # type: (str, str) -> bool
+        """Whether a file is a LoRA rather than a model, by its header."""
+        import folder_paths
+
+        try:
+            return any("lora_" in key for key in tensors_of(folder_paths.get_full_path(kind, name) or ""))
+        except Exception:
+            return False
+
+    def _fast(self, model, family, number=0):
         """(the video model with its family's fast LoRA on it, the LoRA's name), whichever folder
-        the LoRA lies in; as it was, and "", without one."""
-        name, kind = self._video_fast(family)
-        if not name:
+        the LoRA lies in; as it was, and "", without one. `number`: which of a pair's two."""
+        names, kind = self._video_fast(family)
+        if not names:
             return model, ""
+        name = names[number]
         if kind == "loras":
             import nodes
 
@@ -2110,7 +2175,13 @@ class ComfyHost(Host):
                 model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             else:
                 vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
-                model = nodes.UNETLoader().load_unet(name, "default")[0]
+                if parts.get("pair"):
+                    files = self._video_files()[2].get(name)
+                    if files is None:
+                        raise RuntimeError("The video model %s is not here any more." % name)
+                    model = _Halves(files)
+                else:
+                    model = nodes.UNETLoader().load_unet(name, "default")[0]
             clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
             loaded = (name, model, clip, vae, audio)
             with self._lock:
@@ -2472,11 +2543,9 @@ class ComfyHost(Host):
         from comfy_extras import nodes_audio, nodes_custom_sampler, nodes_video
 
         family = request["family"]
-        parts = video.FAMILIES[family]
-        if request.get("fast") and parts.get("fast_sampling"):
-            parts = dict(parts, **parts["fast_sampling"])  # as the fast LoRA's makers sample it
-        model, clip, vae, audio_vae = self._video_models(request["model"], family)
-        model, lora = self._fast(model, family) if request.get("fast") else (model, "")
+        parts = video.sampling_of(request, last is not None)
+        whole, clip, vae, audio_vae = self._video_models(request["model"], family)
+        lora = self.video_fast(family) if request.get("fast") else ""
 
         def tensor(picture):
             if picture is None:
@@ -2501,10 +2570,6 @@ class ComfyHost(Host):
             encode = nodes.CLIPTextEncode()
             positive = encode.encode(clip, request["prompt"])[0]
             negative = encode.encode(clip, parts.get("negative") or "")[0]
-            if parts.get("shift"):
-                from comfy_extras import nodes_model_advanced
-
-                model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
             if graph == "wan":
                 from comfy_extras import nodes_hunyuan
 
@@ -2516,6 +2581,16 @@ class ComfyHost(Host):
                 seen = nodes.CLIPVisionEncode().encode(vision, tensor(first), "none")[0] if vision is not None and first is not None else None
                 positive, negative, latent = out(nodes_wan.WanImageToVideo.execute(
                     positive, negative, vae, width, height, length, 1, start_image=tensor(first), clip_vision_output=seen))[:3]
+            elif graph == "wan22_i2v" and last is None:
+                from comfy_extras import nodes_wan
+
+                positive, negative, latent = out(nodes_wan.WanImageToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, start_image=tensor(first)))[:3]
+            elif graph == "wan22_i2v":
+                from comfy_extras import nodes_wan
+
+                positive, negative, latent = out(nodes_wan.WanFirstLastFrameToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, start_image=tensor(first), end_image=tensor(last)))[:3]
             elif graph == "wan_flf2v":
                 from comfy_extras import nodes_wan
 
@@ -2538,42 +2613,65 @@ class ComfyHost(Host):
                     latent = out(nodes_lt.EmptyLTXVLatentVideo.execute(width, height, length, 1))[0]
                 positive, negative = out(nodes_lt.LTXVConditioning.execute(positive, negative, parts["condition_fps"]))[:2]
         cached = video.caching(family, request)
-        if cached:
-            model = sampling.apply(model, cached, node=self._node, helpers=self._sampling_helpers())
         skipped = 0
-        if negative is None:
-            guider = nodes_custom_sampler.Guider_Basic(model)
-            guider.set_conds(positive)
-        else:
-            guider = comfy.samplers.CFGGuider(model)
-            guider.set_conds(positive, negative)
-            guider.set_cfg(parts.get("cfg", 1.0))
+        total = 0
         sampler = comfy.samplers.sampler_object(parts["sampler"])
-        if graph == "ltxv":
-            from comfy_extras import nodes_lt
-
-            sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()
-        else:
-            sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
-        samples = latent["samples"]
-        samples = comfy.sample.fix_empty_latent_channels(model, samples, latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
-        noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"]).generate_noise({"samples": samples})
-        total = max(1, sigmas.shape[-1] - 1)
-
-        def step(at, *_):
-            comfy.model_management.throw_exception_if_processing_interrupted()
-            self._part = min(1.0, (at + 1) / float(total))
-            if cached:  # counted by the node, which forgets it when the sampling ends
-                nonlocal skipped
-                skipped = int(guider.model_options["transformer_options"][video.CACHE].total_steps_skipped)
-
+        samples, noise, sigmas = latent["samples"], None, None
+        # A model of two files makes the film in two legs: the first on the noise and up to the
+        # switch, the second on from there with no noise of its own (KSamplerAdvanced twice).
+        legs = 2 if parts.get("pair") else 1
         self._part = 0.0
         try:
-            made = guider.sample(noise, samples, sampler, sigmas, denoise_mask=latent.get("noise_mask"), callback=step,
-                                 disable_pbar=True, seed=request["seed"])
+            for number in range(legs):
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                if number and switch >= total:
+                    break  # so few steps that the first file made them all
+                guider = None  # lets go of the first half before the second is loaded
+                model = whole.half(number) if legs > 1 else whole
+                if request.get("fast"):
+                    model = self._fast(model, family, number)[0]
+                if parts.get("shift"):
+                    from comfy_extras import nodes_model_advanced
+
+                    model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
+                if cached:
+                    model = sampling.apply(model, cached, node=self._node, helpers=self._sampling_helpers())
+                if negative is None:
+                    guider = nodes_custom_sampler.Guider_Basic(model)
+                    guider.set_conds(positive)
+                else:
+                    guider = comfy.samplers.CFGGuider(model)
+                    guider.set_conds(positive, negative)
+                    guider.set_cfg(parts.get("cfg", 1.0))
+                if sigmas is None:
+                    if graph == "ltxv":
+                        from comfy_extras import nodes_lt
+
+                        sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()
+                    else:
+                        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+                    samples = comfy.sample.fix_empty_latent_channels(model, samples, latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
+                    noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"]).generate_noise({"samples": samples})
+                    total = max(1, sigmas.shape[-1] - 1)
+                    switch = video.switched(total, parts["switch"]) if legs > 1 else total
+                else:
+                    noise = torch.zeros_like(samples)
+                begun, before = number * switch, skipped
+                leg = sigmas[begun:] if number == legs - 1 else sigmas[:switch + 1]
+
+                def step(at, *_):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    self._part = min(1.0, (begun + at + 1) / float(total))
+                    if cached:  # counted by the node, which forgets it when the sampling ends
+                        nonlocal skipped
+                        skipped = before + int(guider.model_options["transformer_options"][video.CACHE].total_steps_skipped)
+
+                samples = guider.sample(noise, samples, sampler, leg, denoise_mask=latent.get("noise_mask"), callback=step,
+                                        disable_pbar=True, seed=request["seed"])
+                model = None
         finally:
             self._part = 0.0
-        made = {"samples": made.to(comfy.model_management.intermediate_device())}
+        made = {"samples": samples.to(comfy.model_management.intermediate_device())}
         frames = nodes.VAEDecode().decode(vae, made)[0]
         if frames.dim() == 5:  # a video VAE gives [batch, frames, h, w, c]
             frames = frames.reshape(-1, *frames.shape[-3:])
@@ -2587,6 +2685,8 @@ class ComfyHost(Host):
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         about = {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
+        if legs > 1:
+            about["files"] = list(whole.files)
         return dict(about, skipped=skipped) if cached else about
 
     def video_upscalers(self):

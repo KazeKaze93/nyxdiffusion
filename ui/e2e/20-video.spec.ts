@@ -183,11 +183,20 @@ for (const others of [true, false]) {
   test(`[VIDEO-034] a video model not supported yet is named, ${others ? 'beside the ones there are' : 'and alone'}`, async ({ page }) => {
     await page.route('**/nyxdiffusion/options', async (route) => {
       const answer = await (await route.fetch()).json()
-      answer.video = { ...answer.video, ...(others ? {} : { models: [], families: {} }), later: [{ name: 'wan2.1_vace_14B.safetensors', is: 'Wan VACE' }] }
+      answer.video = { ...answer.video, ...(others ? {} : { models: [], families: {} }), later: [
+        { name: 'wan2.1_vace_14B.safetensors', is: 'Wan VACE' },
+        { name: 'wan2.2_i2v_high_noise_14B.safetensors', is: 'Wan 2.2 14B, high noise', missing: 'wan2.2_i2v_low_noise_14B.safetensors' },
+        { name: 'renamed.safetensors', is: 'Wan 2.2 14B' }] }
       await route.fulfill({ json: answer })
     })
     await open(page)
     await goTo(page, 'Video')
-    await expect(page.locator('[data-later]')).toHaveText('Not supported yet: wan2.1_vace_14B.safetensors (Wan VACE)')
+    await expect(page.locator('[data-later] p')).toHaveText([
+      'wan2.2_i2v_high_noise_14B.safetensors is one of the two files of Wan 2.2 14B. The other one is missing: wan2.2_i2v_low_noise_14B.safetensors',
+      'renamed.safetensors is one of the two files of Wan 2.2 14B, but its name does not say which: it needs high_noise or low_noise in it.',
+      'Not supported yet: wan2.1_vace_14B.safetensors (Wan VACE)',
+    ])
+    // Where there is no model at all, the sets to download are offered in its place.
+    await expect(page.locator('[data-kit="video-words"], [data-kit="video-picture"]')).toHaveCount(others ? 0 : 2)
   })
 }
