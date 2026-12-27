@@ -24,6 +24,8 @@ export type UpdateView = {
   trouble: string
   /** Whether the install failed, not a look for a new version: then trying again installs. */
   installFailed?: boolean
+  /** Whether the last install did not get to its end: the same version is then offered again. */
+  unfinished?: boolean
   installing: boolean
   /** Whether a file is being downloaded, which an install stops. */
   downloading?: boolean
@@ -148,11 +150,12 @@ export function UpdatesSection() {
                     ? t('Downloading: {0}', downloaded(view.done, view.total))
                     : view.found
                       ? t('NyxDiffusion {0} is available.', view.found.version)
-                      : view.checked && !view.error
+                      : view.checked && !view.error && !view.unfinished
                         ? t('This is the newest version.')
                         : ''}
               </span>
             </div>
+            {view.unfinished && <p className="text-xs text-destructive">{t('The last installation stopped halfway, so files of two versions are mixed. Install again: your pictures, settings and models are not affected.')}</p>}
             {!!view.checkedAt && <p className="text-2xs text-muted-foreground">{t('Last checked: {0}', new Date(view.checkedAt).toLocaleString())}</p>}
             {view.error && !view.checking && !view.installing && <Trouble view={view} again={() => void call(view.installFailed ? 'update_install' : 'update_check')} />}
             {problem && <p className="text-xs text-destructive">{problem}</p>}

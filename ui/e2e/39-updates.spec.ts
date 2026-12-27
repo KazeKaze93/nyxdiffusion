@@ -7,14 +7,14 @@ import { open, ownSettings } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
+type Fake = { can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', trouble: '', installFailed: false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
+      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -154,6 +154,15 @@ test('[SHELL-018] asked first: the Python packages of the new version, and a fil
   await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
   await expect(found.getByText('Its first start may also download new Python packages, up to 3–4 GB.', { exact: false })).toBeVisible()
   await expect(found.locator('.text-destructive')).toHaveText('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')
+})
+
+test('[SHELL-019] an install that stopped halfway is said, and nothing is called the newest', async ({ page }) => {
+  await withShell(page, { unfinished: true })
+  await openUpdates(page)
+  await expect(page.getByText('The last installation stopped halfway, so files of two versions are mixed.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Look now' }).click()
+  await expect(page.getByRole('button', { name: 'Look now' })).toBeEnabled()
+  await expect(page.getByText('This is the newest version.')).toHaveCount(0)
 })
 
 test('a build without the key cannot update', async ({ page }) => {

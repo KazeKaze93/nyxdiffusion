@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Url};
+use semver::Version;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// Where a release says what it is: the newest release's `latest.json` on GitHub.
@@ -33,6 +34,23 @@ pub struct Found {
     pub date: String,
     /// Whether it comes with other Python packages than this version has, or does not say.
     pub packages: bool,
+}
+
+/// What the installer leaves beside the program until its last file is there (nsis/hooks.nsh,
+/// UNFINISHED), with the version it was installing in it.
+const UNFINISHED: &str = "install-unfinished";
+
+/// The version whose install in this folder did not get to its end: the files are then of two
+/// versions. None when there is nothing of the kind.
+pub fn unfinished(folder: &Path) -> Option<String> {
+    let said = std::fs::read(folder.join(UNFINISHED)).ok()?;
+    Some(String::from_utf8_lossy(&said).trim().to_string())
+}
+
+/// Whether a release is offered: a newer one, and after an unfinished install the same one too,
+/// since the program may be new already while the files around it are not.
+fn is_offered(current: &Version, release: &Version, unfinished: bool) -> bool {
+    release > current || (unfinished && release == current)
 }
 
 /// How long after the start the app looks for a new version.
@@ -69,6 +87,8 @@ pub struct View {
     pub trouble: String,
     /// Whether it was the install that failed, not a look: then trying again installs.
     pub install_failed: bool,
+    /// Whether the last install did not get to its end (`unfinished`).
+    pub unfinished: bool,
     pub installing: bool,
     /// Bytes of the installer downloaded, and of how many when the server says.
     pub done: u64,
@@ -81,7 +101,7 @@ pub struct Updates {
 }
 
 impl Updates {
-    pub fn new(current: &str, can: bool, auto: bool) -> Self {
+    pub fn new(current: &str, can: bool, auto: bool, unfinished: bool) -> Self {
         Updates {
             view: Mutex::new(View {
                 current: current.into(),
@@ -94,6 +114,7 @@ impl Updates {
                 error: String::new(),
                 trouble: String::new(),
                 install_failed: false,
+                unfinished,
                 installing: false,
                 done: 0,
                 total: None,
@@ -248,6 +269,7 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
     let builder = app
         .updater_builder()
         .timeout(LOOK_LIMIT)
+        .version_comparator(move |current, release| is_offered(&current, &release.version, start.unfinished))
         .configure_client(|client| client.connect_timeout(LOOK_LIMIT).read_timeout(SILENCE))
         .installer_args(folder);
     let asked = match builder.endpoints(vec![address.clone()]) {
@@ -357,7 +379,7 @@ mod tests {
 
     #[test]
     fn shell_007_a_look_that_failed_leaves_the_version_found_before() {
-        let updates = Updates::new("0.1.0", true, true);
+        let updates = Updates::new("0.1.0", true, true, false);
         let mut kept = None;
         updates.change(|view| after_look(view, &mut kept, Ok((Some(found("0.2.0", None, None, false)), Some(7)))));
         let view = updates.change(|view| after_look(view, &mut kept, Err((Trouble::Offline, "down".into()))));
@@ -433,6 +455,27 @@ mod tests {
         assert_eq!(Trouble::Refused.code(), "refused");
     }
 
+    #[test]
+    fn shell_019_after_an_unfinished_install_the_same_version_is_offered() {
+        let version = |text| Version::parse(text).unwrap();
+        for (release, usual, after) in [("0.1.1", false, false), ("0.1.2", false, true), ("0.1.3", true, true)] {
+            assert_eq!(is_offered(&version("0.1.2"), &version(release), false), usual, "{release}");
+            assert_eq!(is_offered(&version("0.1.2"), &version(release), true), after, "{release} after an unfinished install");
+        }
+        let folder = std::env::temp_dir().join(format!("nyxd-unfinished-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(unfinished(&folder), None);
+        std::fs::write(folder.join(UNFINISHED), "0.1.2").unwrap();
+        assert_eq!(unfinished(&folder).as_deref(), Some("0.1.2"));
+        let _ = std::fs::remove_dir_all(&folder);
+        // The installer writes it before its first file and takes it away after the last.
+        let hooks = include_str!("../nsis/hooks.nsh");
+        assert!(hooks.contains(&format!("!define UNFINISHED \"{UNFINISHED}\"")));
+        let at = |text: &str| hooks.find(text).unwrap();
+        assert!(at("!macro NSIS_HOOK_PREINSTALL") < at("FileOpen $0") && at("FileOpen $0") < at("!macro NSIS_HOOK_POSTINSTALL"));
+        assert!(at("AllowSkipFiles off") < at("!macro NSIS_HOOK_PREINSTALL"), "no file is left out");
+    }
+
     #[cfg(windows)]
     #[test]
     fn shell_014_the_installer_is_told_the_folder_the_app_runs_from() {
@@ -471,7 +514,7 @@ mod tests {
 
     #[test]
     fn the_view_changes() {
-        let updates = Updates::new("0.1.0", true, true);
+        let updates = Updates::new("0.1.0", true, true, false);
         let view = updates.view();
         assert_eq!((view.current.as_str(), view.can, view.auto, view.checked, view.found.is_none()), ("0.1.0", true, true, false, true));
         assert!(!updates.set_auto(false).auto);

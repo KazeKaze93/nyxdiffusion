@@ -43,7 +43,11 @@
       var parts = english.split(/\{\d+\}/).map(function (part) {
         return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       })
-      patterns.push({ match: new RegExp('^' + parts.join('(.+?)') + '$'), text: words[english], order: order })
+      patterns.push({ match: new RegExp('^' + parts.join('(.+?)') + '$'), text: words[english], order: order, said: parts.join('').length })
+    })
+    // "Downloading {0}" would fit "Downloading the installer: ..." too: the one that says more first.
+    patterns.sort(function (a, b) {
+      return b.said - a.said
     })
     Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (element) {
       element.textContent = T(element.textContent.trim())
@@ -512,6 +516,8 @@
           failed(status)
         } else {
           if (status.message) $('start-title').textContent = T(status.message)
+          // Nothing starts yet while an unfinished install is asked about or made again.
+          $('start').classList.toggle('waiting', status.phase === 'stopped' && !!status.message)
           // An install about to begin shows its steps before its first line.
           if (!installing && /^(Installing NyxDiffusion's own Python|Updating NyxDiffusion's Python packages)/.test(status.message || '')) {
             installing = true
