@@ -24,6 +24,7 @@ MAX_IN_REQUEST = 3
 MAX_SIDE = 2048            # a larger picture is made smaller when it is taken in
 THUMB_SIDE = 320
 WEIGHT = (0.1, 2.0)
+START_MOST = 0.9  # a character may be left out of this share of the steps at most, from the first
 MAX_BYTES = 64 * 1024 * 1024
 MAX_NAME = 80
 
@@ -56,6 +57,15 @@ def style_adapter(models, usable):
         if encoder in usable:
             return {"model": name, "encoder": encoder}
     return None
+
+
+def dealt(picks, number):
+    # type: (List[Dict[str, Any]], int) -> List[Dict[str, Any]]
+    """The references of the picture `number` of a batch: all those for every picture, and one of
+    those that take turns."""
+    turns = [pick for pick in picks if pick.get("turn")]
+    mine = turns[number % len(turns)] if turns else None
+    return [pick for pick in picks if not pick.get("turn") or pick is mine]
 
 
 class References(object):
@@ -190,7 +200,9 @@ class References(object):
         # type: (Any, List[str]) -> List[Dict[str, Any]]
         """The references of a request as [{"id", "kind", "weight"}]: cards that exist, in a
         way the host can follow, each card once, in the order given. A face has its "box" too
-        (segment.clean_box), where one was chosen."""
+        (segment.clean_box), where one was chosen. A character may have "turn" (each picture of
+        the batch follows one of those that say so, dealt()) and "start", the share of the steps
+        it is followed from."""
         picks = []
         seen = set()
         for pick in given if isinstance(given, list) else []:
@@ -207,6 +219,14 @@ class References(object):
             box = clean_box(pick.get("box")) if kind == "face" else None
             if box:
                 picks[-1]["box"] = box
+            if kind == "character":
+                if pick.get("turn") is True:
+                    picks[-1]["turn"] = True
+                start = pick.get("start")
+                if not isinstance(start, bool) and isinstance(start, (int, float)) and start == start:
+                    start = round(max(0.0, min(START_MOST, float(start))), 2)
+                    if start:
+                        picks[-1]["start"] = start
             if len(picks) >= MAX_IN_REQUEST:
                 break
         return picks

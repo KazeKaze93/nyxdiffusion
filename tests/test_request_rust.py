@@ -402,6 +402,8 @@ class Maker(object):
                                          [0.1, True, 0.5, 0.6], ["0", 0, 1, 1], None, "box", {"0": 1}])
             if self.chance(0.7):
                 pick["weight"] = self.pick([0, 0.05, 0.1, 0.105, 0.115, 0.125, 1, 1.005, 1.015, 2, 2.01, -1, True, None, "1", 1e300])
+                pick["turn"] = self.pick([True, True, False, None, 1, "yes"])
+                pick["start"] = self.pick([0, 0.3, 0.004, 0.005, 0.125, 0.9, 0.95, -1, True, None, "0.3", 1e300])
             made.append(pick if self.chance(0.95) else self.pick([REF_LIST[0], 5]))
         return made
 

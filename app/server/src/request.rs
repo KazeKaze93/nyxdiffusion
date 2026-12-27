@@ -35,6 +35,7 @@ const FINISH_OWN: [&str; 3] = ["upscaler", "scale", "denoise"];
 const MAX_CARDS: usize = 200;
 const MAX_REFS: usize = 3;
 const REF_WEIGHT: (f64, f64) = (0.1, 2.0);
+const REF_START_MOST: f64 = 0.9;
 
 const CONTROL_TYPES: [&str; 12] = ["pose", "lines", "edges", "softedge", "scribble", "depth", "normal", "segmentation", "tile", "recolor", "inpaint", "qr"];
 const MAX_CONTROLS: usize = 4;
@@ -398,6 +399,18 @@ fn clean_refs(given: Option<&Value>, kinds: &[Value], has_ref: &dyn Fn(&str) -> 
         if pick["kind"] == "face" {
             if let Some(part) = clean_box(pick.get("box")) {
                 picks.last_mut().expect("just pushed")["box"] = part;
+            }
+        }
+        if pick["kind"] == "character" {
+            let made = picks.last_mut().expect("just pushed");
+            // Dealt out: each picture of the batch follows one of those that say so.
+            if pick.get("turn") == Some(&Value::Bool(true)) {
+                made["turn"] = Value::Bool(true);
+            }
+            // Followed from this share of the steps on: before it the frame is the picture's own.
+            let start = py::round_to(clamp(number(pick.get("start")).unwrap_or(0.0), 0.0, REF_START_MOST), 2);
+            if start > 0.0 {
+                made["start"] = json!(start);
             }
         }
         seen.insert(id.clone());

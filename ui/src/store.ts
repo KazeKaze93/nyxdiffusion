@@ -167,7 +167,7 @@ interface State {
   deleteReference: (id: string) => Promise<void>
   /** Put a reference card into the request, or take it out. */
   toggleRef: (id: string) => void
-  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight' | 'box'>>) => void
+  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight' | 'box' | 'turn' | 'start'>>) => void
   /** A reference of the request swapped for another card (a pose set by hand), as it was chosen. */
   replaceRef: (id: string, next: string, cards: ReferenceCard[]) => void
   /** Put a guide into the request, at the end; gives its place, or -1 when there is no room. */
@@ -755,13 +755,15 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   return ''
 }
 
-/** How strongly a new batch leans to the pictures picked: at full weight it copies their layout too. */
-export const PICKED_WEIGHT = 0.55
+/** How a new batch leans to the pictures picked: each picture follows one of them, in turn, so that
+ * two are never read as two people; and from a share of the steps on, since the first steps lay out
+ * the frame, and a batch that followed them there would be one picture many times. */
+const PICKED = { kind: 'character', weight: 1, turn: true, start: 0.2 } as const
 
 /** The references of a batch without those an earlier batch from the picked put in: the pictures
  * picked now take their place. */
 export const keptRefs = (refs: RefPick[] | undefined, cards: ReferenceCard[]) =>
-  (refs ?? []).filter((pick) => !(pick.kind === 'character' && pick.weight === PICKED_WEIGHT && cards.find((card) => card.id === pick.id)?.from))
+  (refs ?? []).filter((pick) => !(pick.turn && cards.find((card) => card.id === pick.id)?.from))
 
 /** How many of the picked pictures of a batch a new one can lean to with its model (`ways`), and
  * why none where it cannot. */
@@ -776,7 +778,7 @@ export function fromPicked(sheet: Sheet, ways: RefWay[], cards: ReferenceCard[],
   const kept = keptRefs(params.refs, cards)
   if (anima && kept.some((pick) => pick.kind === 'character' || pick.kind === 'face')) return no(t('Anima follows one character, and this batch has its own already.'))
   if (kept.length >= 3) return no(t('This batch has three reference images already.'))
-  return { most: Math.min(anima ? 1 : 2, 3 - kept.length), why: '' }
+  return { most: 3 - kept.length, why: '' }
 }
 
 /** Why the pictures of the sheet go one at a time though more at once are asked for, or ''
@@ -1111,6 +1113,8 @@ export const useStore = create<State>((write, get, store) => {
     const first = sheet?.pictures[0]
     if (!options || !request || !sheet || !first) return null
     const { own, ...params } = first.params
+    // References that took turns: each picture has its own one, the batch had them all.
+    params.refs = [...new Map(sheet.pictures.flatMap((picture) => picture.params.refs ?? []).map((pick) => [pick.id, pick])).values()]
     const words = own ?? { prompt: params.prompt, negative: params.negative }
     const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
@@ -1556,7 +1560,7 @@ ${one.name}`, one])) } }))
         for (const picture of picked.slice(-Math.min(most, 3 - kept.length))) {
           const { card, cards } = await api.referenceFrom(picture.id)
           set({ refCards: cards })
-          if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, kind: 'character', weight: PICKED_WEIGHT })
+          if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
         }
         startedHere((await api.sheet(sendable(get(), { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {

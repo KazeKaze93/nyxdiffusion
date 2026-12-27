@@ -87,7 +87,7 @@ A done job's `notes` say `{file, kind}`.
 | `POST /finish/settings` *server* | `how` | Keep how pictures are finished with no finish, cleaned as `/finish` cleans it (against the host's facts: 503 with no engine, 502 when it never answered); `options.finish` gives it back after a reload or a new start. Answers `{finish}` |
 | `POST /finish/folder` | `folder`, `how`, `prompt` | Take the pictures of a folder in as one sheet and finish them. Only from the machine the engine runs on |
 
-A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`; a `face` may have `box`, the square of the face to follow as in `/references/faces`, or `[0, 0, 1, 1]` for the whole picture: without it there has to be exactly one face), and may have:
+A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`; a `face` may have `box`, the square of the face to follow as in `/references/faces`, or `[0, 0, 1, 1]` for the whole picture: without it there has to be exactly one face; a `character` may have `turn`, true for those that take turns, each picture of the batch following one of them, and `start`, 0 to 0.9, the share of the steps it is followed from), and may have:
 
 - `controls`: up to four guides (ControlNet units), each a reference card with a type, reader, model, weight, the steps it acts in, and its own settings and mask (`nyxdiffusion/controls.py`);
 - `regions`: parts of the frame with words of their own (`nyxdiffusion/regions.py`);

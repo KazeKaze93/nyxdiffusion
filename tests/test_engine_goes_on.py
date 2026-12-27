@@ -387,7 +387,7 @@ class PassTest(unittest.TestCase):
             self.assertIn("not enough memory", how["look_not"])
             # Anima's adapter is in the loaded model itself: taken out, whatever happens.
             host, done = self.finishing("anima"), []
-            host._like_anima = lambda model, looks: done.append("on") or model
+            host._like_anima = lambda model, looks, again=False: done.append("on" if again else "from its start") or model
             host._unlike_anima = lambda model: done.append("off")
             host._sample = lambda *_, **__: 1 / 0
             with self.assertRaises(ZeroDivisionError):
@@ -538,7 +538,7 @@ class PassTest(unittest.TestCase):
         host._regional = lambda model, positive, negative, *_: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         done = []
-        host._like_anima = lambda model, looks: done.append("on") or model
+        host._like_anima = lambda model, looks, again=False: done.append("on") or model
         host._unlike_anima = lambda model: done.append("off")
 
         def broken(*_):

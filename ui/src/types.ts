@@ -338,6 +338,10 @@ export interface RefPick {
   weight: number
   /** Of a face: which part of the picture it is. */
   box?: Box
+  /** Of a character: one of several that take turns, each picture of the batch following one. */
+  turn?: true
+  /** Of a character: the share of the steps it is followed from; before it the frame is laid out without it. */
+  start?: number
 }
 
 /** A picture kept to be followed. */

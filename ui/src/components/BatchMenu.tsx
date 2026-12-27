@@ -65,7 +65,7 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
             <span className="flex max-w-64 flex-col">
               {t('New batch from the picked')}
               <span className="text-2xs leading-snug text-muted-foreground">
-                {lean.why || (picked > taken && taken ? t('Leans to the last {0} of the {1} picked, as Character.', taken, picked) : t('Same settings, new seeds, leaning to the picked pictures.'))}
+                {lean.why || (picked > taken && taken ? t('Leans to the last {0} of the {1} picked, each picture to one of them.', taken, picked) : t('Same settings, new seeds, each picture leaning to one of the picked.'))}
               </span>
             </span>
           </DropdownMenu.Item>

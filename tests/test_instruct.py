@@ -532,6 +532,11 @@ class ComfyEditTest(unittest.TestCase):
             self.assertEqual(said, ["in a cafe The person is the one in the reference image."])
             self.assertEqual(encoded, [(1, 1024, 1024, 3)])
             self.assertEqual(out[2:], (["positive", {"reference_latents": ["read 1"]}], ["negative", {"reference_latents": ["read 1"]}]))
+            # [GEN-073] With a start the words alone lead up to it, and the picture is read after it.
+            led = host._conditioning("flux-2-klein-4b.safetensors", "in a cafe", "", looks=[dict(face, start=0.2)])[2]
+            self.assertEqual(led, ["positive", {"start_percent": 0.0, "end_percent": 0.19},
+                                   ["positive", {"reference_latents": ["read 2"]}], {"start_percent": 0.19, "end_percent": 1.0}])
+            del encoded[1:]
             host._conditioning("flux-2-klein-4b.safetensors", "in a cafe", "", looks=[face, whole])
             self.assertTrue(said[-1].endswith("The person is the one in the reference images."))
             self.assertEqual(encoded[1:], [(1, 1024, 1024, 3), (1, 1152, 912, 3)])

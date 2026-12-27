@@ -2022,6 +2022,22 @@ class ReferencesTest(Temp):
         works.answer_reference_delete({"id": card["id"]})
         self.assertEqual(works.clean({"refs": refs})["refs"], [])
 
+    def test_references_that_take_turns_are_dealt_out_over_the_batch(self):
+        works = Works(FakeHost(), self.folder)
+        cards = [self.card(works)["id"] for _ in range(3)]
+        fixed = {"id": cards[0], "kind": "pose", "weight": 1.0}
+        turns = [{"id": one, "kind": "character", "weight": 1.0, "turn": True, "start": 0.3} for one in cards[1:]]
+        cleaned = works.clean({"refs": [fixed] + turns})["refs"]
+        self.assertEqual(cleaned, [fixed] + turns)
+        # Neither belongs to a pose, and a start is kept in its limits.
+        self.assertEqual(works.clean({"refs": [dict(fixed, turn=True, start=0.5)]})["refs"], [fixed])
+        for given, kept in ((5, 0.9), (-1, None), (0, None), (True, None), ("0.3", None), (0.123, 0.12)):
+            self.assertEqual(works.clean({"refs": [dict(turns[0], start=given)]})["refs"][0].get("start"), kept, given)
+        made = sorted(self.sheet(works, count=3, seed=7, refs=[fixed] + turns), key=lambda one: one["params"]["seed"])
+        self.assertEqual([one["params"]["seed"] for one in made], [7, 8, 9])
+        self.assertEqual([[pick["id"] for pick in one["params"]["refs"]] for one in made],
+                         [[cards[0], cards[1]], [cards[0], cards[2]], [cards[0], cards[1]]])
+
     def test_a_face_reference_is_the_chosen_face_and_never_a_guess(self):
         """[GEN-070] The host gets the face cut out of the card; none or several stop the batch
         before anything is drawn, with the card's name, unless the request says which."""
@@ -2983,6 +2999,60 @@ class ComfyPartsTest(Temp):
         late = model.patch(q, k, k, {"sigmas": torch.tensor([3.0])})[1]
         self.assertTrue(torch.equal(late[2, 5:10], q[0]))
         self.assertTrue(torch.equal(late[2, 10:], k[2]))
+        # [GEN-073] One with a start is not looked at before that share of the steps; a pass over a
+        # picture, whose frame is there already, follows it from its beginning.
+        later = [dict(looks[0], start=0.2)]
+        two = torch.arange(4 * 5 * 2, dtype=torch.float32).reshape(4, 5, 2)
+        for denoise, sigma, followed in ((1.0, 9.0, False), (1.0, 8.0, True), (1.0, 1.0, True), (0.95, 9.4, True)):
+            patch = host._like(Model(), Vae(), later, own, 64, 64, denoise=denoise)[0].patch
+            seen = patch(two, -two, -two, {"sigmas": torch.tensor([sigma])})[1][1, 5:10]
+            self.assertTrue(torch.equal(seen, two[0] if followed else -two[1]), (denoise, sigma))
+
+    def test_animas_reference_with_a_start_is_handed_over_from_there_on(self):
+        """[GEN-073] Before it the model runs as it would without the adapter; a pass over a picture
+        follows from its beginning."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch is not installed here")
+        from unittest import mock
+        from PIL import Image
+
+        from nyxdiffusion.comfy import ComfyHost
+        from nyxdiffusion.tools import animaip
+
+        class Model(object):
+            def __init__(self):
+                self.model_options = {}
+
+            def get_model_object(self, name):
+                return type("Sampling", (), {"percent_to_sigma": staticmethod(lambda percent: 1.0 - percent)})()
+
+            def set_model_unet_function_wrapper(self, wrapper):
+                self.model_options["model_function_wrapper"] = wrapper
+
+        class Apply(object):
+            def apply(self, model, adapter, shown, strength):
+                made = Model()
+                made.set_model_unet_function_wrapper(lambda run, given: "followed")
+                return (made,)
+
+        host = ComfyHost()
+        host._adapter = ("ip", "adapter")
+        host._anima_adapter = lambda: ("ip", "reader")
+        nodes = type(sys)("nodes")
+        nodes.AnimaIPAdapterApply = Apply
+        look = {"kind": "character", "weight": 1.0, "image": Image.new("RGB", (8, 8))}
+        ask = lambda made, sigma: made.model_options["model_function_wrapper"](  # noqa: E731
+            lambda *given, **more: "plain", {"input": 0, "timestep": torch.tensor([sigma]), "c": {}})
+        with mock.patch.object(animaip, "nodes", nodes, create=True), mock.patch.dict(sys.modules, {"nyxdiffusion.tools.animaip.nodes": nodes}):
+            late = host._like_anima(Model(), [dict(look, start=0.2)])
+            self.assertEqual([ask(late, sigma) for sigma in (1.0, 0.9, 0.8, 0.1)], ["plain", "plain", "followed", "followed"])
+            self.assertEqual(ask(host._like_anima(Model(), [look]), 1.0), "followed")
+            self.assertEqual(ask(host._like_anima(Model(), [dict(look, start=0.2)], again=True), 1.0), "followed")
+            before = Model()
+            before.set_model_unet_function_wrapper(lambda run, given: "another's")
+            self.assertEqual(ask(host._like_anima(before, [dict(look, start=0.2)]), 1.0), "another's")
 
     def test_a_mix_of_two_noises_is_still_noise(self):
         try:

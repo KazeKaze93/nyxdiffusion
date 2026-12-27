@@ -36,7 +36,7 @@ from . import jobs as jobs_module
 from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
-from .references import MAX_BYTES as MAX_REFERENCE, References
+from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
@@ -1599,6 +1599,17 @@ class Works(object):
             if failed:
                 raise failed[0]
             return
+        if any(pick.get("turn") for pick in request.get("refs") or []):
+            # References that take turns: each picture is a request of its own, with the seed it
+            # would have had in the batch.
+            seed = "seed" if request.get("variation") is None else "subseed"
+            for number in range(job.total):
+                if job.stop:
+                    return
+                own = dict(request, refs=dealt(request["refs"], number))
+                own[seed] = int(request[seed]) + number
+                self.host.generate(self._with_references(own, job), 1, on_image, lambda: job.stop)
+            return
         self.host.generate(self._with_references(request, job), job.total, on_image, lambda: job.stop)
 
     # ------------------------------------------------------------ pictures shown half-way
@@ -1803,7 +1814,7 @@ class Works(object):
                 continue
             if pick["kind"] == "face":
                 image = segment.one_face(image, self.references.name_of(pick["id"]), pick.get("box"), self._face_detectors(), detail.find)
-            one = {"kind": pick["kind"], "weight": pick["weight"], "image": image}
+            one = {"kind": pick["kind"], "weight": pick["weight"], "image": image, "start": pick.get("start") or 0.0}
             # A pose set by hand: its figures fitted to the frame, and its skeleton drawn at the
             # frame's size, which the hosts follow as it is, with no pose read from it.
             pose = self.references.pose_of(pick["id"]) if pick["kind"] == "pose" else None
