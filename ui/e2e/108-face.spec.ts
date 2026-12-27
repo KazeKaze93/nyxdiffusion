@@ -123,7 +123,7 @@ test('[GEN-068] a finished picture says whether its character reference was foll
 })
 
 test('[GEN-070] Face among the reference images: the face found is followed and shown, one of several is chosen, none waits for a word', async ({ page, request }) => {
-  const [two, none] = [await card(request, 'two-people'), await card(request, 'no-face')]
+  const [two, none] = [await card(request, 'both-of-them'), await card(request, 'empty-street')]
   const sent: { refs: unknown[] }[] = []
   await page.route('**/nyxdiffusion/sheet', async (route) => {
     sent.push(route.request().postDataJSON().request)
@@ -137,10 +137,10 @@ test('[GEN-070] Face among the reference images: the face found is followed and 
   await page.getByRole('button', { name: /^Reference images/ }).click()
   const panel = page.locator('[data-chosen-references]')
   const kind = (name: string) => panel.getByRole('combobox', { name: `What of ${name} is followed` })
-  await page.getByRole('button', { name: 'two-people: press to use it' }).click()
-  await kind('two-people').click()
+  await page.getByRole('button', { name: 'both-of-them: press to use it' }).click()
+  await kind('both-of-them').click()
   await page.getByRole('option', { name: 'Face', exact: true }).click()
-  const which = panel.getByRole('radiogroup', { name: 'Which face of two-people' })
+  const which = panel.getByRole('radiogroup', { name: 'Which face of both-of-them' })
   await expect(which.getByRole('radio', { name: 'Face 1' })).toBeChecked()
   await which.getByRole('radio', { name: 'Face 2' }).click()
   await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('in a cafe')
@@ -150,14 +150,14 @@ test('[GEN-070] Face among the reference images: the face found is followed and 
   expect(sent[0].refs).toEqual([{ id: two, kind: 'face', weight: 1, box: RIGHT }])
 
   // The kind changed: no part of the picture is left behind.
-  await kind('two-people').click()
+  await kind('both-of-them').click()
   await page.getByRole('option', { name: 'Character', exact: true }).click()
   await go.click()
   await expect.poll(() => sent.length).toBe(2)
   expect(sent[1].refs).toEqual([{ id: two, kind: 'character', weight: 1 }])
 
-  await page.getByRole('button', { name: 'no-face: press to use it' }).click()
-  await kind('no-face').click()
+  await page.getByRole('button', { name: 'empty-street: press to use it' }).click()
+  await kind('empty-street').click()
   await page.getByRole('option', { name: 'Face', exact: true }).click()
   await expect(panel).toContainText('No face was found on this picture.')
   await expect(go).toBeDisabled()
@@ -168,7 +168,7 @@ test('[GEN-070] Face among the reference images: the face found is followed and 
 })
 
 test('[GEN-071] a model that reads the reference itself has no weight, and the words it is told are shown; one with no way says which have', async ({ page, request }) => {
-  const one = await card(request, 'somebody')
+  const one = await card(request, 'a-neighbour')
   let ways: unknown[] = ['character', 'face'].map((kind) => ({ kind, with: 'itself', weight: false, words: 'The person is the one in the reference image.' }))
   await page.route(/\/nyxdiffusion\/references(\?|$)/, async (route) => {
     const response = await route.fetch()
@@ -184,7 +184,7 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   await open(page)
   await goTo(page, 'Generate')
   await page.getByRole('button', { name: /^Reference images/ }).click()
-  await page.getByRole('button', { name: 'somebody: press to use it' }).click()
+  await page.getByRole('button', { name: 'a-neighbour: press to use it' }).click()
   const panel = page.locator('[data-chosen-references]')
   await expect(panel).toContainText('Added to the prompt: “The person is the one in the reference image.”')
   await expect(panel.getByRole('slider')).toHaveCount(0)
