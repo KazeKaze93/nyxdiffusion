@@ -383,6 +383,29 @@ class RequestTest(unittest.TestCase):
         made = video.options({}, {}, (), (), ["rife.safetensors", "Film.safetensors"])
         self.assertEqual(made["smoothers"], ["Film.safetensors", "rife.safetensors"])
 
+    def test_a_step_cache_only_where_it_was_measured_and_there_are_steps_to_skip(self):
+        asked = {"prompt": "x", "sampling": {"easycache": {"reuse_threshold": 0.1}, "sag": True, "deepcache": True}}
+        kept = video.clean(asked, "minimax_h3")["sampling"]
+        self.assertEqual(list(kept), ["easycache"])  # nothing else of what a picture takes
+        self.assertEqual(kept["easycache"]["reuse_threshold"], 0.1)
+        # Brought into range, and off when it is not asked for or not an option at all.
+        self.assertEqual(video.clean(dict(asked, sampling={"easycache": {"reuse_threshold": -4}}), "minimax_h3")["sampling"]["easycache"]["reuse_threshold"], 0.0)
+        for given in (None, {}, [], "easycache", {"easycache": False}):
+            self.assertNotIn("sampling", video.clean(dict(asked, sampling=given), "minimax_h3"), given)
+        # Not beside a fast LoRA, nor on a family of few steps or one it was not tried on.
+        self.assertNotIn("sampling", video.clean(dict(asked, fast=True), "minimax_h3"))
+        for family in ("wan_animate2", "wan_s2v", "wan_i2v"):
+            self.assertNotIn("sampling", video.clean(asked, family), family)
+        made = video.options({"a": "minimax_h3", "b": "wan_animate2"}, {})
+        self.assertEqual([made["families"][name]["cache"] for name in ("minimax_h3", "wan_animate2")], [True, False])
+        least, most, usual = made["cache"]
+        self.assertTrue(least <= usual <= most)
+
+    def test_the_steps_skipped_are_written_down(self):
+        film = {"prompt": "a boat", "steps": 20, "sampling": {"easycache": {"reuse_threshold": 0.2}}, "skipped": 0}
+        self.assertTrue(video.describe(film).endswith(", EasyCache: 0.2, 0 steps skipped"), video.describe(film))
+        self.assertNotIn("EasyCache", video.describe({"prompt": "a boat", "steps": 20}))
+
     def test_described_as_the_a1111_family_writes_it(self):
         text = video.describe({"prompt": "a boat", "steps": 8, "seed": 3, "width": 864, "height": 480, "model": "h3",
                                "frames": 56, "fps": 24, "seconds": 2.33, "fast": True, "lora": "turbo"})
@@ -1004,6 +1027,22 @@ class RoutesTest(unittest.TestCase):
         job = self.wait(works, answer["job"]["id"])
         self.assertEqual(job.state, "failed")
         self.assertIn("not in the library", job.error)
+
+    def test_a_film_with_a_step_cache_keeps_it_and_is_finished_without(self):
+        host = FilmHost()
+        plain = host.make_video
+        host.make_video = lambda request, *rest: dict(plain(request, *rest), **({"skipped": 7} if request.get("sampling") else {}))
+        works = self.works(host)
+        status, answer = works.answer_video({"prompt": "x", "model": "h3.safetensors", "seed": 4, "sampling": {"easycache": True}})
+        self.assertEqual(status, 200)
+        film = works.library.get(self.wait(works, answer["job"]["id"]).pictures[0])
+        self.assertEqual((film["params"]["skipped"], film["params"]["sampling"]["easycache"]["reuse_threshold"]), (7, 0.2))
+        status, answer = works.answer_video_finish({"id": film["id"]})
+        self.assertEqual(status, 200)
+        full = works.library.get(self.wait(works, answer["job"]["id"]).pictures[0])["params"]
+        self.assertEqual((full["seed"], full["steps"]), (4, 20))
+        self.assertNotIn("sampling", full)
+        self.assertNotIn("skipped", full)
 
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()

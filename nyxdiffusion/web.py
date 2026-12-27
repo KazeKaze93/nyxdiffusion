@@ -3735,6 +3735,8 @@ class Works(object):
                 params["frames"] = made["frames"]
                 if made.get("lora"):
                     params["lora"] = made["lora"]
+                if "skipped" in made:
+                    params["skipped"] = made["skipped"]
                 about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),
                          "sound": made.get("sound")}
                 record = self.library.add_video(film, made["cover"], params, request["sheet"], about, video.describe(params),
@@ -3750,8 +3752,8 @@ class Works(object):
         return 200, {"sheets": self.library.sheets(medium="film"), "keep": kept_sheets(self.folder) or 0}
 
     def answer_video_finish(self, body):
-        """A film made again as it was asked, with the full steps of its model and without the
-        fast LoRA: its finished version (kind "final"), kept beside it."""
+        """A film made again as it was asked, with the full steps of its model, without the fast
+        LoRA and with no step skipped: its finished version (kind "final"), kept beside it."""
         record = self.library.get(str((body or {}).get("id") or ""))
         if record is None or not record.get("video") or record.get("kind", "draft") != "draft":
             return 404, {"error": "That video is not in the library."}
@@ -3761,7 +3763,7 @@ class Works(object):
             return 400, {"error": video.why_not_yet(params["model"], self._video_later()[params["model"]])}
         if params.get("model") not in models:
             return 400, {"error": "The video model %s is not here any more." % params.get("model")}
-        asked = dict(params, fast=False, count=1, steps=None)
+        asked = dict(params, fast=False, count=1, steps=None, sampling=None)
         asked.pop("lora", None)
         request = video.clean(asked, models[params["model"]], seed=int(params.get("seed") or 0))
         if isinstance(params.get("keys"), dict):

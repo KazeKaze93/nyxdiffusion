@@ -930,6 +930,8 @@ export interface Picture {
     /** A film: its length asked for, and the seconds it took to make. */
     seconds?: number
     took?: number
+    /** The steps EasyCache skipped in a film. */
+    skipped?: number
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
@@ -986,6 +988,8 @@ export interface VideoFamily {
   voiceNeeded?: boolean
   /** Frames a second of a film that speaks. */
   talkFps?: number
+  /** Its films can be made with EasyCache, which skips steps. */
+  cache?: boolean
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
@@ -1001,6 +1005,8 @@ export interface VideoOptions {
   sizes: { label: string; width: number; height: number }[]
   seconds: [number, number]
   most: number
+  /** EasyCache's threshold: the lowest and the highest offered, and the one to start with. */
+  cache?: [number, number, number]
   /** Pictures a film may pass through between its first and its last. */
   between: number
   /** The models that enlarge films (SeedVR2), and the times larger one can ask for. */
@@ -1118,6 +1124,8 @@ export interface VideoAsked {
   sound?: boolean
   sound_words?: string
   speech?: string
+  /** A step cache (nyxdiffusion/video.py caching()). */
+  sampling?: { easycache: { reuse_threshold: number } }
 }
 
 export interface Sheet {

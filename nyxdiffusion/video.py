@@ -21,6 +21,7 @@ A family:
   fps        the frames a second it makes; "grid" (step, plus): it takes step * k + plus frames
   first_frame, last_frame
              whether a film may start, and end, on a picture
+  cache      whether a film may be made with a step cache (CACHE): the families it was measured on
   cfg, shift, negative
              the guidance, the shift of its sampling (ModelSamplingSD3), the negative prompt
              of ComfyUI's workflow; no negative: guided by the prompt alone (CFG 1)
@@ -34,6 +35,8 @@ import re
 from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from . import sampling
+
 # All the numbers are those of ComfyUI's own workflow for the model (its templates).
 # The negative prompt of ComfyUI's Wan workflows, as Wan's own authors wrote it.
 WAN_NEGATIVE = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，"
@@ -45,14 +48,14 @@ FAMILIES = {
     "minimax_h3": {"graph": "minimax_h3", "tell": [("video_patch_proj.weight", "condition_proj.weight", "audio_patch_proj.weight")],
                    "encoder": ("minimax_h3", "qwen3vl_32b_minimax"), "clip_type": "minimax",
                    "vae": ("minimax_h3_video_vae",), "audio_vae": ("minimax_h3_audio_vae",),
-                   "fast": ("minimax_h3", "turbo"), "fps": 24, "grid": (17, 5), "sound": True, "first_frame": True, "last_frame": True,
+                   "fast": ("minimax_h3", "turbo"), "fps": 24, "grid": (17, 5), "sound": True, "cache": True, "first_frame": True, "last_frame": True,
                    "sampler": "res_multistep", "scheduler": "simple",
                    "defaults": {"steps": 20, "fast_steps": 8, "seconds": 5.0, "width": 1344, "height": 768}},
     # Wan 2.1 (1.3B and 14B) and the like that make a film from words alone: 16 channels in.
     "wan_t2v": {"graph": "wan", "tell": [("patch_embedding.weight", "head.modulation")], "channels": {"patch_embedding.weight": 16},
                 "without": ("casual_audio_encoder.encoder.final_linear.weight",),
                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae"),
-                "fast": None, "fps": 16, "grid": (4, 1), "first_frame": False, "last_frame": False,
+                "fast": None, "fps": 16, "grid": (4, 1), "first_frame": False, "last_frame": False, "cache": True,
                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
                 "defaults": {"steps": 30, "fast_steps": 30, "seconds": 5.0, "width": 864, "height": 480}},
     # Wan 2.2 5B: words, or a picture to start on; 48 channels in, its own VAE.
@@ -116,6 +119,10 @@ FAMILIES = {
              "defaults": {"steps": 30, "fast_steps": 30, "seconds": 4.0, "width": 864, "height": 480}},
 }  # type: Dict[str, Dict[str, Any]]
 
+# The step cache a film may be made with (nyxdiffusion.sampling), and the thresholds the page offers,
+# with the one it starts with.
+CACHE = "easycache"
+CACHE_THRESHOLDS = (0.05, 0.3, 0.2)
 SECONDS = (1.0, 15.0)    # the length a request may ask for
 MAX_COUNT = 64           # films of one sheet, as many as pictures
 MAX_BETWEEN = 4          # pictures a film passes through between its first and its last
@@ -311,6 +318,9 @@ def clean(body, family, seed=None):
             said = str(body.get(key) or "").strip()[:MAX_TEXT] if request["sound"] else ""
             if said:
                 request[key] = said
+    cached = caching(family, dict(request, sampling=body.get("sampling")))
+    if cached:
+        request["sampling"] = cached
     if request["after"]:
         request["first"] = ""
     # Keyframes: pictures the film passes through, in order, between its first and its last; it
@@ -319,6 +329,16 @@ def clean(body, family, seed=None):
     request["between"] = ([str(one) for one in between if isinstance(one, str) and one][:MAX_BETWEEN]
                           if isinstance(between, list) and (request["first"] or request["after"]) and request["last"] else [])
     return request
+
+
+def caching(family, request):
+    # type: (str, Dict[str, Any]) -> Dict[str, Any]
+    """The step cache of a request as sampling.apply takes it, {} for none: ComfyUI's EasyCache, on
+    the families it was tried on, and not beside a fast LoRA, whose few steps leave none to skip."""
+    if not FAMILIES[family].get("cache") or request.get("fast"):
+        return {}
+    kept = (sampling.clean(request.get("sampling")) or {}).get(CACHE)
+    return {CACHE: kept} if kept else {}
 
 
 def words_of(request):
@@ -415,6 +435,10 @@ def describe(request):
                 ("Frames", request.get("frames")), ("FPS", request.get("fps")), ("Seconds", request.get("seconds"))]
     if request.get("fast"):
         settings.append(("Fast LoRA", request.get("lora") or "yes"))
+    cached = (request.get("sampling") or {}).get(CACHE)
+    if cached:
+        settings.append((sampling.LABELS[CACHE], "%s, %s steps skipped" % (cached.get("reuse_threshold"), request["skipped"]) if "skipped" in request
+                         else cached.get("reuse_threshold")))
     enlarged = request.get("enlarged")
     if isinstance(enlarged, dict):
         settings.append(("Enlarged", "x%s by %s" % (enlarged.get("scale"), enlarged.get("model"))))
@@ -487,13 +511,14 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             # Wan S2V makes nothing without a voice.
                             "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
+                            "cache": bool(parts.get("cache")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "later": [{"name": name, "is": called} for name, called in sorted((later or {}).items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
             "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),
-            "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS)}
+            "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS), "cache": list(CACHE_THRESHOLDS)}
 
 
 def rate_of(fps):

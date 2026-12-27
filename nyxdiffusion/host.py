@@ -840,7 +840,8 @@ class FakeHost(Host):
         return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
                 # Its films say they are as long as asked, though they are 6 frames (the film editor's
                 # tests count on it); a film from a first to a last picture says what it is.
-                "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": False}
+                "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": False,
+                **({"skipped": 7} if request.get("sampling") else {})}
 
     def video_upscalers(self):
         return {"fake-seedvr2.safetensors": "seedvr2"} if self.films else {}
