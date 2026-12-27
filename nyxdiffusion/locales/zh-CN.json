@@ -2498,6 +2498,7 @@
   "Tint": "色调",
   "Title": "标题",
   "To": "发往",
+  "To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.": "若只想参考脸部，请使用 FLUX.2 Klein 或 Qwen-Image 2.1 模型。",
   "To match a picture made in reForge with this setting on (0.1 is its usual value). Not faster here. ComfyUI only.": "用于匹配在 reForge 中开启此设置生成的图片（通常值为 0.1）。在这里不会更快。仅限 ComfyUI。",
   "To match a picture made in reForge with this setting on. ComfyUI only.": "用于匹配在 reForge 中开启此设置生成的图片。仅限 ComfyUI。",
   "Toe": "脚趾",

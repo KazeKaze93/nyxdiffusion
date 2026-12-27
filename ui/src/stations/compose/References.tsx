@@ -314,6 +314,7 @@ export function ChosenReferences() {
                 {pick.kind === 'pose' && poseGuides
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
+                {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.')}`}
                 {way?.words && ` ${t('Added to the prompt: “{0}”', way.words)}`}
               </p>
             </div>

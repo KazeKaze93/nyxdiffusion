@@ -2498,6 +2498,7 @@
   "Tint": "Оттенок",
   "Title": "Заголовок",
   "To": "Куда",
+  "To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.": "Только лицу следуют модели FLUX.2 Klein и Qwen-Image 2.1.",
   "To match a picture made in reForge with this setting on (0.1 is its usual value). Not faster here. ComfyUI only.": "Для получения картинки, совпадающей с результатом reForge с этой опцией (обычно 0,1). Здесь ускорения нет. Только ComfyUI.",
   "To match a picture made in reForge with this setting on. ComfyUI only.": "Для получения картинки, совпадающей с результатом reForge с этой опцией. Только ComfyUI.",
   "Toe": "Палец ноги",

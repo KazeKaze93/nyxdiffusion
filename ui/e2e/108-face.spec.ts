@@ -188,6 +188,14 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   const panel = page.locator('[data-chosen-references]')
   await expect(panel).toContainText('Added to the prompt: “The person is the one in the reference image.”')
   await expect(panel.getByRole('slider')).toHaveCount(0)
+  const others = 'To follow the face alone, use a FLUX.2 Klein or Qwen-Image 2.1 model.'
+  await expect(panel).not.toContainText(others)
+  // A model with a Character way and none for the face says which models have one.
+  ways = [{ kind: 'character', with: 'its own attention' }]
+  await page.reload()
+  await goTo(page, 'Generate')
+  await expect(panel).toContainText(others)
+  await expect(panel.getByRole('slider')).toHaveCount(1)
   ways = []
   await page.reload()
   await goTo(page, 'Generate')
