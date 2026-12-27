@@ -6,7 +6,10 @@
 //! runs or work is not kept, and once more when the installer is here if such work was begun
 //! meanwhile. The installer is told the folder the app runs from. A new `python.lock` in the new
 //! version brings a new venv at its first start (python.rs); `latest.json` says so beforehand
-//! (`python`, the sha256 of each lock: scripts/latest.mjs).
+//! (`python`, the sha256 of each lock: scripts/latest.mjs). An app installed from a `.deb` is offered
+//! the release's `.deb` and nothing else (`own_package`): the system's package manager installs it,
+//! after the administrator's password. A release without a package for this install is refused when
+//! it is looked for, before a download and with the engine running.
 
 use std::ffi::OsString;
 use std::future::Future;
@@ -15,6 +18,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Manager, Url};
 use semver::Version;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -53,6 +57,32 @@ fn is_offered(current: &Version, release: &Version, unfinished: bool) -> bool {
     release > current || (unfinished && release == current)
 }
 
+/// The entry of `latest.json` this install takes its new version from, when only that one will do;
+/// None leaves it to the updater (Windows, an AppImage). The updater by itself falls back to the
+/// AppImage, which a `.deb`'s install then refuses with the engine stopped already; a program that
+/// is no package at all would have its file replaced by it.
+fn own_package(linux: bool, arch: &str, kind: Option<BundleType>) -> Option<String> {
+    let name = match kind {
+        _ if !linux => return None,
+        Some(BundleType::AppImage) => return None,
+        Some(BundleType::Deb) => "deb",
+        Some(BundleType::Rpm) => "rpm",
+        _ => "unpacked",
+    };
+    Some(format!("linux-{arch}-{name}"))
+}
+
+/// Whether installing asks for the administrator's password: the system's package manager does it.
+pub fn asks_password() -> bool {
+    cfg!(target_os = "linux") && matches!(tauri::utils::platform::bundle_type(), Some(BundleType::Deb))
+}
+
+/// Whether what came is a package this install can take: a `.deb` is an `ar` archive that opens
+/// with its `debian-binary`. Asked before the engine is stopped.
+fn is_own_kind(deb: bool, bytes: &[u8]) -> bool {
+    !deb || bytes.starts_with(b"!<arch>\ndebian-binary")
+}
+
 /// How long after the start the app looks for a new version.
 pub const FIRST_LOOK: Duration = Duration::from_secs(20);
 
@@ -89,6 +119,8 @@ pub struct View {
     pub install_failed: bool,
     /// Whether the last install did not get to its end (`unfinished`).
     pub unfinished: bool,
+    /// Whether installing asks for the administrator's password (`asks_password`).
+    pub password: bool,
     pub installing: bool,
     /// Bytes of the installer downloaded, and of how many when the server says.
     pub done: u64,
@@ -115,6 +147,7 @@ impl Updates {
                 trouble: String::new(),
                 install_failed: false,
                 unfinished,
+                password: asks_password(),
                 installing: false,
                 done: 0,
                 total: None,
@@ -145,8 +178,12 @@ pub enum Trouble {
     Offline,
     /// GitHub answered, but with a refusal or an error of its own (403, 429, 5xx).
     Refused,
-    /// The release answered but could not be read (a broken `latest.json`, no build for this system).
+    /// The release answered but could not be read (a broken `latest.json`).
     Unreadable,
+    /// The release has no package for this kind of install, or it is not one.
+    Package,
+    /// The administrator's password was not given, or the package manager refused the package.
+    Denied,
     /// The installer's signature is not the author's: nothing was installed.
     Signature,
     /// Anything else (disk, the installer itself).
@@ -159,6 +196,8 @@ impl Trouble {
             Trouble::Offline => "offline",
             Trouble::Refused => "refused",
             Trouble::Unreadable => "unreadable",
+            Trouble::Package => "package",
+            Trouble::Denied => "denied",
             Trouble::Signature => "signature",
             Trouble::Other => "other",
         }
@@ -211,7 +250,9 @@ pub fn trouble_of(error: &tauri_plugin_updater::Error) -> Trouble {
         E::Reqwest(_) => Trouble::Offline,
         // The installer's address answered, with an error.
         E::Network(_) => Trouble::Refused,
-        E::Serialization(_) | E::Semver(_) | E::TargetNotFound(_) | E::TargetsNotFound(_) | E::UrlParse(_) => Trouble::Unreadable,
+        E::Serialization(_) | E::Semver(_) | E::UrlParse(_) => Trouble::Unreadable,
+        E::TargetNotFound(_) | E::TargetsNotFound(_) => Trouble::Package,
+        E::AuthenticationFailed | E::PackageInstallFailed => Trouble::Denied,
         E::Minisign(_) | E::Base64(_) | E::SignatureUtf8(_) => Trouble::Signature,
         _ => Trouble::Other,
     }
@@ -266,8 +307,11 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
     let address = endpoint(std::env::var(ENDPOINT_VARIABLE).ok().as_deref());
     // Not in a build of the repository: its folder is no install.
     let folder = std::env::current_exe().ok().filter(|_| !cfg!(debug_assertions)).and_then(|program| into_folder(&program));
-    let builder = app
-        .updater_builder()
+    let mut builder = app.updater_builder();
+    if let Some(entry) = own_package(cfg!(target_os = "linux"), std::env::consts::ARCH, tauri::utils::platform::bundle_type()) {
+        builder = builder.target(entry);
+    }
+    let builder = builder
         .timeout(LOOK_LIMIT)
         .version_comparator(move |current, release| is_offered(&current, &release.version, start.unfinished))
         .configure_client(|client| client.connect_timeout(LOOK_LIMIT).read_timeout(SILENCE))
@@ -350,6 +394,7 @@ pub async fn install(app: &AppHandle, still: impl Future<Output = bool> + Send, 
         )
         .await;
     let result = match downloaded {
+        Ok(bytes) if !is_own_kind(asks_password(), &bytes) => Err((Trouble::Package, "The file that came is not a .deb package.".into())),
         Ok(_) if !still.await => return updates.change(|view| view.installing = false),
         Ok(bytes) => run_installer(before, || update.install(bytes), failed).map_err(|error| (trouble_of(&error), error.to_string())),
         Err(error) => Err((trouble_of(&error), error.to_string())),
@@ -504,12 +549,38 @@ mod tests {
         use tauri_plugin_updater::Error as E;
         let broken: serde_json::Error = serde_json::from_str::<u8>("x").unwrap_err();
         assert_eq!(trouble_of(&E::Serialization(broken)), Trouble::Unreadable);
-        assert_eq!(trouble_of(&E::TargetNotFound("windows-x86_64".into())), Trouble::Unreadable);
+        assert_eq!(trouble_of(&E::TargetNotFound("linux-x86_64-deb".into())), Trouble::Package);
+        assert_eq!(trouble_of(&E::TargetsNotFound(vec!["windows-x86_64".into()])), Trouble::Package);
+        assert_eq!(trouble_of(&E::PackageInstallFailed), Trouble::Denied);
+        assert_eq!(trouble_of(&E::AuthenticationFailed), Trouble::Denied);
         assert_eq!(trouble_of(&E::SignatureUtf8("sig".into())), Trouble::Signature);
         assert_eq!(trouble_of(&E::EmptyEndpoints), Trouble::Other);
         assert_eq!(trouble_of(&E::Network("Download request failed with status: 404".into())), Trouble::Refused, "[SHELL-013] of the download too");
-        let codes = [Trouble::Offline, Trouble::Refused, Trouble::Unreadable, Trouble::Signature, Trouble::Other].map(Trouble::code);
-        assert_eq!(codes, ["offline", "refused", "unreadable", "signature", "other"]);
+        let codes = [Trouble::Offline, Trouble::Refused, Trouble::Unreadable, Trouble::Package, Trouble::Denied, Trouble::Signature, Trouble::Other].map(Trouble::code);
+        assert_eq!(codes, ["offline", "refused", "unreadable", "package", "denied", "signature", "other"]);
+    }
+
+    #[test]
+    fn shell_021_an_install_from_a_deb_takes_a_deb_only() {
+        assert_eq!(own_package(true, "x86_64", Some(BundleType::Deb)).as_deref(), Some("linux-x86_64-deb"));
+        assert_eq!(own_package(true, "x86_64", Some(BundleType::Rpm)).as_deref(), Some("linux-x86_64-rpm"));
+        assert_eq!(own_package(true, "x86_64", None).as_deref(), Some("linux-x86_64-unpacked"), "never an AppImage over a program of another kind");
+        assert_eq!(own_package(true, "x86_64", Some(BundleType::AppImage)), None);
+        assert_eq!(own_package(false, "x86_64", Some(BundleType::Nsis)), None);
+        assert_eq!(own_package(false, "x86_64", None), None);
+        // The names are those latest.json is written with.
+        let written = include_str!("../../scripts/latest.mjs");
+        assert!(written.contains("['linux-x86_64-deb', 'deb', '.deb']"));
+        assert!(written.contains("['linux-x86_64', 'appimage', '.AppImage']"));
+    }
+
+    #[test]
+    fn shell_021_what_is_not_a_deb_is_refused_before_the_engine_stops() {
+        assert!(is_own_kind(true, b"!<arch>\ndebian-binary   1700000000  0"));
+        for other in [&b"\x7fELF\x02\x01\x01\0AI\x02"[..], b"!<arch>\nother.o", b"", b"<html>"] {
+            assert!(!is_own_kind(true, other));
+            assert!(is_own_kind(false, other), "the updater looks at the others itself");
+        }
     }
 
     #[test]
@@ -520,7 +591,7 @@ mod tests {
         assert!(!updates.set_auto(false).auto);
         assert!(!updates.view().auto);
         let json = serde_json::to_value(updates.view()).unwrap();
-        for key in ["current", "can", "auto", "checking", "checked", "found", "error", "installing", "done", "total"] {
+        for key in ["current", "can", "auto", "checking", "checked", "found", "error", "installing", "password", "done", "total"] {
             assert!(json.get(key).is_some(), "{key}");
         }
     }

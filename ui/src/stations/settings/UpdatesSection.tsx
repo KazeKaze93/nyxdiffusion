@@ -20,12 +20,14 @@ export type UpdateView = {
   /** `packages`: whether it may bring other Python packages, downloaded at its first start. */
   found: { version: string; notes: string; date: string; packages?: boolean } | null
   error: string
-  /** What kind of failure `error` is: offline, refused, unreadable, signature, other; empty when none. */
+  /** What kind of failure `error` is: offline, refused, unreadable, package, denied, signature, other; empty when none. */
   trouble: string
   /** Whether the install failed, not a look for a new version: then trying again installs. */
   installFailed?: boolean
   /** Whether the last install did not get to its end: the same version is then offered again. */
   unfinished?: boolean
+  /** Whether installing asks for the administrator's password (a .deb). */
+  password?: boolean
   installing: boolean
   /** Whether a file is being downloaded, which an install stops. */
   downloading?: boolean
@@ -53,6 +55,8 @@ export function troubleSaid(trouble: string, installing: boolean) {
   if (trouble === 'offline') return t('Could not reach GitHub. Check the connection and try again.')
   if (trouble === 'refused') return t('GitHub answered with an error. Try again later.')
   if (trouble === 'unreadable') return t('The new version’s description could not be read. Try again later.')
+  if (trouble === 'package') return t('This release has no package for your system.')
+  if (trouble === 'denied') return t('The package was not installed: Linux did not get the administrator’s password or refused the package.')
   if (trouble === 'signature') return t('The download is not signed by the author, so nothing was installed.')
   return installing ? t('Could not install the new version.') : t('Could not check for a new version.')
 }
@@ -171,6 +175,7 @@ export function UpdatesSection() {
           {asking ? (
             <div className="flex flex-col gap-2 rounded-md border p-3">
               <p className="text-xs">{t('The app closes, the new version is installed, and the app restarts.')}</p>
+              {view.password && <p className="text-xs">{t('Linux will ask for the administrator’s password.')}</p>}
               {view.found.packages && <p className="text-xs">{t('Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.')}</p>}
               {view.downloading && <p className="text-xs text-destructive">{t('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')}</p>}
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}

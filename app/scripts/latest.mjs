@@ -24,6 +24,8 @@ const platforms = {}
 for (const [platform, folder, ending] of [
   ['windows-x86_64', 'nsis', '-setup.exe'],
   ['linux-x86_64', 'appimage', '.AppImage'],
+  // An app installed from the .deb takes this one only (`own_package`).
+  ['linux-x86_64-deb', 'deb', '.deb'],
 ]) {
   const names = fs.existsSync(path.join(bundle, folder)) ? fs.readdirSync(path.join(bundle, folder)) : []
   const name = names.find((one) => one.includes(`_${version}_`) && one.endsWith(ending) && names.includes(`${one}.sig`))

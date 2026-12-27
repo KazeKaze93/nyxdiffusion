@@ -7,14 +7,14 @@ import { open, ownSettings } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
+type Fake = { can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
+      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -109,6 +109,8 @@ for (const [trouble, said] of [
   // [SHELL-013] GitHub's own error is not "the newest version".
   ['refused', 'GitHub answered with an error. Try again later.'],
   ['unreadable', 'The new version’s description could not be read. Try again later.'],
+  // [SHELL-021] An app from a .deb is not offered the AppImage.
+  ['package', 'This release has no package for your system.'],
   ['other', 'Could not check for a new version.'],
 ] as const) {
   test(`a failed look (${trouble}) says why in plain words; the updater's own words under Details`, async ({ page }) => {
@@ -163,6 +165,16 @@ test('[SHELL-019] an install that stopped halfway is said, and nothing is called
   await page.getByRole('button', { name: 'Look now' }).click()
   await expect(page.getByRole('button', { name: 'Look now' })).toBeEnabled()
   await expect(page.getByText('This is the newest version.')).toHaveCount(0)
+})
+
+test('[SHELL-021] a .deb: the password is said before the install; without it nothing was installed', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '' }, password: true, error: 'Failed to install package', trouble: 'denied' })
+  await openUpdates(page)
+  const found = page.getByRole('region', { name: 'The new version' })
+  await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
+  await expect(found.getByText('Linux will ask for the administrator’s password.')).toBeVisible()
+  await found.getByRole('button', { name: 'Install and restart' }).click()
+  await expect(page.getByRole('alert').locator('p')).toHaveText('The package was not installed: Linux did not get the administrator’s password or refused the package.')
 })
 
 test('a build without the key cannot update', async ({ page }) => {
