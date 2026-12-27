@@ -28,13 +28,15 @@ const REASONS: Record<string, string> = {
   unread: t('Cannot be opened as a picture'),
   same: t('The same picture has been done already'),
   deleted: t('Its copy was deleted from the library'),
+  old: t('A copy of a picture that was in the folder before'),
 }
 
-/** What was done otherwise than asked for a picture: the checkpoint in place of its own, no tiles. */
-const notedSaid = (notes: { gone?: string; why?: string[] } | null, model?: string) =>
+/** What was done otherwise than asked for a picture: the checkpoint in place of its own, no tiles, no details. */
+const notedSaid = (notes: { gone?: string; why?: string[]; said?: string } | null, model?: string) =>
   [
     notes?.gone && (model ? t('The checkpoint {0} is not here: {1} was used.', notes.gone, shortName(model)) : t('The checkpoint {0} is not here: the one that is loaded was used.', notes.gone)),
     notes?.why?.length && t('Not in tiles: {0}.', [...new Set(notes.why.map(plainWhy))].join(', ')),
+    notes?.said && t('Hires fix is done, what follows it is not: {0}', notes.said),
   ]
     .filter(Boolean)
     .join(' ')
@@ -44,6 +46,7 @@ function message(told: WatchTold): { title?: string; text: string; bad?: boolean
   if (told.state === 'stopped') {
     const again = t('Then press Resume.')
     if (told.why === 'folder') return { bad: true, title: t('The folder is not available'), text: `${t('Connect its disk or the network drive again, or give NyxDiffusion access to it.')} ${again}` }
+    if (told.why === 'own') return { bad: true, title: t('NyxDiffusion saves files into this folder'), text: `${t('It would take them for new pictures. Choose another folder for saving in Settings › Storage, or turn the watch off.')} ${again}` }
     if (told.why === 'disk') return { bad: true, title: t('Not enough disk space'), text: `${t('Free some space on the disk of the library.')} ${again}` }
     if (told.why === 'model')
       return { bad: true, title: t('Hires fix has no model'), text: `${told.model ? t('{0} is not here any more. Put it back, or turn the watch off and on with another one.', told.model) : t('Install one from the Catalog.')} ${again}` }

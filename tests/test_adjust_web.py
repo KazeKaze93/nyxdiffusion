@@ -111,6 +111,18 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertEqual(self.works.answer_adjust_keep({"id": picture["id"], "source": other["id"], "stack": WARM})[1],
                          {"error": "That version is not of this picture."})
 
+    def test_a_kept_grade_goes_back_to_neutral(self):
+        """[ADJUST-007] What the picture was before is kept as its newest version; twice there is nothing to take off."""
+        picture = self.picked()
+        self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": WARM})
+        neutral = {"id": picture["id"], "source": picture["id"], "stack": {"v": 1}}
+        status, body = self.works.answer_adjust_keep(neutral)
+        self.assertEqual(status, 200, body)
+        np.testing.assert_array_equal(self.pixels(picture["id"]), self.pixels(body["picture"]["id"]))
+        entry = self.tray(picture["id"])
+        self.assertEqual((entry["clean"], entry["adjusted"]["from"]), (body["picture"]["id"], picture["id"]))
+        self.assertEqual(self.works.answer_adjust_keep(neutral), (400, {"error": "Nothing has changed yet."}))
+
     def test_a_version_another_tool_made_from_a_graded_one_is_not_taken_for_a_grade(self):
         picture = self.picked()
         self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": WARM})

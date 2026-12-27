@@ -32,6 +32,9 @@ const PATIENCE: f64 = 30.0;
 const IN_A_ROW: usize = 3;
 /// Free bytes the disk of the library must have for another file.
 const ROOM: u64 = 500 * 1024 * 1024;
+/// Of the pictures there before the watch: how many are read at one look, and for how many seconds.
+const OLD_AT_ONCE: usize = 100;
+const OLD_FOR: f64 = 0.2;
 /// The files left out that the page is told of, the last ones first.
 const TOLD: usize = 200;
 /// Pictures a folder is taken from (`FOLDER_PICTURES`).
@@ -53,8 +56,13 @@ pub trait World {
     fn job(&self, id: &str) -> Stands;
     /// What the engine noted on a job that is done (`Job.notes`).
     fn notes(&self, id: &str) -> Value;
-    /// The file of the newest version made of a picture, when there is one.
-    fn made_of(&self, picture: &str) -> Option<PathBuf>;
+    /// The file of the newest version made of a picture, when there is one; an error while the
+    /// library cannot say.
+    fn made_of(&self, picture: &str) -> Result<Option<PathBuf>, String>;
+    /// Whether the library has that picture still.
+    fn has(&self, picture: &str) -> bool;
+    /// Whether this folder may not be watched any more: files are saved into it by now.
+    fn taken(&self, folder: &Path) -> bool;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,10 +110,11 @@ type Stamp = (i64, i64);
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Row {
     stamp: Stamp,
+    /// Of the whole file; of one that is old, of its picture alone (`core_of`), "" until it was read.
     sha: String,
     /// old (there before the watch, not asked for), waiting, sent, done, failed, left
     state: String,
-    /// A word of ours (large, same, unread) or what the engine said; of one that is done, how it
+    /// A word of ours (large, same, old, unread) or what the engine said; of one that is done, how it
     /// was done otherwise than asked (`otherwise`).
     why: String,
     /// The picture of the library it became, and the job it is in.
@@ -121,15 +130,21 @@ struct Kept {
     watch: Option<Watch>,
     /// on, paused or stopped
     state: String,
-    /// Why it is stopped or paused: restart, cancelled, folder, disk, model, errors; "" for a pause asked for.
+    /// Why it is stopped or paused: restart, cancelled, folder, own, disk, model, errors; "" for a pause asked for.
     why: String,
     files: BTreeMap<String, Row>,
     /// Files that are new or have changed, not yet still: (stamp, looks it stood still, since).
     fresh: HashMap<String, (Stamp, u32, f64)>,
     /// Unreadable so far, and since when their stamp stands.
     unread: HashMap<String, f64>,
-    /// The sha256 of what was made: an export put back into the folder is no new picture.
+    /// The sha256 of what was made, an export put back into the folder being no new picture, and
+    /// of the pictures it was made of (`core_of`), which may get a tag written into them.
     made: HashSet<String>,
+    /// The picture in the engine's hands (`core_of`).
+    core: String,
+    /// Old ones that cannot be read, and when the last were (`know_the_old`).
+    unknown: HashSet<String>,
+    learnt: f64,
     in_a_row: usize,
     /// Dropped once by an engine that stopped: a second time is a failure.
     again: HashSet<String>,
@@ -192,11 +207,59 @@ fn whole(data: &[u8]) -> bool {
     true
 }
 
+/// The sha256 of the picture in a file, without the words, tags and dates beside it: a program that
+/// writes those into a file makes no other picture of it. Of the whole file where its parts cannot
+/// be told.
+fn core_of(data: &[u8]) -> String {
+    let mut core = Sha256::new();
+    let mut any = false;
+    let mut take = |part: &[u8]| {
+        core.update(part);
+        any = true;
+    };
+    let long = |at: usize, big: bool| data.get(at..at + 4).map(|four| <[u8; 4]>::try_from(four).unwrap()).map(|four| if big { u32::from_be_bytes(four) } else { u32::from_le_bytes(four) } as usize);
+    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let mut at = 8;
+        while let Some(size) = long(at, true) {
+            let end = (at + 12).saturating_add(size).min(data.len());
+            if matches!(data.get(at + 4..at + 8), Some(b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"fdAT")) {
+                take(&data[at + 4..end]);
+            }
+            at = end;
+        }
+    } else if data.starts_with(&[0xFF, 0xD8]) {
+        let mut at = 2;
+        while let Some(&[0xFF, kind, high, low]) = data.get(at..at + 4) {
+            let end = (at + 2 + usize::from(u16::from_be_bytes([high, low]))).min(data.len());
+            if kind == 0xDA {
+                take(&data[at..]); // the picture itself, to the end
+                break;
+            }
+            // The programs' own parts (Exif, XMP, a profile) and a comment.
+            if !matches!(kind, 0xE0..=0xEF | 0xFE) {
+                take(&data[at..end]);
+            }
+            at = end;
+        }
+    } else if data.starts_with(b"RIFF") {
+        let mut at = 12;
+        while let Some(size) = long(at + 4, false) {
+            let end = (at + 8).saturating_add(size).min(data.len());
+            if matches!(&data[at..at + 4], b"VP8 " | b"VP8L" | b"ALPH" | b"ANMF") {
+                take(&data[at..end]);
+            }
+            at = end + (size & 1);
+        }
+    }
+    let core: String = if any { core.finalize().iter().map(|byte| format!("{byte:02x}")).collect() } else { sha_of(data) };
+    format!("core:{core}")
+}
+
 /// What was done otherwise than asked, of a job's notes: another checkpoint in place of one that is
 /// not here, the plain way instead of tiles. "" when all went as asked.
 fn otherwise(notes: &Value) -> String {
     let mut said = Map::new();
-    for key in ["gone", "why"] {
+    for key in ["gone", "why", "said"] {
         if let Some(note) = notes.get(key).filter(|note| crate::library::truthy(Some(note))) {
             said.insert(key.into(), note.clone());
         }
@@ -225,10 +288,13 @@ pub fn refused(folder: &Path, own: &[PathBuf]) -> Option<&'static str> {
     taken.then_some("NyxDiffusion keeps its own files in this folder, in a folder inside it or in one around it. Choose another folder.")
 }
 
-/// The folders the program saves into, as Settings, Storage has them (save-folders.json).
-pub fn save_folders(data: &Path) -> Vec<PathBuf> {
+/// The folders the program saves into, as Settings, Storage has them (save-folders.json). `usual`:
+/// where pictures go when no folder is chosen for them.
+pub fn save_folders(data: &Path, usual: Option<PathBuf>) -> Vec<PathBuf> {
     let kept: BTreeMap<String, String> = std::fs::read(data.join("save-folders.json")).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
-    kept.into_values().map(PathBuf::from).filter(|folder| folder.is_absolute()).collect()
+    let kept: BTreeMap<String, PathBuf> = kept.into_iter().map(|(kind, folder)| (kind, PathBuf::from(folder))).filter(|(_, folder)| folder.is_absolute()).collect();
+    let usual = usual.filter(|_| ["pictures", "exports"].iter().any(|kind| !kept.contains_key(*kind)));
+    kept.into_values().chain(usual).collect()
 }
 
 impl Kept {
@@ -286,15 +352,20 @@ impl Kept {
         }
     }
 
+    fn write(writing: &rusqlite::Transaction, changed: &[(String, Row)]) -> rusqlite::Result<()> {
+        for (name, row) in changed {
+            writing.execute(
+                "INSERT OR REPLACE INTO files (name, size, time, sha, state, why, picture, job, seen, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![name, row.stamp.0, row.stamp.1, row.sha, row.state, row.why, row.picture, row.job, row.seen, row.at],
+            )?;
+        }
+        Ok(())
+    }
+
     fn put(&mut self, changed: Vec<(String, Row)>) {
         let kept = self.db.as_mut().ok_or(rusqlite::Error::InvalidQuery).and_then(|db| {
             let writing = db.transaction()?;
-            for (name, row) in &changed {
-                writing.execute(
-                    "INSERT OR REPLACE INTO files (name, size, time, sha, state, why, picture, job, seen, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    params![name, row.stamp.0, row.stamp.1, row.sha, row.state, row.why, row.picture, row.job, row.seen, row.at],
-                )?;
-            }
+            Kept::write(&writing, &changed)?;
             writing.commit()
         });
         if let Err(why) = kept {
@@ -326,13 +397,32 @@ impl Kept {
     fn next(&self) -> Option<(String, Row)> {
         self.files
             .iter()
-            .filter(|(_, row)| row.state == "waiting")
+            .filter(|(name, row)| row.state == "waiting" && !self.unread.contains_key(*name) && !self.fresh.contains_key(*name))
             .min_by(|(a, one), (b, other)| one.seen.total_cmp(&other.seen).then_with(|| a.to_lowercase().cmp(&b.to_lowercase())))
             .map(|(name, row)| (name.clone(), row.clone()))
     }
 
     fn count(&self, state: &str) -> usize {
         self.files.values().filter(|row| row.state == state).count()
+    }
+
+    /// A picture that was there before the watch, found again by its content: under another name,
+    /// touched, or a copy of one still there.
+    fn was_there(&mut self, name: &str, core: &str, now: f64) -> bool {
+        // The row of this very file has kept what it was.
+        let itself = self.files.get(name).is_some_and(|row| row.sha == core);
+        let first = self.files.iter().find(|(other, row)| *other != name && row.state == "old" && row.sha == core).map(|(other, _)| other.clone());
+        if !itself && first.is_none() {
+            return false;
+        }
+        let copy = !itself && first.is_some_and(|first| self.watch.as_ref().is_some_and(|watch| Path::new(&watch.folder).join(first).is_file()));
+        self.change(name, |row| {
+            row.state = if copy { "left" } else { "old" }.into();
+            row.why = if copy { "old".into() } else { String::new() };
+            row.sha = core.into();
+            row.at = now;
+        });
+        true
     }
 
     /// A file that came to nothing; the third in a row stops the watch.
@@ -359,8 +449,22 @@ impl Kept {
         for name in gone {
             self.drop_file(&name);
         }
+        // An old one under another name: its size and time went with it.
+        let mut moved: HashMap<Stamp, Vec<String>> = HashMap::new();
+        for (name, row) in self.files.iter().filter(|(name, row)| row.state == "old" && !there.contains(name.as_str())) {
+            moved.entry(row.stamp).or_default().push(name.clone());
+        }
         let mut settled = Vec::new();
         for (name, stamp) in found {
+            if !moved.is_empty() && !self.files.contains_key(&name) {
+                if let Some(was) = moved.get_mut(&stamp).and_then(Vec::pop) {
+                    let row = self.files.get(&was).cloned().unwrap_or_default();
+                    self.fresh.remove(&name);
+                    self.drop_file(&was);
+                    settled.push((name, row));
+                    continue;
+                }
+            }
             let known = self.files.get(&name);
             if known.is_some_and(|row| row.stamp == stamp || row.state == "sent") {
                 self.fresh.remove(&name);
@@ -381,7 +485,12 @@ impl Kept {
                 // Written again: whether it is another picture, its bytes will say.
                 row.sha = known.sha.clone();
                 row.picture = known.picture.clone();
-                row.why = if known.state == "done" { "done".into() } else { String::new() };
+                // With what was to be said of it, should it be the same picture.
+                row.why = match known.state.as_str() {
+                    "done" => format!("done{}", known.why),
+                    "waiting" if known.why.starts_with("done") => known.why.clone(),
+                    _ => String::new(),
+                };
             }
             settled.push((name, row));
         }
@@ -448,27 +557,27 @@ impl Watching {
         }
         let found = pictures_in(folder).map_err(|_| "This folder cannot be read.".to_string())?;
         let watch = Watch { folder: folder.to_string_lossy().into_owned(), work, since: now };
+        // As they are now: one that is still being written changes, and then it is a new one.
+        let there: Vec<(String, Row)> = if old { Vec::new() } else { found.into_iter().map(|(name, stamp)| (name, Row { stamp, state: "old".into(), seen: now, at: now, ..Row::default() })).collect() };
         let begun = (|| -> rusqlite::Result<Connection> {
             let db = match kept.db.take() {
                 Some(db) => db,
                 None => Kept::open(&self.data)?,
             };
-            db.execute_batch("DELETE FROM files; DELETE FROM made; DELETE FROM watch;")?;
+            // All of it or nothing: without the list of the old ones, all would be new after a start.
+            let writing = db.unchecked_transaction()?;
+            writing.execute_batch("DELETE FROM files; DELETE FROM made; DELETE FROM watch;")?;
             let text = py::dumps(&json!({"folder": watch.folder, "work": watch.work, "since": watch.since}));
-            db.execute("INSERT INTO watch (key, value) VALUES ('watch', ?1)", [text])?;
+            writing.execute("INSERT INTO watch (key, value) VALUES ('watch', ?1), ('state', 'on'), ('why', '')", [text])?;
+            Kept::write(&writing, &there)?;
+            writing.commit()?;
             Ok(db)
         })();
         let db = begun.map_err(|why| {
             eprintln!("The watched folder's ledger was not written: {why}");
             "The watch could not be saved: the disk may be full or the file is held by another program.".to_string()
         })?;
-        *kept = Kept { db: Some(db), watch: Some(watch), ..Kept::default() };
-        kept.stand("on", "");
-        if !old {
-            // As they are now: one that is still being written changes, and then it is a new one.
-            let there = found.into_iter().map(|(name, stamp)| (name, Row { stamp, state: "old".into(), seen: now, at: now, ..Row::default() })).collect();
-            kept.put(there);
-        }
+        *kept = Kept { db: Some(db), watch: Some(watch), state: "on".into(), files: there.into_iter().collect(), ..Kept::default() };
         Ok(())
     }
 
@@ -485,14 +594,16 @@ impl Watching {
         }
     }
 
-    /// Goes on, when the folder is there and may still be watched.
-    pub fn resume(&self, own: &[PathBuf]) {
+    /// Goes on, when the folder is there and may still be watched. `taken`: files are saved into it.
+    pub fn resume(&self, taken: &dyn Fn(&Path) -> bool) {
         let mut kept = self.kept();
         let Some(folder) = kept.watch.as_ref().map(|watch| PathBuf::from(&watch.folder)) else { return };
         kept.in_a_row = 0;
         kept.looked = 0.0;
-        if refused(&folder, own).is_some() || std::fs::read_dir(&folder).is_err() {
+        if std::fs::read_dir(&folder).is_err() {
             kept.stand("stopped", "folder");
+        } else if taken(&folder) {
+            kept.stand("stopped", "own");
         } else {
             kept.stand("on", "");
         }
@@ -563,7 +674,7 @@ impl Watching {
     /// file when nothing is in the way.
     pub fn look(&self, now: f64, world: &dyn World) {
         self.settle(now, world);
-        let Some((watch, name, mut row)) = self.choose(now, world) else { return };
+        let Some((watch, name, mut row)) = self.choose(now, world) else { return self.know_the_old(now) };
         // The file is read and taken in without the lock: the page can ask and pause meanwhile.
         let path = Path::new(&watch.folder).join(&name);
         let read = self.read(&path, &row, now, &name);
@@ -584,18 +695,21 @@ impl Watching {
                 return;
             }
         };
-        let sha = sha_of(&data);
+        let (sha, core) = (sha_of(&data), core_of(&data));
         {
             let mut kept = self.kept();
-            if sha == row.sha && row.why == "done" {
-                // Saved again as it was: done already.
+            if let Some(noted) = row.why.strip_prefix("done").filter(|_| sha == row.sha || kept.made.contains(&core)) {
+                // Saved again as it was, or with other words beside the picture: done already.
                 kept.change(&name, |row| {
                     row.state = "done".into();
-                    row.why = String::new();
+                    row.why = noted.into();
                 });
                 return;
             }
-            let twin = kept.made.contains(&sha) || kept.files.iter().any(|(other, one)| *other != name && one.sha == sha && one.state == "done");
+            if kept.was_there(&name, &core, now) {
+                return;
+            }
+            let twin = kept.made.contains(&sha) || kept.made.contains(&core) || kept.files.iter().any(|(other, one)| *other != name && one.sha == sha && one.state == "done");
             if twin {
                 kept.change(&name, |row| {
                     row.state = "left".into();
@@ -606,7 +720,7 @@ impl Watching {
                 return;
             }
         }
-        if row.sha != sha || row.picture.is_empty() {
+        if row.sha != sha || row.picture.is_empty() || !world.has(&row.picture) {
             row.picture = match world.take(&watch, &name, &data) {
                 Ok(id) => id,
                 Err(why) => {
@@ -634,6 +748,7 @@ impl Watching {
                 row.state = "sent".into();
                 row.job = String::new();
             });
+            kept.core = core;
             let job = world.submit(&watch, &row.picture);
             kept.change(&name, |row| row.job = job);
         }
@@ -644,14 +759,33 @@ impl Watching {
         let mut kept = self.kept();
         let Some((name, row)) = kept.sent() else { return };
         let stands = if row.job.is_empty() { Stands::Unknown } else { world.job(&row.job) };
-        let made = || world.made_of(&row.picture);
-        let noted = if stands == Stands::Done { otherwise(&world.notes(&row.job)) } else { String::new() };
+        if stands == Stands::Going {
+            return;
+        }
+        // A library that cannot be read now says nothing of what is in it: asked again at the next look.
+        let Ok(made) = world.made_of(&row.picture) else { return };
+        // Made, though going over its details failed or the engine stopped right after: it is there,
+        // and what was said is told beside it.
+        let failed = match &stands {
+            Stands::Failed(why) if made.is_some() => Some(why.clone()),
+            _ => None,
+        };
+        let noted = match &failed {
+            Some(why) => otherwise(&json!({"said": why})),
+            None if stands == Stands::Done => otherwise(&world.notes(&row.job)),
+            None => String::new(),
+        };
+        let stands = if failed.is_some() || (stands == Stands::Dropped && made.is_some()) { Stands::Done } else { stands };
         match stands {
             Stands::Going => {}
-            Stands::Done | Stands::Unknown => match made() {
+            Stands::Done | Stands::Unknown => match made {
                 Some(file) => {
                     if let Ok(data) = std::fs::read(file) {
                         kept.keep_made(sha_of(&data));
+                    }
+                    let core = std::mem::take(&mut kept.core);
+                    if !core.is_empty() {
+                        kept.keep_made(core);
                     }
                     kept.in_a_row = 0;
                     kept.again.remove(&name);
@@ -691,12 +825,16 @@ impl Watching {
         };
         // Listed without the lock: a sleeping disk or a network drive may take its time.
         let listed = due.then(|| pictures_in(Path::new(&folder)));
+        let taken = due && world.taken(Path::new(&folder));
         let mut kept = self.kept();
         let watch = kept.watch.clone().filter(|watch| watch.folder == folder)?;
         match listed {
             Some(Ok(found)) => {
                 kept.looked = now;
                 kept.compare(found, now);
+                if kept.state == "on" && taken {
+                    kept.stand("stopped", "own");
+                }
             }
             Some(Err(_)) => {
                 // Gone is not empty: nothing of the ledger is touched.
@@ -712,21 +850,11 @@ impl Watching {
             return None;
         }
         let unread = &kept.unread;
-        // One that cannot be read yet lets the others go first.
-        let (name, row) = match kept.next() {
-            Some((name, _)) if unread.contains_key(&name) => kept
-                .files
-                .iter()
-                .filter(|(name, row)| row.state == "waiting" && !unread.contains_key(*name))
-                .min_by(|a, b| a.1.seen.total_cmp(&b.1.seen).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())))
-                .map(|(name, row)| (name.clone(), row.clone()))
-                .or_else(|| {
-                    let name = unread.iter().min_by(|a, b| a.1.total_cmp(b.1)).map(|(name, _)| name.clone())?;
-                    kept.files.get(&name).map(|row| (name, row.clone()))
-                })?,
-            Some(found) => found,
-            None => return None,
-        };
+        // One that cannot be read yet, or is being written again, lets the others go first.
+        let (name, row) = kept.next().or_else(|| {
+            let name = unread.iter().min_by(|a, b| a.1.total_cmp(b.1)).map(|(name, _)| name.clone())?;
+            kept.files.get(&name).filter(|row| row.state == "waiting").map(|row| (name, row.clone()))
+        })?;
         if !world.free_to_work() {
             kept.held = true;
             return None;
@@ -743,6 +871,44 @@ impl Watching {
             }
         }
         Some((watch, name, row))
+    }
+
+    /// Reads some of the pictures that were there before the watch, while no file is handed over: one
+    /// touched later is told by its content from another picture under the same name.
+    fn know_the_old(&self, now: f64) {
+        let (folder, next) = {
+            let mut kept = self.kept();
+            let Some(watch) = kept.watch.as_ref().filter(|_| now - kept.learnt >= LOOK_EVERY || now < kept.learnt) else { return };
+            let folder = PathBuf::from(&watch.folder);
+            kept.learnt = now;
+            let next: Vec<(String, Row)> = kept.files.iter().filter(|(name, row)| row.state == "old" && row.sha.is_empty() && !kept.unknown.contains(*name)).take(OLD_AT_ONCE).map(|(name, row)| (name.clone(), row.clone())).collect();
+            (folder, next)
+        };
+        let begun = std::time::Instant::now();
+        let (mut known, mut unknown) = (Vec::new(), Vec::new());
+        for (name, mut row) in next {
+            let path = folder.join(&name);
+            let still = || stamp_of(&path).is_some_and(|stamp| stamp == row.stamp);
+            // The same before and after: the content is that of the picture there was.
+            match (row.stamp.0 <= importing::MAX_IMPORT as i64 && still()).then(|| std::fs::read(&path)) {
+                Some(Ok(data)) if still() => {
+                    row.sha = core_of(&data);
+                    known.push((name, row));
+                }
+                _ => unknown.push(name),
+            }
+            if begun.elapsed().as_secs_f64() > OLD_FOR {
+                break;
+            }
+        }
+        let mut kept = self.kept();
+        if kept.watch.as_ref().is_some_and(|watch| Path::new(&watch.folder) == folder) {
+            known.retain(|(name, row)| kept.files.get(name).is_some_and(|now| now.state == "old" && now.stamp == row.stamp));
+            if !known.is_empty() {
+                kept.put(known);
+            }
+            kept.unknown.extend(unknown);
+        }
     }
 
     fn read(&self, path: &Path, row: &Row, now: f64, name: &str) -> Read {
@@ -795,6 +961,10 @@ mod tests {
         taken: RefCell<Vec<String>>,
         made: RefCell<HashMap<String, PathBuf>>,
         notes: RefCell<Value>,
+        /// The library cannot be read, a picture of it was deleted, files are saved into a folder.
+        shut: RefCell<bool>,
+        deleted: RefCell<Vec<String>>,
+        saved_into: RefCell<Option<PathBuf>>,
         folder: PathBuf,
     }
 
@@ -823,8 +993,14 @@ mod tests {
         fn notes(&self, _: &str) -> Value {
             self.notes.borrow().clone()
         }
-        fn made_of(&self, picture: &str) -> Option<PathBuf> {
-            self.made.borrow().get(picture).cloned()
+        fn made_of(&self, picture: &str) -> Result<Option<PathBuf>, String> {
+            if *self.shut.borrow() { Err("shut".into()) } else { Ok(self.made.borrow().get(picture).cloned()) }
+        }
+        fn has(&self, picture: &str) -> bool {
+            !self.deleted.borrow().iter().any(|one| one == picture)
+        }
+        fn taken(&self, folder: &Path) -> bool {
+            self.saved_into.borrow().as_deref() == Some(folder)
         }
     }
 
@@ -838,6 +1014,9 @@ mod tests {
                 taken: RefCell::default(),
                 made: RefCell::default(),
                 notes: RefCell::new(json!({})),
+                shut: RefCell::default(),
+                deleted: RefCell::default(),
+                saved_into: RefCell::default(),
                 folder: folder.to_path_buf(),
             }
         }
@@ -1056,7 +1235,7 @@ mod tests {
         assert_eq!(watching.told()["left"][0]["why"], json!("Out of memory."));
         place.looks(&watching, &world, 5);
         assert_eq!(world.jobs.borrow().len(), 5, "nothing goes while it is stopped");
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         place.looks(&watching, &world, 1);
         assert_eq!((stands(&watching), world.jobs.borrow().len()), (is("on", ""), 6));
         world.finish(b"last");
@@ -1077,17 +1256,17 @@ mod tests {
         assert_eq!(stands(&watching), is("stopped", "model"));
         *world.models.borrow_mut() = vec!["one".into()];
         *world.room.borrow_mut() = 1024;
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         place.looks(&watching, &world, 1);
         assert_eq!((stands(&watching), world.jobs.borrow().len()), (is("stopped", "disk"), 0));
         *world.room.borrow_mut() = u64::MAX;
         let away = place.root.join("away");
         std::fs::rename(&place.folder, &away).unwrap();
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         assert_eq!(stands(&watching), is("stopped", "folder"));
         assert_eq!(counts(&watching).0, 1, "gone is not emptied");
         std::fs::rename(&away, &place.folder).unwrap();
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         place.looks(&watching, &world, 1);
         assert_eq!((stands(&watching), world.jobs.borrow().len()), (is("on", ""), 1));
         std::fs::rename(&place.folder, &away).unwrap();
@@ -1113,11 +1292,11 @@ mod tests {
         place.looks(&watching, &world, 3);
         assert_eq!((stands(&watching), counts(&watching), world.jobs.borrow().len()), (is("paused", ""), (1, 1, 0), 1));
         // A job the engine has not begun is taken back, and its picture is not taken in twice.
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         place.looks(&watching, &world, 1);
         watching.pause(&|_| true);
         assert_eq!((stands(&watching), counts(&watching)), (is("paused", ""), (1, 1, 0)));
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         place.looks(&watching, &world, 1);
         assert_eq!((world.taken.borrow().len(), world.jobs.borrow().len()), (2, 3));
         world.ends(Stands::Cancelled);
@@ -1142,7 +1321,7 @@ mod tests {
         world.jobs.borrow_mut().clear(); // the line is empty after a start
         place.looks(&watching, &world, 3);
         assert_eq!((stands(&watching), counts(&watching), world.jobs.borrow().len()), (is("paused", "restart"), (2, 1, 0), 0));
-        watching.resume(&[]);
+        watching.resume(&|_| false);
         place.looks(&watching, &world, 1);
         assert_eq!((world.taken.borrow().len(), world.jobs.borrow().len()), (2, 1), "b's copy in the library is used again");
         // This time its result was kept before the program stopped.
@@ -1176,11 +1355,9 @@ mod tests {
     fn a_thousand_at_once_are_handed_out_one_by_one() {
         let place = Place::new("many");
         let (watching, world) = place.begun(false);
-        let one = png(1);
-        for at in 0..1000 {
-            let mut bytes = one.clone();
-            bytes.extend_from_slice(format!("{at}").as_bytes());
-            std::fs::write(place.folder.join(format!("{at:04}.png")), bytes).unwrap();
+        for at in 0..1000_u32 {
+            let one = image::RgbImage::from_pixel(8, 8, image::Rgb([(at / 256) as u8, (at % 256) as u8, 30]));
+            one.save(place.folder.join(format!("{at:04}.png"))).unwrap();
         }
         place.looks(&watching, &world, 2);
         assert_eq!((counts(&watching).0, world.jobs.borrow().len()), (999, 1));
@@ -1220,7 +1397,198 @@ mod tests {
         std::fs::create_dir_all(&beside).unwrap();
         assert_eq!(refused(&beside, &own), None);
         std::fs::write(place.data.join("save-folders.json"), json!({"pictures": place.folder.to_string_lossy()}).to_string()).unwrap();
-        assert!(refused(&place.folder, &save_folders(&place.data)).is_some());
+        assert!(refused(&place.folder, &save_folders(&place.data, None)).is_some());
+        // [STORAGE-020] The usual one, unless another is chosen for all that saves pictures.
+        assert_eq!(save_folders(&place.data, Some(beside.clone())), [place.folder.clone(), beside.clone()]);
+        let both = json!({"pictures": place.folder.to_string_lossy(), "exports": place.folder.to_string_lossy()});
+        std::fs::write(place.data.join("save-folders.json"), both.to_string()).unwrap();
+        assert!(!save_folders(&place.data, Some(beside.clone())).contains(&beside));
+        std::fs::remove_file(place.data.join("save-folders.json")).unwrap();
+        assert_eq!(save_folders(&place.data, Some(beside.clone())), [beside]);
+    }
+
+    /// A PNG with a word written beside its picture.
+    fn tagged(colour: u8, word: &str) -> Vec<u8> {
+        let mut bytes = png(colour);
+        let end = bytes.split_off(bytes.len() - 12);
+        bytes.extend((word.len() as u32).to_be_bytes());
+        bytes.extend(b"tEXt");
+        bytes.extend(word.as_bytes());
+        bytes.extend([0; 4]);
+        bytes.extend(end);
+        bytes
+    }
+
+    /// [STORAGE-021]
+    #[test]
+    fn only_new_ones_leaves_those_renamed_touched_or_copied() {
+        let place = Place::new("renamed");
+        for (at, name) in ["a.png", "b.png", "c.png", "d.png", "output.png"].into_iter().enumerate() {
+            place.put(name, at as u8 + 1);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let (watching, world) = place.begun(false);
+        let at = |name: &str| place.folder.join(name);
+        // At once: a rename keeps the size and the time.
+        std::fs::rename(at("a.png"), at("renamed.png")).unwrap();
+        place.looks(&watching, &world, 5);
+        assert_eq!((world.taken.borrow().len(), counts(&watching)), (0, (0, 0, 0)));
+        // A tag written into one, one renamed as well, a copy with a time of its own.
+        std::fs::write(at("b.png"), tagged(2, "Comment\0seen")).unwrap();
+        std::fs::remove_file(at("c.png")).unwrap();
+        std::fs::write(at("2026-001.png"), tagged(3, "Comment\0sorted")).unwrap();
+        std::fs::write(at("copy.png"), tagged(4, "Comment\0copied")).unwrap();
+        place.looks(&watching, &world, 8);
+        assert_eq!((world.taken.borrow().len(), counts(&watching)), (0, (0, 0, 0)));
+        assert_eq!(watching.told()["left"], json!([{"name": "copy.png", "why": "old", "failed": false}]));
+        // Another picture under an old name is new, and so it is after a start.
+        drop(watching);
+        let watching = Watching::new(&place.data);
+        watching.resume(&|_| false);
+        std::fs::write(at("renamed.png"), tagged(1, "Comment\0later")).unwrap();
+        std::fs::write(at("output.png"), png(77)).unwrap();
+        place.looks(&watching, &world, 5);
+        assert_eq!(*world.taken.borrow(), ["output.png"]);
+        // Done, then a tag written into it: done still.
+        world.finish(b"made");
+        place.looks(&watching, &world, 1);
+        std::fs::write(at("output.png"), tagged(77, "Comment\0good")).unwrap();
+        place.looks(&watching, &world, 5);
+        assert_eq!((world.taken.borrow().len(), counts(&watching)), (1, (0, 1, 0)));
+    }
+
+    #[test]
+    fn the_picture_of_a_file_is_told_from_the_words_beside_it() {
+        assert_eq!(core_of(&png(5)), core_of(&tagged(5, "a word")));
+        assert_ne!(core_of(&png(5)), core_of(&png(6)));
+        let as_kind = |colour: u8, kind| {
+            let mut data = Vec::new();
+            image::RgbImage::from_pixel(16, 16, image::Rgb([colour, 90, 10])).write_to(&mut std::io::Cursor::new(&mut data), kind).unwrap();
+            data
+        };
+        let jpeg = as_kind(200, image::ImageFormat::Jpeg);
+        let mut with_exif = jpeg[..2].to_vec();
+        with_exif.extend([0xFF, 0xE1, 0, 6, b'E', b'x', b'i', b'f']);
+        with_exif.extend(&jpeg[2..]);
+        assert_eq!(core_of(&jpeg), core_of(&with_exif));
+        assert_ne!(core_of(&jpeg), core_of(&as_kind(20, image::ImageFormat::Jpeg)));
+        let webp = as_kind(200, image::ImageFormat::WebP);
+        let mut with_words = webp.clone();
+        with_words.extend(b"XMP \x03\0\0\0abc\0");
+        assert_eq!(core_of(&webp), core_of(&with_words));
+        assert_ne!(core_of(&webp), core_of(&as_kind(20, image::ImageFormat::WebP)));
+        // Broken off anywhere it is read without a fall.
+        for data in [&with_exif, &with_words, &tagged(5, "a word")] {
+            for end in 0..data.len() {
+                core_of(&data[..end]);
+            }
+        }
+    }
+
+    /// [STORAGE-022]
+    #[test]
+    fn a_copy_deleted_from_the_library_is_taken_in_again() {
+        let place = Place::new("deleted");
+        let (watching, world) = place.begun(false);
+        place.put("a.png", 1);
+        place.looks(&watching, &world, 2);
+        world.deleted.borrow_mut().push("picture-1".into());
+        world.ends(Stands::Done); // nothing was made: the engine found no picture
+        place.looks(&watching, &world, 1);
+        assert_eq!(watching.told()["left"][0]["why"], json!("deleted"));
+        watching.retry(*place.now.borrow());
+        place.looks(&watching, &world, 1);
+        assert_eq!((world.taken.borrow().len(), world.jobs.borrow()[1].0.clone()), (2, "picture-2".into()));
+        world.finish(b"made");
+        place.looks(&watching, &world, 1);
+        assert_eq!(counts(&watching), (0, 1, 0));
+    }
+
+    /// [STORAGE-023]
+    #[test]
+    fn a_folder_files_are_saved_into_by_now_stops_it_with_that_reason() {
+        let place = Place::new("saved");
+        let (watching, world) = place.begun(false);
+        place.looks(&watching, &world, 1);
+        *world.saved_into.borrow_mut() = Some(place.folder.clone());
+        place.put("exported.png", 1);
+        place.looks(&watching, &world, 3);
+        assert_eq!((stands(&watching), world.taken.borrow().len()), (is("stopped", "own"), 0));
+        watching.resume(&|folder| world.taken(folder));
+        assert_eq!(stands(&watching), is("stopped", "own"));
+        *world.saved_into.borrow_mut() = None;
+        watching.resume(&|folder| world.taken(folder));
+        place.looks(&watching, &world, 2);
+        assert_eq!((stands(&watching), world.taken.borrow().len()), (is("on", ""), 1));
+    }
+
+    /// [STORAGE-024]
+    #[test]
+    fn a_picture_made_before_its_job_failed_is_done() {
+        let place = Place::new("half");
+        let (watching, world) = place.begun(false);
+        place.put("a.png", 1);
+        place.looks(&watching, &world, 2);
+        world.finish(b"made");
+        world.ends(Stands::Failed("The details failed.".into()));
+        place.looks(&watching, &world, 1);
+        assert_eq!(counts(&watching), (0, 1, 0));
+        assert_eq!(watching.told()["noted"], json!([{"name": "a.png", "notes": {"said": "The details failed."}}]));
+    }
+
+    /// [STORAGE-025]
+    #[test]
+    fn a_file_written_again_and_again_lets_the_others_go() {
+        let place = Place::new("busy");
+        let (watching, world) = place.begun(false);
+        place.put("busy.png", 1);
+        place.looks(&watching, &world, 1);
+        *world.free.borrow_mut() = false;
+        place.put("ready.png", 200);
+        place.looks(&watching, &world, 2); // both wait, the busy one first
+        *world.free.borrow_mut() = true;
+        for at in 0..4 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            place.put("busy.png", 10 + at);
+            place.looks(&watching, &world, 1);
+        }
+        assert_eq!(*world.taken.borrow(), ["ready.png"]);
+        world.finish(b"made");
+        place.looks(&watching, &world, 3);
+        assert_eq!(*world.taken.borrow(), ["ready.png", "busy.png"]);
+    }
+
+    /// [STORAGE-026]
+    #[test]
+    fn a_library_that_cannot_be_read_makes_nothing_twice() {
+        let place = Place::new("shut");
+        let (watching, world) = place.begun(false);
+        place.put("a.png", 1);
+        place.looks(&watching, &world, 2);
+        world.finish(b"made");
+        world.jobs.borrow_mut().clear();
+        *world.shut.borrow_mut() = true;
+        drop(watching);
+        let watching = Watching::new(&place.data);
+        watching.resume(&|_| false);
+        place.looks(&watching, &world, 3);
+        assert_eq!(world.jobs.borrow().len(), 0);
+        *world.shut.borrow_mut() = false;
+        place.looks(&watching, &world, 1);
+        assert_eq!((counts(&watching), world.jobs.borrow().len()), ((0, 1, 0), 0));
+    }
+
+    /// [STORAGE-027]
+    #[test]
+    fn a_list_of_old_ones_that_is_not_written_switches_nothing_on() {
+        let place = Place::new("full");
+        place.put("old.png", 1);
+        let watching = Watching::new(&place.data);
+        Kept::open(&place.data).unwrap().execute_batch("CREATE TRIGGER full BEFORE INSERT ON files BEGIN SELECT RAISE(ABORT, 'disk full'); END").unwrap();
+        assert!(watching.begin(&place.folder, finish_work(), false, 1.0).is_err());
+        assert!(!watching.there() && !Watching::new(&place.data).there());
+        Kept::open(&place.data).unwrap().execute_batch("DROP TRIGGER full").unwrap();
+        watching.begin(&place.folder, finish_work(), false, 1.0).unwrap();
     }
 
     #[test]

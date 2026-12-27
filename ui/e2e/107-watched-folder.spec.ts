@@ -191,10 +191,12 @@ const FAILED = [
   { name: 'portrait_027.png', why: 'The engine ran out of memory on the graphics card.', failed: true },
   { name: 'portrait_026.png', why: 'unread', failed: true },
   { name: 'scan.tiff.png', why: 'large', failed: false },
+  { name: 'portrait_001 copy.png', why: 'old', failed: false },
 ]
 const NOTED = [
   { name: 'from another computer.png', notes: { gone: 'someones_model_xl.safetensors' } },
   { name: 'two people.png', notes: { why: ['The picture has regions, which cannot go in tiles.'] } },
+  { name: 'three people.png', notes: { said: 'The engine ran out of memory on the graphics card.' } },
 ]
 const STATES: [string, Record<string, unknown>, string, string[]][] = [
   ['work', {}, 'Watching', ['46%', 'portrait_024.png']],
@@ -203,10 +205,11 @@ const STATES: [string, Record<string, unknown>, string, string[]][] = [
   ['pausing', { state: 'pausing' }, 'Pausing', ['This picture will be finished.']],
   ['restart', { state: 'paused', why: 'restart', now: null }, 'Paused', ['NyxDiffusion was started again. Go on with the folder?']],
   ['folder', { state: 'stopped', why: 'folder', now: null }, 'Stopped', ['The folder is not available', 'Then press Resume.']],
+  ['own', { state: 'stopped', why: 'own', now: null }, 'Stopped', ['NyxDiffusion saves files into this folder', 'Settings › Storage']], // [STORAGE-023]
   ['disk', { state: 'stopped', why: 'disk', now: null }, 'Stopped', ['Not enough disk space']],
   ['model', { state: 'stopped', why: 'model', now: null }, 'Stopped', ['Hires fix has no model', 'one.safetensors is not here any more.']],
-  ['noted', { noted: NOTED, notedAll: 2 }, 'Watching', ['Done otherwise', 'The checkpoint someones_model_xl.safetensors is not here: one was used.', 'Not in tiles: regions.']], // [GEN-081]
-  ['errors', { state: 'stopped', why: 'errors', now: null, failed: 2, left: FAILED, leftAll: 203 }, 'Stopped', ['Three pictures failed in a row', 'ran out of memory', 'Cannot be opened as a picture', 'Larger than 64 MB', 'and 200 more']],
+  ['noted', { noted: NOTED, notedAll: 3 }, 'Watching', ['Done otherwise', 'Hires fix is done, what follows it is not: The engine ran out of memory', 'The checkpoint someones_model_xl.safetensors is not here: one was used.', 'Not in tiles: regions.']], // [GEN-081]
+  ['errors', { state: 'stopped', why: 'errors', now: null, failed: 2, left: FAILED, leftAll: 204 }, 'Stopped', ['Three pictures failed in a row', 'ran out of memory', 'Cannot be opened as a picture', 'Larger than 64 MB', 'A copy of a picture that was in the folder before', 'and 200 more']],
 ]
 const answers = async (page: Page, told: Record<string, unknown>) => {
   const now = { ...TOLD, ...told }
@@ -289,7 +292,7 @@ test('the settings of Hires fix are reached from the block and what was chosen i
 if (process.env.SHOTS)
   for (const theme of ['dark', 'light'] as const)
     for (const language of ['en', 'ru', 'zh-CN'])
-      for (const [name, told] of [...STATES.map(([name, told]) => [name, told] as const), ['setup', { state: 'off' }] as const].filter(([name]) => ['work', 'errors', 'model', 'noted', 'setup'].includes(name)))
+      for (const [name, told] of [...STATES.map(([name, told]) => [name, told] as const), ['setup', { state: 'off' }] as const].filter(([name]) => ['work', 'errors', 'model', 'own', 'noted', 'setup'].includes(name)))
         test(`shot ${theme} ${language} ${name}`, async ({ page }) => {
           await page.addInitScript((theme) => localStorage.setItem('nyxdiffusion.theme', theme), theme)
           await page.addInitScript((language) => localStorage.setItem('nyxdiffusion.language', language), language)

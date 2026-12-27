@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 
+import { api } from '@/api'
 import { LINES, madeFor } from '@/lib/loras'
 import { onSaved, SENT, type SavedFile } from '@/lib/saving'
 import { useStore } from '@/store'
@@ -181,6 +182,22 @@ export function exampleFor(state: Pick<ReturnType<typeof useStore.getState>, 'op
 /** Goes along with what is done on the page. Returns its end. */
 export function followTour() {
   let decided = false
+  /** The batch whose picture is being looked for in the library, as it is not among the results. */
+  let sought = ''
+  const seek = async (job: Job) => {
+    sought = job.id
+    try {
+      const { sheets } = await api.library()
+      // There, and about to come to the page.
+      if (sheets.find((sheet) => sheet.id === job.sheet)?.pictures.some((one) => !one.early)) return
+      if (useTour.getState().job !== job.id) return
+      // Deleted at once, or stopped half-way: there is none to save.
+      before.add(job.id)
+      put({ job: '', at: 'generate' })
+    } catch {
+      sought = ''
+    }
+  }
   const look = () => {
     const state = useStore.getState()
     if (!state.options || !state.request) return
@@ -209,7 +226,10 @@ export function followTour() {
       if (job && underway(job)) return
       const whole = job?.state === 'done' ? state.sheets.find((sheet) => sheet.id === job.sheet)?.pictures.find((one) => !one.early) : undefined
       // Done, and the results are being read.
-      if (job?.state === 'done' && job.pictures.length && !whole) return
+      if (job?.state === 'done' && job.pictures.length && !whole) {
+        if (sought !== job.id) void seek(job)
+        return
+      }
       before.add(tour.job)
       put(whole ? { job: '', at: 'save', picture: whole.id, failed: false } : { job: '', at: 'generate' })
       return

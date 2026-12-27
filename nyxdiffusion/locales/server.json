@@ -611,6 +611,7 @@
  "Nothing to undo.",
  "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin).",
  "NyxDiffusion keeps its own files in this folder, in a folder inside it or in one around it. Choose another folder.",
+ "NyxDiffusion saves files into this folder, into one inside it or into one around it, and would take them for new pictures. Choose another folder here or for saving (Settings, Storage).",
  "NyxDiffusion's own engine.",
  "ODE (Adaptive Heun)",
  "ODE (Dopri5)",

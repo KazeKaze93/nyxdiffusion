@@ -7,6 +7,7 @@ import tempfile
 import types
 import time
 import unittest
+from unittest import mock
 
 from PIL import Image
 
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nyxdiffusion import video  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.library import Library  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -623,6 +625,29 @@ class RoutesTest(unittest.TestCase):
         self.assertIsNone(works.video_file(start["id"]))
         self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
         self.assertEqual(works.video_options()["families"]["minimax_h3"]["fast"], "minimax_h3_fl2v_turbo.safetensors")
+
+    def test_a_picture_deleted_while_the_job_waits_stops_it(self):
+        """[VIDEO-042] The film is not made without the picture it was asked with."""
+        host = FilmHost()
+        works = self.works(host)
+        add = lambda: works.library.add(Image.new("RGB", (16, 16), (200, 10, 10)), {"prompt": "p"}, "pictures")["id"]  # noqa: E731
+        for key, said in (("first", "to start on"), ("last", "to end on"), ("between", "to pass through"), ("after", "The video to continue")):
+            asked = {"prompt": "x", "model": "h3.safetensors", "first": add(), "last": add()}
+            if key == "between":
+                asked["between"] = [add()]
+            if key == "after":
+                film = self.wait(works, works.answer_video({"prompt": "x", "model": "h3.safetensors"})[1]["job"]["id"])
+                asked = {"prompt": "x", "model": "h3.safetensors", "after": film.pictures[0]}
+            jobs = []
+            with mock.patch.object(works.queue, "submit", side_effect=lambda kind, request, total: jobs.append(Job(kind, request, total)) or {"id": ""}):
+                self.assertEqual(works.answer_video(asked)[0], 200)
+            gone = asked[key][0] if key == "between" else asked[key]
+            works.library._drop([gone])
+            host.asked = []
+            with self.assertRaises(RuntimeError) as raised:
+                works._run_video(jobs[0])
+            self.assertIn(said, str(raised.exception))
+            self.assertEqual(host.asked, [])
 
     def test_films_have_sheets_of_their_own_and_are_finished_and_framed(self):
         works = self.works(FakeHost())

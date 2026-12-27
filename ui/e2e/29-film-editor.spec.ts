@@ -243,6 +243,49 @@ test('[VIDEO-039] what is taken off the line comes back by Undo; a line put righ
   expect(said).toEqual(['Hello there', 'and by'])
 })
 
+test('[VIDEO-043] Undo of what was taken off the line leaves what was added after it', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.edit'))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  const [film] = await filmIds(request)
+  const titles = editor.getByRole('region', { name: 'Titles' })
+  const words = () => titles.getByLabel(/^Words of title/).evaluateAll((fields) => fields.map((field) => (field as HTMLTextAreaElement).value))
+  const clips = editor.locator('[data-clip]')
+  const add = editor.locator(`[data-add="${film}"]`)
+  const undo = notice(page).getByRole('button', { name: 'Undo' })
+  await add.click()
+  for (const [at, text] of ['one', 'two'].entries()) {
+    await titles.getByRole('button', { name: 'Add a title' }).click()
+    await titles.getByLabel(`Words of title ${at + 1}`).fill(text)
+  }
+  // A title: a clip added and another title written since.
+  await titles.getByRole('button', { name: 'Remove the title' }).first().click()
+  await add.click()
+  await titles.getByLabel('Words of title 1').fill('two, longer')
+  await undo.click()
+  await expect(clips).toHaveCount(2)
+  await expect.poll(words).toEqual(['one', 'two, longer'])
+  // A clip, in its own place.
+  await clips.nth(1).getByRole('slider').nth(2).focus()
+  await page.keyboard.press('Home')
+  await clips.nth(0).getByRole('button', { name: 'Remove clip' }).click()
+  await add.click()
+  await undo.click()
+  await expect(clips).toHaveCount(3)
+  await expect(clips.nth(1)).toContainText('0.25×')
+  // The whole line: what was put there since stays behind it.
+  await editor.getByRole('button', { name: 'Clear timeline' }).click()
+  await add.click()
+  await titles.getByRole('button', { name: 'Add a title' }).click()
+  await titles.getByLabel('Words of title 1').fill('new')
+  await undo.click()
+  await expect(clips).toHaveCount(4)
+  await expect.poll(words).toEqual(['one', 'two, longer', 'new'])
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nyxdiffusion.video.edit')!).clips.length)).toBe(4)
+})
+
 test('[VIDEO-040] titles past the end of the film are left out, and it is said', async ({ page, request }) => {
   const [film] = await filmIds(request)
   const title = (text: string, from: number, to: number) => ({ text, from, to, place: 'bottom', size: 'small' })

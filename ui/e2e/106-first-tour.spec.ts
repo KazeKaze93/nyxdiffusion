@@ -246,3 +246,25 @@ test('a picture that was stopped leads back to Generate; one taken away too', as
   await page.getByRole('button', { name: 'Clear results' }).click()
   await expect(hint(page, 'generate')).toBeVisible()
 })
+
+test('[UI-096] a picture deleted at once, or stopped half-way, is not waited for', async ({ page }) => {
+  await newcomer(page)
+  await open(page)
+  await offer(page).getByRole('button', { name: 'Begin' }).click()
+  await prompt(page).fill('a lighthouse')
+  let early = false
+  // The newest answer of the library that `newcomer` made, with its picture gone or half made.
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const library = await answer.json()
+    const sheets = library.sheets.slice(0, 1).map((sheet: { pictures: object[] }) => ({ ...sheet, pictures: early ? sheet.pictures.map((one) => ({ ...one, early: true })) : [] }))
+    await route.fulfill({ response: answer, json: { ...library, tray: [], sheets } })
+  })
+  for (const half of [false, true]) {
+    early = half
+    await generate(page).click()
+    await settled(page.request)
+    await expect(hint(page, 'making')).toHaveCount(0)
+    await expect(hint(page, 'generate')).toBeVisible()
+  }
+})

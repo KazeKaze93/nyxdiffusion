@@ -43,10 +43,11 @@ test('A picture drawn round a QR code says whether the code reads, and is checke
     await route.fulfill({ contentType: 'application/json', body: answer.replaceAll('"params":{', `"params":{"controls":${JSON.stringify([guide])},`) })
   })
   let text: string | null = null
+  let broken = false
   const asked: string[] = []
   await page.route('**/nyxdiffusion/picture/qr?*', (route) => {
     asked.push(new URL(route.request().url()).searchParams.get('id') ?? '')
-    return route.fulfill({ json: { text, drawn: true } })
+    return route.fulfill(broken ? { status: 500, json: { error: 'The engine is busy.' } } : { json: { text, drawn: true } })
   })
   await open(page)
   await results(page)
@@ -56,9 +57,14 @@ test('A picture drawn round a QR code says whether the code reads, and is checke
   await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'How it was made' }).click()
   const said = page.locator('[data-qr]')
   await expect(said).toContainText('The QR code does not read. A higher weight draws it more plainly.')
+  // [UI-097] A check that failed is said, not waited for.
+  broken = true
+  await said.getByRole('button', { name: 'Check again' }).click()
+  await expect(said).toContainText('The QR code could not be checked.')
+  broken = false
   text = 'https://example.com/a-garden'
   await said.getByRole('button', { name: 'Check again' }).click()
   await expect(said).toContainText('The QR code reads: https://example.com/a-garden')
-  // Once for the tile and what is told of it, once more when asked again.
-  expect(asked.filter((one) => one === id)).toHaveLength(2)
+  // Once for the tile and what is told of it, once more each time it is asked again.
+  expect(asked.filter((one) => one === id)).toHaveLength(3)
 })

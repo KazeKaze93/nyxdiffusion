@@ -763,6 +763,12 @@ class FixTest(Temp):
         for path in ("/options", "/session", "/draft", "/run", "/run/state", "/pick", "/apply", "/undo", "/settings"):
             self.assertIn("/nyxdiffusion/anatomy" + path, paths)
         self.assertFalse(any(path.startswith("/anatomy_fix") for path in paths))
+        # [ANATOMY-001] The words for the model go to it whole, the other settings within their bounds.
+        web.attach_anatomy(self.folder)
+        long = "one word, " * 500
+        model = anatomy.clean_model({"prompt": long, "background": long, "negative": long, "steps": 100000})
+        self.assertEqual([model[key] for key in ("prompt", "background", "negative")], [long] * 3)
+        self.assertEqual(model["steps"], anatomy.short_model({"steps": 100000})["steps"])
         # The tool goes from a picture to a result with the fake model pass, and keeps its
         # settings in NyxDiffusion's folder.
         buffer = io.BytesIO()

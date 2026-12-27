@@ -735,7 +735,7 @@ fn put_away(path: &Path) -> Result<(), PathBuf> {
 }
 
 /// The user's Downloads, where Windows has them; for files nothing here reads.
-fn downloads_folder() -> Option<PathBuf> {
+pub(crate) fn downloads_folder() -> Option<PathBuf> {
     if let Some(given) = std::env::var_os("NYXD_DOWNLOADS").filter(|given| !given.is_empty()) {
         return Some(PathBuf::from(given));
     }

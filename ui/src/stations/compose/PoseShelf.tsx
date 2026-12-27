@@ -10,7 +10,7 @@ import { depthPicture, paintDepth, POSES, seen, VIEWS, type Look, type ReadyPose
 import { useStore } from '@/store'
 import type { PoseFigure } from '@/types'
 
-import { COLOURS, LIMBS } from './PoseEditor'
+import { COLOURS, LIMBS, useOpen } from './PoseEditor'
 
 /** What is taken of a ready pose: its skeleton, or its map of near and far. */
 export type PoseAs = 'pose' | 'depth'
@@ -57,6 +57,7 @@ export function PoseShelf({ onClose, onMade, size, skeleton }: { onClose: () => 
   const [as, setAs] = useState<PoseAs>('pose')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const open = useOpen()
   // The preview is small enough to follow the sliders; what is kept is drawn at the size of the frame.
   const share = Math.min(1, 480 / Math.max(width, height))
   const [w, h] = [Math.round(width * share), Math.round(height * share)]
@@ -82,6 +83,7 @@ export function PoseShelf({ onClose, onMade, size, skeleton }: { onClose: () => 
         useStore.setState({ refCards: cards, error: '' })
         id = card.id
       }
+      if (!open.current) return // cancelled meanwhile: the picture is kept, and nothing follows it
       onMade(id, as)
       onClose()
     } catch (failed) {
