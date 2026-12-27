@@ -3593,7 +3593,7 @@
   "Folder of the WebUI": "Папка WebUI",
   "Folders can be processed only when the engine is accessed from this computer.": "Папки обрабатываются, только если движок работает на этом же компьютере.",
   "Followed for this share of the steps. The model adds the remaining details on its own.": "Направляющая учитывается в указанной доле шагов, затем модель самостоятельно уточняет детали.",
-  "Follows the face alone: the hair around it, the clothes and the scene come from your prompt. The likeness is close, not exact.": "Берётся только лицо. Причёску, одежду и сцену задаёт промпт. Сходство близкое, но не точное.",
+  "Follows the face and the hair around it. The scene comes from your prompt, and so do the clothes if it names them. The likeness is close, not exact.": "Берётся лицо и причёска вокруг него. Сцену задаёт промпт, одежду тоже, если она в нём названа. Сходство близкое, но не точное.",
   "For diffusion transformers and video at high step counts: Anima at 30 steps went from 17 to 7.6 seconds with small details redrawn. Few steps (Z-Image Turbo's 8) or ancestral samplers (SDXL, Euler a) leave nothing to skip. Higher thresholds skip and change more.": "Для диффузионных трансформеров и видео на большом числе шагов: Anima на 30 шагах ускорилась с 17 до 7.6 секунды, та же сцена с перерисованными мелочами. При малом числе шагов (8 у Z-Image Turbo) или с ancestral-сэмплером (SDXL, Euler a) пропускать нечего. Чем выше порог, тем больше пропускается и тем сильнее меняется картинка.",
   "General use, preserves detail; slow.": "Универсальный, сохраняет детали; медленный.",
   "Name the new file using letters, digits, spaces, - and _. No folder path.": "Назовите новый файл: буквы, цифры, пробелы, - и _; без папки.",

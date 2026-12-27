@@ -25,7 +25,7 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
   },
   face: {
     label: t('Face'),
-    hint: t('Follows the face alone: the hair around it, the clothes and the scene come from your prompt. The likeness is close, not exact.'),
+    hint: t('Follows the face and the hair around it. The scene comes from your prompt, and so do the clothes if it names them. The likeness is close, not exact.'),
   },
   style: {
     label: t('Style'),

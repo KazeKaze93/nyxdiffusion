@@ -3593,7 +3593,7 @@
   "Folder of the WebUI": "WebUI 文件夹",
   "Folders can be processed only when the engine is accessed from this computer.": "只有当引擎仅能从这台电脑访问时，才能处理文件夹。",
   "Followed for this share of the steps. The model adds the remaining details on its own.": "在这部分步数内跟随引导；之后由模型自行完成细节。",
-  "Follows the face alone: the hair around it, the clothes and the scene come from your prompt. The likeness is close, not exact.": "只参考脸部：发型、服装和场景由提示词决定。相似但不完全一致。",
+  "Follows the face and the hair around it. The scene comes from your prompt, and so do the clothes if it names them. The likeness is close, not exact.": "参考脸部及其周围的头发。场景由提示词决定，提示词写明的服装也是如此。相似但不完全一致。",
   "For diffusion transformers and video at high step counts: Anima at 30 steps went from 17 to 7.6 seconds with small details redrawn. Few steps (Z-Image Turbo's 8) or ancestral samplers (SDXL, Euler a) leave nothing to skip. Higher thresholds skip and change more.": "适用于扩散 transformer 和多步数的视频：Anima 30 步从 17 秒降到 7.6 秒，场景相同，小细节重画了。少步数（Z-Image Turbo 的 8 步）或祖先采样器（SDXL、Euler a）时没有可跳过的。阈值越高跳过越多，变化也越大。",
   "General use, preserves detail; slow.": "通用，注重细节；较慢。",
   "Name the new file using letters, digits, spaces, - and _. No folder path.": "给新文件命名：可用字母、数字、空格、- 和 _；不能含文件夹。",
