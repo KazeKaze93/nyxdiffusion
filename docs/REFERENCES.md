@@ -61,7 +61,9 @@ No reference pictures.
 
 ## Qwen-Image 2.1
 
-The same as FLUX.2 Klein in Generate: Character and Face, no weight. In Change (`POST /fix/instruct`) the picture and up to two other pictures of the library go to its text encoder (Qwen3-VL 8B), which sees them, and their latents are its references (TextEncodeQwenImage21): tried live with the int8 model on 16 GB, a person kept while the season changed (9 s), and put into the room of a second picture (12 s).
+The same as FLUX.2 Klein in Generate: Character and Face, no weight. Tried with `qwen_image_2.1_turbo` (int8), 8 steps, on 3 photographed and 3 drawn people who do not exist: all 48 pictures of Face were over the line of likeness, and all 48 of Character (CCIP 0.07 at most; AuraFace 0.58 to 0.94). It kept the color of the skin, which Klein made lighter, and took 8 to 27 s a picture on 16 GB. The clothes at the edge of the cut come with the face when the prompt names none.
+
+In Change (`POST /fix/instruct`) the picture and up to two other pictures of the library go to its text encoder (Qwen3-VL 8B), which sees them, and their latents are its references (TextEncodeQwenImage21): tried live with the int8 model on 16 GB, a person kept while the season changed (9 s), and put into the room of a second picture (12 s).
 
 ## Ming-Image
 
