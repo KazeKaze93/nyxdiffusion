@@ -5,8 +5,9 @@ import { goTo, makeSheet, open, results, sheets } from './helpers'
 /* The next batch leans to the pictures picked in this one: its settings, new seeds, and the picked
  * as Character references, over those the batch had. */
 
-const menu = async (page: Page) => {
-  await page.getByRole('button', { name: /^Batch: / }).first().click()
+// The menu of one batch, by its id: which stands on top changes as the next one comes in.
+const menu = async (page: Page, sheet: string) => {
+  await page.locator(`[data-sheet="${sheet}"]`).getByRole('button', { name: /^Batch: / }).click()
   return page.getByRole('menuitem', { name: /^New batch from the picked/ })
 }
 const pick = (request: APIRequestContext, id: string, picked = true) => request.post('/nyxdiffusion/mark', { data: { id, picked } })
@@ -21,7 +22,7 @@ test('[GEN-073] New batch from the picked: the last two as Character, taken in o
   await goTo(page, 'Generate')
   await results(page)
   // Nothing picked yet: said, not hidden.
-  let item = await menu(page)
+  let item = await menu(page, first.id)
   await expect(item).toContainText('Pick a picture of this batch first.')
   await expect(item).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -34,7 +35,7 @@ test('[GEN-073] New batch from the picked: the last two as Character, taken in o
   page.on('request', (one) => {
     if (one.method() === 'POST' && one.url().endsWith('/nyxdiffusion/sheet')) sent.push(one.postDataJSON().request)
   })
-  item = await menu(page)
+  item = await menu(page, first.id)
   await expect(item).toContainText('Leans to the last 2 of the 3 picked, as Character.')
   await item.click()
   await expect.poll(() => sent.length).toBe(1)
@@ -49,8 +50,7 @@ test('[GEN-073] New batch from the picked: the last two as Character, taken in o
   const newest = async () => (await sheets(request))[0]
   await expect.poll(async () => { const one = await newest(); return one.id !== first.id && one.pictures.length }).toBe(3)
   const second = await newest()
-  await page.getByRole('button', { name: /^Batch: / }).nth(1).click()
-  await page.getByRole('menuitem', { name: /^New batch from the picked/ }).click()
+  await (await menu(page, first.id)).click()
   await expect.poll(() => sent.length).toBe(2)
   expect(sent[1].refs).toEqual(sent[0].refs)
   expect((await cards()).length).toBe(kept.length)
@@ -62,8 +62,7 @@ test('[GEN-073] New batch from the picked: the last two as Character, taken in o
   await results(page)
   // The third batch stands above it; the first may be off the screen.
   await expect.poll(async () => { const one = await newest(); return one.id !== second.id && one.pictures.length }).toBe(3)
-  await page.getByRole('button', { name: /^Batch: / }).nth(1).click()
-  await page.getByRole('menuitem', { name: /^New batch from the picked/ }).click()
+  await (await menu(page, second.id)).click()
   await expect.poll(() => sent.length).toBe(3)
   expect(sent[2].refs).toHaveLength(1)
   expect(from(await cards(), sent[2].refs[0].id)).toBe(fresh)
@@ -98,7 +97,7 @@ test('[GEN-074] New batch from the picked says why it cannot', async ({ page, re
     await open(page)
     await goTo(page, 'Generate')
     await results(page)
-    const item = await menu(page)
+    const item = await menu(page, sheet.id)
     await expect(item).toContainText(words)
     await expect(item).toBeDisabled()
   }
