@@ -134,6 +134,21 @@ test('[STYLE-011] the star of a style of several packs goes on and off as one, w
   await expect(stars).toContainText(String(before))
 })
 
+test('[STYLE-034] a star still on its way counts among the favourites opened at once', async ({ page }) => {
+  await glow(page)
+  await only(page, /^Glow two/)
+  await page.route('**/nyxdiffusion/cards/favourite', async (route) => {
+    await new Promise((later) => setTimeout(later, 800))
+    await route.continue()
+  })
+  await tile(page, 'Lantern').hover()
+  await tile(page, 'Lantern').getByRole('button', { name: 'Mark as favourite' }).click()
+  await packs(page).getByRole('button', { name: /^Favourites \d+$/ }).click()
+  await expect(tile(page, 'Lantern')).toHaveCount(1)
+  await tile(page, 'Lantern').getByRole('button', { name: 'Remove from favourites' }).click()
+  await expect(notice(page)).toContainText('is no longer a favourite')
+})
+
 test('[STYLE-012] while other styles are read those shown stay, dimmed; a late answer is thrown away', async ({ page }) => {
   await glow(page)
   let let_go = () => {}

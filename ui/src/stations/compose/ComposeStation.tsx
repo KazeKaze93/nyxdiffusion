@@ -745,6 +745,9 @@ const NOTHING: Found = { total: 0, cards: [], groups: [], shut: [] }
 const DIM_AFTER = 120
 const TYPING = 120
 
+/** The stars still on their way to the server: the list of favourites waits for them. */
+let starring: Promise<unknown> = Promise.resolve()
+
 /** The Compose station: the request put together from cards, with the text as the other way in. */
 export function ComposeStation() {
   const request = useStore((state) => state.request)
@@ -993,7 +996,7 @@ export function ComposeStation() {
   const folds = useFolds('styles', query.trim() || category ? `${query.trim()}\n${category}` : '')
   const shut = folds.folded
   const shutKey = [...shut].sort().join('\n')
-  const ask = (offset: number) => api.findCards(liked ? '' : source, liked ? '' : (category ?? ''), query, offset, liked, narrowed, false, shut).then((answer) => ({ ...answer, shut }))
+  const ask = (offset: number) => (liked ? starring : Promise.resolve()).then(() => api.findCards(liked ? '' : source, liked ? '' : (category ?? ''), query, offset, liked, narrowed, false, shut)).then((answer) => ({ ...answer, shut }))
   /** /cards/find gives 200 cards a page: as many pages as are shown. */
   const askShown = (count = found.cards.length) =>
     Promise.all(Array.from({ length: Math.max(1, Math.ceil(count / 200)) }, (_, index) => ask(index * 200)))
@@ -1095,7 +1098,11 @@ export function ComposeStation() {
     const favourite = !card.favourite
     const leaving = !favourite && shownSource.current === FAVOURITES
     const stars = favourite || !card.likedIn?.length ? [card.source] : card.likedIn
-    const mark = (value: boolean) => Promise.all(stars.map((source) => api.favouriteCard(source, card.name, value)))
+    const mark = (value: boolean) => {
+      const kept = Promise.all(stars.map((source) => api.favouriteCard(source, card.name, value)))
+      starring = Promise.all([starring, kept.catch(() => undefined)])
+      return kept
+    }
     const again = () => {
       setReread((now) => now + 1)
       void countFavourites()
