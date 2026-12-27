@@ -95,6 +95,19 @@ def version(number=12, **more):
     return made
 
 
+def mirror(case, handler=Stand):
+    """The stand-in once more, at 127.0.0.2: another host than those a key may go to, which Windows
+    and Linux reach with no setup. Its "host:port"."""
+    try:
+        there = http.server.ThreadingHTTPServer(("127.0.0.2", 0), handler)
+    except OSError:
+        raise unittest.SkipTest("127.0.0.2 is not reached here")
+    threading.Thread(target=there.serve_forever, daemon=True).start()
+    case.addCleanup(there.server_close)
+    case.addCleanup(there.shutdown)
+    return "127.0.0.2:%d" % there.server_address[1]
+
+
 class ReadsHost(Host):
     def __init__(self, folders):
         Host.__init__(self)
@@ -410,6 +423,23 @@ class CivitaiReadTest(CivitaiRig):
         self.same("GET", "/civitai/search", {}, self.works.answer_civitai_search, port=port)
         self.assertEqual(Stand.seen[-1][2], "Bearer envKey0123456789")
         self.assertEqual(self.ask("GET", "/civitai/key", port=port), (200, self.works.answer_civitai_key()[1]))
+
+    def test_the_key_never_goes_to_another_address(self):
+        """[MODEL-034] Another address set in place of the API's gets the questions, and no key."""
+        key = "abcdef0123456789"
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()]})
+        Stand.script[("GET", "/api/v1/me")] = (401, {}, b"")
+        there = {"NYXD_CIVITAI_API": "http://%s/api/v1" % mirror(self)}
+        port = self.serve(there)
+        self.assertEqual(self.ask("POST", "/civitai/key", {"key": key}, port=port)[0], 200, "a good key is not refused for it")
+        for port in (port, self.serve(dict(there, CIVITAI_API_KEY=key))):
+            self.assertEqual(self.ask("GET", "/civitai/search?query=fox", port=port)[0], 200)
+            self.assertEqual(self.ask("GET", "/civitai/account", port=port),
+                             (502, {"error": "The key was not checked: it goes only to Civitai, and another address is set."}))
+            if os.path.exists(os.path.join(self.server_folder, "civitai-key.json")):
+                os.remove(os.path.join(self.server_folder, "civitai-key.json"))
+        self.assertGreater(len(Stand.seen), 1)
+        self.assertEqual([one for one in self.requests() if one[2]], [])
 
     def test_keeping_the_key(self):
         def both(body):

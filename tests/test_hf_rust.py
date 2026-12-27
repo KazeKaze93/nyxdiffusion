@@ -18,7 +18,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from test_civitai_read_rust import CivitaiRig, Stand, ok  # noqa: E402
+from test_civitai_read_rust import CivitaiRig, Stand, mirror, ok  # noqa: E402
 from test_library_rust import setUpModule  # noqa: E402,F401
 
 CONTENT = bytes(range(256)) * 400
@@ -164,6 +164,41 @@ class HubTest(CivitaiRig):
         # A picture among its files, where the page has no example; not a logo, nor one of many megabytes.
         self.script(listing(siblings=[{"rfilename": name, "size": size} for name, size in (("logo.png", 50000), ("big.png", 9000000), ("a/one two.jpg", 50000), ("x.png", 50000))]))
         self.assertEqual(self.ask("GET", "/hf/model?id=maker/look")[1]["picture"], "https://huggingface.co/maker/look/resolve/main/a/one%20two.jpg")
+
+    def test_the_token_never_goes_to_another_address(self):
+        """[MODEL-034] Another address set in place of the Hub's gets every question, and no token:
+        not the kept one, not the environment's, not one just typed."""
+        self.script()
+        Stand.script[("GET", "/api/models")] = ok([])
+        Stand.script[("GET", "/api/models-tags-by-type")] = ok({})
+        Stand.script[("GET", "/api/whoami-v2")] = (401, {}, b"")
+        there = {"NYXD_HF": "http://" + mirror(self)}
+        not_checked = (502, {"error": "The token was not checked: it goes only to Hugging Face, and another address is set."})
+        port = self.serve(there)
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": TOKEN}, port=port)[0], 200, "a good token is not refused for it")
+        for port in (port, self.serve(dict(there, HF_TOKEN=TOKEN))):
+            for path in ("/hf/search?q=look", "/hf/filters", "/hf/model?id=maker/look"):
+                self.assertEqual(self.ask("GET", path, port=port)[0], 200, path)
+            self.assertEqual(self.ask("GET", "/hf/account", port=port), not_checked)
+            status, job = self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}, port=port)
+            self.assertEqual(status, 200, job)
+            end = time.time() + 30
+            while self.ask("GET", "/civitai/downloads", port=port)[1]["jobs"][0]["state"] in ("waiting", "running"):
+                self.assertLess(time.time(), end, "the download did not end")
+                time.sleep(0.02)
+            self.assertEqual(self.on_disk(self.loras), {"look.safetensors": CONTENT})
+            os.remove(os.path.join(self.loras, "look.safetensors"))
+            os.remove(os.path.join(self.server_folder, "hf-token.json")) if os.path.exists(os.path.join(self.server_folder, "hf-token.json")) else None
+        self.assertGreater(len(Stand.seen), 10)
+        self.assertEqual([one for one in self.asked() if one[2]], [])
+
+    def test_a_gated_model_is_not_asked_of_another_address(self):
+        """[MODEL-034] It would be refused there for want of the token: said before it starts."""
+        self.script(info=listing(gated="manual"))
+        port = self.serve({"NYXD_HF": "http://" + mirror(self), "HF_TOKEN": TOKEN})
+        self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}, port=port),
+                         (400, {"error": "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address."}))
+        self.assertFalse(any("/resolve/" in path for _method, path, _auth in self.asked()))
 
     # ------------------------------------------------------------ search
 

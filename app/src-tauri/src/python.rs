@@ -106,13 +106,17 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
     }
 }
 
+/// The variables a key of Civitai or Hugging Face may be given in (civitai.rs, hf.rs of the server).
+const KEYS: [&str; 2] = ["CIVITAI_API_KEY", "HF_TOKEN"];
+
 /// Takes out of a command the variables a Python or a uv installed elsewhere may have left in
 /// the user's environment (PYTHONPATH, PYTHONHOME, UV_INDEX_URL, VIRTUAL_ENV, ...): with them the
-/// engine would load someone else's modules, or uv would install from somewhere else.
+/// engine would load someone else's modules, or uv would install from somewhere else. The keys of
+/// Civitai and Hugging Face go too: only the program's own server asks those sites.
 pub fn clean_environment(command: &mut Command) {
     for (name, _) in std::env::vars_os() {
         let upper = name.to_string_lossy().to_ascii_uppercase();
-        if upper.starts_with("PYTHON") || upper.starts_with("UV_") || upper == "VIRTUAL_ENV" || upper == "CONDA_PREFIX" {
+        if upper.starts_with("PYTHON") || upper.starts_with("UV_") || upper == "VIRTUAL_ENV" || upper == "CONDA_PREFIX" || KEYS.contains(&upper.as_str()) {
             command.env_remove(&name);
         }
     }
@@ -384,6 +388,21 @@ mod tests {
         assert_eq!(no_room(7 * GB, 0, 7 * GB), None);
         assert_eq!(no_room(7 * GB, 4 * GB, 3 * GB), None, "the rest of a stopped install");
         assert_eq!(no_room(7 * GB, 0, GB / 2).unwrap(), "The Python packages need 7.0 GB of free space, and the disk has 0.5 GB.");
+    }
+
+    #[test]
+    fn a_key_is_not_passed_to_the_engine_nor_to_uv() {
+        // [MODEL-034] Only the program's own server asks the sites; an add-on would find it there.
+        for name in KEYS {
+            std::env::set_var(name, "made-up");
+        }
+        let mut command = Command::new("python");
+        clean_environment(&mut command);
+        let gone: Vec<String> = command.get_envs().filter(|(_, value)| value.is_none()).map(|(name, _)| name.to_string_lossy().to_ascii_uppercase()).collect();
+        for name in KEYS {
+            std::env::remove_var(name);
+            assert!(gone.iter().any(|one| one == name), "{name}");
+        }
     }
 
     #[test]

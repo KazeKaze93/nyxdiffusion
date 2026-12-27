@@ -7,7 +7,8 @@
 //! - The key comes from the environment (CIVITAI_API_KEY), else from the data folder's
 //!   civitai-key.json, which the engine reads too (its downloads and draft posts). Only its
 //!   last four characters are ever shown. It is sent only as a header, only to the API's own
-//!   host, and never on a redirect.
+//!   host over https, and never on a redirect. Another address set in its place gets no key
+//!   (`key_for`), unless it is this computer's own.
 //! - HTTPS is rustls with its own roots. The API's address can be changed for tests
 //!   (NYXD_CIVITAI_API).
 //! - Civitai's answers are read as the engine's Python reads them, `str()`, truthiness and
@@ -357,6 +358,22 @@ pub fn base() -> String {
     std::env::var(API_ENV).ok().filter(|given| !given.is_empty()).unwrap_or_else(|| API.to_string()).trim_end_matches('/').to_string()
 }
 
+/// Whether an address is this computer's own, as the stand-ins of the tests are.
+fn on_this_computer(uri: &Uri) -> bool {
+    matches!(uri.host(), Some("127.0.0.1" | "localhost" | "[::1]")) && !uri.authority().is_some_and(|one| one.as_str().contains('@'))
+}
+
+/// The key as it may be sent to `base`: to the site it was given for, over https, or to this
+/// computer; "" for any other address set in that site's place.
+pub(crate) fn key_for(base: &str, official: &str, key: &str) -> String {
+    let (Ok(asked), Ok(own)) = (base.parse::<Uri>(), official.parse::<Uri>()) else { return String::new() };
+    let same = asked.scheme_str() == Some("https") && match (asked.authority(), own.authority()) {
+        (Some(one), Some(other)) => one.as_str().eq_ignore_ascii_case(other.as_str()),
+        _ => false,
+    };
+    if same || on_this_computer(&asked) { key.to_string() } else { String::new() }
+}
+
 /// `urljoin(url, location)` for what a redirect gives.
 fn joined(url: &Uri, location: &str) -> String {
     let scheme = url.scheme_str().unwrap_or("http");
@@ -508,8 +525,10 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
         if from > 0 {
             request = request.header(header::RANGE, format!("bytes={from}-"));
         }
-        if hop == 0 && !site.key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == site.host) {
-            // Not sent on to another place when the site redirects (to its file store).
+        let private = uri.scheme_str() == Some("https") || on_this_computer(&uri);
+        if hop == 0 && private && !site.key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == site.host) {
+            // Not sent on to another place when the site redirects (to its file store), nor where
+            // anyone on the way could read it.
             request = request.header(header::AUTHORIZATION, format!("Bearer {}", site.key));
         }
         let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(|error| unreachable(&error))?;
@@ -561,7 +580,8 @@ impl Civitai {
     pub fn new(data: &Path) -> Civitai {
         let base = base();
         let host = base.parse::<Uri>().ok().and_then(|uri| uri.authority().map(|one| one.as_str().to_string())).unwrap_or_default();
-        Civitai { base, host, key: key_of(data) }
+        let key = key_for(&base, API, &key_of(data));
+        Civitai { base, host, key }
     }
 
     /// GET a path with its query: values None, "" or [] left out, lists given as one pair each.
@@ -1115,8 +1135,16 @@ pub async fn answer_enums(data: &Path) -> (u16, Value) {
     }
 }
 
+/// Whether a key is kept from this address (`key_for`).
+fn withheld(base: &str) -> bool {
+    key_for(base, API, "key").is_empty()
+}
+
 /// GET /civitai/account: whose the key in use is.
 pub async fn answer_account(data: &Path) -> (u16, Value) {
+    if withheld(&base()) {
+        return Trouble::Remote("The key was not checked: it goes only to Civitai, and another address is set.".into()).answer();
+    }
     account_said(Civitai::new(data).account().await)
 }
 
@@ -1125,6 +1153,9 @@ pub async fn answer_account(data: &Path) -> (u16, Value) {
 pub async fn refused_key(data: &Path, body: &Map<String, Value>) -> bool {
     let key = py::strip(&text_or(body.get("key"))).to_string();
     if !key_form().is_match(&key) {
+        return false;
+    }
+    if withheld(&base()) {
         return false;
     }
     let civitai = Civitai { key, ..Civitai::new(data) };
@@ -1182,6 +1213,22 @@ mod tests {
 
     fn read(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn a_key_goes_only_to_the_site_it_was_given_for() {
+        // [MODEL-034] Another address set in the site's place gets none, nor does the site over plain http.
+        let hub = "https://huggingface.co";
+        for good in ["https://huggingface.co", "https://HuggingFace.co/", "https://huggingface.co/some/path", "http://127.0.0.1:8080", "http://localhost:1/x", "http://[::1]:5"] {
+            assert_eq!(key_for(good, hub, "k"), "k", "{good}");
+        }
+        for other in ["", "huggingface.co", "http://huggingface.co", "https://huggingface.co.evil.org", "https://huggingface.co@evil.org", "https://user@huggingface.co",
+                      "https://huggingface.co:8443", "https://hf-mirror.com", "http://127.0.0.2:8080", "http://127.0.0.1.evil.org", "http://127.0.0.1@evil.org", "http://localhost.evil.org",
+                      "https://evil.org/huggingface.co", "https://evil.org?huggingface.co"] {
+            assert_eq!(key_for(other, hub, "k"), "", "{other}");
+        }
+        assert_eq!(key_for(hub, API, "k"), "");
+        assert_eq!(key_for(API, API, "k"), "k");
     }
 
     #[test]

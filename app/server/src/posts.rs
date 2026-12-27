@@ -7,8 +7,8 @@
 //!   takes the same request with that token, works the draft out again and refuses when it is
 //!   not what was shown.
 //! - The words a picture was made with (its PNG's "parameters") go only when asked for.
-//! - The API key is sent only as a header, only to the MCP server, and a redirect is refused,
-//!   not followed.
+//! - The API key is sent only as a header, only to Civitai's MCP server, and a redirect is
+//!   refused, not followed. To another address set in its place nothing is posted.
 //!
 //! A picture is read as Pillow reads it (the text chunks before and after the picture's data,
 //! the last "parameters" winning) and sent as a PNG of its RGB pixels with nothing else in it
@@ -330,7 +330,11 @@ pub async fn send(asked: Asked, shown: Value, sent: Vec<Vec<u8>>, token: &str, k
     if token.is_empty() || Some(token) != shown["token"].as_str() {
         return Err(Trouble::Bad("The draft is not the one shown: look at it again before sending.".into()));
     }
-    let mut client = Mcp { url: mcp(), key, session: None, number: 0 };
+    let url = mcp();
+    if civitai::key_for(&url, MCP, "key").is_empty() {
+        return Err(Trouble::Remote("Posting to Civitai works only with Civitai's own address.".into()));
+    }
+    let mut client = Mcp { url, key, session: None, number: 0 };
     let mut images = Vec::new();
     for (picture, data) in shown["pictures"].as_array().into_iter().flatten().zip(sent) {
         let uploaded = client.tool("upload_image", json!({"data": base64::engine::general_purpose::STANDARD.encode(&data)})).await?;
