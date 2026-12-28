@@ -494,6 +494,12 @@ fn open_logs(app: AppHandle, state: tauri::State<AppState>) -> Result<(), String
     app.opener().open_path(state.places.logs.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
 }
 
+/// From the engine's page (Settings, Model folders): the settings of the start, as from the tray.
+#[tauri::command]
+fn open_setup(app: AppHandle) {
+    ask_to_restart(&app, "setup");
+}
+
 /// A folder chosen in the system's own window: no path is ever typed on the page.
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
@@ -1035,6 +1041,7 @@ fn main() {
             open_log_window,
             problem_report,
             open_logs,
+            open_setup,
             pick_folder,
             open_folder,
             show_saved,

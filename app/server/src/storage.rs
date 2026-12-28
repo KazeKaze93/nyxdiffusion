@@ -216,11 +216,13 @@ fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
 /// Whether a part has files outside the program's own folder (`root`) and the library's, where others
 /// may read them too. The library may lie anywhere, so the folder around it says nothing.
 fn shared(root: &Path, data: &Path, part: &Part) -> bool {
-    let own: Vec<PathBuf> = [root, data].into_iter().filter_map(models::realpath).collect();
-    part.files.iter().any(|path| {
-        let path = models::realpath(path).unwrap_or(path.clone());
-        !own.iter().any(|own| path.starts_with(own))
-    })
+    part.files.iter().any(|path| outside(root, data, path))
+}
+
+/// `shared` of one file.
+pub fn outside(root: &Path, data: &Path, path: &Path) -> bool {
+    let path = models::realpath(path).unwrap_or(path.to_path_buf());
+    ![root, data].into_iter().filter_map(models::realpath).any(|own| path.starts_with(own))
 }
 
 /// How much room the disk of a path has left; None where that cannot be told.

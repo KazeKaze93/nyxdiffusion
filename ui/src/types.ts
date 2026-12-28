@@ -1494,6 +1494,10 @@ export interface CivitaiDownload {
   sha256?: string
   /** What was asked for of a Civitai version: its file and the folder inside that of the kind. */
   again?: { file: number; folder: string }
+  /** The kind it was taken for: its header showed another, and it lies in the folder of that one. */
+  takenFor?: FileKind
+  /** The family of a model that does not run here, as its header tells. */
+  unfit?: string
   /** The old version it took the place of, which no bin takes: it is still here. */
   stayed?: string
   /** The set of models this file is fetched for (kind 'kit'). */
@@ -1528,6 +1532,19 @@ export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | '
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
 
 /** What a WebUI has and how much of it is not here yet (POST /transfer/look). */
+/** The folder of models of the set-up, and those added in Settings. */
+export interface ModelFolders {
+  folder: string
+  added: { folder: string; there: boolean; kinds: { kind: string; models: number }[] }[]
+}
+/** What a folder has that may be added: `layout` '' has no program's names, `kind` is what its own name says. */
+export interface ModelFoldersLook {
+  folder: string
+  layout: '' | 'webui' | 'comfyui' | 'stability-matrix'
+  kind: string
+  models: number
+  kinds: { kind: string; folder: string; models: number; read: boolean }[]
+}
 export interface TransferLook {
   folder: string
   /** `other`: packs whose name is taken here by a different one. */
@@ -1684,6 +1701,8 @@ export interface HubModel {
   updated?: string
   /** A picture among its files, for one whose page shows none. */
   picture?: string
+  /** The model it was made from, '' when it does not say. */
+  baseModel?: string
   /** Bytes of the video card's memory; 0: not known. */
   memory?: number
 }

@@ -151,7 +151,7 @@ class PartFoldersTest(unittest.TestCase):
 
 
 class Engine(http.server.ThreadingHTTPServer):
-    """The engine's /host/facts alone, answered by Works, refusing a request without the key."""
+    """The engine's /host/facts and what a model file is, answered by Works, refusing a request without the key."""
 
     def __init__(self, works, key):
         self.works, self.key, self.asked, self.down = works, key, [], False
@@ -174,6 +174,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             status, body = 404, {"error": "no"}
         else:
             status, body = engine.works.answer_host_facts(dict(urllib.parse.parse_qsl(url.query)))
+        self.say(status, body)
+
+    def do_POST(self):  # noqa: N802
+        given = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path == "/nyxdiffusion/worker/models/what" and self.headers.get("x-nyxd-worker-key") == self.server.key and not self.server.down:
+            self.say(*self.server.works.answer_worker_model(given))
+        else:
+            self.say(404, {"error": "no"})
+
+    def say(self, status, body):
         data = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

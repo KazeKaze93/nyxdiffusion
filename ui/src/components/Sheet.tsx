@@ -1384,7 +1384,8 @@ function NothingYet() {
           </div>
         }
       >
-        {t('Pictures are made by a model. Download one to start with, or choose the folder of yours in the settings of the tray icon.')}
+        {t('Pictures are made by a model. Download one to start with, or')}{' '}
+        <button type="button" className={QUIET_LINK} onClick={() => useStore.getState().showSettings('modelFolders')}>{t('add the folder where yours are')}</button>.
       </EmptyState>
     )
   const words = request.prompt.trim()

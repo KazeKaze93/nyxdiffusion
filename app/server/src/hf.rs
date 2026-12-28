@@ -272,6 +272,13 @@ pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16
     (200, json!({"models": models, "next": next}))
 }
 
+/// The model a repository says it was made from: a card names one, or a list whose first is meant.
+fn made_from(info: &Value) -> String {
+    let said = info.pointer("/cardData/base_model");
+    let one = said.and_then(|said| said.as_str().or_else(|| said.as_array()?.first()?.as_str())).unwrap_or_default();
+    one.chars().take(200).collect()
+}
+
 /// A tag of the Hub that can be asked for.
 fn tag_ok(tag: &str) -> bool {
     !tag.is_empty() && tag.len() <= 200 && tag.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/".contains(&byte))
@@ -451,7 +458,7 @@ pub async fn answer_model(data: &Path, facts: Option<&Value>, query: &HashMap<St
             (200, json!({"id": id, "rev": rev, "memory": memory, "picture": picture_in(&info, &id), "updated": text_or(info.get("lastModified")), "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
                          "language": writes_text(&text_or(info.get("pipeline_tag"))),
                          "tags": shown_tags(info.get("tags")), "license": license, "downloads": count(info.get("downloads")),
-                         "likes": count(info.get("likes")), "files": files, "token": !token_of(data).is_empty()}))
+                         "likes": count(info.get("likes")), "files": files, "baseModel": made_from(&info), "token": !token_of(data).is_empty()}))
         }
         Err(trouble) => trouble.answer(),
     }

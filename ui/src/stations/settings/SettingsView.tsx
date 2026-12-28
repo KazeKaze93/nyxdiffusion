@@ -27,6 +27,7 @@ import { MiniWindow, PlacePreview } from './Preview'
 import { SoundsSection } from './SoundsSection'
 import { StorageSection } from './StorageSection'
 import { TagsSection } from './TagsSection'
+import { ModelFoldersSection } from './ModelFoldersSection'
 import { TransferSection } from './TransferSection'
 import { UpdatesSection } from './UpdatesSection'
 import { InsertLine, useOrdering } from '@/lib/ordering'
@@ -646,6 +647,8 @@ export function SettingsView() {
               <TagsSection />
             ) : section === 'fonts' ? (
               <FontsSection />
+            ) : section === 'modelFolders' ? (
+              <ModelFoldersSection />
             ) : section === 'models' ? (
               <ModelsSection />
             ) : section === 'transfer' ? (

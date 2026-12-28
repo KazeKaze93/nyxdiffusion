@@ -49,6 +49,23 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
     paths.iter().filter(|path| is_there(path)).cloned().collect()
 }
 
+/// Files `delete` put into the bin at `since` or later, back where they were; the ones that could not
+/// be are given back: the bin was emptied, or something else has the name now.
+pub fn bring_back(paths: &[PathBuf], since: std::time::SystemTime) -> Vec<PathBuf> {
+    paths.iter().filter(|path| is_there(path) || !came_back(path, since)).cloned().collect()
+}
+
+fn came_back(path: &Path, since: std::time::SystemTime) -> bool {
+    if let Some(folder) = stand_in() {
+        return std::fs::rename(folder.join(path.file_name().unwrap_or_default()), path).is_ok();
+    }
+    #[cfg(windows)]
+    let back = shell::bring_back(path, since);
+    #[cfg(not(windows))]
+    let back = since > std::time::SystemTime::now(); // never: there is no bin here
+    back
+}
+
 fn is_there(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
@@ -111,6 +128,55 @@ mod shell {
         kept.get_value::<u32, _>("MaxCapacity").ok().map(|megabytes| u64::from(megabytes) << 20)
     }
 
+    /// 1601, where Windows counts its hundreds of nanoseconds from, to 1970.
+    const TO_1970: u64 = 116_444_736_000_000_000;
+
+    /// What the bin's own note of a deletion (`$I…`) says: the path the file had, and when it went.
+    /// 28 bytes and the path as Windows 10 writes it, 24 and 260 letters before that.
+    pub fn told(note: &[u8]) -> Option<(String, u64)> {
+        let number = |at: usize| note.get(at..at + 8).and_then(|bytes| bytes.try_into().ok()).map(u64::from_le_bytes);
+        let from = match number(0)? {
+            1 => 24,
+            2 => 28,
+            _ => return None,
+        };
+        let units: Vec<u16> = note.get(from..)?.as_chunks::<2>().0.iter().map(|two| u16::from_le_bytes(*two)).take_while(|unit| *unit != 0).collect();
+        Some((String::from_utf16(&units).ok()?, number(16)?))
+    }
+
+    /// The disk's bin is a folder: `$Recycle.Bin\<user>\$Rxxxxxx.ext` is the file and `$Ixxxxxx.ext`
+    /// the note of it. The newest of this path deleted since then is renamed back, as Explorer does.
+    pub fn bring_back(path: &Path, since: std::time::SystemTime) -> bool {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut root = [0u16; 1024];
+        // SAFETY: the text ends with a zero, the place is as long as it is said to be, and both outlive the call.
+        if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), 1024) } == 0 {
+            return false;
+        }
+        let root = String::from_utf16_lossy(&root[..root.iter().position(|unit| *unit == 0).unwrap_or(0)]);
+        // The clock of the file system may stand a little behind.
+        let since = since.duration_since(std::time::SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_nanos() as u64 / 100 + TO_1970).saturating_sub(20_000_000);
+        let wanted = path.to_string_lossy().replace('/', "\\").to_lowercase();
+        // Those of other users of the machine cannot be read.
+        let users = std::fs::read_dir(Path::new(&root).join("$Recycle.Bin")).into_iter().flatten().flatten();
+        let mut found: Option<(u64, PathBuf, PathBuf)> = None;
+        for entry in users.filter_map(|user| std::fs::read_dir(user.path()).ok()).flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(rest) = name.strip_prefix("$I") else { continue };
+            let Some((from, at)) = std::fs::read(entry.path()).ok().and_then(|note| told(&note)) else { continue };
+            let kept = entry.path().with_file_name(format!("$R{rest}"));
+            if from.to_lowercase() == wanted && at >= since && kept.is_file() && found.as_ref().is_none_or(|(before, ..)| at > *before) {
+                found = Some((at, kept, entry.path()));
+            }
+        }
+        let Some((_, kept, note)) = found else { return false };
+        let back = std::fs::rename(kept, path).is_ok();
+        if back {
+            let _ = std::fs::remove_file(note);
+        }
+        back
+    }
+
     /// Whole paths only: the shell takes no `\\?\` and no part of a path.
     pub fn recycle(paths: &[PathBuf]) {
         let mut list: Vec<u16> = Vec::new();
@@ -143,6 +209,49 @@ mod tests {
     fn a_disk_without_a_bin_takes_nothing() {
         assert_eq!(shell::room(Path::new(r"\\127.0.0.1\none\a.safetensors")), Some(0));
         assert_ne!(shell::room(&std::env::temp_dir()), Some(0));
+    }
+
+    /// [MODEL-057] The bin's note of a file, as Windows 10 and as the ones before it write it.
+    #[cfg(windows)]
+    #[test]
+    fn the_note_of_the_bin_is_read() {
+        let path = "D:\\models\\б 模型.safetensors";
+        let text: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let mut note = [2u64.to_le_bytes(), 7u64.to_le_bytes(), 99u64.to_le_bytes()].concat();
+        note.extend((path.encode_utf16().count() as u32 + 1).to_le_bytes());
+        note.extend(&text);
+        assert_eq!(shell::told(&note), Some((path.to_string(), 99)));
+        let mut old = [1u64.to_le_bytes(), 7u64.to_le_bytes(), 98u64.to_le_bytes()].concat();
+        old.extend(&text);
+        old.resize(24 + 520, 0);
+        assert_eq!(shell::told(&old), Some((path.to_string(), 98)));
+        for broken in [&note[..20], &[], &[9; 40][..]] {
+            assert_eq!(shell::told(broken), None);
+        }
+    }
+
+    /// [MODEL-058] A file of the bin comes back whole, and nothing is written over: neither one that
+    /// has the name since, nor is an older deletion taken for this one.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_comes_back_from_the_bin() {
+        let folder = std::env::temp_dir().join(format!("nyxd-back-{}", crate::new_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = crate::models::realpath(&folder).unwrap().join("назад 1.safetensors");
+        let one = std::slice::from_ref(&path);
+        std::fs::write(&path, b"first").unwrap();
+        if takes(&path) {
+            let began = std::time::SystemTime::now();
+            assert!(delete(one, true).is_empty());
+            std::fs::write(&path, b"second").unwrap();
+            assert_eq!(bring_back(one, began), one);
+            assert_eq!(std::fs::read(&path).unwrap(), b"second");
+            std::fs::remove_file(&path).unwrap();
+            assert_eq!(bring_back(one, began + std::time::Duration::from_secs(60)), one);
+            assert!(bring_back(one, began).is_empty());
+            assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -75,7 +75,10 @@ export function Starters() {
             {t('Want another one?')}{' '}
             <button type="button" className={QUIET_LINK} onClick={() => useStore.getState().goTo('civitai')}>{t('Find it in Catalog')}</button>
           </p>
-          <p>{t('Already have models? Choose their folder in the settings of the tray icon.')}</p>
+          <p>
+            {t('Already have models?')}{' '}
+            <button type="button" className={QUIET_LINK} onClick={() => useStore.getState().showSettings('modelFolders')}>{t('Add their folder')}</button>
+          </p>
         </div>
       </div>
     </section>
