@@ -31,3 +31,5 @@ jobs:
           node app/scripts/versions.mjs "$TAG"
           node app/scripts/released.mjs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/$FROM/latest.json" got
           node app/scripts/verify.mjs got --latest got/latest.json --version "${TAG#v}"
+      - name: The server as launch.py fetches it
+        run: python3 launch.py --fetch --engine-dir fetched
