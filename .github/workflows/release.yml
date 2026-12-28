@@ -170,7 +170,7 @@ jobs:
       - name: A screen, and the libraries of a desktop
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb dbus-x11 imagemagick libegl1 libgl1 libgbm1 libdrm2 libx11-xcb1 libwayland-client0 libfontconfig1 libfribidi0 libharfbuzz0b
+          sudo apt-get install -y -q xvfb dbus-x11 imagemagick libegl1 libgl1 libgles2 libgbm1 libdrm2 libx11-xcb1 libwayland-client0 libfontconfig1 libfribidi0 libharfbuzz0b
           # A window left empty is of a few colours.
           printf '%s\n' 'set -e' 'import -window root "$1"' 'colours=$(identify -format %k "$1")' 'echo "$1: $colours colours"' '[ "$colours" -gt 200 ]' > look.sh
       - name: The AppImage
