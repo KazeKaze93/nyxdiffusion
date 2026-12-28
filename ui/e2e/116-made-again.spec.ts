@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 import { frameSlot, goTo, makeSheet, notice, open, settled, sheets, station } from './helpers'
 
@@ -8,6 +8,12 @@ test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Chosen video' })
 const videoForm = (page: Page) => page.getByRole('complementary', { name: 'Video to make' })
+/** One main button, the folder once, and the Catalog beside them. */
+async function oneWay(form: Locator) {
+  await expect(form.getByRole('button', { name: /^Download and install/ }).first()).toHaveClass(/(^| )bg-primary/)
+  await expect(form.locator('button.bg-primary')).toHaveCount(1)
+  await expect(form.getByRole('button', { name: 'Open folder' })).toHaveCount(1)
+}
 const soundForm = (page: Page) => page.getByRole('complementary', { name: 'The sound to make' })
 
 async function without(page: Page, ...parts: string[]) {
@@ -46,8 +52,8 @@ async function pngText(request: APIRequestContext, id: string) {
 /** A whole number of seconds is written 5.0 by Python and 5 by the page. */
 const same = (text: string) => text.replace(/(\d)\.0(?=[,\n]|$)/g, '$1')
 
-test('[AUDIO-024] Audio stands in the rail, the search and Settings without a model, with the way to one', async ({ page }) => {
-  await without(page, 'audio', 'mesh')
+test('[AUDIO-024] [UI-117] Audio stands in the rail, the search and Settings without a model, with one main way to one; Video and 3D too', async ({ page }) => {
+  await without(page, 'video', 'audio', 'mesh')
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
   await open(page)
   await expect(station(page, 'Audio')).toBeVisible()
@@ -60,9 +66,16 @@ test('[AUDIO-024] Audio stands in the rail, the search and Settings without a mo
   await form.getByRole('radio', { name: 'Sounds and music' }).click()
   await expect(form.getByRole('button', { name: 'Find it in Catalog' })).toBeVisible()
   await expect(form.getByText('Sounds by words')).toBeVisible()
+  await oneWay(form)
   await expect(page.getByRole('button', { name: 'Add a sound file' })).toBeEnabled()
   await form.getByRole('radio', { name: 'Speech' }).click()
   await expect(form.getByText('Say a text aloud', { exact: true })).toBeVisible()
+  await oneWay(form)
+  await goTo(page, 'Video')
+  await expect(videoForm(page).getByRole('button', { name: /^Download and install/ })).toHaveCount(3)
+  await oneWay(videoForm(page))
+  await goTo(page, '3D')
+  await oneWay(page.getByRole('complementary', { name: 'The 3D model to make' }))
 })
 
 test('[MESH-006] 3D without a model: the set to install, and the 3D models made before stay', async ({ page, request }) => {

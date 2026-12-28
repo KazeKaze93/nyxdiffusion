@@ -84,7 +84,7 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
   await expect(main).toBeEnabled()
 })
 
-test('Enlarge only: greyed fields and the sentence, and still on after a reload with no finish', async ({ page }) => {
+test('[UI-118] Enlarge only: greyed fields and the sentence, and still on after a reload with no finish; a change made right before a reload is kept', async ({ page }) => {
   await open(page)
   await results(page)
   await sentence(page).click()
@@ -103,9 +103,12 @@ test('Enlarge only: greyed fields and the sentence, and still on after a reload 
   await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
   // Off again for the files after this one.
   await sentence(page).click()
-  const off = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/finish/settings'))
   await page.getByRole('dialog').locator('#finish-enlarge-only').click()
-  expect((await off).request().postDataJSON().how.enlarge_only).toBe(false)
+  await expect(sentence(page)).not.toHaveAccessibleName(/enlarge only/)
+  // Loaded anew before the half second is over, it is kept too.
+  await page.evaluate(() => window.location.reload())
+  await expect(sentence(page)).toBeVisible()
+  await expect(sentence(page)).not.toHaveAccessibleName(/enlarge only/)
 })
 
 test('Finishing a folder: a missing path, then a folder of two pictures and a text file', async ({ page, request }) => {

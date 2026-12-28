@@ -132,8 +132,15 @@ export function TextStation() {
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsKey, ready])
-  // Left before that: kept at once.
-  useEffect(() => () => unsaved.current?.(), [])
+  // Left before that, or the page closed: kept at once.
+  useEffect(() => {
+    const leave = () => unsaved.current?.()
+    window.addEventListener('pagehide', leave)
+    return () => {
+      window.removeEventListener('pagehide', leave)
+      leave()
+    }
+  }, [])
 
   // Keys: Esc goes back, Ctrl+Enter blends, O shows the original and the result in turn.
   useEffect(() => {

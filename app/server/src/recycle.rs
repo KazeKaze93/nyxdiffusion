@@ -1,5 +1,5 @@
-//! Deleting what the user made or keeps: into the Recycle Bin of Windows, from where it can be had
-//! back. What does not fit there, and everything on another system, goes for good.
+//! Deleting what the user made or keeps: into the Recycle Bin of Windows or the trash of a Linux
+//! desktop, from where it can be had back. What does not fit there, and everything on a Mac, goes for good.
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 pub fn there() -> bool {
     match stand_in() {
         Some(folder) => !folder.is_file(),
-        None => cfg!(windows) && std::env::var_os("NYXD_NO_BIN").is_none(),
+        None => cfg!(any(windows, target_os = "linux")) && std::env::var_os("NYXD_NO_BIN").is_none(),
     }
 }
 
@@ -20,14 +20,22 @@ fn stand_in() -> Option<PathBuf> {
 /// a disk without a bin (a stick, the network), would be deleted for good.
 pub fn takes(paths: &[PathBuf]) -> bool {
     let Some(first) = paths.first() else { return true };
+    if !there() {
+        return false;
+    }
     let most = if stand_in().is_some() { std::env::var("NYXD_BIN_ROOM").ok().and_then(|most| most.parse().ok()) } else { room(first) };
-    there() && most.is_none_or(|most| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>() < most)
+    most.is_none_or(|most| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>() < most)
 }
 
 #[cfg(windows)]
 use shell::room;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn room(path: &Path) -> Option<u64> {
+    if trash::there(path) { None } else { Some(0) }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn room(_: &Path) -> Option<u64> {
     Some(0)
 }
@@ -56,6 +64,8 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
                 shell::recycle(std::slice::from_ref(path));
             }
         }
+        #[cfg(target_os = "linux")]
+        paths.iter().filter(|path| is_there(path)).for_each(|path| trash::put(path));
     } else {
         for path in paths {
             let _ = std::fs::remove_file(path);
@@ -87,7 +97,9 @@ fn came_back(path: &Path, since: std::time::SystemTime) -> bool {
     }
     #[cfg(windows)]
     let back = shell::bring_back(path, since);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let back = trash::bring_back(path, since);
+    #[cfg(not(any(windows, target_os = "linux")))]
     let back = since > std::time::SystemTime::now(); // never: there is no bin here
     back
 }
@@ -95,6 +107,9 @@ fn came_back(path: &Path, since: std::time::SystemTime) -> bool {
 fn is_there(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
+
+#[cfg(target_os = "linux")]
+mod trash;
 
 #[cfg(windows)]
 mod shell {
@@ -258,7 +273,7 @@ mod tests {
 
     /// [MODEL-058] A file of the bin comes back whole, and nothing is written over: neither one that
     /// has the name since, nor is an older deletion taken for this one.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn a_file_comes_back_from_the_bin() {
         let folder = std::env::temp_dir().join(format!("nyxd-back-{}", crate::new_id()));

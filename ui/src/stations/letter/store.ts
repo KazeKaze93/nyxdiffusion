@@ -8,6 +8,7 @@ import { applyTemplate, layoutRects, mergePanel, onPaper, readingOrder, settledV
 import { firstLook, LOOKS } from './regionKinds'
 import type { BubbleTemplate, ComicPageEntry, Flags, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, Pin, PrintSize, Region, RegionKind, RegionLook, RenderInfo, SectionId, Settings, Shape, Slot, Source, Texts, Stamp, Tool } from './types'
 import { fromServer, t } from '@/lib/i18n'
+import { keptSoon } from '@/lib/keptSoon'
 import { isGone, Refused } from '@/lib/refused'
 import { useStore as useWorks } from '@/store'
 
@@ -274,6 +275,15 @@ let savedLettering: { pins: Slot['pins']; regions: Region[]; flags?: Slot['flags
 let leftSavedAs: { project: string; number: number } | null = null
 /** What that saved copy holds (signOf), to tell after a restart whether the page was changed since. */
 let leftSign: string | null = null
+/** A change of the comic of the open page that the server is asked for; `name`: a new one for the
+ * comic. It is kept with the page until the answer is on it: loaded anew before that, the page
+ * finds out what became of its comic (whatBecame). */
+interface Asked {
+  project: string
+  name?: string
+}
+let asked: Asked | null = null
+let leftAsked: Asked | null = null
 
 const NO_WORDS: Texts = { text: '', caption: '', sfx: '' }
 /** The words of the source that is not shown: a page has its own, and so has a picture. */
@@ -334,7 +344,7 @@ function savedPage(): PageDoc {
   try {
     const raw = window.localStorage.getItem(PAGE_KEY)
     if (!raw) return NEW_PAGE
-    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering; savedAs?: typeof leftSavedAs; sign?: string }
+    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering; savedAs?: typeof leftSavedAs; sign?: string; asked?: Asked }
     if (!saved || !saved.layout || !Array.isArray(saved.size)) return NEW_PAGE
     if (saved.lettering && Array.isArray(saved.lettering.regions)) savedLettering = saved.lettering
     if (savedLettering?.texts) words.page = savedLettering.texts
@@ -344,6 +354,8 @@ function savedPage(): PageDoc {
     delete saved.lettering
     delete saved.savedAs
     delete saved.sign
+    if (typeof saved.asked?.project === 'string') leftAsked = saved.asked
+    delete saved.asked
     return { ...NEW_PAGE, ...saved, tray: Array.isArray(saved.tray) ? saved.tray : [] }
   } catch {
     return NEW_PAGE
@@ -466,7 +478,6 @@ interface HistoryEntry {
 
 const HISTORY_LIMIT = 50
 
-let saveTimer: ReturnType<typeof setTimeout> | undefined
 let rendering = false
 let renderAgain = false
 /** Whether the render that waits for the one under way is a step to take back: only if one of those who asked for it wanted that. */
@@ -628,25 +639,25 @@ export async function drawn() {
   while (useStore.getState().busy) await new Promise((done) => setTimeout(done, 30))
 }
 
+// The page is left: what is being typed is taken, before anything that waits is kept.
+window.addEventListener('pagehide', () => useStore.getState().commit())
+
 export const useStore = create<State>((set, get) => {
   /** Remember the look and what is lettered onto new images, a moment after the last change. */
-  const persist = () => {
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      const { settings, auto, text, caption, sfx, comfy, slots } = get()
-      // A page keeps its own look: what new pictures start with is what was set by hand.
-      if (comfy) {
-        // The node is the memory: hand it everything, so the next run of the workflow gives this picture.
-        const slot = slots.generation
-        tellHost({
-          type: 'SDCL_STATE',
-          state: { texts: { text, caption, sfx }, settings, layout: slot ? { pins: slot.pins, regions: slot.regions } : nodeLayout },
-        })
-        return
-      }
-      api.saveSettings(usual, { enabled: auto, text, caption, sfx }).catch(() => undefined)
-    }, 400)
-  }
+  const persist = keptSoon(() => {
+    const { settings, auto, text, caption, sfx, comfy, slots } = get()
+    // A page keeps its own look: what new pictures start with is what was set by hand.
+    if (comfy) {
+      // The node is the memory: hand it everything, so the next run of the workflow gives this picture.
+      const slot = slots.generation
+      tellHost({
+        type: 'SDCL_STATE',
+        state: { texts: { text, caption, sfx }, settings, layout: slot ? { pins: slot.pins, regions: slot.regions } : nodeLayout },
+      })
+      return
+    }
+    api.saveSettings(usual, { enabled: auto, text, caption, sfx }).catch(() => undefined)
+  }, 400).soon
 
   const fail = (error: unknown) => set({ busy: false, error: error instanceof Error ? error.message : String(error) })
 
@@ -737,8 +748,83 @@ export const useStore = create<State>((set, get) => {
     return true
   }
 
+  /** A comic has another name: the open page, the steps of Undo and what is known of its pages go with it. */
+  const renamed = (from: string, to: string) => {
+    for (const entry of [...past, ...future]) {
+      if (entry.page) entry.page = pageOf(entry.page, from, to)
+      if (entry.savedAs?.project === from) entry.savedAs = { ...entry.savedAs, project: to }
+    }
+    set((state) => ({
+      page: pageOf(state.page, from, to),
+      savedAs: state.savedAs?.project === from ? { ...state.savedAs, project: to } : state.savedAs,
+      deletedFrom: state.deletedFrom === from ? to : state.deletedFrom,
+      // What a page held is known by where its pictures are.
+      signs: Object.fromEntries(
+        Object.entries(state.signs).map(([key, sign]) => {
+          const at = key.lastIndexOf('/')
+          return [key.slice(0, at) === from ? `${to}${key.slice(at)}` : key, inComic(sign, from, to)]
+        }),
+      ),
+    }))
+  }
+
+  /** `work`: ask the server for a change of a comic and put the answer on the page. */
+  const asking = async <T>(change: Asked | null, work: () => Promise<T>) => {
+    asked = change
+    writePage()
+    try {
+      const done = await work()
+      asked = null
+      return done
+    } catch (error) {
+      if (error instanceof Refused) asked = null // else it is not known whether it was done
+      throw error
+    } finally {
+      writePage()
+    }
+  }
+
+  /** The page was loaded anew before the answer to a change of its comic came. Under a new name the
+   * page goes on as it is. Its number may be another page's now: the one that has it is opened, or,
+   * with changes on it that were not saved, it is a page of its own; nothing is written over. */
+  let finding: Promise<void> | null = null
+  const whatBecame = async (change: Asked) => {
+    const { project, name } = change
+    set({ busy: true, error: null })
+    try {
+      for (let turn = 0; !get().options && turn < 300; turn += 1) await new Promise((done) => setTimeout(done, 30))
+      if (!get().options) return set({ busy: false })
+      // The server may be at it still. An order of no pages changes nothing and waits for its turn.
+      await api.changeComic('arrange', { project, order: [] }).catch((error: unknown) => {
+        if (!(error instanceof Refused)) throw error
+      })
+      const { pages } = await api.savedPages()
+      const has = (one: string) => pages.some((entry) => entry.project === one)
+      leftAsked = null
+      const { savedAs, signs } = get()
+      if (name !== undefined) {
+        if (!has(project) && has(folderName(name))) renamed(project, folderName(name))
+      } else if (savedAs?.project === project) {
+        if (signs[pageKey(savedAs)] !== signOf(get())) set({ savedAs: null })
+        else {
+          const left = pages.filter((entry) => entry.project === project).sort((a, b) => a.number - b.number)
+          const next = left.find((entry) => entry.number === savedAs.number) ?? left[0]
+          if (!next) return await blankPage(NEW_PAGE.project, 1)
+          return await openPage(await api.loadPage(project, next.number), false, false, true)
+        }
+      }
+      await compose()
+    } catch (error) {
+      leftAsked = change // the next change of the page asks again
+      fail(error)
+    } finally {
+      finding = null
+    }
+  }
+
   /** Build the page again from its layout and images; then letter it as any image. */
-  const compose = async () => {
+  const compose = async (): Promise<void> => {
+    if (leftAsked) return (finding ??= whatBecame(leftAsked))
     if (composing) {
       composeAgain = true
       return
@@ -882,7 +968,7 @@ export const useStore = create<State>((set, get) => {
   const settled = async () => {
     await new Promise((done) => setTimeout(done, 0))
     get().commit()
-    while (get().busy || composing || rendering) await new Promise((done) => setTimeout(done, 30))
+    while (get().busy || composing || rendering || finding) await new Promise((done) => setTimeout(done, 30))
   }
 
   /** Whether the open page has empty panels only because their pictures are gone, while its saved copy has them. */
@@ -942,7 +1028,7 @@ export const useStore = create<State>((set, get) => {
   /** The changes of the strip go one after another, so that a quick second click finds the pages as the first left them. */
   let turn: Promise<void> = Promise.resolve()
   const inTurn = (work: () => Promise<void>) => {
-    turn = turn.then(work).catch(fail)
+    turn = turn.then(() => finding).then(work).catch(fail)
     return turn
   }
 
@@ -968,24 +1054,27 @@ export const useStore = create<State>((set, get) => {
   const changeComic = async (what: Parameters<typeof api.changeComic>[0], body: { number?: number; order?: number[] }, project = get().page.project) => {
     if (!(await get().keepOpen())) return null
     try {
-      const done = await api.changeComic(what, { project, ...body })
-      const moved = new Map(done.moved)
-      const gone = what === 'delete' ? body.number : undefined
-      const follow = <T extends { project: string; number: number } | null | undefined>(at: T): T | null => {
-        if (!at || at.project !== project) return at
-        if (at.number === gone) return null
-        const next = moved.get(at.number)
-        return next ? { ...at, number: next } : at
-      }
-      for (const entry of [...past, ...future]) if (entry.savedAs) entry.savedAs = follow(entry.savedAs)
-      set((state) => {
-        const signs: Record<string, string> = {}
-        for (const [key, sign] of Object.entries(state.signs)) {
-          const at = follow({ project: key.slice(0, key.lastIndexOf('/')), number: Number(key.slice(key.lastIndexOf('/') + 1)) })
-          if (at) signs[pageKey(at)] = sign
+      const done = await asking(get().savedAs?.project === project ? { project } : null, async () => {
+        const answer = await api.changeComic(what, { project, ...body })
+        const moved = new Map(answer.moved)
+        const gone = what === 'delete' ? body.number : undefined
+        const follow = <T extends { project: string; number: number } | null | undefined>(at: T): T | null => {
+          if (!at || at.project !== project) return at
+          if (at.number === gone) return null
+          const next = moved.get(at.number)
+          return next ? { ...at, number: next } : at
         }
-        const savedAs = follow(state.savedAs)
-        return { savedAs, signs, page: savedAs ? { ...state.page, number: savedAs.number } : state.page }
+        for (const entry of [...past, ...future]) if (entry.savedAs) entry.savedAs = follow(entry.savedAs)
+        set((state) => {
+          const signs: Record<string, string> = {}
+          for (const [key, sign] of Object.entries(state.signs)) {
+            const at = follow({ project: key.slice(0, key.lastIndexOf('/')), number: Number(key.slice(key.lastIndexOf('/') + 1)) })
+            if (at) signs[pageKey(at)] = sign
+          }
+          const savedAs = follow(state.savedAs)
+          return { savedAs, signs, page: savedAs ? { ...state.page, number: savedAs.number } : state.page }
+        })
+        return answer
       })
       await get().loadComics()
       // The tray's pictures of pages follow their pages too.
@@ -2243,24 +2332,10 @@ export const useStore = create<State>((set, get) => {
         await saving
         await settled()
         try {
-          const { project: next } = await api.wholeComic('rename', { project, name })
-          if (next === project) return
-          for (const entry of [...past, ...future]) {
-            if (entry.page) entry.page = pageOf(entry.page, project, next)
-            if (entry.savedAs?.project === project) entry.savedAs = { ...entry.savedAs, project: next }
-          }
-          set((state) => ({
-            page: pageOf(state.page, project, next),
-            savedAs: state.savedAs?.project === project ? { ...state.savedAs, project: next } : state.savedAs,
-            deletedFrom: state.deletedFrom === project ? next : state.deletedFrom,
-            // What a page held is known by where its pictures are.
-            signs: Object.fromEntries(
-              Object.entries(state.signs).map(([key, sign]) => {
-                const at = key.lastIndexOf('/')
-                return [key.slice(0, at) === project ? `${next}${key.slice(at)}` : key, inComic(sign, project, next)]
-              }),
-            ),
-          }))
+          await asking({ project, name }, async () => {
+            const { project: next } = await api.wholeComic('rename', { project, name })
+            if (next !== project) renamed(project, next)
+          })
           window.dispatchEvent(new Event('nyx:comic-pages'))
         } catch (error) {
           why = error instanceof Error ? error.message : String(error)
@@ -2286,8 +2361,11 @@ export const useStore = create<State>((set, get) => {
         // Saved first: Undo brings the comic back with what was on the page.
         if (open && !(await get().keepOpen())) return
         const place = [...new Set((get().comics ?? []).map((entry) => entry.project))].indexOf(project)
-        const { undo, binned } = await api.wholeComic('bin', { project })
-        forgetComic(project)
+        const { undo, binned } = await asking(get().savedAs?.project === project ? { project } : null, async () => {
+          const done = await api.wholeComic('bin', { project })
+          forgetComic(project)
+          return done
+        })
         await get().loadComics()
         window.dispatchEvent(new Event('nyx:comic-pages'))
         if (open) {
@@ -2377,21 +2455,22 @@ export const useStore = create<State>((set, get) => {
   }
 })
 
-// The page is kept in the browser a moment after each change: a reload of the browser or of the
-// host's UI opens it again. Images of the outputs folder come back; uploaded ones only while the server keeps them.
-let pageTimer: ReturnType<typeof setTimeout> | undefined
+// The page is kept in the browser a moment after each change, and at once when it is left: a reload of
+// the browser or of the host's UI opens it again. Images of the outputs folder come back; uploaded ones
+// only while the server keeps them.
+function writePage() {
+  try {
+    const now = useStore.getState()
+    const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags, texts: now.source === 'page' ? { text: now.text, caption: now.caption, sfx: now.sfx } : words.page, settings: lookOf('page') } : savedLettering
+    window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs, sign: now.savedAs ? now.signs[pageKey(now.savedAs)] : undefined, asked: asked ?? leftAsked ?? undefined }))
+  } catch {
+    // storage full or switched off: the page lives as long as the window
+  }
+}
+const pageKept = keptSoon(writePage, 300)
 useStore.subscribe((state, before) => {
   const lettered = state.slots.page
   const was = before.slots.page
   if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins && lettered?.flags === was?.flags && state.savedAs === before.savedAs && state.signs === before.signs && (state.source !== 'page' || (state.settings === before.settings && state.text === before.text && state.caption === before.caption && state.sfx === before.sfx))) return
-  clearTimeout(pageTimer)
-  pageTimer = setTimeout(() => {
-    try {
-      const now = useStore.getState()
-      const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags, texts: now.source === 'page' ? { text: now.text, caption: now.caption, sfx: now.sfx } : words.page, settings: lookOf('page') } : savedLettering
-      window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs, sign: now.savedAs ? now.signs[pageKey(now.savedAs)] : undefined }))
-    } catch {
-      // storage full or switched off: the page lives as long as the window
-    }
-  }, 300)
+  pageKept.soon()
 })
