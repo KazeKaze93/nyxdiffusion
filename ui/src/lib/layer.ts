@@ -1,3 +1,4 @@
+import { useWatching } from '@/lib/watching'
 import { useStore } from '@/store'
 
 /** In a browser tab, the browser asks before the page is left or reloaded while a tool holds
@@ -37,7 +38,10 @@ export function reportToApp() {
   let last = ''
   const tell = () => {
     const { unkept, jobs } = useStore.getState()
-    const state = { unkept: unkept !== '', jobs: jobs.filter((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused').map((job) => job.id) }
+    // The watched folder's pictures are not among the jobs. One name for all of them: who has
+    // agreed to stop one is not asked again because the next has begun.
+    const folder = useWatching.getState().told?.now ? ['watched'] : []
+    const state = { unkept: unkept !== '', jobs: [...jobs.filter((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused').map((job) => job.id), ...folder] }
     const key = JSON.stringify(state)
     if (key === last) return
     last = key
@@ -45,6 +49,7 @@ export function reportToApp() {
   }
   tell()
   useStore.subscribe(tell)
+  useWatching.subscribe(tell)
   // The theme and motion too, so the app's own page (setup, start, failure) looks the same next
   // time, and how its start shows the steps and what runs along its line (lib/splash.ts).
   let look = ''

@@ -665,7 +665,7 @@ impl Watching {
         told.insert("leftAll".into(), json!(all));
         told.insert("noted".into(), json!(noted));
         told.insert("notedAll".into(), json!(noted_all));
-        told.insert("now".into(), sent.map_or(Value::Null, |(name, _)| json!({"name": name, "progress": 0.0})));
+        told.insert("now".into(), sent.map_or(Value::Null, |(name, row)| json!({"name": name, "job": row.job, "progress": 0.0})));
         told.insert("held".into(), json!(kept.held && kept.state == "on" && waiting > 0));
         told
     }
@@ -775,7 +775,11 @@ impl Watching {
             None if stands == Stands::Done => otherwise(&world.notes(&row.job)),
             None => String::new(),
         };
-        let stands = if failed.is_some() || (stands == Stands::Dropped && made.is_some()) { Stands::Done } else { stands };
+        // Stopped by hand, whether half-way or just after its end: the folder waits for the user.
+        if stands == Stands::Cancelled && kept.state == "on" {
+            kept.stand("paused", if made.is_some() { "" } else { "cancelled" });
+        }
+        let stands = if failed.is_some() || (matches!(stands, Stands::Dropped | Stands::Cancelled) && made.is_some()) { Stands::Done } else { stands };
         match stands {
             Stands::Going => {}
             Stands::Done | Stands::Unknown => match made {
@@ -808,12 +812,7 @@ impl Watching {
                     kept.fail(&name, &why, now);
                 }
             }
-            Stands::Cancelled => {
-                kept.change(&name, |row| row.state = "waiting".into());
-                if kept.state == "on" {
-                    kept.stand("paused", "cancelled");
-                }
-            }
+            Stands::Cancelled => kept.change(&name, |row| row.state = "waiting".into()),
         }
     }
 
@@ -1302,6 +1301,23 @@ mod tests {
         world.ends(Stands::Cancelled);
         place.looks(&watching, &world, 1);
         assert_eq!((stands(&watching), counts(&watching).0), (is("paused", "cancelled"), 1));
+    }
+
+    #[test]
+    fn a_picture_can_be_stopped_and_one_finished_by_then_is_not_made_again() {
+        // [GEN-084]
+        let place = Place::new("stop");
+        let (watching, world) = place.begun(false);
+        place.put("a.png", 1);
+        place.looks(&watching, &world, 4);
+        let job = watching.told()["now"]["job"].clone();
+        assert_eq!(job, json!(watching.job()));
+        assert_ne!(job, json!(""));
+        // The press came when the picture was made already.
+        world.finish(b"a");
+        world.ends(Stands::Cancelled);
+        place.looks(&watching, &world, 1);
+        assert_eq!((stands(&watching), counts(&watching)), (is("paused", ""), (0, 1, 0)));
     }
 
     #[test]

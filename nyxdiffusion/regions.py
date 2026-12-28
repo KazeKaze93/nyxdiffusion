@@ -26,10 +26,33 @@ from .words import join as join_words
 KINDS = "nyxd_kinds"
 
 
-def kinds_of(options):
-    # type: (Dict[str, Any]) -> List[int]
-    """Which conditionings a pass holds, in order: 0 the positive, 1 the negative."""
-    return options.get(KINDS) or options.get("cond_or_uncond") or [0]
+# In a conditioning: the number of its set of words, when a pass has more than the two (words
+# that change over the steps).
+SET_KEY = "nyxd_region_set"
+
+
+def kinds_of(options, sets=None):
+    # type: (Dict[str, Any], Optional[Dict[Any, int]]) -> List[int]
+    """Which conditionings a pass holds, in order: 0 the positive, 1 the negative, more for a set
+    of words that `sets` knows by the conditioning's own name in the core."""
+    kinds = options.get(KINDS) or options.get("cond_or_uncond") or [0]
+    names = options.get("uuids") or []
+    if not sets or len(names) != len(kinds):
+        return kinds
+    return [sets.get(name, kind) for name, kind in zip(names, kinds)]
+
+
+def follow_sets(patcher, made):
+    """Let `made` (Regions, JointRegions) know which conditioning of a run holds which set of
+    words: the core names them anew for each run (ComfyUI's OUTER_SAMPLE wrapper)."""
+    import comfy.patcher_extension
+
+    def wrapper(executor, *args, **kwargs):
+        made.sets = dict((cond["uuid"], cond[SET_KEY]) for conds in executor.class_obj.conds.values() for cond in conds
+                         if SET_KEY in cond and "uuid" in cond)
+        return executor(*args, **kwargs)
+
+    patcher.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, "nyxdiffusion_region_sets", wrapper)
 
 BASE = -1   # a token of the base prompt: seen everywhere
 PAD = -2    # a filler token: seen nowhere
@@ -289,8 +312,8 @@ class Regions(object):
     which bounding applies (the early steps); 0 or None: in every step. most_tokens: self-
     attention layers larger than this are not bounded (the bias would cost too much memory)."""
 
-    def __init__(self, masks, positive, negative=None, strength=0.0, bound=0.0, bound_until=None, most_tokens=6144):
-        # type: (Any, List[Any], Optional[List[Any]], float, float, Optional[float], int) -> None
+    def __init__(self, masks, positive, negative=None, strength=0.0, bound=0.0, bound_until=None, most_tokens=6144, more=None):
+        # type: (Any, List[Any], Optional[List[Any]], float, float, Optional[float], int, Optional[Dict[int, List[Any]]]) -> None
         import torch
 
         self.masks = masks.float().clamp(0.0, 1.0)
@@ -300,10 +323,14 @@ class Regions(object):
         negative = list(negative or [None] * count)
         if len(negative) != count:
             raise ValueError("Each region needs a negative prompt, or none at all.")
-        # Every region gets one slot as long as the longer of its two conditionings; the
-        # shorter one is filled up with tokens that nothing sees.
-        self.slots = [max(self._tokens(a), self._tokens(b)) for a, b in zip(positive, negative)]
-        self.positive, self.negative = positive, negative
+        # The regions' words by kind: 0 the positive, 1 the negative, and `more` for the other
+        # texts of words that change over the steps.
+        self.words = dict(more or {})
+        self.words.update({0: list(positive), 1: negative})
+        self.sets = {}  # type: Dict[Any, int]
+        # Every region gets one slot as long as the longest of its conditionings; a shorter
+        # one is filled up with tokens that nothing sees.
+        self.slots = [max(self._tokens(one[number]) for one in self.words.values()) for number in range(count)]
         self.strength = float(strength)
         self.bound = float(bound)
         self.bound_until = float(bound_until) if bound_until else None
@@ -338,11 +365,11 @@ class Regions(object):
 
     def owners(self, base_tokens, kind):
         # type: (int, int) -> List[int]
-        """Who each token of the joined context belongs to, for a row of kind 0 (conditional)
-        or 1 (unconditional): BASE for the base's tokens, the region's number, or PAD."""
+        """Who each token of the joined context belongs to, for a row of kind 0 (conditional),
+        1 (unconditional) or another set of words: BASE for the base's tokens, the region's number, or PAD."""
         found = [BASE] * base_tokens
         for number, slot in enumerate(self.slots):
-            given = self._tokens((self.positive if kind == 0 else self.negative)[number])
+            given = self._tokens(self.words[kind][number])
             found.extend([number] * given + [PAD] * (slot - given))
         return found
 
@@ -350,13 +377,13 @@ class Regions(object):
         """The context of a cross-attention: the base followed by every region's conditioning,
         the positive one in the conditional rows and the negative one in the others."""
         torch = self._torch
-        kinds = kinds_of(extra_options)
+        kinds = kinds_of(extra_options, self.sets)
         rows = context.shape[0] // len(kinds)
         joined = []
         for kind in kinds:
             part = [context[:1]]
             for number, slot in enumerate(self.slots):
-                part.append(self._filled((self.positive if kind == 0 else self.negative)[number], slot, context))
+                part.append(self._filled(self.words[kind][number], slot, context))
             joined.append(torch.cat(part, 1).expand(rows, -1, -1))
         # Every row of one kind has the same base; a batch of several pictures repeats it.
         whole = torch.cat(joined, 0)
@@ -418,7 +445,7 @@ class Regions(object):
 
         self.calls["attn2"] += 1
         heads = int(extra_options["n_heads"])
-        kinds = kinds_of(extra_options)
+        kinds = kinds_of(extra_options, self.sets)
         batch, tokens, inner = q.shape
         rows = batch // len(kinds)
         base = int(extra_options.get("nyxd_base_tokens") or (k.shape[1] - sum(self.slots)))
@@ -508,8 +535,8 @@ class JointRegions(object):
     - picture to picture and text to picture: unchanged.
 
     masks: (regions, rows, columns) at the model's grid of picture tokens (rows × columns real
-    tokens; the model may pad more after them). owners: for kind 0 (conditional) and 1
-    (unconditional), who each text token belongs to as the model sees the text, its padding
+    tokens; the model may pad more after them). owners: for kind 0 (conditional), 1
+    (unconditional) and any further set of words (sets), who each text token belongs to as the model sees the text, its padding
     included: BASE, a region's number, or PAD. text_first: the joint sequence is text then
     picture (FLUX.2, Z-Image); a model with a cross-attention of its own (Anima) has no joint
     sequence. picture_tokens: how many picture tokens the model has, its padding included."""
@@ -522,6 +549,7 @@ class JointRegions(object):
         self.real = int(self.masks.shape[1])
         self.picture = int(picture_tokens or self.real)
         self.owners = dict((int(kind), list(found)) for kind, found in owners.items())
+        self.sets = {}  # type: Dict[Any, int]
         self.strength = float(strength)
         self._cache = {}  # type: Dict[Any, Any]
         self.calls = {"joint": 0, "text": 0, "cross": 0, "plain": 0}
@@ -599,7 +627,7 @@ class JointRegions(object):
         bias added where text and picture meet."""
         torch = self._torch
         options = kwargs.get("transformer_options") or {}
-        kinds = kinds_of(options)
+        kinds = kinds_of(options, self.sets)
         if not kwargs.get("skip_reshape"):
             self.calls["plain"] += 1
             return func(q, k, v, heads, mask=mask, **kwargs)

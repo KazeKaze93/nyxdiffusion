@@ -101,14 +101,17 @@ export function FrameSlot({ label, shape, value, crop, onChange, onCrop, onRemov
             className={cn('size-full select-none outline-none', whole ? 'object-contain' : 'object-cover', 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring', movable && 'cursor-move')}
             style={{ objectPosition: `${at[0] * 100}% ${at[1] * 100}%` }}
           />
-          <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-2xs text-foreground">{label}</span>
-          <div className="absolute right-1.5 top-1.5 flex gap-1">
+          {/* Where the label and the buttons have no room side by side, the buttons go under it. */}
+          <div className="pointer-events-none absolute inset-x-1.5 top-1.5 flex flex-wrap items-start gap-1">
+          <span data-frame-label className="max-w-full truncate rounded bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-2xs text-foreground">{label}</span>
+          <div className="pointer-events-auto ml-auto flex gap-1">
             <PicturePicker label={label} onPick={onChange}>
               <button type="button" className={SMALL}>{t('Change')}</button>
             </PicturePicker>
             <button type="button" aria-label={t('Take the picture out')} title={t('Take the picture out')} onClick={() => (onRemove ? onRemove() : onChange(''))} className={SMALL}>
               <X className="size-3" aria-hidden />
             </button>
+          </div>
           </div>
           {movable && (
             <span className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center text-2xs opacity-0 transition-opacity group-hover:opacity-100">

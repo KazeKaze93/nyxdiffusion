@@ -10,7 +10,7 @@ import { t } from '@/lib/i18n'
 import { plainWhy, shortName } from '@/lib/loras'
 import { noFolders, openFolder } from '@/lib/saving'
 import { cn } from '@/lib/utils'
-import { doWatching, takeWatching, useWatching, type WatchSetup } from '@/lib/watching'
+import { doWatching, stopWatched, takeWatching, useWatching, type WatchSetup } from '@/lib/watching'
 import { Segmented } from '@/stations/adjust/controls'
 import { useStore } from '@/store'
 import type { FinishHow } from '@/types'
@@ -170,9 +170,10 @@ function Standing({ told }: { told: WatchTold }) {
       </dl>
       {told.now && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex justify-between gap-3">
-            <span className="truncate" title={told.now.name}>{told.now.name}</span>
+          <div className="flex items-center gap-3">
+            <span className="mr-auto truncate" title={told.now.name}>{told.now.name}</span>
             <span className="tabular-nums text-chosen-text">{share}%</span>
+            <Button variant="outline" size="sm" className="shrink-0" disabled={!told.now.job} title={t('Stops this picture half-way. It will wait again, and the folder is paused.')} onClick={() => void stopWatched(told.now!.job)}>{t('Stop')}</Button>
           </div>
           <div role="progressbar" aria-label={told.now.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className="h-1 overflow-hidden rounded-full bg-input">
             <div className="nx-fill h-full bg-chosen" style={{ transform: `scaleX(${share / 100})` }} />

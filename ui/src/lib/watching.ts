@@ -58,6 +58,9 @@ export function readWatching() {
     })
 }
 
+/** Stops the picture being made: it waits again, and the folder is paused. */
+export const stopWatched = (job: string) => useStore.getState().cancel(job).then(readWatching)
+
 /** Pauses, goes on, tries what failed again, or turns the watch off. */
 export const doWatching = (what: 'pause' | 'resume' | 'retry' | 'end') =>
   api
