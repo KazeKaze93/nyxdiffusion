@@ -3248,8 +3248,12 @@ class ComfyHost(Host):
 
         def work():
             speaker = self._speaker_of(audio.HEARING)
-            speaker.ready(never)
-            return speaker.hear(path, never)
+            try:
+                speaker.ready(never)
+                return speaker.hear(path, never)
+            finally:
+                if self.drawing:  # between two passes of a job, which needs the card for the rest
+                    self.rest()
 
         return self._on_queue(work, never)
 

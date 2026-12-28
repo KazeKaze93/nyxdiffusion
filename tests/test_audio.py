@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nyxdiffusion import audio  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -391,6 +392,35 @@ class RoutesTest(unittest.TestCase):
         host.rest(wait=False)
         thread.join(5)
         self.assertEqual(done[1:], ["killed"])
+
+    def test_what_listened_in_the_middle_of_a_job_leaves_the_card_to_it(self):
+        """[AUDIO-021] Asked between two pictures of a job, it stayed on the card beside the rest of them."""
+        from nyxdiffusion import comfy
+
+        closed = []
+
+        class Speaker(object):
+            def ready(self, stopped):
+                pass
+
+            def hear(self, path, stopped):
+                return {"text": "Hello."}
+
+            def close(self):
+                closed.append(True)
+        host = object.__new__(comfy.ComfyHost)
+        host._turn, host._speaker = threading.RLock(), Speaker()
+        host._speaker_of = lambda family: host._speaker
+        host._on_queue = lambda work, stopped: work()
+        self.assertEqual((host.words_in("a.wav"), closed), ({"text": "Hello."}, []))  # nothing is made: ready for the next one
+        works, seen = self.works(FakeHost()), []
+        works._run_kind = lambda job: seen.append(works.host.drawing)
+        for kind in ("sheet", "audio", "video"):
+            works._run(Job(kind, {}, 1))
+        self.assertEqual((seen, works.host.drawing), ([True, False, True], False))
+        host.drawing = True
+        self.assertEqual((host.words_in("a.wav"), closed), ({"text": "Hello."}, [True]))
+        self.assertIsNone(host._speaker)
 
     def test_words_too_long_for_a_song_are_refused(self):
         """[AUDIO-020] They were cut at 4000 characters in silence, in the middle of a word."""

@@ -1447,15 +1447,17 @@ class Works(object):
         # type: (Job) -> None
         self.live.open(job.id, lambda: len(job.pictures), job.kind in ("sheet", "like", "matrix", "finish"))
         # A paused job lets another run inside it: its own time goes on where it stopped.
-        above = getattr(self._making, "job", None)
+        above, drew = getattr(self._making, "job", None), self.host.drawing
         began = time.time()
         self._making.job = {"since": began, "share": 0.0, "left": 0,
                             "batch": self._at_once(job), "total": job.total}
+        self.host.drawing = job.kind != "audio"
         try:
-            if job.kind != "audio":
+            if self.host.drawing:
                 self.host.rest()
             self._run_kind(job)
         finally:
+            self.host.drawing = drew
             self._making.job = above
             if above is not None:
                 above["since"] += time.time() - began

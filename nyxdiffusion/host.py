@@ -494,10 +494,13 @@ class Host(object):
         a finer shape (request["refine"]) looks at."""
         raise RuntimeError("3D models are made only on ComfyUI and in NyxDiffusion's own app.")
 
-    def rest(self):
-        # type: () -> None
+    drawing = False
+    """Whether a job other than of sounds is being made: it needs the card for itself."""
+
+    def rest(self, wait=True):
+        # type: (bool) -> None
         """Other work is about to begin: what runs in a process of its own, speech, ends and gives
-        its memory back."""
+        its memory back, when what it does now is done (`wait`)."""
 
     def want_turbo(self, on):
         # type: (bool) -> None
