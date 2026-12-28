@@ -126,6 +126,7 @@ The middle shows the `Styles` to choose from or the `Results`; the prompt and se
 
 - A style is one row of a styles CSV of the A1111 family. **Style pack** at the left chooses one pack or `All packs`; the choice is remembered (a start opens no category of it), the categories under it and the search work inside it. Drag the edge of the list to make it wider.
 - A click adds a style, one more removes it. The number on a chosen tile is its place in the prompt. The star makes it a favourite.
+- `Size` over the tiles: S is the name alone, M the preview or what the style is, L also its tags with their weights and its negative prompt.
 - `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported, and those it has deleted are found in its backups.
 - A preview is one you chose, one made for the style, or the thumbnail Style Grid already has. `Make previews…` on a pack, a category, the favourites or a search makes the missing ones in the background; a generation asked for meanwhile goes first.
 - A style is known by its pack and its name together: the same name in two packs is two styles.
@@ -174,6 +175,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 - Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
 - A LoRA made for another base than the checkpoint goes under `For other bases (`…`)`. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
+- A checkpoint's card says its family, its size, whether it is loaded, and how many pictures it made. The sliders on it choose it with its recommended settings: its own if it has any, else those usual for its family; `Undo` puts the form back.
 - A checkpoint can keep settings of its own, used whenever it is chosen.
 - `<lora:name:0@0,1@0.5>` changes a LoRA's weight over the steps. `Where it works` puts it on some blocks only, on SD 1.5 and SDXL: its style without its content or the other way round. The tag is that of sd-webui-lora-block-weight, `<lora:name:1:lbw=STYLE>`.
 

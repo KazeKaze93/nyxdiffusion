@@ -25,7 +25,8 @@ import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { focusTile, moveInTiles } from '@/lib/tileKeys'
 import { cn } from '@/lib/utils'
-import { styleWords } from '@/lib/styleWords'
+import { styleTags } from '@/lib/styleTags'
+import { described, styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
 import { baseOfState, cardTargetOf, requestBlock, useStore } from '@/store'
 import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
@@ -332,13 +333,14 @@ function PackList({
   )
 }
 
-/** The size of the card tiles: S a line with the name, M and L a picture at 3 : 4. Kept in the
+/** The size of the card tiles: S a line with the name, M a picture at 3 : 4 or the name and what it is,
+ * L that and what the style writes: its tags with their weights, and its negative. Kept in the
  * browser, apart from Pick's. */
 type CardTiles = 'S' | 'M' | 'L'
 const CARD_TILES_KEY = 'nyxdiffusion.cardTiles'
-const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 170 }
+const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 200 }
 /** A style without a picture is a low tile, wide enough for a line of words. */
-const WORD_TILE_WIDTH = { M: 200, L: 250 }
+const WORD_TILE_WIDTH = { M: 200, L: 280 }
 const storedCardTiles = (): CardTiles => {
   try {
     const value = window.localStorage.getItem(CARD_TILES_KEY)
@@ -503,6 +505,39 @@ const CardTile = memo(function CardTile({
   )
 })
 
+/** The tags a large tile shows: the rest is told by its tooltip. */
+const TILE_TAGS = 14
+
+/** What a style writes, on a large tile: its tags, each with its weight where it has one, and its negative. */
+function StyleWrites({ card, className }: { card: Card; className?: string }) {
+  const { tags, count } = useMemo(() => styleTags(card.prompt, TILE_TAGS), [card.prompt])
+  const less = useMemo(() => styleTags(card.negative, TILE_TAGS), [card.negative])
+  const line = (list: typeof tags) =>
+    list.map((tag, index) => (
+      <Fragment key={index}>
+        {index > 0 && ', '}
+        {tag.text}
+        {tag.weight !== 1 && <span className="tabular-nums text-muted-foreground">:{tag.weight}</span>}
+      </Fragment>
+    ))
+  return (
+    <span className={cn('flex min-w-0 flex-col gap-1 text-xs leading-snug', className)}>
+      {tags.length > 0 && (
+        <span data-tags className="line-clamp-3 min-w-0 break-words">
+          {line(tags)}
+          {count > tags.length && ' …'}
+        </span>
+      )}
+      {less.tags.length > 0 && (
+        <span data-negative className="line-clamp-2 min-w-0 break-words text-muted-foreground">
+          <span className="font-semibold">{t('Negative: {0}', '').trim()}</span> {line(less.tags)}
+          {less.count > less.tags.length && ' …'}
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** A card as a tile (M and L): its picture at 3 : 4 with the name along the foot, or, with no
  * picture, a low tile with its name and two lines of what it is. Chosen, it is framed and numbered. */
 const PictureTile = memo(function PictureTile({
@@ -514,6 +549,7 @@ const PictureTile = memo(function PictureTile({
   events,
   making = false,
   waiting = '',
+  full = false,
 }: {
   card: Card
   place: number
@@ -524,6 +560,8 @@ const PictureTile = memo(function PictureTile({
   /** A run of card pictures is making this one now, or will (`Waiting · 2nd`). */
   making?: boolean
   waiting?: string
+  /** L: with what the style writes. */
+  full?: boolean
 }) {
   const liked = !!card.favourite
   const shown = !!card.picture
@@ -535,7 +573,7 @@ const PictureTile = memo(function PictureTile({
   return (
     <div
       data-cell
-      className={cn('group relative min-w-0', shown ? 'aspect-[3/4]' : 'h-[84px]')}
+      className={cn('group relative min-w-0', full ? 'flex min-h-[84px]' : shown ? 'aspect-[3/4]' : 'h-[84px]')}
       onContextMenu={(event) => {
         event.preventDefault()
         menu(event)
@@ -549,12 +587,15 @@ const PictureTile = memo(function PictureTile({
         data-tip-beside
         onClick={() => toggle(card)}
         className={cn(
-          'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-          shown ? 'bg-canvas' : 'bg-raised',
+          'relative overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+          // Tiles of one row are as tall as the tallest of them.
+          full ? 'flex min-w-0 flex-1 flex-col' : 'block h-full w-full',
+          shown && !full ? 'bg-canvas' : 'bg-raised',
         )}
       >
         {shown ? (
           <>
+            <span className={cn('block', full ? 'relative aspect-[3/4] w-full shrink-0 overflow-hidden bg-canvas' : 'absolute inset-0')}>
             <img
               src={api.cardPictureUrl(card, card.pv)}
               alt=""
@@ -575,11 +616,13 @@ const PictureTile = memo(function PictureTile({
               )}
               <span className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-semibold leading-tight">{card.title}</span>
             </span>
+            </span>
+            {full && <StyleWrites card={card} className="px-2.5 py-2" />}
           </>
         ) : (
           <>
             {/* A card without a picture: a neutral tile. Its category is said by the heading over the group. */}
-            <span className="flex h-full flex-col gap-1 px-3 py-2.5">
+            <span className={cn('flex flex-col gap-1 px-3 py-2.5', !full && 'h-full')}>
               <span className="flex min-w-0 items-start gap-1.5">
                 {holds && (
                   <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-sm font-semibold text-muted-foreground">
@@ -588,7 +631,11 @@ const PictureTile = memo(function PictureTile({
                 )}
                 <span className={cn('min-w-0 truncate text-sm font-semibold leading-snug', (place > 0 || parts) && 'pr-6')}>{card.title}</span>
               </span>
-              <span className={cn('line-clamp-2 min-w-0 break-words text-xs leading-snug text-muted-foreground', parts && 'pr-6')}>{styleWords(card)}</span>
+              {/* At L its words are written out under it: said again as a description, they would stand twice. */}
+              {(!full || described(card)) && (
+                <span className={cn('line-clamp-2 min-w-0 break-words text-xs leading-snug text-muted-foreground', parts && 'pr-6')}>{styleWords(card)}</span>
+              )}
+              {full && <StyleWrites card={card} />}
             </span>
           </>
         )}
@@ -1318,7 +1365,7 @@ export function ComposeStation() {
       }
       const runs = runPlace(run, card)
       if (tiles === 'S') tilesOf.push(<CardTile key={keyOf(card)} {...shared} />)
-      else (card.picture ? tilesOf : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />)
+      else (card.picture ? tilesOf : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} full={tiles === 'L'} />)
     }
     cells.push(
       <h3
@@ -1372,7 +1419,7 @@ export function ComposeStation() {
     if (open && !mine.length && !group.count) cells.push(<p key={`none:${group.category}`} className="col-span-full text-sm text-muted-foreground">{t('Nothing found in this pack.')}</p>)
     if (low.length && tiles !== 'S')
       cells.push(
-        <div key={`words:${group.category}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_TILE_WIDTH[tiles]}px, 1fr))` }}>
+        <div key={`words:${group.category}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${WORD_TILE_WIDTH[tiles]}px), 1fr))` }}>
           {low}
         </div>,
       )

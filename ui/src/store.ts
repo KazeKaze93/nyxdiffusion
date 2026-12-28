@@ -11,6 +11,7 @@ import {
   newChip,
   overSteps,
   ownFormValues,
+  recommendedOf,
   plainWhy,
   shortName,
   triggersOf,
@@ -435,7 +436,8 @@ name`. */
   undoWords: () => boolean
   redoWords: () => boolean
   /** Choose the checkpoint of the next sheet: its own settings, or its family's, are taken over the form's, with `Undo`. */
-  pickModel: (model: string) => void
+  /** `recommended`: with the settings recommended for it, even where the kind of model stays the same. */
+  pickModel: (model: string, recommended?: boolean) => void
   /** Keep the form's settings as a checkpoint's own (null forgets them), then read the options again. */
   keepOwnSettings: (model: string, defaults: ModelNote['defaults'] | null, notice: string) => Promise<boolean>
 }
@@ -2625,11 +2627,13 @@ ${one.name}`, one])) } }))
     undoWords: words.undo,
     redoWords: words.redo,
 
-    pickModel: (model) => {
+    pickModel: (picked, recommended = false) => {
       const { request, options } = get()
-      if (!request || !options || model === request.model) return
-      const next = model || options.model
+      if (!request || !options || (picked === request.model && !recommended)) return
+      const next = picked || options.model
       const was = request.model || options.model
+      // The model in use, asked for its settings: the form goes on naming it as it did.
+      const model = recommended && next === was ? request.model : picked
       const family = options.modelDefaults?.[next]
       const before = options.modelDefaults?.[was]
       let values: Partial<SheetRequest> = {}
@@ -2658,6 +2662,11 @@ ${one.name}`, one])) } }))
         values = { ...values, ...mine }
         source = t('{0}’s own settings', shortName(next))
       }
+      // Asked for by name, they are taken whole, though the kind of model is the same.
+      if (recommended) {
+        values = ownFormValues(recommendedOf(options, next).values, options)
+        source ||= t('The usual settings')
+      }
       let after: SheetRequest = { ...request, ...values, model }
       // A shift or a prediction the model picked does not take is left behind with the model before.
       if (options.sampledAs?.shifts[family?.family ?? ''] === undefined) delete after.shift
@@ -2678,7 +2687,7 @@ ${one.name}`, one])) } }))
         notices.push(droppedNotice(dropped, options, next))
       }
       if (!notices.length) {
-        set({ request: after })
+        set({ request: after, ...(recommended ? { notice: t('These settings are in the form already.'), noticeUndo: null } : {}) })
         if (model !== request.model) void get().loadReferences()
         return
       }
