@@ -2357,6 +2357,11 @@ class ComfyHost(Host):
             try:
                 return work()
             except Exception as error:  # noqa: BLE001 - only running out of memory is taken
+                if "hostbuf" in str(error):
+                    # The core's reader of model files: Windows had no memory left to give (its error 1450).
+                    # What it holds may be half read: the next film loads it anew.
+                    self._video = None
+                    raise RuntimeError("The model could not be read into the computer's memory. Close other programs to free some, then try again.") from error
                 if not _out_of_memory(error):
                     raise
                 # Never made smaller by itself: another film than asked would come of it.

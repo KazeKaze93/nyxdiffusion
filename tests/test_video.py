@@ -1751,6 +1751,15 @@ class ComfyPairTest(unittest.TestCase):
             with self.assertRaisesRegex(Exception, told):
                 self.host.make_video({"family": "wan22_t2v"}, None, None, "x.mp4", lambda: False)
 
+    def test_too_little_ram_for_the_model_is_said_in_words(self):
+        """[VIDEO-058] The page showed "hostbuf_file_reader_read failed"; the model half read is let go of."""
+        self.host._on_queue = lambda work, stopped: work()
+        self.host._made_video = mock.Mock(side_effect=RuntimeError("hostbuf_file_reader_read failed"))
+        self.host._video = ("the model",)
+        with self.assertRaisesRegex(RuntimeError, "^The model could not be read into the computer's memory. Close other programs"):
+            self.host.make_video({"family": "wan22_t2v"}, None, None, "x.mp4", lambda: False)
+        self.assertIsNone(self.host._video)
+
     def test_two_legs_share_the_steps_and_one_progress(self):
         done = self.made(self.T2V, steps=6)
         high, low = self.calls

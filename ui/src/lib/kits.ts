@@ -77,6 +77,7 @@ export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
   light: t('Short descriptions separated by commas: who or what, the surroundings, the light, the style.'),
   'video-words': t('Describe the scene and the movement in plain words. The more detail there is, the richer the video.'),
   'video-picture': t('Describe in plain words how the picture comes to life: who moves and how. The more detail there is, the richer the video.'),
+  'video-ltx': t('Describe the scene, the movement and the camera in plain words, then what is heard. What someone says goes into Spoken words, or into the prompt in quotation marks.'),
 }
 
 export interface KitState {

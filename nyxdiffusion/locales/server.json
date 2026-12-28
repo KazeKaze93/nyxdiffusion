@@ -948,6 +948,7 @@
  "The LUTs could not be saved.",
  "The map needs a width and a height of 1 to 2048.",
  "The merge was stopped before it was saved.",
+ "The model could not be read into the computer's memory. Close other programs to free some, then try again.",
  "The model family a checkpoint belongs to (NoobAI, Illustrious, Pony, Animagine) determines which LoRAs fit it.",
  "The model file {0} is not here any more.",
  "The model folders could not be saved.",
