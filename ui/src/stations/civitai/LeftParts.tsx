@@ -7,7 +7,7 @@ import { FOLDER_WORDS, shortSize } from '@/lib/civitai'
 import { unfinished } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { CivitaiDownload, HubKind, ModelEntry, ModelKind } from '@/types'
+import type { CivitaiDownload, FileKind, HubKind, ModelEntry, ModelKind } from '@/types'
 
 import { QUIET_LINK } from './CivitaiStation'
 import { t } from '@/lib/i18n'
@@ -112,6 +112,8 @@ export function DownloadsPart() {
               {job.state === 'done' && (
                 <>
                   <span className="break-all text-2xs text-muted-foreground">{job.path}</span>
+                  {job.takenFor && <span className="text-2xs">{t('Its file shows it is of another kind, so it went to: {0}.', FOLDER_WORDS[job.kind as FileKind])}</span>}
+                  {job.unfit && <span className="text-2xs text-warning">{t('It does not run here: {0} models are not supported yet.', job.unfit)}</span>}
                   {job.stayed && <span className="break-all text-2xs text-muted-foreground">{t('The old version stays, no bin takes it here: {0}', job.stayed)}</span>}
                   {LISTED.includes(job.kind) && <button
                     type="button"

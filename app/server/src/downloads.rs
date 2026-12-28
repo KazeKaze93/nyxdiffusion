@@ -26,6 +26,8 @@
 //! - What tells it: the sha256, or for a file of the Hub with none in its listing (a gated one hides
 //!   them) its address at one commit and its size. `BEGUN` in the data folder says what each .part
 //!   was begun for: one of another version under the same name is not gone on from.
+//! - What came is told by its header (the engine, nyxdiffusion/what_model.py): a model in parts taken for
+//!   a checkpoint goes to the folder it is read from, and one that will not run is named (`unfit`).
 //! - A single file is held against the free room before it is asked for, as a set is (kits.rs).
 //! - An old version is taken away into the bin only; where there is none, or it does not fit, it stays
 //!   and the job says where (`stayed`).
@@ -65,6 +67,8 @@ const KEPT: &str = "What came is kept: asking for it again goes on from there.";
 const PREVIEW_MOST: usize = 20 * 1024 * 1024;
 /// The pauses before the rest of a file is asked for again after a break, one per try.
 const BREAK_PAUSES: [u64; 3] = [1, 3, 10];
+/// The kinds a file is told apart among once it is here.
+const SORTED: [&str; 5] = ["checkpoints", "diffusion_models", "loras", "text_encoders", "vae"];
 const PREVIEWS: [&str; 4] = [".preview.png", ".preview.jpeg", ".preview.jpg", ".preview.webp"];
 
 pub(crate) fn unwritten(error: impl std::fmt::Display) -> String {
@@ -271,7 +275,19 @@ struct Jobs {
 pub struct Downloads {
     data: PathBuf,
     state: Mutex<Jobs>,
+    /// What tells a file that came by its header; none while no engine has been met.
+    tells: std::sync::OnceLock<Tells>,
 }
+
+/// What a model file is: asked with its path and the kind it was taken for.
+#[derive(Default, Debug)]
+pub struct Told {
+    /// The kind it is, and the folder of that kind, where they differ from what it was taken for.
+    pub belongs: Option<(String, PathBuf)>,
+    /// The name of a family that does not run here, "" where that is not known.
+    pub unfit: String,
+}
+pub type Tells = Box<dyn Fn(PathBuf, String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Told> + Send>> + Send + Sync>;
 
 impl std::fmt::Debug for Downloads {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -391,7 +407,40 @@ pub(crate) fn hashed(path: &Path) -> std::io::Result<(Sha256, u64)> {
 
 impl Downloads {
     pub fn new(data: &Path) -> Downloads {
-        Downloads { data: data.to_path_buf(), state: Mutex::new(Jobs::default()) }
+        Downloads { data: data.to_path_buf(), state: Mutex::new(Jobs::default()), tells: std::sync::OnceLock::new() }
+    }
+
+    /// Who is asked what a file is (lib.rs: the engine). The first one given stays.
+    pub fn told_by(&self, tells: Tells) {
+        let _ = self.tells.set(tells);
+    }
+
+    /// A model that came is told by its header: one of another kind goes to the folder of that kind,
+    /// never over a file, and one that will not run is named. Gives where it is and its kind.
+    async fn placed(&self, id: &str, target: PathBuf, kind: &str) -> (PathBuf, String) {
+        let stays = (target.clone(), kind.to_string());
+        let Some(tells) = self.tells.get().filter(|_| SORTED.contains(&kind)) else { return stays };
+        let told = tells(target.clone(), kind.to_string()).await;
+        if !told.unfit.is_empty() {
+            self.set(id, |job| {
+                job.insert("unfit".into(), json!(told.unfit));
+            });
+        }
+        let Some((belongs, folder)) = told.belongs else { return stays };
+        let Some(there) = target.file_name().map(|name| folder.join(name)) else { return stays };
+        let moved = tokio::task::block_in_place(|| {
+            std::fs::create_dir_all(&folder).is_ok() && !there.exists() && std::fs::rename(&target, &there).is_ok()
+        });
+        if !moved {
+            return stays;
+        }
+        self.set(id, |job| {
+            job.insert("takenFor".into(), json!(kind));
+            job.insert("kind".into(), json!(belongs));
+            job.insert("folder".into(), json!(folder.to_string_lossy()));
+            job.insert("path".into(), json!(there.to_string_lossy()));
+        });
+        (there, belongs)
     }
 
     fn state(&self) -> MutexGuard<'_, Jobs> {
@@ -968,8 +1017,10 @@ impl Downloads {
         self.set(id, |job| {
             job.insert("path".into(), json!(target.to_string_lossy()));
         });
+        let (target, kind) = self.placed(id, target, shown["kind"].as_str().unwrap_or("")).await;
         let Source::Civitai(version) = source else { return Ok(()) };
-        if !shown["kind"].as_str().is_some_and(|kind| models::KINDS.contains(&kind)) {
+        // One of a listed kind keeps its words and its picture in the folder it went to as well.
+        if !models::KINDS.contains(&kind.as_str()) && !shown["kind"].as_str().is_some_and(|kind| models::KINDS.contains(&kind)) {
             return Ok(());
         }
         // The old one goes with its words and picture before the new one's come: theirs may be the
@@ -986,7 +1037,7 @@ impl Downloads {
                 Err(path) => held = Err(path),
             }
         }
-        let stem = folder.join(split_ending(name).0).to_string_lossy().into_owned();
+        let stem = target.with_file_name(split_ending(name).0).to_string_lossy().into_owned();
         let side = PathBuf::from(format!("{stem}.json"));
         if !side.exists() {
             let text = sidecar_text(version, &found.to_uppercase());

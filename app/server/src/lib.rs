@@ -295,6 +295,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default() };
     library::clear_aside(&data_folder);
+    let asker = shared.clone();
+    shared.downloads.told_by(Box::new(move |path, kind| {
+        let shared = asker.clone();
+        Box::pin(async move { tell_model(&shared, path, kind).await })
+    }));
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -2520,6 +2525,23 @@ async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, bod
     }
     let bytes = tokio::time::timeout(wait, answer.into_body().collect()).await.ok()?.ok()?.to_bytes();
     serde_json::from_slice::<Value>(&bytes).ok()
+}
+
+/// What a model file that came is, for the downloads (downloads::Told): nothing where the engine does not say.
+async fn tell_model(shared: &Shared, path: std::path::PathBuf, kind: String) -> downloads::Told {
+    let asked = json!({"path": path.to_string_lossy(), "kind": kind});
+    let Some(told) = ask_engine(shared, axum::http::Method::POST, "/worker/models/what", Some(asked), std::time::Duration::from_secs(20)).await else {
+        return downloads::Told::default();
+    };
+    let unfit = if told["runs"] == json!(false) { told["called"].as_str().unwrap_or_default().to_string() } else { String::new() };
+    let belongs = match told["kind"].as_str() {
+        Some(other) if !other.is_empty() && other != kind => {
+            let facts = facts_of(shared).await;
+            facts.ok().and_then(|facts| models::download_folders_of(&facts, other).into_iter().next()).map(|folder| (other.to_string(), std::path::PathBuf::from(folder)))
+        }
+        _ => None,
+    };
+    downloads::Told { belongs, unfit }
 }
 
 /// GET /jobs (Works.answer_jobs): every remembered job, oldest first, those in the engine's

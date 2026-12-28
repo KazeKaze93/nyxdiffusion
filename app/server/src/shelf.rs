@@ -100,7 +100,8 @@ impl Shelf {
         let kind = text(body, "kind");
         let folders = models::folders_of(facts, kind);
         let mut asked: Vec<&str> = body.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        asked.dedup();
+        let mut seen = std::collections::HashSet::new();
+        asked.retain(|file| seen.insert(*file));
         if asked.len() > MOST {
             return (400, json!({"error": format!("At most {MOST} models are deleted at once.")}));
         }

@@ -1,0 +1,50 @@
+import { t } from '@/lib/i18n'
+
+import table from './runs.json'
+
+/* What of the sites' models this program can put together, by the names the sites use. The table
+ * is held to the engine's own families by tests/test_runs_here.py. */
+
+interface Family {
+  name: string
+  /** The engine's own key; none for one it does not put together. */
+  family?: string
+  civitai: string[]
+  hub: string
+  needs?: Partial<Record<'text_encoders' | 'vae' | 'clip_vision', string[]>>
+  /** Not put together, but one file with every part inside may run. */
+  whole?: boolean
+}
+const FAMILIES = (table as Family[]).map((one) => ({ ...one, says: new RegExp(one.hub) }))
+
+/** Names as they are written everywhere: `FLUX.2_dev` and `flux2-dev` read alike. */
+const plain = (name: string) => name.toLowerCase().replace(/[\s_.]+/g, '-')
+
+/** The family some names tell, the surest name first; null when none does. */
+export const familyBy = (names: (string | null | undefined)[]): Family | null => {
+  for (const name of names) {
+    const found = name && FAMILIES.find((one) => one.says.test(plain(name)))
+    if (found) return found
+  }
+  return null
+}
+/** The family of a base model as Civitai writes it. */
+export const familyOfBase = (base: string | null | undefined): Family | null => FAMILIES.find((one) => !!base && one.civitai.includes(base)) ?? null
+
+/** `no`: not put together here. `maybe`: only where every part of it is in the one file. '' : it runs, or nothing is known. */
+export const unfit = (family: Family | null, whole: boolean): 'no' | 'maybe' | '' => (!family || family.family ? '' : family.whole && whole ? 'maybe' : 'no')
+
+export const UNFIT_WORDS = { no: t('Does not run here'), maybe: t('May not run here') }
+export const unfitWhy = (family: Family, how: 'no' | 'maybe') =>
+  how === 'no'
+    ? t('NyxDiffusion does not run {0} models yet. The file can still be downloaded.', family.name)
+    : t('NyxDiffusion does not put {0} models together. Only a single file with its text encoder and VAE inside may work.', family.name)
+
+/** The parts a family needs beside its model, in words: `Text encoder qwen_3_4b, VAE ae`. */
+export const partWords = (family: Family | null, without: string[] = []) => {
+  const words = { text_encoders: t('Text encoder'), vae: 'VAE', clip_vision: 'CLIP Vision' }
+  return (Object.keys(words) as (keyof typeof words)[])
+    .filter((kind) => family?.needs?.[kind] && !without.includes(kind))
+    .map((kind) => `${words[kind]} ${family!.needs![kind]!.join(' + ')}`)
+    .join(', ')
+}

@@ -96,6 +96,17 @@ export default function App() {
   }, [])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])
 
+  // Back from the folders, where a model may have been put meanwhile.
+  useEffect(() => {
+    const look = () => void (document.visibilityState === 'visible' && useStore.getState().lookForModels())
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [])
+
   // A picture from the disk: Ctrl+O chooses it, Ctrl+V takes the one copied.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

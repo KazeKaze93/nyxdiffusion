@@ -87,6 +87,35 @@ class HubTest(CivitaiRig):
                     found[os.path.relpath(os.path.join(here, name), folder).replace("\\", "/")] = handle.read()
         return found
 
+    def test_a_file_goes_where_its_header_says(self):
+        """[MODEL-074] A model in parts taken for a checkpoint goes to the folder it is read from, one that does
+        not run is named, and nothing is written over; what says nothing stays where it was asked to go."""
+        def made(*tensors):
+            header = json.dumps(dict((one, {"dtype": "F16", "shape": [1], "data_offsets": [0, 0]}) for one in tensors)).encode()
+            return len(header).to_bytes(8, "little") + header
+        whole = os.path.join(self.root, "models", "whole")
+        os.makedirs(whole)
+        folders = self.works.host.model_folders
+        self.works.host.model_folders = lambda: dict(folders(), checkpoints=[whole])
+        anima, flux = made("llm_adapter.blocks.0.cross_attn.q_proj.weight"), made("double_blocks.0.img_attn.qkv.weight", "single_blocks.0.modulation.lin.weight")
+        files = {"first.safetensors": anima, "second.safetensors": flux, "third.safetensors": made("nobody.knows"), "there.safetensors": anima}
+        Stand.script[("GET", "/api/models/maker/look")] = ok(listing(siblings=[{"rfilename": name, "size": len(data)} for name, data in files.items()]))
+        for name, data in files.items():
+            Stand.script[("GET", "/maker/look/resolve/%s/%s" % (REV, name))] = (200, {}, data)
+        with open(os.path.join(self.parts, "there.safetensors"), "wb") as handle:
+            handle.write(b"mine")
+
+        def take(name):
+            job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": name, "kind": "checkpoints"}))
+            self.assertEqual(job["state"], "done", job)
+            return job["kind"], job.get("takenFor"), job.get("unfit"), os.path.relpath(job["path"], os.path.join(self.root, "models")).replace("\\", "/")
+        self.assertEqual(take("first.safetensors"), ("diffusion_models", "checkpoints", None, "diffusion_models/first.safetensors"))
+        self.assertEqual(take("second.safetensors"), ("diffusion_models", "checkpoints", "FLUX.1", "diffusion_models/second.safetensors"))
+        self.assertEqual(take("third.safetensors"), ("checkpoints", None, None, "whole/third.safetensors"))
+        self.assertEqual(take("there.safetensors"), ("checkpoints", None, None, "whole/there.safetensors"))
+        self.assertEqual(self.on_disk(self.parts), {"first.safetensors": anima, "second.safetensors": flux, "there.safetensors": b"mine"})
+        self.assertEqual(sorted(self.on_disk(whole)), ["there.safetensors", "third.safetensors"])
+
     # ------------------------------------------------------------ the token
 
     def test_the_token_is_kept_shown_by_its_end_and_taken_away(self):

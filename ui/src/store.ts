@@ -371,6 +371,11 @@ name`. */
   start: () => Promise<void>
   /** Read the options anew (an add-on was switched: its sampling options came or went). */
   reloadOptions: () => Promise<void>
+  /** Counts the times the files of the models were found changed: the shelf reads its list again. */
+  modelsSeen: number
+  /** Whether models came or went on the disk since the last look; then every list of them is read
+   * again. `now`: known to have changed. */
+  lookForModels: (now?: boolean) => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
   setFinish: (changes: Partial<FinishHow>) => void
   setLikeness: (value: number) => void
@@ -598,6 +603,12 @@ let downloadsRead = 0
 
 /** The finishing settings are sent this long after their last change (POST /finish/settings). */
 const FINISH_SAVE_MS = 500
+/** Between two looks at the folders of models. */
+const LOOK_MODELS_MS = 3000
+/** What the folders of models were like when their lists were last read. */
+let modelsRev = ''
+let modelsLooked = 0
+let modelsAgain = 0
 /** How soon the page asks again when it was opened before the engine was ready. */
 const START_AGAIN_MS = 2000
 let finishSaving: number | undefined
@@ -2159,7 +2170,9 @@ ${one.name}`, one])) } }))
         const options = await api.options()
         const { options: before, request, finish } = get()
         // The layout is the page's own: it may have been changed while this was asked for.
-        set({ options: { ...options, model: before?.model || options.model, ...(before ? { setup: before.setup } : {}) } })
+        // The model the page knows as loaded may have been deleted since.
+        const kept = before?.model && (options.models.includes(before.model) || !before.models.includes(before.model)) ? before.model : options.model
+        set({ options: { ...options, model: kept, ...(before ? { setup: before.setup } : {}) } })
         // The first model came while the page was open: the form takes the values it is made for.
         if (before && !before.model && options.model && request && !request.model) {
           const { steps, cfg, sampler, scheduler, width, height } = options.settings
@@ -2172,9 +2185,33 @@ ${one.name}`, one])) } }))
       }
     },
 
+    modelsSeen: 0,
+
+    lookForModels: async (now = false) => {
+      if (!get().options || (!now && Date.now() - modelsLooked < LOOK_MODELS_MS)) return
+      modelsLooked = Date.now()
+      window.clearTimeout(modelsAgain)
+      try {
+        const { rev } = await api.modelsRev()
+        if (rev === modelsRev && !now) return
+        const first = !modelsRev
+        modelsRev = rev
+        if (first && !now) return
+        await get().reloadOptions()
+        await Promise.all((Object.keys(get().models) as ModelKind[]).map((kind) => get().readModels(kind, true).catch(() => [])))
+        set({ modelsSeen: get().modelsSeen + 1 })
+        // A large file may still be on its way into the folder: looked at again until it stands still.
+        if (!now) modelsAgain = window.setTimeout(() => void get().lookForModels(), LOOK_MODELS_MS + 1000)
+      } catch {
+        // No answer now: the next look asks again.
+      }
+    },
+
     start: async () => {
       void readStations()
       try {
+        // Before the lists themselves: what comes in between is found at the next look.
+        if (!modelsRev) modelsRev = await api.modelsRev().then((answer) => answer.rev, () => '')
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.
         const { sheets, tray, keep, pinned = '' } = await api.library()
