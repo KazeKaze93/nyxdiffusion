@@ -1,7 +1,7 @@
 import { useEffect, type DragEvent } from 'react'
 
 import { api as works } from '@/api'
-import { isGone } from '@/lib/refused'
+import { isGone, Refused } from '@/lib/refused'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { PICTURE_DRAG } from '@/lib/pages'
@@ -38,8 +38,8 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
  * the same one keeps what was written and placed. `ready`: the picture is open and what was
  * kept for it is back on it, so what the editor holds from now on is this picture's. */
 /** `shelved`: what was lettered while the picture had another shape; it stays kept until something new is lettered.
- * `sign`: what is kept already, so that nothing is sent twice. */
-let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null; sign: string } | null = null
+ * `sign`: what is kept already, so that nothing is sent twice. `known`: the copies this window read or sent, by their `at`. */
+let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null; sign: string; known: number[] } | null = null
 let first = true // the first picture since the program's page was opened
 
 /** What is lettered is kept with the picture in the library. The browser holds it only until the server
@@ -59,10 +59,13 @@ function readKept(picture: string): Kept | null {
 
 const nothingIn = (kept: Kept) => !kept.text && !kept.caption && !kept.sfx && !kept.regions.length && !Object.keys(kept.pins).length
 
-async function handOver(picture: string, kept: Kept) {
+/** Another window lettered the picture since this one read it. */
+const isOthers = (error: unknown) => error instanceof Refused && error.status === 409
+
+async function handOver(picture: string, { mine, ...kept }: Kept) {
   const name = KEPT + picture
   const written = localStorage.getItem(name)
-  await api.keep(picture, kept.at ?? 0, nothingIn(kept) ? null : kept)
+  await api.keep(picture, kept.at ?? 0, nothingIn(kept) ? null : kept, mine)
   // Changed meanwhile: that is on its way too.
   if (localStorage.getItem(name) === written) localStorage.removeItem(name)
 }
@@ -86,6 +89,14 @@ function lettered(): Kept | null {
 }
 const signed = (kept: Kept | null) => (!kept || nothingIn(kept) ? '' : JSON.stringify({ ...kept, at: 0 }))
 
+/** What another window kept stays; what is lettered here is not kept, and that is said. */
+function notOver(picture: string) {
+  localStorage.removeItem(KEPT + picture)
+  useWorks.setState({
+    error: t('This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.'),
+  })
+}
+
 /** Keep what is written and placed for the picture the editor holds. */
 function keepHeld() {
   const { own } = useStore.getState().slots
@@ -98,12 +109,19 @@ function keepHeld() {
   if (sign === held.sign) return
   held.sign = sign
   const { picture } = held
+  const mine = held
+  mine.known = [...mine.known, kept.at]
+  kept.mine = mine.known
   try {
     localStorage.setItem(KEPT + picture, JSON.stringify(kept))
   } catch {
     localStorage.removeItem(KEPT + picture) // no room: an older one is not to be taken for this
   }
-  handOver(picture, kept).catch((error: Error) => {
+  const done = () => {
+    mine.known = mine.known.filter((at) => at >= kept.at)
+  }
+  handOver(picture, kept).then(done, (error: Error) => {
+    if (isOthers(error)) return notOver(picture)
     if (held?.picture === picture) held.sign = 'not kept' // the next change tries again
     useWorks.setState({
       error: isGone(error) ? t('This picture is no longer in the library: what is lettered on it is not kept.') : t('What is lettered could not be kept with the picture yet: {0}', error.message),
@@ -283,7 +301,8 @@ export function LetterStation() {
       setWords('own', { text: '', caption: '', sfx: '' })
     }
     const same = held?.picture === fixing
-    held = { picture: fixing, clean, ready: false, shelved: null, sign: '' }
+    const known = same && held?.ready ? held.known : null
+    held = { picture: fixing, clean, ready: false, shelved: null, sign: '', known: known ?? [] }
     const mine = held
     void api
       .kept(fixing)
@@ -291,6 +310,7 @@ export function LetterStation() {
         if (held !== mine) return
         const here = readKept(fixing) // not handed over yet
         kept = here && here.at >= (stored.kept?.at ?? 0) ? here : stored.kept
+        if (!known) mine.known = kept?.mine ? [...kept.mine, kept.at] : [stored.kept?.at ?? 0, kept?.at ?? 0]
         if (stored.damaged && !here) {
           useWorks.setState({ notice: t('What was lettered on this picture cannot be read: its file is damaged. It is put aside when something new is lettered here.'), noticeUndo: null })
         }
@@ -340,7 +360,7 @@ export function LetterStation() {
         mine.ready = true
         const gone = kept ? goneFonts(lookOf('own'), useStore.getState().slots.own?.regions ?? []) : ''
         if (gone) useStore.setState((state) => ({ status: [gone, state.status].filter(Boolean).join(' · '), warning: true }))
-        if (kept && readKept(fixing)) void handOver(fixing, kept).catch(() => undefined) // the next opening tries again
+        if (kept && readKept(fixing)) void handOver(fixing, kept).catch((error: unknown) => isOthers(error) && notOver(fixing)) // else the next opening tries again
       })
       .catch((error: Error) => {
         if (held !== mine) return

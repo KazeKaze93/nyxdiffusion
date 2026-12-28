@@ -244,6 +244,8 @@ export interface OpenedPage {
   lettering: { pins: Record<string, Pin>; regions: Region[]; flags?: Record<string, Flags>; texts?: Texts; settings?: Settings }
   tray: PageImage[]
   warnings: string[]
+  /** Which copy of a saved page it is. */
+  stamp?: string
 }
 
 /** A page of a spec file in a folder, or why the file could not be read. */
@@ -335,4 +337,6 @@ export interface Kept {
   flags?: Slot['flags']
   /** None in what was kept before 0.1. */
   settings?: Settings
+  /** In the browser alone: the copies this window knows (`at` of each), as `keep` of the server asks. */
+  mine?: number[]
 }

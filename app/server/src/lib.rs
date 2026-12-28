@@ -1272,14 +1272,16 @@ async fn letter_kept(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     let id = card_answers::query_of(pairs).remove("id").unwrap_or_default();
     let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::read(library.folder(), &id)))).await;
     match answer {
+        Ok(Some(Err(lettered::Unread::Held))) => answered(503, json!({"error": "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment."})),
         Ok(Some(kept)) => answered(200, json!({"damaged": kept.is_err(), "kept": kept.unwrap_or(None)})),
         Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
         Err(response) => response,
     }
 }
 
-/// POST /letter/kept {id, at, kept}: keeps what is lettered on a picture beside it, null for
-/// nothing. `at` is when it was lettered, in ms: what is there and newer stays.
+/// POST /letter/kept {id, at, kept, mine}: keeps what is lettered on a picture beside it, null for
+/// nothing. `at` is when it was lettered, in ms: what is there and newer stays. `mine`: the copies
+/// that window knows, by their `at`; another one there is not written over, and the answer is 409.
 async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let mut given = object_of(&body);
     let id = importing::text_or_empty(given.get("id"));
@@ -1289,9 +1291,11 @@ async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
         _ => return answered(400, json!({"error": "There is nothing to keep."})),
     };
     let at = given.get("at").and_then(Value::as_f64).unwrap_or(0.0);
-    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::keep(library.folder(), &id, at, kept.as_ref())))).await;
+    let mine: Option<Vec<f64>> = given.get("mine").and_then(Value::as_array).map(|known| known.iter().filter_map(Value::as_f64).collect());
+    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::keep(library.folder(), &id, at, kept.as_ref(), mine.as_deref())))).await;
     match answer {
-        Ok(Some(Ok(()))) => answered(200, json!({})),
+        Ok(Some(Ok(true))) => answered(200, json!({})),
+        Ok(Some(Ok(false))) => answered(409, json!({"error": "This picture was lettered in another window meanwhile."})),
         Ok(Some(Err(_))) => {
             let (status, why) = py::not_saved();
             answered(status, why)
