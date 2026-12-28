@@ -7,6 +7,7 @@ was free, and then this engine and every other program were refused; the core's 
 the process when that happens. On other systems nothing here does anything."""
 
 import contextlib
+import math
 import os
 from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
@@ -64,6 +65,16 @@ def short_of(need):
         return None
     room += held()
     return room if room < need else None
+
+
+def enough(need):
+    # type: (int) -> None
+    """Refuse, in words, a film that needs `need` bytes where Windows has less to give. Asked before
+    anything is loaded: when Windows refuses the core, its library ends the engine."""
+    room = short_of(need)
+    if room is not None:
+        raise RuntimeError("This video needs about %d GB of memory from Windows, the page file included, and %d GB are left. Close other programs or enlarge the page file, then try again." % (
+            math.ceil(need / GB), room // GB))
 
 
 @contextlib.contextmanager
