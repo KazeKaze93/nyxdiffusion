@@ -1,5 +1,6 @@
 // Whether the version is the same everywhere it is written: tauri.conf.json (which the app and
-// its installers take), both crates, both packages and their lock files. With a tag (`v0.2.0`),
+// its installers take), both crates, both packages, their lock files and the first line of what is
+// new (release-notes.md). With a tag (`v0.2.0`),
 // whether it is that version too.
 //
 //   node scripts/versions.mjs [TAG]
@@ -28,6 +29,7 @@ for (const crate of ['src-tauri', 'server']) {
     if (text(`${crate}/Cargo.lock`).includes(`${line}\n`)) found[`app/${crate}/Cargo.lock, ${name}`] = after(`${crate}/Cargo.lock`, line)
   }
 }
+if (fs.existsSync(path.join(app, 'release-notes.md'))) found['app/release-notes.md'] = text('release-notes.md').split('\n')[0].match(/(\d+\.\d+\.\d+)$/)?.[1]
 function ours() {
   return ['src-tauri', 'server'].map((crate) => text(`${crate}/Cargo.toml`).match(/^name = "([^"]+)"/m)[1])
 }

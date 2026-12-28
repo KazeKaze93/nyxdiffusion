@@ -64,6 +64,10 @@ jobs:
           # The checkout leaves the commit in the tag's place: the tag itself is fetched.
           git fetch -q --force origin "refs/tags/$TAG:refs/tags/$TAG"
           [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "::error::$TAG has no message: the notes of the release are taken from it (git tag -a)"; exit 1; }
+          # The app shows the same file as what is new in it.
+          if [ -f app/release-notes.md ]; then
+            git for-each-ref --format='%(contents)' "refs/tags/$TAG" | diff -B app/release-notes.md - || { echo "::error::the message of $TAG is not app/release-notes.md"; exit 1; }
+          fi
           { echo 'notes<<END_OF_THE_NOTES'; git for-each-ref --format='%(contents)' "refs/tags/$TAG"; echo END_OF_THE_NOTES; } >> "$GITHUB_OUTPUT"
 
   build:
@@ -161,10 +165,12 @@ jobs:
           pattern: packages-*
           path: bundle
           merge-multiple: true
-      - name: A screen
+      # An AppImage takes from the system what every desktop has (its graphics and fonts: AppImage's
+      # excludelist); the image of the runner is a server's.
+      - name: A screen, and the libraries of a desktop
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb dbus-x11 imagemagick
+          sudo apt-get install -y -q xvfb dbus-x11 imagemagick libegl1 libgl1 libgbm1 libdrm2 libx11-xcb1 libwayland-client0 libfontconfig1 libfribidi0 libharfbuzz0b
           # A window left empty is of a few colours.
           printf '%s\n' 'set -e' 'import -window root "$1"' 'colours=$(identify -format %k "$1")' 'echo "$1: $colours colours"' '[ "$colours" -gt 200 ]' > look.sh
       - name: The AppImage

@@ -138,6 +138,14 @@ class ReleaseScriptsTest(unittest.TestCase):
                 self.stops(name + ", nyxd-server says 99.0.0", "versions")
                 self.change(name, crate + 'version = "99.0.0"', crate + line)
 
+    def test_the_notes_are_of_this_version(self):
+        self.write("app/release-notes.md", "# What is new in %s\n\n- A thing of 9.9.9\n" % self.version)
+        self.passes("versions")
+        self.write("app/release-notes.md", "# What is new in 99.0.0\n")
+        self.stops("app/release-notes.md says 99.0.0", "versions")
+        self.write("app/release-notes.md", "- A thing\n")
+        self.stops("app/release-notes.md says nothing", "versions")
+
     # latest.mjs
 
     def latest(self, *more):
