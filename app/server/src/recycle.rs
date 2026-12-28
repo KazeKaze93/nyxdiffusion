@@ -140,7 +140,7 @@ mod shell {
             2 => 28,
             _ => return None,
         };
-        let units: Vec<u16> = note.get(from..)?.chunks_exact(2).map(|two| u16::from_le_bytes([two[0], two[1]])).take_while(|unit| *unit != 0).collect();
+        let units: Vec<u16> = note.get(from..)?.as_chunks::<2>().0.iter().map(|two| u16::from_le_bytes(*two)).take_while(|unit| *unit != 0).collect();
         Some((String::from_utf16(&units).ok()?, number(16)?))
     }
 
