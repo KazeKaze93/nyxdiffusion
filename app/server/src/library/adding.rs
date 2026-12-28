@@ -238,6 +238,9 @@ pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
         images.join(format!("{id}.mp4")),
         images.join(format!("{id}.flac")),
         images.join(format!("{id}.glb")),
+        // What is lettered on it in Letter (lettered.rs).
+        crate::lettered::file(folder, id),
+        images.join(format!("{id}.letter-damaged.json")),
     ]
 }
 

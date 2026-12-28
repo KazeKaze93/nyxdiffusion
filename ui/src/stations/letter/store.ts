@@ -263,7 +263,7 @@ const PAGE_KEY = 'nyxdiffusion.letter:page'
 const MAX_TRAY = 32
 
 /** What was lettered on the page when it was left: put back on the page the first time it is built again. */
-let savedLettering: { pins: Slot['pins']; regions: Region[]; flags?: Slot['flags']; texts?: Texts } | null = null
+let savedLettering: { pins: Slot['pins']; regions: Region[]; flags?: Slot['flags']; texts?: Texts; settings?: Settings } | null = null
 /** Where the page that was left is saved. */
 let leftSavedAs: { project: string; number: number } | null = null
 /** What that saved copy holds (signOf), to tell after a restart whether the page was changed since. */
@@ -287,6 +287,42 @@ export function setWords(source: Source, given: Texts) {
   for (const field of ['text', 'caption', 'sfx'] as const) if (state[field] !== given[field]) state.setField(field, given[field])
 }
 
+/** The look of the source that is not shown: a page has its own, and so has a picture. */
+const looks: Partial<Record<Source, Settings>> = {}
+/** The editor's own look, what was set last: a picture and a page without a look of their own start with it. */
+let usual: Settings = {}
+let defaults: Settings = {}
+
+/** The look of a source, shown or not. */
+export function lookOf(source: Source): Settings {
+  const { source: shown, settings } = useStore.getState()
+  return source === shown ? settings : looks[source] ?? usual
+}
+
+/** A look that was kept, whole: a setting that came later has its usual value. Without one, the editor's own. */
+const wholeLook = (kept: Settings | undefined): Settings =>
+  kept ? { ...defaults, ...Object.fromEntries(Object.entries(kept).filter(([key, value]) => typeof value === typeof defaults[key])) } : usual
+
+/** Give a source its look, shown or not; none for the editor's own. */
+export function setLook(source: Source, kept?: Settings) {
+  looks[source] = wholeLook(kept)
+  if (useStore.getState().source === source) useStore.setState({ settings: looks[source] })
+}
+
+/** What was changed by hand is the editor's own look from now on; the rest of a page's look is not. */
+function usualFrom(before: Settings, after: Settings) {
+  usual = { ...usual, ...Object.fromEntries(Object.entries(after).filter(([key, value]) => before[key] !== value)) }
+}
+
+/** The fonts of a page or a picture that are not on this computer, as a line; '' when all are. */
+export function goneFonts(settings: Settings, regions: Region[], own?: string): string {
+  const { options } = useStore.getState()
+  if (!options) return ''
+  const named = [...FONT_KEYS.map((key) => settings[key]), own, ...regions.map((region) => region.font)]
+  const gone = [...new Set(named)].filter((font): font is string => typeof font === 'string' && !!font && font !== options.sameFont && !options.fonts.includes(font))
+  return gone.length ? t('Not on this computer: the {0|font|fonts} {1}. Another one is drawn instead.', gone.length, gone.join(', ')) : ''
+}
+
 /** The page as it was left, when the editor's window was opened again (a reload of the browser or of the host's UI). */
 function savedPage(): PageDoc {
   try {
@@ -296,6 +332,7 @@ function savedPage(): PageDoc {
     if (!saved || !saved.layout || !Array.isArray(saved.size)) return NEW_PAGE
     if (saved.lettering && Array.isArray(saved.lettering.regions)) savedLettering = saved.lettering
     if (savedLettering?.texts) words.page = savedLettering.texts
+    if (savedLettering?.settings) looks.page = savedLettering.settings
     if (saved.savedAs && typeof saved.savedAs.project === 'string') leftSavedAs = saved.savedAs
     if (leftSavedAs && typeof saved.sign === 'string') leftSign = saved.sign
     delete saved.lettering
@@ -354,12 +391,16 @@ export const comicNamed = (comics: { project: string }[], name: string) => {
 const pictureOf = (fill: PanelFill) => fill.kept ?? fill.path ?? fill.session
 
 /** What a page holds, to tell whether it was changed: not the sessions, which are new each time it is opened. */
-export function signOf(state: Pick<State, 'page' | 'slots' | 'source' | 'text' | 'caption' | 'sfx'>): string {
+export function signOf(state: Pick<State, 'page' | 'slots' | 'source' | 'text' | 'caption' | 'sfx' | 'settings'>, withLook = true): string {
   const { page, slots } = state
   const panels = Object.fromEntries(Object.entries(page.panels).map(([id, fill]) => [id, [pictureOf(fill), fill.width, fill.height, fill.cx, fill.cy, fill.zoom]]))
   const written = state.source === 'page' ? { text: state.text, caption: state.caption, sfx: state.sfx } : words.page
   const lettering = slots.page ?? savedLettering // the second until the page is built for the first time
-  return stable([{ ...page, panels, tray: [], project: '', number: 0, lost: undefined }, lettering?.pins ?? {}, lettering?.regions ?? [], lettering?.flags ?? {}, written])
+  const held = [{ ...page, panels, tray: [], project: '', number: 0, lost: undefined }, lettering?.pins ?? {}, lettering?.regions ?? [], lettering?.flags ?? {}, written]
+  if (!withLook) return stable(held)
+  // Only what is not as usual: a setting a later version brings does not make every page a changed one.
+  const look = state.source === 'page' ? state.settings : looks.page ?? usual
+  return stable([...held, Object.fromEntries(Object.entries(look).filter(([key, value]) => value !== defaults[key]))])
 }
 
 /** Whether a note of the server says something the page does not show itself: an empty or a soft panel says so on the canvas. */
@@ -571,6 +612,7 @@ export const useStore = create<State>((set, get) => {
     clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
       const { settings, auto, text, caption, sfx, comfy, slots } = get()
+      // A page keeps its own look: what new pictures start with is what was set by hand.
       if (comfy) {
         // The node is the memory: hand it everything, so the next run of the workflow gives this picture.
         const slot = slots.generation
@@ -580,7 +622,7 @@ export const useStore = create<State>((set, get) => {
         })
         return
       }
-      api.saveSettings(settings, { enabled: auto, text, caption, sfx }).catch(() => undefined)
+      api.saveSettings(usual, { enabled: auto, text, caption, sfx }).catch(() => undefined)
     }, 400)
   }
 
@@ -590,7 +632,8 @@ export const useStore = create<State>((set, get) => {
 
   /** Everything undo can bring back, as it stands now. */
   const liveEntry = (source: Source = get().source): HistoryEntry => {
-    const { settings, slots } = get()
+    const { slots } = get()
+    const settings = lookOf(source)
     const { text, caption, sfx } = source === get().source ? get() : words[source]
     const slot = slots[source]
     return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], hidden: hiddenIn(slot?.flags ?? {}), page: get().page, savedAs: get().savedAs }
@@ -613,7 +656,10 @@ export const useStore = create<State>((set, get) => {
     }
     // The step is of another source than the one shown: the words of that one are kept with it.
     const shown = get()
-    if (shown.source !== entry.source && shown.slots[entry.source]) words[shown.source] = { text: shown.text, caption: shown.caption, sfx: shown.sfx }
+    if (shown.source !== entry.source && shown.slots[entry.source]) {
+      words[shown.source] = { text: shown.text, caption: shown.caption, sfx: shown.sfx }
+      looks[shown.source] = shown.settings
+    } else if (!pageBack && back === undefined) usualFrom(shown.settings, entry.settings) // a setting taken back, not another page
     set((state) => {
       const slot = state.slots[entry.source]
       // Places and areas go back only onto the image they were made on.
@@ -767,8 +813,7 @@ export const useStore = create<State>((set, get) => {
     await fontsRead // a font installed a moment ago is one of the editor's
     const now = get()
     const doc: PageDoc = { ...NEW_PAGE, ...opened.page, tray: withTray(now.page.tray, opened.tray) } as PageDoc
-    // A font this editor does not have would draw nothing different: the editor's own is used then.
-    if (!doc.font || !now.options?.fonts.includes(doc.font)) delete doc.font
+    if (!doc.font) delete doc.font
     // Areas from a spec come without outlines: a bubble's is its template's.
     const regions = opened.lettering.regions.map((region) =>
       region.template && !region.shapes.length ? { ...region, shapes: bubbleShapes(region.template) } : region,
@@ -777,8 +822,10 @@ export const useStore = create<State>((set, get) => {
       past.push(liveEntry())
       if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
     } else past = []
-    // The page's own words; those of the page Letter held stay with that page, for Undo.
-    set({ ...NO_WORDS, ...opened.lettering.texts })
+    // The page's own words and look; those of the page Letter held stay with that page, for Undo.
+    const settings = wholeLook(opened.lettering.settings)
+    if (get().source !== 'page') looks[get().source] = get().settings
+    set({ ...NO_WORDS, ...opened.lettering.texts, settings })
     persist()
     future = []
     syncHistoryFlags()
@@ -796,8 +843,9 @@ export const useStore = create<State>((set, get) => {
     set((state) => ({ savedAs: at, signs: at ? { ...state.signs, [pageKey(at)]: signOf(state) } : state.signs }))
     await compose()
     if (place) await get().autoPlace()
-    const notes = opened.warnings.length ? ` · ${opened.warnings.join(' · ')}` : ''
-    set((state) => ({ busy: false, status: `${t('Opened {0} / page {1}', doc.project, doc.number)}${notes}${state.status ? ` · ${state.status}` : ''}`, warning: state.warning || opened.warnings.length > 0 }))
+    const told = [goneFonts(settings, regions, doc.font), ...opened.warnings].filter(Boolean)
+    const notes = told.length ? ` · ${told.join(' · ')}` : ''
+    set((state) => ({ busy: false, status: `${t('Opened {0} / page {1}', doc.project, doc.number)}${notes}${state.status ? ` · ${state.status}` : ''}`, warning: state.warning || told.length > 0 }))
   }
 
   /** Where an image goes when no panel is named: the picked panel, else the first empty one in reading order. */
@@ -889,8 +937,8 @@ export const useStore = create<State>((set, get) => {
 
   /** An empty page on the same paper, cut as the open one, not saved yet; undo takes it back. */
   const blankPage = async (project: string, number: number) => {
-    const { size, margin, gutter, border, background, layout, print } = get().page
-    await openPage({ page: { size, margin, gutter, border, background, layout, print, project, number, panels: {} }, lettering: { pins: {}, regions: [] }, tray: [], warnings: [] }, false, true)
+    const { size, margin, gutter, border, background, layout, print, font } = get().page
+    await openPage({ page: { size, margin, gutter, border, background, layout, print, font, project, number, panels: {} }, lettering: { pins: {}, regions: [], settings: get().settings }, tray: [], warnings: [] }, false, true)
   }
 
   /** Ask the server for a change of the comic's pages. The open page is saved first, and everything
@@ -978,11 +1026,15 @@ export const useStore = create<State>((set, get) => {
         const options = await api.options()
         // The comic page was asked for while the options were on their way: it stays, with its words.
         const onPage = get().source === 'page'
+        usual = options.settings
+        defaults = options.defaults
+        const kept = savedLettering?.settings
+        if (looks.page) looks.page = wholeLook(looks.page)
         set({
           options,
           embedded,
           source: onPage ? 'page' : embedded ? 'generation' : 'own',
-          settings: options.settings,
+          settings: (onPage && looks.page) || usual,
           auto: options.auto.enabled,
           // The texts come back only while they are being lettered onto new images:
           // then the fields must show what the host is using.
@@ -994,6 +1046,9 @@ export const useStore = create<State>((set, get) => {
                 sfx: options.auto.enabled ? options.auto.sfx : '',
               }),
         })
+        // The page left open by a version that kept no look with it is not a changed one for that.
+        const at = get().savedAs
+        if (at && leftSign !== null && !kept && leftSign === signOf(get(), false)) set((state) => ({ signs: { ...state.signs, [pageKey(at)]: signOf(state) } }))
         if (onPage && get().slots.page) void get().render({ record: false })
       } catch (error) {
         fail(error)
@@ -1004,10 +1059,13 @@ export const useStore = create<State>((set, get) => {
       get().commit()
       const slot = get().slots[source]
       const left = get()
-      if (left.source !== source) words[left.source] = { text: left.text, caption: left.caption, sfx: left.sfx }
+      if (left.source !== source) {
+        words[left.source] = { text: left.text, caption: left.caption, sfx: left.sfx }
+        looks[left.source] = left.settings
+      }
       set((state) => ({
         source,
-        ...(left.source !== source ? words[source] : {}),
+        ...(left.source !== source ? { ...words[source], settings: looks[source] ?? usual } : {}),
         error: null,
         status: slot?.status ?? '',
         warning: slot?.warning ?? false,
@@ -1150,6 +1208,7 @@ export const useStore = create<State>((set, get) => {
 
     setSetting: (key, value, render = true) => {
       set((state) => ({ settings: { ...state.settings, [key]: value } }))
+      usual = { ...usual, [key]: value }
       persist()
       if (render) void get().render()
     },
@@ -1564,6 +1623,7 @@ export const useStore = create<State>((set, get) => {
       const next: Settings = { ...options.defaults }
       if (keepFonts) for (const key of FONT_KEYS) next[key] = settings[key]
       set({ settings: next })
+      usual = next
       persist()
       void get().render()
     },
@@ -1625,7 +1685,7 @@ export const useStore = create<State>((set, get) => {
       set({ busy: true, error: null })
       try {
         // A page may bring a font of its own for its bubbles; it is used for that page only and never saved as a setting.
-        const font = source === 'page' ? state.page.font : undefined
+        const font = source === 'page' && state.page.font && state.options?.fonts.includes(state.page.font) ? state.page.font : undefined
         // An area that is hidden is not sent: nothing keeps off it either.
         const shown = slot.regions.filter((region) => !slot.flags[areaKey(region.id)]?.hidden)
         const result = await api.render(slot.session, text, caption, sfx, font ? { ...settings, font } : settings, slot.pins, shown, hidden)
@@ -1945,7 +2005,8 @@ export const useStore = create<State>((set, get) => {
       try {
         // The engine sizes the texts with the font they are drawn in: the page's own (a spec's), else the editor's.
         const { page, settings } = get()
-        const look = { font: page.font ?? (typeof settings.font === 'string' ? settings.font : undefined), uppercase: Boolean(settings.uppercase) }
+        const own = page.font && get().options?.fonts.includes(page.font) ? page.font : undefined
+        const look = { font: own ?? (typeof settings.font === 'string' ? settings.font : undefined), uppercase: Boolean(settings.uppercase) }
         const shown = slot.regions.filter((region) => !slot.flags[areaKey(region.id)]?.hidden)
         const result = await api.placePage(slot.session, shown, panels, look)
         const moved = Object.keys(result.placed).length
@@ -2158,6 +2219,7 @@ export const useStore = create<State>((set, get) => {
           regions: slot.regions,
           flags: slot.flags,
           texts: { text: get().text, caption: get().caption, sfx: get().sfx },
+          settings: drawnState.settings,
         })
         const told = saved.warnings.filter(untold)
         const extra = saved.files.length > 1 ? t(', debug files in _debug') : ''
@@ -2206,12 +2268,12 @@ let pageTimer: ReturnType<typeof setTimeout> | undefined
 useStore.subscribe((state, before) => {
   const lettered = state.slots.page
   const was = before.slots.page
-  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins && lettered?.flags === was?.flags && state.savedAs === before.savedAs && state.signs === before.signs && (state.source !== 'page' || (state.text === before.text && state.caption === before.caption && state.sfx === before.sfx))) return
+  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins && lettered?.flags === was?.flags && state.savedAs === before.savedAs && state.signs === before.signs && (state.source !== 'page' || (state.settings === before.settings && state.text === before.text && state.caption === before.caption && state.sfx === before.sfx))) return
   clearTimeout(pageTimer)
   pageTimer = setTimeout(() => {
     try {
       const now = useStore.getState()
-      const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags, texts: now.source === 'page' ? { text: now.text, caption: now.caption, sfx: now.sfx } : words.page } : savedLettering
+      const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags, texts: now.source === 'page' ? { text: now.text, caption: now.caption, sfx: now.sfx } : words.page, settings: lookOf('page') } : savedLettering
       window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs, sign: now.savedAs ? now.signs[pageKey(now.savedAs)] : undefined }))
     } catch {
       // storage full or switched off: the page lives as long as the window

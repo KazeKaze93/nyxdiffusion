@@ -666,6 +666,37 @@ class LetterTest(Both):
         self.assertEqual(status, 200)
         self.same(answer["pages"], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
 
+    def test_what_is_lettered_on_a_picture_is_kept_beside_it(self):
+        """[LETTER-034] It was in the browser alone, of the last forty pictures."""
+        works = web.Works(Host(), self.engine_folder)
+        picture = works.library.add(Image.new("RGB", (30, 40)), {"prompt": "a jug"}, "%032x" % 1)["id"]
+        works.library.close()
+        self.start()
+        beside = os.path.join(self.server_folder, "images", picture + ".letter.json")
+        ask = lambda: self.get("/letter/kept?id=" + picture)
+        kept = {"at": 5, "text": u"Привет ♥", "regions": [{"id": "a"}] * 3, "pins": {}}
+        self.assertEqual(ask(), (200, {"kept": None, "damaged": False}))
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 5, "kept": kept}), (200, {}))
+        self.assertEqual(ask(), (200, {"kept": kept, "damaged": False}))
+        # What a browser held for long is older, and changes nothing.
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 4, "kept": dict(kept, at=4)}), (200, {}))
+        self.assertEqual(ask()[1]["kept"]["at"], 5)
+        # Its files are the picture's: pruned, deleted, brought back and moved with it.
+        self.assertIn(os.path.basename(beside), [os.path.basename(path) for path in self.works.library._files_of(picture)])
+        with io.open(beside, "w") as handle:
+            handle.write("{\"at\": 9, ")
+        self.assertEqual(ask(), (200, {"kept": None, "damaged": True}))
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 6, "kept": dict(kept, at=6)}), (200, {}))
+        self.assertEqual(ask()[1]["kept"]["at"], 6)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 7, "kept": None}), (200, {}))
+        self.assertFalse(os.path.exists(beside))
+        # Of no picture, and nothing to keep; a name that climbs out is no picture.
+        for name in ("0" * 32, "../" + picture, ""):
+            self.assertEqual(self.post("/letter/kept", {"id": name, "at": 1, "kept": kept})[0], 404)
+            self.assertEqual(self.get("/letter/kept?id=" + urllib.parse.quote(name))[0], 404)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 1})[0], 400)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 1, "kept": "x"})[0], 400)
+
     def test_the_pages_of_a_comic_move_and_the_pictures_kept_from_them_follow(self):
         works = web.Works(Host(), self.engine_folder)
         root = os.path.join(self.engine_folder, "letter")

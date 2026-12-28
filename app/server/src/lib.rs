@@ -42,6 +42,7 @@ pub mod request;
 pub mod retouch;
 pub mod settings;
 pub mod shared_pictures;
+pub mod lettered;
 pub mod library;
 pub mod lineart;
 pub mod lockfile;
@@ -410,6 +411,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/letter/comic/export"), get(comic_export))
         .route(&format!("{PREFIX}/letter/comic/{{what}}"), axum::routing::post(comic_change))
         .route(&format!("{PREFIX}/letter/font"), get(letter_font))
+        .route(&format!("{PREFIX}/letter/kept"), get(letter_kept).post(letter_keep).layer(axum::extract::DefaultBodyLimit::max(lettered::LARGEST)))
         .route(&format!("{PREFIX}/edits/editors"), axum::routing::post(edits_editors))
         .route(&format!("{PREFIX}/edits/open"), axum::routing::post(edits_open))
         .route(&format!("{PREFIX}/edits/state"), get(edits_state))
@@ -1209,6 +1211,41 @@ async fn letter_page_picture(State(shared): State<Shared>, Query(pairs): Query<V
     .await;
     match answer {
         Ok(Some(found)) => answered(200, found),
+        Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => response,
+    }
+}
+
+/// What is lettered on a picture of the library (?id=): {"kept": what the page gave, or null};
+/// `damaged` when its file cannot be read.
+async fn letter_kept(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let id = card_answers::query_of(pairs).remove("id").unwrap_or_default();
+    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::read(library.folder(), &id)))).await;
+    match answer {
+        Ok(Some(kept)) => answered(200, json!({"damaged": kept.is_err(), "kept": kept.unwrap_or(None)})),
+        Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => response,
+    }
+}
+
+/// POST /letter/kept {id, at, kept}: keeps what is lettered on a picture beside it, null for
+/// nothing. `at` is when it was lettered, in ms: what is there and newer stays.
+async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let mut given = object_of(&body);
+    let id = importing::text_or_empty(given.get("id"));
+    let kept = match given.remove("kept") {
+        Some(Value::Object(kept)) => Some(kept),
+        Some(Value::Null) => None,
+        _ => return answered(400, json!({"error": "There is nothing to keep."})),
+    };
+    let at = given.get("at").and_then(Value::as_f64).unwrap_or(0.0);
+    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::keep(library.folder(), &id, at, kept.as_ref())))).await;
+    match answer {
+        Ok(Some(Ok(()))) => answered(200, json!({})),
+        Ok(Some(Err(_))) => {
+            let (status, why) = py::not_saved();
+            answered(status, why)
+        }
         Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
         Err(response) => response,
     }

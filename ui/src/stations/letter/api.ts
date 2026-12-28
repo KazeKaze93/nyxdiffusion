@@ -1,7 +1,7 @@
 import { translateAnswer } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
 import { Refused } from '@/lib/refused'
-import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
+import type { Flags, Kept, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
 
 const BASE = '/nyxdiffusion/letter'
 
@@ -44,6 +44,11 @@ export interface SliceSettings {
 }
 
 export const api = {
+  /** What is lettered on a picture of the library, kept beside it. After the saves that are on their way. */
+  kept: (id: string) => inTurn(`letter:${id}`, () => fetch(`${BASE}/kept?id=${encodeURIComponent(id)}`).then((response) => unwrap<{ kept: Kept | null; damaged: boolean }>(response))),
+  /** Keep it, null for nothing. What the server has and is newer stays. */
+  keep: (id: string, at: number, kept: Kept | null) => inTurn(`letter:${id}`, () => post<Record<string, never>>('/kept', { id, at, kept })),
+
   options: () => fetch(`${BASE}/options`).then((response) => unwrap<Options>(response)),
 
   /** Hand an image file to the server to letter. */
@@ -93,7 +98,7 @@ export const api = {
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
   /** `fresh`: a page not in the comic yet. It never takes the place of another: the answer says its comic and number. */
-  exportPage: (session: string, project: string, number: number, fresh: boolean, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts }) =>
+  exportPage: (session: string, project: string, number: number, fresh: boolean, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts; settings: Settings }) =>
     post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string>; project: string; number: number }>('/page/export', {
       session,
       project,

@@ -1,11 +1,13 @@
 import { useEffect, type DragEvent } from 'react'
 
 import { api as works } from '@/api'
+import { isGone } from '@/lib/refused'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { PICTURE_DRAG } from '@/lib/pages'
 import { useStore as useWorks } from '@/store'
 
+import { api } from './api'
 import { onEditorMessage, tellHost } from './bridge'
 import { Canvas } from './components/Canvas'
 import { ComicStrip } from './components/ComicStrip'
@@ -15,8 +17,8 @@ import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
 import { scaledTo } from './geometry'
 import { areaOf } from './objects'
-import { chosenKey, drawn, pageChanged, setWords, useStore, wordsOf } from './store'
-import type { Region, Slot, Tool } from './types'
+import { chosenKey, drawn, goneFonts, lookOf, pageChanged, setLook, setWords, useStore, wordsOf } from './store'
+import type { Kept, Tool } from './types'
 import { t } from '@/lib/i18n'
 
 /** The keys that pick a tool, by their place on the keyboard: they work in any layout. */
@@ -35,25 +37,16 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
 /** Which picture the editor holds, and which version of it: coming back to the station with
  * the same one keeps what was written and placed. `ready`: the picture is open and what was
  * kept for it is back on it, so what the editor holds from now on is this picture's. */
-/** `shelved`: what was lettered while the picture had another shape; it stays kept until something new is lettered. */
-let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null } | null = null
+/** `shelved`: what was lettered while the picture had another shape; it stays kept until something new is lettered.
+ * `sign`: what is kept already, so that nothing is sent twice. */
+let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null; sign: string } | null = null
 let first = true // the first picture since the program's page was opened
 
-/** What was written and placed for a picture, kept in the browser so that it is there again
- * after the page is loaded anew. The look (fonts, colors) is the editor's own and is kept by it. */
-interface Kept {
-  at: number
-  width: number
-  height: number
-  text: string
-  caption: string
-  sfx: string
-  pins: Slot['pins']
-  regions: Region[]
-  flags?: Slot['flags']
-}
+/** What is lettered is kept with the picture in the library. The browser holds it only until the server
+ * has it: what could not be handed over (the engine was closed that moment) is handed over later, and
+ * so is what earlier versions kept in the browser alone. */
 const KEPT = 'nyxdiffusion.letter.'
-const KEPT_MOST = 40 // pictures; the oldest go first
+const NOT_PICTURES = ['slices'] // other things of Letter kept under names that begin so
 
 function readKept(picture: string): Kept | null {
   try {
@@ -64,35 +57,58 @@ function readKept(picture: string): Kept | null {
   }
 }
 
-function writeKept(picture: string, kept: Kept) {
-  try {
-    const nothing = !kept.text && !kept.caption && !kept.sfx && !kept.regions.length && !Object.keys(kept.pins).length
-    if (nothing) {
-      localStorage.removeItem(KEPT + picture)
-      return
-    }
-    localStorage.setItem(KEPT + picture, JSON.stringify(kept))
-    const keys = Object.keys(localStorage).filter((key) => key.startsWith(KEPT))
-    if (keys.length > KEPT_MOST) {
-      const age = (key: string) => (JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Kept>).at ?? 0
-      for (const key of keys.sort((a, b) => age(a) - age(b)).slice(0, keys.length - KEPT_MOST)) localStorage.removeItem(key)
-    }
-  } catch {
-    // No room, or no storage at all: the work is still there while the page is open.
+const nothingIn = (kept: Kept) => !kept.text && !kept.caption && !kept.sfx && !kept.regions.length && !Object.keys(kept.pins).length
+
+async function handOver(picture: string, kept: Kept) {
+  const name = KEPT + picture
+  const written = localStorage.getItem(name)
+  await api.keep(picture, kept.at ?? 0, nothingIn(kept) ? null : kept)
+  // Changed meanwhile: that is on its way too.
+  if (localStorage.getItem(name) === written) localStorage.removeItem(name)
+}
+
+let over = false
+/** Once after a start: what the browser still holds goes to its pictures. Of a picture that is gone it stays. */
+async function handAllOver() {
+  if (over) return
+  over = true
+  for (const name of Object.keys(localStorage).filter((key) => key.startsWith(KEPT) && !NOT_PICTURES.includes(key.slice(KEPT.length)))) {
+    const kept = readKept(name.slice(KEPT.length))
+    if (kept) await handOver(name.slice(KEPT.length), kept).catch(() => undefined)
   }
 }
 
-/** Keep what is written and placed for the picture the editor holds. Only the picture's own
- * words: those written on a comic page are the page's. */
-function keepHeld() {
-  const { text, caption, sfx } = wordsOf('own')
+/** What the editor holds of the picture. Only the picture's own words: those written on a comic page are the page's. */
+function lettered(): Kept | null {
   const { own } = useStore.getState().slots
+  if (!own) return null
+  return { at: Date.now(), width: own.width, height: own.height, ...wordsOf('own'), pins: own.pins, regions: own.regions, flags: own.flags, settings: lookOf('own') }
+}
+const signed = (kept: Kept | null) => (!kept || nothingIn(kept) ? '' : JSON.stringify({ ...kept, at: 0 }))
+
+/** Keep what is written and placed for the picture the editor holds. */
+function keepHeld() {
+  const { own } = useStore.getState().slots
+  const kept = lettered()
+  if (!held?.ready || !kept || own?.of !== held.picture) return
   // What another shape of the picture held gives way to new lettering alone.
-  const { shelved } = held ?? {}
-  if (shelved && own && !own.regions.length && !Object.keys(own.pins).length && text === shelved.text && caption === shelved.caption && sfx === shelved.sfx) return
-  if (held?.ready && own?.of === held.picture) {
-    writeKept(held.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions, flags: own.flags })
+  const { shelved } = held
+  if (shelved && !kept.regions.length && !Object.keys(kept.pins).length && kept.text === shelved.text && kept.caption === shelved.caption && kept.sfx === shelved.sfx) return
+  const sign = signed(kept)
+  if (sign === held.sign) return
+  held.sign = sign
+  const { picture } = held
+  try {
+    localStorage.setItem(KEPT + picture, JSON.stringify(kept))
+  } catch {
+    localStorage.removeItem(KEPT + picture) // no room: an older one is not to be taken for this
   }
+  handOver(picture, kept).catch((error: Error) => {
+    if (held?.picture === picture) held.sign = 'not kept' // the next change tries again
+    useWorks.setState({
+      error: isGone(error) ? t('This picture is no longer in the library: what is lettered on it is not kept.') : t('What is lettered could not be kept with the picture yet: {0}', error.message),
+    })
+  })
 }
 
 /** What is Letter's own of its top row. The name, the seed, undo and redo, Keep and Close are
@@ -236,6 +252,7 @@ export function LetterStation() {
 
   // Start: the editor's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {
+    void handAllOver()
     if (!useStore.getState().options) void useStore.getState().start(false)
     else void useStore.getState().readFonts() // one may have been installed meanwhile
     return onEditorMessage((message) => {
@@ -254,7 +271,7 @@ export function LetterStation() {
       editor.commit()
       keepHeld()
     }
-    const kept = readKept(fixing)
+    let kept: Kept | null = null
     if (!held || held.picture !== fixing) {
       // Another picture: what was written for the last one is not for this one. What was kept
       // for this one earlier comes back. A picture sent from the tray is lettered as itself, not
@@ -263,11 +280,25 @@ export function LetterStation() {
       if (editor.source === 'page' && !editor.pending && !first) editor.setSource('own')
       first = false
       editor.forgetOwn() // the steps taken on the last picture are not of this one
-      setWords('own', { text: kept?.text ?? '', caption: kept?.caption ?? '', sfx: kept?.sfx ?? '' })
+      setWords('own', { text: '', caption: '', sfx: '' })
     }
-    held = { picture: fixing, clean, ready: false, shelved: null }
+    const same = held?.picture === fixing
+    held = { picture: fixing, clean, ready: false, shelved: null, sign: '' }
     const mine = held
-    void fetch(works.imageUrl(clean, 'full'))
+    void api
+      .kept(fixing)
+      .then((stored) => {
+        if (held !== mine) return
+        const here = readKept(fixing) // not handed over yet
+        kept = here && here.at >= (stored.kept?.at ?? 0) ? here : stored.kept
+        if (stored.damaged && !here) {
+          useWorks.setState({ notice: t('What was lettered on this picture cannot be read: its file is damaged. It is put aside when something new is lettered here.'), noticeUndo: null })
+        }
+        if (same) return
+        setWords('own', { text: kept?.text ?? '', caption: kept?.caption ?? '', sfx: kept?.sfx ?? '' })
+        setLook('own', kept?.settings)
+      })
+      .then(() => fetch(works.imageUrl(clean, 'full')))
       .then((response) => {
         if (!response.ok) throw new Error(t('Could not read the picture from the library.'))
         return response.blob()
@@ -288,22 +319,28 @@ export function LetterStation() {
         const slot = useStore.getState().slots.own
         const placed = kept && (kept.regions.length > 0 || Object.keys(kept.pins).length > 0)
         const [fx, fy] = kept && slot ? [slot.width / kept.width, slot.height / kept.height] : [1, 1]
-        const same = Math.abs(fx / fy - 1) < 0.02
-        if (kept && placed && slot && !same) {
+        const alike = Math.abs(fx / fy - 1) < 0.02
+        if (kept && placed && slot && !alike) {
           mine.shelved = kept
           useWorks.setState({
             notice: t('What was lettered on this picture at {0} × {1} px is not put on it: the picture has another shape now. It is kept until something else is lettered here.', kept.width, kept.height),
             noticeUndo: null,
           })
         }
-        if (kept && placed && slot && same) {
+        if (kept && placed && slot && alike) {
+          const { flags = {} } = kept
           const places = fx === 1 && fy === 1 ? kept : scaledTo(kept, fx, fy)
           useStore.setState((state) => ({
-            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: places.pins, regions: places.regions, flags: kept.flags ?? {} } } : state.slots,
+            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: places.pins, regions: places.regions, flags } } : state.slots,
           }))
           await useStore.getState().render({ record: false })
         }
-        if (held === mine) mine.ready = true
+        if (held !== mine) return
+        mine.sign = signed(lettered())
+        mine.ready = true
+        const gone = kept ? goneFonts(lookOf('own'), useStore.getState().slots.own?.regions ?? []) : ''
+        if (gone) useStore.setState((state) => ({ status: [gone, state.status].filter(Boolean).join(' · '), warning: true }))
+        if (kept && readKept(fixing)) void handOver(fixing, kept).catch(() => undefined) // the next opening tries again
       })
       .catch((error: Error) => {
         if (held !== mine) return
@@ -349,7 +386,15 @@ export function LetterStation() {
       waiting = true
       timer = setTimeout(keep, 500)
     })
+    // The program is closed: the browser has it at once, the server now or at the next start.
+    const closing = () => {
+      useStore.getState().commit()
+      clearTimeout(timer)
+      keep()
+    }
+    window.addEventListener('pagehide', closing)
     return () => {
+      window.removeEventListener('pagehide', closing)
       useStore.getState().commit() // what was being typed is not lost by leaving
       clearTimeout(timer)
       stop()

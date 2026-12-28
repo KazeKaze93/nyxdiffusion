@@ -69,12 +69,22 @@ const words = (page: Page) => panel(page).getByRole('textbox', { name: 'Text', e
 const typing = (page: Page) => page.getByLabel('Text on the picture')
 const frame = (page: Page) => page.locator('[data-frame]')
 
+/** What the library keeps as lettered on a picture. */
+const kept = async (page: Page, id: string) => ((await (await page.request.get(`/nyxdiffusion/letter/kept?id=${id}`)).json()) as { kept: { text: string; regions: { text: string }[]; settings: Record<string, unknown> } | null }).kept
+const keep = async (page: Page, id: string, at: number, what: unknown) => expect((await page.request.post('/nyxdiffusion/letter/kept', { data: { id, at, kept: what } })).ok()).toBe(true)
+/** The picture lettered here: the newest of the tray. */
+const lettered = async (page: Page) => (await sheets(page.request)).at(-1)!.pictures[0].id
+/** What of Letter's pictures the browser still holds. */
+const inBrowser = (page: Page) => page.evaluate(`Object.keys(localStorage).filter((key) => key.startsWith('nyxdiffusion.letter.'))`) as Promise<string[]>
+
 /** Letter, with the test's picture in it. */
 async function letter(page: Page) {
   await page.route(/\/nyxdiffusion\/image\/.*full/, (route) => route.fulfill({ contentType: 'image/png', body: art() }))
   page.on('request', (request) => {
     if (request.url().endsWith('/render')) asked = request.postDataJSON() as Asked
   })
+  // What an earlier test lettered is kept with the picture: each begins with nothing on it.
+  for (const sheet of await sheets(page.request)) for (const { id } of sheet.pictures) await keep(page, id, Date.now(), null)
   await open(page)
   await results(page)
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().hover()
@@ -410,10 +420,7 @@ test('[LETTER-004] a word typed just before the comic page is asked for is kept 
   await rows(page).nth(0).getByRole('button').first().click()
   await words(page).fill('Typed at the last moment')
   await page.getByRole('button', { name: 'Comic page', exact: true }).first().click()
-  await page.waitForTimeout(700)
-  await page.evaluate("localStorage.setItem('nyxdiffusion.test', '1')")
-  const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes('letter')))")
-  expect(kept).toContain('Typed at the last moment')
+  await expect.poll(async () => JSON.stringify(await kept(page, await lettered(page)))).toContain('Typed at the last moment')
   await stationTo(page, 'Library')
 })
 
@@ -475,8 +482,7 @@ test('[LETTER-018] bubbles of a picture that has another shape now are not lost,
   await expect(named(page, 'Other shape')).toHaveCount(0)
   await page.waitForTimeout(700)
   await stationTo(page, 'Library')
-  const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('nyxdiffusion.letter.')))")
-  expect(kept).toContain('Other shape')
+  expect(JSON.stringify(await kept(page, await lettered(page)))).toContain('Other shape')
 })
 
 test('[LETTER-019] the eraser and the brush leave a locked and a hidden area alone', async ({ page }) => {
@@ -539,7 +545,8 @@ test('[LETTER-033] a picture that cannot be opened leaves none of the former one
   await expect(picture(page)).toHaveCount(0)
   await expect(keep).toBeDisabled()
   await page.waitForTimeout(700)
-  expect(await page.evaluate(`localStorage.getItem('nyxdiffusion.letter.${id}')`)).toBeNull()
+  expect(await kept(page, id)).toBeNull()
+  expect(await inBrowser(page)).toEqual([])
 
   // Coming back tries again, with nothing of the first on it.
   await page.unroute('**/letter/session?*')
@@ -547,4 +554,80 @@ test('[LETTER-033] a picture that cannot be opened leaves none of the former one
   await stationTo(page, 'Letter')
   await expect(rows(page)).toHaveCount(2)
   await expect(named(page, 'Of the first')).toHaveCount(0)
+})
+
+test('[LETTER-034] what is lettered on a picture is kept with it in the library, not in the browser', async ({ page }) => {
+  const id = await lettered(page)
+  await bubble(page, [230, 220, 380, 300], 'In the library')
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['In the library'])
+  await expect.poll(() => inBrowser(page)).toEqual([])
+  // Nothing of it is in the browser: it is there.
+  await page.reload()
+  await expect(named(page, 'In the library')).toHaveCount(1)
+  // Taken off again, nothing is kept.
+  await named(page, 'In the library').hover()
+  await named(page, 'In the library').getByRole('textbox').click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Delete')
+  await expect(named(page, 'In the library')).toHaveCount(0)
+  await expect.poll(() => kept(page, id)).toBeNull()
+})
+
+test('[LETTER-034] what earlier versions kept in the browser goes to the pictures, once, and is no older than what is there', async ({ page, request }) => {
+  await makeSheet(request, 'three harbours', 2)
+  const [one, two] = (await sheets(request))[0].pictures.map((picture) => picture.id)
+  const of = (at: number, text: string) => ({ at, width: WIDE, height: TALL, text, caption: '', sfx: '', pins: {}, regions: [], flags: {} })
+  await keep(page, two, 5000, of(5000, 'Newer in the library'))
+  const former = [[one, of(4000, 'From the browser')], [two, of(4000, 'Older')], ['0'.repeat(32), of(4000, 'Of a picture that is gone')]]
+  await page.evaluate(`for (const [id, kept] of ${JSON.stringify(former)}) localStorage.setItem('nyxdiffusion.letter.' + id, JSON.stringify(kept)); localStorage.setItem('nyxdiffusion.letter.slices', '{"width":800}'); localStorage.setItem('nyxdiffusion.letter.broken', '{"at":')`)
+  await page.reload()
+  await expect.poll(async () => (await kept(page, one))?.text).toBe('From the browser')
+  await expect.poll(async () => (await inBrowser(page)).sort()).toEqual([`nyxdiffusion.letter.${'0'.repeat(32)}`, 'nyxdiffusion.letter.broken', 'nyxdiffusion.letter.slices'])
+  expect((await kept(page, two))?.text).toBe('Newer in the library')
+})
+
+test('[LETTER-035] lettering that could not be kept is said, stays in the browser and is kept later', async ({ page }) => {
+  const id = await lettered(page)
+  await page.route('**/letter/kept', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { error: 'That could not be saved. Check that the disk has room.' } }) : route.continue()))
+  await bubble(page, [230, 220, 380, 300], 'No room')
+  await expect(page.getByText(/^What is lettered could not be kept with the picture yet: That could not be saved/)).toBeVisible()
+  expect(await inBrowser(page)).toEqual([`nyxdiffusion.letter.${id}`])
+  expect(await kept(page, id)).toBeNull()
+  await page.unroute('**/letter/kept')
+  await page.reload()
+  await expect(named(page, 'No room')).toHaveCount(1)
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['No room'])
+  await expect.poll(() => inBrowser(page)).toEqual([])
+})
+
+test('[LETTER-036] a picture has the look it was lettered with, and the next one the look set last', async ({ page, request }) => {
+  const id = await lettered(page)
+  const font = async (name: string) => {
+    await panel(page).getByRole('combobox', { name: 'Font', exact: true }).first().click()
+    await page.getByRole('option', { name, exact: true }).click()
+    await expect.poll(() => asked.settings.font).toBe(name)
+  }
+  await bubble(page, [230, 220, 380, 300], 'In its own font')
+  const { fonts } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { fonts: string[] }
+  const other = fonts.find((name) => name !== asked.settings.font)!
+  // The font all bubbles share is in the row of one found in the art.
+  await named(page, 'No text').first().getByRole('textbox').click()
+  await font(other)
+  await expect.poll(async () => (await kept(page, id))?.settings.font).toBe(other)
+  // The look is set otherwise meanwhile, on another picture.
+  await page.waitForTimeout(600)
+  const { settings } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { settings: Record<string, unknown> }
+  expect(settings.font).toBe(other)
+  await request.post('/nyxdiffusion/letter/settings', { data: { settings: { ...settings, font: fonts.find((name) => name !== other) }, auto: { enabled: false, text: '', caption: '', sfx: '' } } })
+  await page.reload()
+  await expect(named(page, 'In its own font')).toHaveCount(1)
+  await expect.poll(() => asked.settings.font).toBe(other)
+
+  // Its font taken from the computer: it is named, and comes back with the font.
+  const now = (await kept(page, id))!
+  await keep(page, id, Date.now(), { ...now, settings: { ...now.settings, font: 'Gone Hand' } })
+  await page.reload()
+  await expect(page.locator('footer', { hasText: 'Not on this computer: the font Gone Hand. Another one is drawn instead.' })).toBeVisible()
+  await expect(named(page, 'In its own font')).toHaveCount(1)
+  expect((await kept(page, id))?.settings.font).toBe('Gone Hand')
 })

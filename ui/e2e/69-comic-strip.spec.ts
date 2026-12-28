@@ -791,3 +791,85 @@ test('[LETTER-031] Save page pressed twice makes one page', async ({ page }) => 
   await expect(page.getByText(/^Replaced /)).toBeVisible()
   expect(await saved(page, 'Twice')).toEqual([1])
 })
+
+/** The caption's font on the open page, by the list under its row. */
+const captionFont = (page: Page) => page.locator('aside').last().getByRole('combobox', { name: 'Font', exact: true }).first()
+async function captioned(page: Page, text: string, font: string) {
+  await page.keyboard.press('v')
+  await page.locator('aside').last().getByRole('button', { name: '+ Caption' }).click()
+  await page.keyboard.type(text)
+  await page.keyboard.press('Enter')
+  await captionFont(page).click()
+  await page.getByRole('option', { name: font, exact: true }).click()
+}
+
+test('[LETTER-037] a page opens, and is saved again, in the look it was made with', async ({ page, request }) => {
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  const drawn: { caption: string; settings: Record<string, unknown> }[] = []
+  page.on('request', (sent) => {
+    if (sent.url().endsWith('/letter/render')) drawn.push(sent.postDataJSON())
+  })
+  const font = () => drawn.at(-1)?.settings.caption_font
+  const picture = async (number: number) => (await (await request.get(`/nyxdiffusion/letter/comic/thumb?project=Looks&number=${number}`)).body()).toString('base64')
+  const { fonts } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { fonts: string[] }
+  const [first, second] = [fonts[1], fonts[fonts.length - 1]]
+  await comic(page, 'Looks')
+  await put(page, 0)
+  await captioned(page, 'By the first hand', first)
+  await expect.poll(font).toBe(first)
+  await save.click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  const made = await picture(1)
+
+  // A new page of the comic begins with the look of the page before it; another font is its own.
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await captioned(page, 'By the second hand', second)
+  await expect.poll(font).toBe(second)
+  await tile(page, 1).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the first hand', first])
+  // Opened alone it is no changed page; saved again it is the same picture.
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await save.click()
+  await expect(page.getByText(/^Replaced /)).toBeVisible()
+  expect(await picture(1)).toBe(made)
+  // Undo goes back to the other page with its look, and the single picture has none of them.
+  await tile(page, 2).click()
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the second hand', second])
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the first hand', first])
+
+  // After a reload the open page has its look, whatever the editor's own is by then.
+  await page.waitForTimeout(700)
+  const { settings } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { settings: Record<string, unknown> }
+  await request.post('/nyxdiffusion/letter/settings', { data: { settings: { ...settings, caption_font: second }, auto: { enabled: false, text: '', caption: '', sfx: '' } } })
+  await page.reload()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the first hand', first])
+})
+
+test('[LETTER-038] a page of an earlier version opens in the present look; a font that is gone is named and kept', async ({ page }) => {
+  await twoPages(page, 'Former')
+  const change = { settings: undefined as Record<string, unknown> | undefined }
+  await page.route('**/letter/page/load', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { lettering: { settings?: Record<string, unknown> } }
+    if (change.settings) body.lettering.settings = { ...body.lettering.settings, ...change.settings }
+    else delete body.lettering.settings
+    await route.fulfill({ json: body })
+  })
+  const status = page.locator('footer', { hasText: /^Opened Former/ })
+  await tile(page, 2).click()
+  await expect(status).toContainText('Opened Former / page 2')
+  await expect(status).not.toContainText('Not on this computer')
+  await expect(tile(page, 2)).toHaveAccessibleName('Page 2')
+
+  change.settings = { font: 'Gone Hand', sfx_font: 'Gone Too' }
+  await tile(page, 1).click()
+  await expect(status).toContainText('Not on this computer: the fonts Gone Hand, Gone Too. Another one is drawn instead.')
+  const sent = page.waitForRequest((request) => request.url().endsWith('/letter/page/export'))
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  const { lettering } = (await sent).postDataJSON() as { lettering: { settings: Record<string, unknown> } }
+  expect([lettering.settings.font, lettering.settings.sfx_font]).toEqual(['Gone Hand', 'Gone Too'])
+})
