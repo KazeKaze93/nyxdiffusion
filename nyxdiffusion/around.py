@@ -17,7 +17,8 @@ import math
 # How many turns before each step, by family (comfy.FAMILIES): only those where the spot fits its
 # surroundings plainly better than by the ordinary pass. Not Z-Image: tried on five pictures, at
 # three times the time the seams stayed and things nobody asked for came.
-TURNS = {"anima": 2, "flux2klein": 3}
+# Krea 2: of three pictures two fitted, one kept a seam; with 2 turns, one did.
+TURNS = {"anima": 2, "flux2klein": 3, "krea2": 3}
 PULL = 5.0     # how far past the picture what is around is taken where the model expects something else
 STRIDE = 0.2   # the length of a turn, as a share of the noise left
 

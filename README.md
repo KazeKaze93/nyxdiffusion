@@ -335,7 +335,7 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 - Describe the spot, not the picture: `red balloon`. `Click a thing` selects an object with Segment Anything (a SAM or SAM 2 folder in `sams`), `Auto-find` selects faces, hands or bodies. `Colour` lays paint down first: a red stroke with `a bush of red roses` turns into roses at a high strength.
 - `Remove it` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
-- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima and FLUX.2 Klein by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
+- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.2 Klein and Krea 2 by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
 
@@ -560,7 +560,7 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 14B, 5B and S2V, Wan Animate 2 and LTX-Video 0.9.x only; not LTX-2, HunyuanVideo, Wan VACE, Wan Fun or AnimateDiff. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.
-- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB), Krea 2 Turbo (int8: about 7 s a picture at 1024 on 16 GB; Raw was not tried); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
 - The desktop app for Linux is built from this repository and was tried only in Ubuntu 26.04 under WSL 2; there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting

@@ -73,6 +73,19 @@ The same as FLUX.2 Klein in Generate: Character and Face, no weight. Tried with 
 
 In Change (`POST /fix/instruct`) the picture and up to two other pictures of the library go to its text encoder (Qwen3-VL 8B), which sees them, and their latents are its references (TextEncodeQwenImage21): tried live with the int8 model on 16 GB, a person kept while the season changed (9 s), and put into the room of a second picture (12 s).
 
+## Krea 2
+
+| | With | Files, in `loras` |
+|---|---|---|
+| Pose | DWPose, or a pose set by hand | `krea2_turbo_openpose_controlnet` (thedeoxen, Apache-2.0) |
+| Character, Face | The model's text encoder and a LoRA; no weight | `krea2_identity_edit_v2_r64` (conradlocke, not for commercial use) |
+
+`Settings › Optional models` and the reference images' own page download both. Tried with `krea2_turbo_int8_convrot`, 8 steps, 896 by 1152, on 16 GB:
+
+- Character: a photographed woman put from a cafe onto a railway platform kept her face, hair and glasses; the sweater and the book of the reference came along, though the prompt named a coat and a suitcase only. Face was not tried on its own.
+- Pose: a pose set by hand and one read from a picture were both followed, at weights 1.0 and 0.8, in about 20 to 26 s with the change of LoRA. The skeleton is read apart from the picture drawn (`nyxdiffusion/krea_guide.py`), as the LoRA was taught; in one row with it, the picture broke into dark blots.
+- A pose goes alone: with regions or with other references the job is refused and says so.
+
 ## Ming-Image
 
 No reference pictures. Its own edit, which takes a layout of boxes written as JSON, is not offered.
