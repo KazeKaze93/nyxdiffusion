@@ -294,6 +294,21 @@ class RunTest(LaunchCase):
         self.assertNotIn("is ready", said)
         self.assertTrue(self.gone(server))
 
+    def test_launch_001_a_connection_to_itself_is_no_answer(self):
+        """[LAUNCH-001] While nobody listens on the engine's port, a check of it may get that very
+        port for its own end and reads its own request back: launch.py ended with BadStatusLine."""
+        with socket.create_server(("127.0.0.1", 0)) as echo:
+            def back():
+                one = echo.accept()[0]
+                with one:
+                    one.sendall(one.recv(4096))
+
+            threading.Thread(target=back, daemon=True).start()
+            self.assertFalse(launch.answers(echo.getsockname()[1], "key"))
+        for _ in range(50):
+            # Below what Windows (49152) and Linux (32768) give to outgoing connections.
+            self.assertLess(launch.free_port(), 32768)
+
     def test_what_is_not_known_goes_to_the_core(self):
         args, more = launch.parse(["--lowvram", "--port", "8300", "--reserve-vram", "2", "--", "--port"])
         self.assertEqual(args.port, 8300)

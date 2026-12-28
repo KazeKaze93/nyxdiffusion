@@ -18,6 +18,7 @@ error, not a reason to take another.
 """
 import argparse
 import hashlib
+import http.client
 import importlib.metadata
 import json
 import os
@@ -265,9 +266,14 @@ def is_free(port):
 
 
 def free_port():
-    with socket.socket() as one:
-        one.bind(("127.0.0.1", 0))
-        return one.getsockname()[1]
+    """A port for the engine, never one of those the system gives to outgoing connections (from
+    32768 on Linux, 49152 on Windows): asking such a port before the engine listens there can
+    connect to itself, and then it is taken."""
+    for _ in range(200):
+        port = 20000 + secrets.randbelow(12000)
+        if is_free(port):
+            return port
+    raise Trouble("No free port was found for the engine.")
 
 
 def answers(port, key):
@@ -276,7 +282,7 @@ def answers(port, key):
         # Never through a proxy of the system's.
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(asked, timeout=5) as answer:
             return answer.status == 200
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return False
 
 
