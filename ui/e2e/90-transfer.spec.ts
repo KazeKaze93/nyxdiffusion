@@ -59,8 +59,11 @@ test('[MOVE-001] what is new is brought over, what is here is not offered, a sec
   await expect(row(page, 'packs')).toContainText('all 3 are here')
   await expect(page.getByRole('button', { name: 'Bring over' })).toBeDisabled() // the previews are left unticked
 
-  await page.getByRole('region', { name: 'Connected model folders' }).getByRole('button', { name: 'Disconnect' }).click()
-  await expect(page.getByRole('region', { name: 'Connected model folders' })).toHaveCount(0)
+  // What is connected is seen and taken off in one place, with the other folders.
+  await page.route('**/nyxdiffusion/models/folders', (route) => route.fulfill({ json: { folder: 'D:\\Models', added: connected.map((folder) => ({ folder, there: true, kinds: [{ kind: 'loras', models: 7 }] })) } }))
+  await page.getByRole('region', { name: 'Connected model folders' }).getByRole('button', { name: 'Model folders' }).click()
+  await page.getByRole('button', { name: `Take off ${WEBUI}` }).click()
+  await expect(page.getByRole('list', { name: 'Added folders' })).toHaveCount(0)
   expect(asked.at(-1)).toEqual({ folder: WEBUI })
 })
 
