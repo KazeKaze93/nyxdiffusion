@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
+import { AddFilm, FilmsComing } from '@/components/AddFilm'
 import { Button } from '@/components/ui/button'
 import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
@@ -73,6 +74,32 @@ interface Source {
   seconds: number
   width: number
   height: number
+  fps: number
+}
+
+/** The picture of a clip: the film's own, and the frame at its start or end once a slider of it was moved. */
+function ClipFrame({ id, at }: { id: string; at: number | null }) {
+  const player = useRef<HTMLVideoElement>(null)
+  const wanted = useRef<number | null>(null)
+  // One frame is looked for at a time: the last one asked for meanwhile comes after it.
+  const go = () => {
+    const film = player.current
+    if (!film || film.seeking || film.readyState < 1 || wanted.current === null) return
+    const to = wanted.current
+    wanted.current = null
+    if (Math.abs(film.currentTime - to) > 0.001) film.currentTime = to
+  }
+  useEffect(() => {
+    if (at === null) return
+    wanted.current = at
+    const film = player.current
+    if (film && film.networkState !== HTMLMediaElement.NETWORK_LOADING && film.readyState < 1) film.load()
+    go()
+  }, [at])
+  return (
+    <video ref={player} src={api.videoUrl(id)} poster={api.imageUrl(id, 'thumb')} preload={at === null ? 'none' : 'auto'} muted playsInline draggable={false}
+      onLoadedMetadata={go} onSeeked={go} aria-hidden tabIndex={-1} className="aspect-video w-full rounded-[5px] bg-muted object-contain" />
+  )
 }
 
 function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, ordering }: {
@@ -89,6 +116,10 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, orde
   const longest = useRef(clip.to)
   longest.current = Math.max(longest.current, clip.to)
   const seconds = source?.seconds ?? longest.current
+  // Which end was moved last: its frame is shown. The last one of a clip is a frame before its end.
+  const [moved, setMoved] = useState<{ id: string; side: 'from' | 'to' }>()
+  const side = moved?.id === clip.id ? moved.side : ''
+  const shown = side === 'from' ? clip.from : side === 'to' ? Math.max(clip.from, clip.to - 0.5 / (source?.fps || 24)) : null
   return (
     <li
       {...ordering.item(index)}
@@ -112,11 +143,18 @@ function ClipCard({ clip, index, count, source, onChange, onMove, onRemove, orde
           <X />
         </Button>
       </div>
-      <img src={api.imageUrl(clip.id, 'thumb')} alt="" draggable={false} className="aspect-video w-full rounded-[5px] bg-muted object-contain" />
+      <div className="relative">
+        <ClipFrame key={clip.id} id={clip.id} at={shown} />
+        {side && (
+          <span className="absolute bottom-0 left-0 rounded-tr-[5px] bg-[hsl(var(--canvas)/0.7)] px-1.5 py-0.5 text-2xs tabular-nums text-foreground" data-shown={side}>
+            {side === 'from' ? t('Start') : t('End')} · {t('{0} s', clip[side].toFixed(1))}
+          </span>
+        )}
+      </div>
       <SliderField label={t('Start')} value={clip.from} min={0} max={seconds} step={0.1} format={(value) => t('{0} s', value.toFixed(1))}
-        onChange={(from) => onChange({ from: Math.min(tenths(from), tenths(clip.to - 0.1)) })} />
+        onChange={(from) => { setMoved({ id: clip.id, side: 'from' }); onChange({ from: Math.min(tenths(from), tenths(clip.to - 0.1)) }) }} />
       <SliderField label={t('End')} value={clip.to} min={0} max={seconds} step={0.1} format={(value) => t('{0} s', value.toFixed(1))}
-        onChange={(to) => onChange({ to: Math.max(Math.min(seconds, tenths(to)), tenths(clip.from + 0.1)) })} />
+        onChange={(to) => { setMoved({ id: clip.id, side: 'to' }); onChange({ to: Math.max(Math.min(seconds, tenths(to)), tenths(clip.from + 0.1)) }) }} />
       <SliderField label={t('Playback speed')} hint={t('Below 1 slows the clip down, above 1 speeds it up. Its sound follows the speed.')}
         value={clip.speed} min={0.25} max={4} step={0.25} format={(value) => `${value}×`} onChange={(speed) => onChange({ speed })} />
     </li>
@@ -202,7 +240,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   const sources = new Map<string, Source>()
   for (const film of films) {
     const id = film.finished || film.id
-    sources.set(id, { id, seconds: film.video?.seconds ?? 0, width: film.width, height: film.height })
+    sources.set(id, { id, seconds: film.video?.seconds ?? 0, width: film.width, height: film.height, fps: film.video?.fps ?? 24 })
   }
   const setEdit = (change: (was: FilmEdit) => FilmEdit) =>
     setEditState((was) => {
@@ -356,7 +394,11 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       </div>
 
       <section aria-label={t('Videos to add')} className="flex flex-col gap-2">
-        <p className="text-xs text-muted-foreground">{t('Click a video to add it to the end of the timeline.')}</p>
+        <div className="flex items-center gap-2">
+          <p className="flex-1 text-xs text-muted-foreground">{t('Click a video to add it to the end of the timeline.')}</p>
+          <AddFilm />
+        </div>
+        <FilmsComing />
         {picker.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t('There are no videos yet.')}</p>
         ) : (

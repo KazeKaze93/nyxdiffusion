@@ -100,7 +100,7 @@ function Moving({ picture }: { picture: Picture }) {
     if (!given) return
     setTaking(true)
     try {
-      const { film } = await api.addPortraitFilm(given, given.name)
+      const { film } = await api.addFilm(given, given.name, { seconds: 60 })
       setFilms((was) => [film, ...was])
       change({ film: film.id })
     } catch (error) {

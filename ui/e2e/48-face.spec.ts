@@ -34,7 +34,7 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   expect(await (await request.get('/nyxdiffusion/portrait')).json()).toEqual({ missing: '' })
   const noFilm = await request.post('/nyxdiffusion/portrait', { data: { id: picture.id, source: picture.id } })
   expect([noFilm.status(), (await noFilm.json()).error]).toEqual([404, 'Choose a face video.'])
-  const still = await request.post('/nyxdiffusion/portrait/film?name=still.png', { data: Buffer.from('not a film') })
+  const still = await request.post('/nyxdiffusion/videos/import?name=still.png', { data: Buffer.from('not a film') })
   expect([still.status(), (await still.json()).error]).toEqual([400, 'That file is not a readable video.'])
 
   await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
@@ -51,9 +51,10 @@ test('Face: a film of one\'s own leads, the film made goes to Video', async ({ p
   await page.keyboard.press('Escape')
 
   // A film of one's own: taken in, chosen, shown, and the switch for its sound only when it has one.
-  const taking = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/portrait/film') && answer.request().method() === 'POST')
+  const taking = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/videos/import') && answer.request().method() === 'POST')
   await panel(page).locator('[data-face-file]').setInputFiles({ name: 'my face.mp4', mimeType: 'video/mp4', buffer: bytes })
   expect((await taking).ok()).toBe(true)
+  expect((await taking).url()).toContain('seconds=60') // a face is moved by a minute at most
   await expect(panel(page).getByRole('combobox', { name: 'Face video' })).toContainText('my face')
   await expect(panel(page).getByLabel('Source video')).toBeVisible()
   await expect(panel(page).getByRole('switch', { name: 'Video sound' })).toHaveCount(0)

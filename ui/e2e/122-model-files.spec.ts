@@ -57,6 +57,28 @@ test('[MODEL-075] a model copied into its folder while the program is open is on
   }).toPass({ timeout: 20000 })
 })
 
+test('[MODEL-098] a model that came and went between two looks at the folders does not stay on the shelf', async ({ page }) => {
+  // The look never meets the file: only the list of the shelf was read while it was there.
+  await page.route('**/nyxdiffusion/models/rev', (route) => route.fulfill({ json: { rev: 'the same' } }))
+  const search = page.getByLabel(/^Find /).first()
+  for (const searched of [false, true]) {
+    await open(page)
+    await shelf(page)
+    await expect(tile(page, 'gone_a')).toBeVisible()
+    put(lora('came_later'), LORA)
+    if (searched) await search.fill('came')
+    else {
+      for (const kind of [/^Embeddings/, /^LoRAs/]) await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: kind }).click()
+    }
+    await expect(tile(page, 'came_later')).toBeVisible()
+    fs.rmSync(lora('came_later'))
+    await expect(async () => {
+      await focused(page)
+      await expect(tile(page, 'came_later')).toHaveCount(0, { timeout: 1000 })
+    }).toPass({ timeout: 15000 })
+  }
+})
+
 test('[MODEL-087] a new LoRA and a new checkpoint are known to the chip of the prompt and to the list of models too, with no reload', async ({ page }) => {
   const late = join(MODELS, 'checkpoints', 'came_later_too.safetensors')
   // The stand-in engine always lists its own two checkpoints; a real one lists the folder.

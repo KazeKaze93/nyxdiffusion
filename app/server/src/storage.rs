@@ -94,7 +94,7 @@ const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
 /// What work that was cut off left: half-made films, sounds and meshes, and archives of an export
 /// in tmp/ (one that is being made, or that was just handed out, is younger).
 fn cut_off(data: &Path) -> Vec<PathBuf> {
-    let name = regex::Regex::new(r"^[0-9a-f]{32}\.making\.(mp4|flac|glb)$").expect("a fixed pattern");
+    let name = regex::Regex::new(r"^[0-9a-f]{32}\.(making\.(mp4|flac|glb)|taking)$").expect("a fixed pattern");
     let half = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && name.is_match(&entry.file_name().to_string_lossy())).map(|entry| entry.path());
     half.chain(files_in(&data.join("tmp").join("exports"), false))
@@ -470,7 +470,7 @@ mod tests {
         std::fs::write(data.join(image(&format!("{one}.png"))), png).unwrap();
         std::fs::remove_file(data.join(image(&format!("{three}.png")))).unwrap();
         let old = image(&format!("{}.making.mp4", "a".repeat(32)));
-        let going = image(&format!("{}.making.mp4", "b".repeat(32)));
+        let going = image(&format!("{}.taking", "b".repeat(32)));
         let small = |id: &str| image(&format!("{id}-thumb.jpg"));
         let all = [small(&one), small(&two), small(&three), old.clone(), going, "tmp/exports/old.zip".into(), "tmp/exports/new.zip".into(), "tmp/kept-by-hand.txt".into(), "cache/font-samples/a.woff2".into(),
                    "card_pictures/d.made.webp".into(), "card_pictures/.removed/d.made.webp".into(), "backups/library-20260101.db".into(), "recipes/r.json".into(), "settings.json".into(), "edits/x.png".into(), "references/r-thumb.jpg".into(),

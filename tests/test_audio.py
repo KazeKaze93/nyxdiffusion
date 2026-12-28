@@ -41,6 +41,14 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(audio.family_of_names(ACE15, checkpoint=True))
         self.assertIsNone(audio.family_of_names(["model.diffusion_model.input_blocks.0.0.weight"]))
 
+    def test_ace_step_in_one_file_is_known_among_the_checkpoints(self):
+        """[AUDIO-023] ace_step_1.5_turbo_aio: its text encoders and VAE are inside, and all have to be."""
+        model = ["model.diffusion_model." + name for name in ACE15]
+        inside = ["text_encoders.qwen3_06b.transformer.model.norm.weight", "vae.decoder.layers.0.weight_v"]
+        self.assertEqual(audio.family_of_names(model + inside, checkpoint=True), "ace_step15")
+        for lacking in (model, model + inside[:1], model + inside[1:]):
+            self.assertIsNone(audio.family_of_names(lacking, checkpoint=True))
+
 
 class RequestTest(unittest.TestCase):
     def test_a_song_is_brought_into_range_and_sung_without_words_when_there_are_none(self):

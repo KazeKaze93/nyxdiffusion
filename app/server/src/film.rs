@@ -97,9 +97,14 @@ fn held(_child: &Child) {}
 
 /// The command run to its end (`held`), what it wrote kept.
 pub(crate) fn finished(command: &mut Command) -> std::io::Result<Output> {
+    started(command)?.wait_with_output()
+}
+
+/// The command started (`held`), what it says to be read by the caller.
+pub(crate) fn started(command: &mut Command) -> std::io::Result<Child> {
     let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     held(&child);
-    child.wait_with_output()
+    Ok(child)
 }
 
 pub(crate) fn quiet(command: &mut Command) -> &mut Command {

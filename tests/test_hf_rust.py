@@ -429,8 +429,8 @@ class HubTest(CivitaiRig):
         for change, want in [({"id": "a/b/c"}, (400, "That is not the name of a model on Hugging Face (owner/name).")),
                              ({"path": "../look.safetensors"}, (400, "Which file? Give its path in the repository.")),
                              ({"path": ""}, (400, "Which file? Give its path in the repository.")),
-                             ({"kind": "upscalers"}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders or VAEs.")),
-                             ({"kind": None}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders or VAEs.")),
+                             ({"kind": "upscalers"}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.")),
+                             ({"kind": None}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.")),
                              ({"path": "README.md"}, (400, "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin).")),
                              ({"path": "model-00001-of-00002.safetensors"},
                               (400, "This file is one part of a split model; NyxDiffusion requires models in one file."))]:

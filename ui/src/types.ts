@@ -1083,6 +1083,8 @@ export interface Picture {
   mesh?: { vertices: number; faces: number }
   /** For a film on a sheet of films: its newest finished version, or ''. */
   finished?: string
+  /** The steps of that version. */
+  finishedSteps?: number
   /** The seconds it took to make, loading the model included; none for one taken in or made before this was kept. */
   took?: number
   /** Shown as it looked at half of its steps; carried on to the end in the background. */
@@ -1534,7 +1536,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
+export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
@@ -1653,9 +1655,9 @@ export interface CatalogFont {
 }
 
 /** Where a file from Hugging Face can go: the host's folder of each kind. */
-export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'vae' | 'controlnet' | 'upscale_models'
+export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'clip_vision' | 'vae' | 'controlnet' | 'upscale_models'
 /** Where any downloaded file can go. */
-export type FileKind = HubKind | 'ultralytics_bbox' | 'clip_vision' | 'other'
+export type FileKind = HubKind | 'ultralytics_bbox' | 'other'
 
 /** A repository on Hugging Face, as the search lists it. */
 export interface HubItem {

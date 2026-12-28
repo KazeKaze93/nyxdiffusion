@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { readWatching } from '@/lib/watching'
 
@@ -58,6 +58,7 @@ import { followTour } from './lib/tour'
 import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
 import { t } from '@/lib/i18n'
+import { isFilm, takeFilms } from '@/lib/takeFilms'
 
 /** The stations without the tray: none of them works on the pictures in work. */
 const TRAYLESS: string[] = ['stats', 'settings', 'addons', 'civitai', 'merge']
@@ -79,6 +80,7 @@ export default function App() {
   const fixTool = useStore((state) => state.fixTool)
   useOwnThemeAtStart()
   const over = useStore((state) => state.dragging)
+  const [filmOver, setFilmOver] = useState(false)
   const setOver = (dragging: boolean) => useStore.setState({ dragging })
 
   useEffect(() => {
@@ -129,6 +131,8 @@ export default function App() {
       if (!files(event)) return
       event.preventDefault()
       setOver(true)
+      const items = Array.from(event.dataTransfer?.items ?? [])
+      setFilmOver(items.length > 0 && items.every((item) => item.type.startsWith('video/')))
     }
     const onLeave = (event: DragEvent) => {
       if (event.relatedTarget === null) setOver(false)
@@ -143,6 +147,7 @@ export default function App() {
       // hold, and nothing is taken until a choice is made there.
       const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
       const pictures = dropped.filter((entry) => entry.type.startsWith('image/'))
+      const films = dropped.filter(isFilm)
       if (recipe)
         void recipe
           .text()
@@ -150,6 +155,10 @@ export default function App() {
           .catch(() => false)
           .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().openRecipe(recipe)))
       if (pictures.length) void useStore.getState().readFiles(pictures)
+      if (films.length) {
+        takeFilms(films)
+        if (!pictures.length && !recipe && useStore.getState().station !== 'video') useStore.getState().goTo('video')
+      }
     }
     window.addEventListener('dragover', onOver)
     window.addEventListener('dragleave', onLeave)
@@ -211,7 +220,7 @@ export default function App() {
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
           <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">
-            <span className="text-sm font-semibold">{t('Drop here to add it to the results')}</span>
+            <span className="text-sm font-semibold">{filmOver ? t('Drop here to add it to the videos') : t('Drop here to add it to the results')}</span>
           </div>
         )}
       </div>

@@ -11,6 +11,8 @@ A family:
   tell       tensors whose presence tells the family, by the header of the file alone
              (ComfyUI's model detection looks at the same ones)
   checkpoint the model is a checkpoint (in the checkpoints folder, its VAE inside)
+  whole      it comes as one file among the checkpoints too: the beginnings of the names of what
+             is inside it then (its text encoders, its VAE), each of which has to be there
   encoders   for each text encoder it loads, parts of the names of its file, the likeliest first;
              none when they are inside the checkpoint
   clip_type  what ComfyUI's CLIP loader is told for them
@@ -58,6 +60,7 @@ FAMILIES = {
     # ACE-Step 1.5 (turbo, XL turbo): songs with their words, or instrumentals, up to minutes.
     "ace_step15": {"graph": "ace_step15", "tell": [("encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight")],
                    "encoders": [("qwen_0.6b_ace15",), ("qwen_1.7b_ace15", "qwen_4b_ace15")], "clip_type": "ace", "vae": ("ace_1.5_vae", "ace15_vae"),
+                   "whole": ("text_encoders.", "vae."),  # ace_step_1.5_turbo_aio, the one ComfyUI's guide puts first
                    "lyrics": True, "tune": True, "instrumental": "[Instrumental]", "seconds": (10.0, 240.0),
                    "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 3.0,
                    "defaults": {"steps": 8, "seconds": 60.0, "bpm": 120, "key": "C major", "language": "en", "meter": "4"}},
@@ -118,12 +121,16 @@ LANGUAGES = ["ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "
 def family_of_names(names, checkpoint=False):
     # type: (Any, bool) -> Optional[str]
     """The audio family of a model by the names of its tensors (the header of its file), or None.
-    With checkpoint, only the families whose models are checkpoints; else only the others."""
+    With checkpoint, only the families whose models are checkpoints or come as one too, whole;
+    else only those of a model by itself."""
     present = set(names)
     for family, parts in FAMILIES.items():
         if not parts["tell"]:
             continue
-        if bool(parts.get("checkpoint")) != checkpoint:
+        whole = parts.get("whole") if checkpoint else None
+        if bool(parts.get("checkpoint")) != checkpoint and not whole:
+            continue
+        if whole and not all(any(name.startswith(one) for name in present) for one in whole):
             continue
         for needed in parts["tell"]:
             if all(any(name == one or name.endswith("." + one) for name in present) for one in needed):

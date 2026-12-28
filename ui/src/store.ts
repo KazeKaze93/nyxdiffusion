@@ -441,6 +441,8 @@ name`. */
   models: Partial<Record<ModelKind, ModelEntry[]>>
   /** Read the models of a kind (again, with `fresh`). */
   readModels: (kind: ModelKind, fresh?: boolean) => Promise<ModelEntry[]>
+  /** A list of models was read outside a look at the folders; `part`: only what a search found. */
+  sawModels: (kind: ModelKind, seen: ModelEntry[], part?: boolean) => void
   /** Change NyxDiffusion's own note on a model; gives the note as kept, or null when that failed. */
   noteModel: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) => Promise<ModelNote | null>
   /** Put a LoRA into the request as a chip, at the end; nothing when it is in already. */
@@ -615,6 +617,9 @@ const FINISH_SAVE_MS = 500
 const LOOK_MODELS_MS = 3000
 /** What the folders of models were like when their lists were last read. */
 let modelsRev = ''
+/** The word after a list was read that holds other files than the one before it: it may be of a
+ *  moment no look has seen (a file that came and went between two), so the next look reads again. */
+const READ_BETWEEN = 'read between two looks'
 let modelsLooked = 0
 let modelsAgain = 0
 /** How soon the page asks again when it was opened before the engine was ready. */
@@ -2705,10 +2710,18 @@ ${one.name}`, one])) } }))
 
     models: {},
 
+    sawModels: (kind, seen, part = false) => {
+      const kept = get().models[kind]
+      if (!kept || !modelsRev) return
+      const files = new Set(kept.map((entry) => entry.file))
+      if ((!part && seen.length !== kept.length) || seen.some((entry) => !files.has(entry.file))) modelsRev = READ_BETWEEN
+    },
+
     readModels: async (kind, fresh = false) => {
       const kept = get().models[kind]
       if (kept && !fresh) return kept
       const { models } = await api.models(kind)
+      get().sawModels(kind, models)
       set({ models: { ...get().models, [kind]: models } })
       return models
     },

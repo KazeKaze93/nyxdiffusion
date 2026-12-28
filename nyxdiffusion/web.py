@@ -4373,30 +4373,6 @@ class Works(object):
         request.update(sheet=uuid.uuid4().hex, label="Moving the face")
         return 200, {"job": self.queue.submit("portrait", request, 1), "sheet": request["sheet"]}
 
-    def answer_portrait_film(self, data, query):
-        """A film from outside (the body; query["name"], its file's name) kept as a film of the
-        library on a sheet of its own, to move faces by: its first portrait.MOST_SECONDS."""
-        if not data:
-            return 400, {"error": "That file is empty."}
-        name = str((query or {}).get("name") or "")[:200]
-        source = os.path.join(self.library.images, "%s.taking" % uuid.uuid4().hex)
-        made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
-        try:
-            with open(source, "wb") as kept:
-                kept.write(data)
-            try:
-                about = video.taken_in(source, made, portrait.MOST_SECONDS)
-            except ValueError as error:
-                return 400, {"error": str(error)}
-            words = os.path.splitext(os.path.basename(name))[0]
-            params = {"prompt": words, "imported": name, "width": about["cover"].width, "height": about["cover"].height}
-            film = self.library.add_video(made, about.pop("cover"), params, uuid.uuid4().hex, about)
-        finally:
-            for path in (source, made):
-                if os.path.exists(path):
-                    os.remove(path)
-        return 200, {"film": film}
-
     def _run_portrait(self, job):
         # type: (Job) -> None
         request = job.request
@@ -5919,7 +5895,6 @@ def routes(works, tools):
         ("GET", "/about", "json", works.answer_about),
         ("GET", "/portrait", "json", works.answer_portrait_state),
         ("POST", "/portrait", "json", works.answer_portrait),
-        ("POST", "/portrait/film", "bytes", works.answer_portrait_film),
         ("POST", "/audio", "json", works.answer_audio),
         ("POST", "/audio/words", "json", works.answer_words),
         ("POST", "/mesh", "json", works.answer_mesh),

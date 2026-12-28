@@ -876,10 +876,10 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
 fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
-    let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
+    let mut finished: HashMap<&str, (&str, &str, &Rec)> = HashMap::new();
     for (id, rec) in state.in_order() {
         if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
-            finished.insert(rec.parent.as_str(), (id.as_str(), made_by(state, rec)));
+            finished.insert(rec.parent.as_str(), (id.as_str(), made_by(state, rec), rec));
         }
     }
     let mut lost: HashMap<&str, Vec<[i64; 3]>> = HashMap::new();
@@ -906,13 +906,17 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
                 .iter()
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
-                    let (newest, last) = finished.get(id.as_str()).copied().unwrap_or(("", ""));
+                    let made = finished.get(id.as_str()).copied();
+                    let (newest, last) = made.map_or(("", ""), |(id, how, _)| (id, how));
                     if medium == "picture" {
                         // The newest version made from it, and by what: the page shows that one.
                         record.insert("final".into(), Value::String(newest.into()));
                         record.insert("last".into(), Value::String(last.into()));
                     } else {
                         record.insert("finished".into(), Value::String(newest.into()));
+                        if let Some(steps) = made.and_then(|(_, _, rec)| rec.params()?.get("steps")) {
+                            record.insert("finishedSteps".into(), steps.clone());
+                        }
                     }
                     Value::Object(record)
                 })

@@ -173,6 +173,7 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `library/deleting.rs` | One film, sound or 3D model deleted into the Recycle Bin and brought back: until the next start a hard link of each file stays in `tmp/deleted` |
 | `picture_read.rs`, `png_read.rs` | What a picture file says of how it was made (`/picture/read`), a port of `file_read.py`; a PNG read as Pillow reads it, its text chunks and pixels |
 | `sound_import.rs` | A sound from outside, any file the app's ffmpeg reads, kept as a `.flac` with a picture of its loudness (`/sounds/import`) |
+| `film_import.rs` | A video from outside, any film the app's ffmpeg reads, kept as an `.mp4`: copied when it is plain H.264, else written again upright, at a constant rate and in ordinary colours (`/videos/import`) |
 | `wildcards.rs` | What each picture of a sheet draws for itself: Style Grid's `{sg:...}` tokens, Dynamic Prompts' variants and wildcard lists |
 | `lut_tables.rs` | A LUT's table as Adjust applies it, and the `.npy` file it is kept in |
 | `collage.rs` | Collages: pictures of the tray, cut out or whole, laid on a canvas, a port of `collage.py` |
