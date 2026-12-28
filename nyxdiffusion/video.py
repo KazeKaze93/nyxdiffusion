@@ -138,6 +138,18 @@ FAMILIES = {
              "sampler": "euler", "cfg": 3.0,
              "negative": "low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, bad anatomy, weird hand, ugly",
              "defaults": {"steps": 30, "fast_steps": 30, "seconds": 4.0, "width": 864, "height": 480}},
+    # LTX-2.5 (22B, distilled): the film with its sound, made at half the size, enlarged as a latent
+    # and gone over once more. As ComfyUI's template video_ltx2_5_i2v: euler_ancestral at CFG 1 on
+    # these very sigmas. With a picture to end on, as the blueprint "First & Last Frame to Video
+    # (LTX-2.5)": one pass at the full size. Both sides are halved first, so each is a multiple of 64.
+    "ltx25": {"graph": "ltx25", "tell": [("audio_patchify_proj.weight", "keyframes_abs_pos_embedding", "adaln_single.linear.weight")],
+              "encoder": ("gemma4-12b-with-proj-ltx",), "clip_type": "ltxv", "vae": ("ltx-2.5-video-vae-bf16", "ltx-2.5-video-vae"),
+              "audio_vae": ("ltx-2.5-audio-vae",), "latent_upscaler": ("ltx-2.5-latent-spatial",),
+              "fast": None, "fps": 24, "grid": (8, 1), "sound": True, "first_frame": True, "last_frame": True, "sampler": "euler_ancestral",
+              "sigmas": (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0), "sigmas_large": (0.85, 0.725, 0.4219, 0.0),
+              "side": 64, "sizes": (("landscape", 1280, 704), ("portrait", 704, 1280), ("square", 960, 960),
+                                    ("small landscape", 960, 512), ("small portrait", 512, 960), ("large landscape", 1920, 1088)),
+              "defaults": {"steps": 11, "fast_steps": 11, "seconds": 5.0, "width": 1280, "height": 704}},
 }  # type: Dict[str, Dict[str, Any]]
 
 # The step cache a film may be made with (nyxdiffusion.sampling), and the thresholds the page offers,
@@ -192,6 +204,7 @@ WAN_FAST = re.compile(r"lightx2v|lightning|(?<!\d)4[ _.-]?steps?(?![a-z])", re.I
 WAN_14B = 5120
 WAN_5B = 3072
 WAN22_CALLED = "Wan 2.2 14B"
+LTX_DEV = re.compile(r"(?<![a-z])dev(?![a-z])", re.IGNORECASE)
 
 
 def _halves_said(name):
@@ -277,12 +290,15 @@ def half_family(name, header):
     return "wan22_t2v" if half_of(name) else ""
 
 
-def _not_wan_yet(shape):
-    # type: (Callable[[str], Any]) -> str
+def _not_wan_yet(name, shape):
+    # type: (str, Callable[[str], Any]) -> str
     """not_yet() for the video models that are no Wan: LTX with sound, and HunyuanVideo, whose
     patches have a time side where those of the picture model HunyuanImage have none."""
     if shape("audio_patchify_proj.weight") is not None and shape("adaln_single.linear.weight") is not None:
-        return "LTX-2.5" if shape("keyframes_abs_pos_embedding") is not None else "LTX-2"
+        if shape("keyframes_abs_pos_embedding") is None:
+            return "LTX-2"
+        # The full model has the tensors and the metadata of the distilled one: only its name says it.
+        return "LTX-2.5 dev" if LTX_DEV.search(name) and "distill" not in name.lower() else ""
     patches = shape("img_in.proj.weight")
     if shape("txt_in.individual_token_refiner.blocks.0.norm1.weight") is not None and patches and len(patches) == 5:
         if shape("vision_in.proj.0.weight") is None:
@@ -298,7 +314,7 @@ def not_yet(name, header):
     "" for any other file."""
     shape, patches = _wan_shape(header)
     if not patches:
-        return _not_wan_yet(shape)
+        return _not_wan_yet(name, shape)
     for tensor, called in WAN_NOT_YET:
         if shape(tensor) is not None:
             return called
@@ -413,7 +429,8 @@ def clean(body, family, seed=None):
             value = usual
         return kind(max(low, min(high, value)))
 
-    width, height = fitted_size(number("width", 256, 2048, defaults["width"], int), number("height", 256, 2048, defaults["height"], int))
+    width, height = fitted_size(number("width", 256, 2048, defaults["width"], int), number("height", 256, 2048, defaults["height"], int),
+                                parts.get("side", 32))
     fast = body.get("fast") is True
     steps = number("steps", 1, 100, defaults["fast_steps"] if fast else defaults["steps"], int)
     given_seed = body.get("seed")
@@ -463,6 +480,8 @@ def clean(body, family, seed=None):
     cached = caching(family, dict(request, sampling=body.get("sampling")))
     if cached:
         request["sampling"] = cached
+    if parts.get("sigmas"):  # the steps are those of its schedule, whatever is asked
+        request["steps"] = len(parts["sigmas"]) - 1 + (0 if request["last"] else len(parts["sigmas_large"]) - 1)
     if request["after"]:
         request["first"] = ""
     # Keyframes: pictures the film passes through, in order, between its first and its last; it

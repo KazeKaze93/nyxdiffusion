@@ -2349,6 +2349,8 @@ class ComfyHost(Host):
                 return self._sound_video(request, first, voice, path)
             if voice:
                 return self._talking_video(request, first, voice, path)
+            if video.FAMILIES[request["family"]]["graph"] == "ltx25":
+                return self._ltx_video(request, first, last, path)
             return self._made_video(request, first, last, path)
 
         def said():
@@ -2805,6 +2807,90 @@ class ComfyHost(Host):
         if legs > 1:
             about["files"] = list(whole.files)
         return dict(about, skipped=skipped) if cached else about
+
+    # A picture an LTX-2.5 film starts or ends on: its long side, and how much it is compressed (as a
+    # frame of a film is), as ComfyUI's templates prepare it.
+    LTX_PICTURE = 1536
+    LTX_COMPRESSION = 18
+
+    def _ltx_video(self, request, first, last, path):
+        """A film of LTX-2.5 with its sound: at half the size, enlarged as a latent and gone over once
+        more; with a picture to end on in one pass at the full size (video.FAMILIES says from where)."""
+        import comfy.model_management
+        import comfy.samplers
+        import nodes
+        import numpy as np
+        import torch
+        from comfy_extras import nodes_custom_sampler, nodes_hunyuan, nodes_lt, nodes_lt_audio, nodes_lt_upsampler, nodes_video
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        def prepared(picture):
+            if picture is None:
+                return None
+            scale = self.LTX_PICTURE / float(max(picture.size))
+            sized = picture.convert("RGB").resize(tuple(max(1, int(round(side * scale))) for side in picture.size), Image.LANCZOS)
+            return out(nodes_lt.LTXVPreprocess.execute(torch.from_numpy(np.asarray(sized, dtype=np.float32) / 255.0)[None, ...], self.LTX_COMPRESSION))[0]
+
+        from PIL import Image
+
+        family = request["family"]
+        parts = video.FAMILIES[family]
+        model, clip, vae, audio_vae = self._video_models(request["model"], family)
+        width, height, length, fps = request["width"], request["height"], request["frames"], parts["fps"]
+        first, last = prepared(first), prepared(last)
+        encode = nodes.CLIPTextEncode()
+        positive, negative = out(nodes_lt.LTXVConditioning.execute(
+            encode.encode(clip, request["prompt"])[0], encode.encode(clip, "")[0], float(fps)))[:2]
+        sound = out(nodes_lt_audio.LTXVEmptyLatentAudio.execute(length, fps, 1, audio_vae))[0]
+        schedules = [parts["sigmas"]] if last is not None else [parts["sigmas"], parts["sigmas_large"]]
+        total = sum(len(one) - 1 for one in schedules)
+        half = len(schedules)
+        film = out(nodes_lt.EmptyLTXVLatentVideo.execute(width // half, height // half, length, 1))[0]
+        if last is not None:
+            for picture, at in ((first, 0), (last, -1)):
+                if picture is not None:
+                    positive, negative, film = out(nodes_lt.LTXVAddGuide.execute(positive, negative, vae, film, picture, at, 0.7))[:3]
+        elif first is not None:
+            film = out(nodes_lt.LTXVImgToVideoInplace.execute(vae, first, film, 0.7))[0]
+        sampler = comfy.samplers.ksampler("euler_ancestral", {"eta": 0.0 if last is not None else 1.0, "s_noise": 1.0})
+        begun = 0
+        self._part = 0.0
+        try:
+            for number, schedule in enumerate(schedules):
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                if number:
+                    upscaler = out(nodes_hunyuan.LatentUpscaleModelLoader.execute(self._beside(request["model"], family, "latent_upscaler")))[0]
+                    film = out(nodes_lt_upsampler.LTXVLatentUpsampler.execute(film, upscaler, vae))[0]
+                    upscaler = None
+                    if first is not None:
+                        film = out(nodes_lt.LTXVImgToVideoInplace.execute(vae, first, film, 1.0))[0]
+                both = out(nodes_lt.LTXVConcatAVLatent.execute(film, sound))[0]
+                guider = out(nodes_lt.LTXVDualCFGGuider.execute(model, positive, negative, 1.0, 1.0))[0]
+                seed = request["seed"] + number
+                noise = nodes_custom_sampler.Noise_RandomNoise(seed).generate_noise(both)
+
+                def step(at, *_):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    self._part = min(1.0, (begun + at + 1) / float(total))
+
+                samples = guider.sample(noise, both["samples"], sampler, torch.tensor(schedule), denoise_mask=both.get("noise_mask"),
+                                        callback=step, disable_pbar=True, seed=seed)
+                both = dict(both, samples=samples.to(comfy.model_management.intermediate_device()))
+                film, sound = out(nodes_lt.LTXVSeparateAVLatent.execute(both))[:2]
+                begun += len(schedule) - 1
+            guider = None
+            if last is not None:
+                film = out(nodes_lt.LTXVCropGuides.execute(positive, negative, film))[2]
+            comfy.model_management.throw_exception_if_processing_interrupted()
+        finally:
+            self._part = 0.0
+        frames = nodes.VAEDecodeTiled().decode(vae, film, 512, 64, 64, 16)[0]
+        heard = out(nodes_lt_audio.LTXVAudioVAEDecode.execute(sound, audio_vae))[0] if request.get("sound") is not False else None
+        out(nodes_video.CreateVideo.execute(frames, float(fps), audio=heard))[0].save_to(path)
+        cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "lora": "", "frames": int(frames.shape[0]), "sound": heard is not None}
 
     def video_upscalers(self):
         # type: () -> Dict[str, str]
