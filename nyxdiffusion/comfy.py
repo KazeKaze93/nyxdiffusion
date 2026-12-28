@@ -2353,12 +2353,16 @@ class ComfyHost(Host):
                 import comfy.model_management
                 import comfy.system_memory
 
-                room = commit.short_of(video.FAMILIES[request["family"]]["commit"] * commit.GB)
+                parts = video.FAMILIES[request["family"]]
+                usual = parts["defaults"]
+                more = commit.frames_of(request, (usual["width"], usual["height"], video.frames_for(request["family"], usual["seconds"])))
+                need = parts["commit"] * commit.GB + more
+                room = commit.short_of(need)
                 if room is not None:
                     # Refused here: when Windows refuses the core, its library ends the engine.
-                    raise RuntimeError("This model needs about %d GB of memory from Windows, the page file included, and %d GB are left. Close other programs or enlarge the page file, then try again." % (
-                        video.FAMILIES[request["family"]]["commit"], room // commit.GB))
-                with commit.watched(comfy.system_memory, comfy.model_management.free_pins):
+                    raise RuntimeError("This video needs about %d GB of memory from Windows, the page file included, and %d GB are left. Close other programs or enlarge the page file, then try again." % (
+                        math.ceil(need / commit.GB), room // commit.GB))
+                with commit.watched(comfy.system_memory, comfy.model_management.free_pins, more):
                     return self._ltx_video(request, first, last, path)
             return self._made_video(request, first, last, path)
 

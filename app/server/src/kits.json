@@ -2164,7 +2164,7 @@
   "license": "LTX-2.x Community",
   "license_url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x",
   "memory": 16,
-  "ram": 48,
+  "ram": 32,
   "gated": true,
   "facts": {
    "architecture": "LTX-2.5, 22B, distilled",

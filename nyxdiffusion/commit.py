@@ -8,7 +8,7 @@ the process when that happens. On other systems nothing here does anything."""
 
 import contextlib
 import os
-from typing import Callable, Optional
+from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
 GB = 1024 ** 3
 # Left to Windows, to other programs and to the frames of a film, beside the core's own 2 GB.
@@ -48,6 +48,14 @@ def card_free():
     return int(torch.cuda.mem_get_info()[0]) if torch.cuda.is_available() else 0
 
 
+def frames_of(request, usual):
+    # type: (Dict[str, Any], Tuple[int, int, int]) -> int
+    """Bytes a film's frames take beyond those of the usual film (width, height, frames), which its
+    family's need was measured with: three colours of four bytes, and once more while they are written."""
+    width, height, frames = usual
+    return max(0, request["width"] * request["height"] * request["frames"] - width * height * frames) * 24
+
+
 def short_of(need):
     # type: (int) -> Optional[int]
     """How much there is for a model that needs `need` bytes, when that is less; else None."""
@@ -59,16 +67,16 @@ def short_of(need):
 
 
 @contextlib.contextmanager
-def watched(system_memory, free_pins=None):
-    # type: (object, Optional[Callable[[int], int]]) -> object
+def watched(system_memory, free_pins=None, more=0):
+    # type: (Any, Optional[Callable[[int], int]], int) -> Iterator[None]
     """While it lasts the core is told of the smaller of the free RAM and what Windows can still
     give once the card is full, so it lets go of what is not in use (the text encoder first) in
-    time. After it `free_pins` gives back what other programs would lack."""
+    time. `more`: bytes to leave beside the usual. After it `free_pins` gives back what other programs would lack."""
     theirs = system_memory.virtual_memory_available
 
     def available():
         room = left()
-        return theirs() if room is None else max(0, min(theirs(), room - KEPT - card_free()))
+        return theirs() if room is None else max(0, min(theirs(), room - KEPT - more - card_free()))
 
     system_memory.virtual_memory_available = available
     try:

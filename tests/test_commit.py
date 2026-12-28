@@ -48,6 +48,15 @@ class CommitTest(unittest.TestCase):
             self.assertIs(self.core.virtual_memory_available, theirs)
             self.assertEqual(self.freed, freed)
 
+    def test_a_longer_or_larger_film_asks_for_its_frames_too(self):
+        usual = (1280, 704, 121)
+        more = lambda width, height, frames: commit.frames_of({"width": width, "height": height, "frames": frames}, usual)  # noqa: E731
+        self.assertEqual((more(1280, 704, 121), more(960, 512, 121)), (0, 0))
+        self.assertEqual(more(1920, 1088, 361) // GB, 14)
+        self.room = 40 * GB
+        with commit.watched(self.core, None, 5 * GB):
+            self.assertEqual(self.core.virtual_memory_available(), 31 * GB)
+
     def test_what_the_engine_holds_already_counts_for_the_next_film(self):
         self.room, self.own = 10 * GB, 20 * GB
         self.assertIsNone(commit.short_of(30 * GB))
@@ -65,13 +74,14 @@ class CommitTest(unittest.TestCase):
         core.system_memory = types.ModuleType("comfy.system_memory")
         core.system_memory.virtual_memory_available = lambda: 40 * GB
         need = video.FAMILIES["ltx25"]["commit"]
+        film = {"family": "ltx25", "width": 1280, "height": 704, "frames": 121}
         with mock.patch.dict(sys.modules, {"comfy": core, "comfy.model_management": core.model_management, "comfy.system_memory": core.system_memory}):
             self.room = (need - 5) * GB
-            with self.assertRaisesRegex(RuntimeError, "^This model needs about %d GB of memory from Windows, the page file included, and %d GB are left" % (need, need - 5)):
-                host.make_video({"family": "ltx25"}, None, None, "x.mp4", lambda: False)
+            with self.assertRaisesRegex(RuntimeError, "^This video needs about %d GB of memory from Windows, the page file included, and %d GB are left" % (need, need - 5)):
+                host.make_video(dict(film), None, None, "x.mp4", lambda: False)
             host._ltx_video.assert_not_called()
             self.room = need * GB
-            self.assertEqual(host.make_video({"family": "ltx25"}, None, None, "x.mp4", lambda: False), {"frames": 9})
+            self.assertEqual(host.make_video(dict(film), None, None, "x.mp4", lambda: False), {"frames": 9})
 
 
 class ThisComputerTest(unittest.TestCase):

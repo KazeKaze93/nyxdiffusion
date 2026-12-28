@@ -2780,7 +2780,7 @@
   "The picture to end on is not in the library any more.": "Картинки, на которой закончить, больше нет в библиотеке.",
   "The graphics card ran out of memory. Try a smaller resolution or a shorter video.": "Видеокарте не хватило памяти. Выберите меньшее разрешение или видео покороче.",
   "The model could not be read into the computer's memory. Close other programs to free some, then try again.": "Модель не удалось прочитать в оперативную память. Закройте другие программы, чтобы освободить её, и повторите.",
-  "This model needs about {0} GB of memory from Windows, the page file included, and {1} GB are left. Close other programs or enlarge the page file, then try again.": "Модели нужно около {0} ГБ памяти Windows вместе с файлом подкачки, осталось {1} ГБ. Закройте другие программы или увеличьте файл подкачки и попробуйте ещё раз.",
+  "This video needs about {0} GB of memory from Windows, the page file included, and {1} GB are left. Close other programs or enlarge the page file, then try again.": "Для этого видео нужно около {0} ГБ памяти Windows вместе с файлом подкачки, осталось {1} ГБ. Закройте другие программы или увеличьте файл подкачки и попробуйте ещё раз.",
   "The video model {0} is not here any more.": "Видеомодели {0} здесь больше нет.",
   "The video model {0} needs {1} named {2}, in the {3} folder.": "Видеомодели {0} нужен {1} с именем {2} в папке {3}.",
   "There is no video model here: put one in the diffusion_models folder.": "Здесь нет видеомодели. Поместите её в папку diffusion_models.",

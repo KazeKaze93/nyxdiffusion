@@ -147,8 +147,8 @@ FAMILIES = {
               "audio_vae": ("ltx-2.5-audio-vae",), "latent_upscaler": ("ltx-2.5-latent-spatial",),
               "fast": None, "fps": 24, "grid": (8, 1), "sound": True, "first_frame": True, "last_frame": True, "sampler": "euler_ancestral",
               "sigmas": (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0), "sigmas_large": (0.85, 0.725, 0.4219, 0.0),
-              # GB of Windows' limit (nyxdiffusion.commit) without which no film came of it, measured.
-              "commit": 24,
+              # GB of Windows' limit (nyxdiffusion.commit) the usual film was made within; at 22 there was none.
+              "commit": 26,
               "side": 64, "sizes": (("landscape", 1280, 704), ("portrait", 704, 1280), ("square", 960, 960),
                                     ("small landscape", 960, 512), ("small portrait", 512, 960), ("large landscape", 1920, 1088)),
               "defaults": {"steps": 11, "fast_steps": 11, "seconds": 5.0, "width": 1280, "height": 704}},
