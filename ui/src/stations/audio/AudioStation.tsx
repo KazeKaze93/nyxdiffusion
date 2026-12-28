@@ -292,7 +292,7 @@ export function AudioStation() {
         {!family ? (
           speaking ? (
             <>
-              {SPEECH_KITS.slice(0, 2).map((id) => <KitInstall key={id} id={id} />)}
+              {SPEECH_KITS.slice(0, 2).map((id, index) => <KitInstall key={id} id={id} under={index > 0} />)}
               <button type="button" className={cn(QUIET_LINK, 'self-start text-xs')} onClick={() => showSettings('models')}>{t('More speech engines')}</button>
             </>
           ) : (
@@ -300,7 +300,7 @@ export function AudioStation() {
               <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
               <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
               <KitInstall id="sound-effects" />
-              <NoModel second purpose="text-to-audio" folder="diffusion_models" className="py-1" />
+              <NoModel purpose="text-to-audio" className="py-1" />
             </div>
           )
         ) : (

@@ -1,5 +1,6 @@
 import { translateAnswer } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
+import { keptPost } from '@/lib/keptSoon'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import { Refused } from '@/lib/refused'
 import type { BoneItem, DraftInfo, Job, Line, Model, Options, Prompts, RunState, SessionInfo, Settings } from './types'
@@ -20,11 +21,12 @@ async function unwrap<T>(response: Response): Promise<T> {
   return body as T
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
+function post<T>(path: string, body: unknown, more: RequestInit = {}): Promise<T> {
   return fetch(BASE + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: writeJson(body),
+    ...more,
   }).then((response) => unwrap<T>(response))
 }
 
@@ -60,7 +62,7 @@ export const api = {
 
   save: (session: string, tab: string) => post<{ path: string }>('/save', { session, tab }),
 
-  saveSettings: (settings: Settings) => inTurn('fix', () => post<{ settings: Settings }>('/settings', settings)),
+  saveSettings: (settings: Settings) => inTurn('fix', () => post<{ settings: Settings }>('/settings', settings, keptPost(writeJson(settings)))),
 
   imageUrl: (session: string, which: ImageWhich, version: Seed) => `${BASE}/image/${session}/${which}?v=${version}`,
 }

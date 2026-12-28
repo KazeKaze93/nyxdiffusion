@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { goTo, makeSheet, open, sheets } from './helpers'
 
@@ -922,7 +922,7 @@ test('[LETTER-039] a comic is renamed: the open page, its changes, Undo and the 
   await whole(page, 'Second_title', 'Rename')
   await menu(page).getByRole('textbox', { name: 'New name of Second_title' }).fill('SECOND title')
   await page.keyboard.press('Enter')
-  await expect(strip(page).getByRole('button', { name: 'Comic: SECOND_title' })).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Comic: SECOND_title', exact: true })).toBeVisible() // whose case is another
   await restarted(page)
   await expect(filled(page)).toHaveCount(2)
   await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
@@ -1031,4 +1031,79 @@ test('[LETTER-044] a new comic named and a picture put on its page at once: the 
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
   expect([await saved(page, 'Quick'), await saved(page, 'comic')]).toEqual([[1], before])
+})
+
+/** A change of a comic that the server has done, and whose answer the page does not live to hear. */
+function unheard(page: Page, what: string) {
+  return new Promise<void>((done, failed) => {
+    const swallow = (route: Route) => void route.fetch().then((answer) => (answer.ok() ? done() : failed(new Error(String(answer.status())))))
+    void page.route(`**/letter/comic/${what}`, swallow, { times: 1 })
+  })
+}
+
+test('[LETTER-045] the page is loaded anew while a comic is renamed: it opens under the new name, with its pictures and changes', async ({ page }) => {
+  await twoPages(page, 'Halfway')
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+  await layout(page, 'Two columns').click() // a change that is not saved
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  const made = unheard(page, 'rename')
+  await whole(page, 'Halfway', 'Rename')
+  await menu(page).getByRole('textbox', { name: 'New name of Halfway' }).fill('HALFWAY')
+  await page.keyboard.press('Enter')
+  await made
+  await restarted(page)
+  await expect(strip(page).getByRole('button', { name: 'Comic: HALFWAY', exact: true })).toBeVisible()
+  await expect(filled(page)).toHaveCount(2)
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tiles(page)).toHaveCount(2)
+  expect(await kept(page, 'HALFWAY', 1)).toBe(2)
+})
+
+test('[LETTER-046] the page is loaded anew while the pages of a comic are moved: the one that has the number now is open, and none is written over', async ({ page }) => {
+  await twoPages(page, 'Moving')
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+  const made = unheard(page, 'arrange')
+  await act(page, 1, 'Move right')
+  await made
+  await restarted(page)
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(empty(page)).not.toHaveCount(0)
+  await expect(filled(page)).toHaveCount(0) // the empty page is the first now
+  await layout(page, 'Three rows').click()
+  await tile(page, 2).click()
+  await expect(filled(page)).toHaveCount(2)
+  expect([await kept(page, 'Moving', 1), await kept(page, 'Moving', 2)]).toEqual([0, 2])
+})
+
+test('[LETTER-047] the page is loaded anew right after a change: the page and the words last written are kept', async ({ page }) => {
+  await twoPages(page, 'Hurry')
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+  await page.keyboard.press('v')
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await page.getByRole('textbox', { name: 'Caption', exact: true }).fill('Meanwhile')
+  await page.evaluate(() => window.location.reload())
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await page.keyboard.press('v')
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('Meanwhile')
+})
+
+test('[LETTER-048] the page is loaded anew while its comic is deleted: an empty page is open, and the comic does not come back by itself', async ({ page }) => {
+  await twoPages(page, 'Leaving')
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(2)
+  const made = unheard(page, 'bin')
+  await whole(page, 'Leaving', 'Delete')
+  await made
+  await restarted(page)
+  await expect(filled(page)).toHaveCount(0)
+  await expect(empty(page)).toHaveCount(2)
+  await expect(strip(page).getByRole('button', { name: 'Comic: comic', exact: true })).toBeVisible()
+  expect(await saved(page, 'Leaving')).toEqual([])
 })

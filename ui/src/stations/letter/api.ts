@@ -1,5 +1,6 @@
 import { translateAnswer } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
+import { keptPost } from '@/lib/keptSoon'
 import { Refused } from '@/lib/refused'
 import type { Flags, Kept, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
 
@@ -19,11 +20,12 @@ async function unwrap<T>(response: Response): Promise<T> {
   return body as T
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
+function post<T>(path: string, body: unknown, more: RequestInit = {}): Promise<T> {
   return fetch(BASE + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    ...more,
   }).then((response) => unwrap<T>(response))
 }
 
@@ -72,7 +74,7 @@ export const api = {
     hidden: string[],
   ) => post<RenderResult>('/render', { session, text, caption, sfx, settings, pins, regions, hidden }),
 
-  saveSettings: (settings: Settings, auto: Options['auto']) => inTurn('letter', () => post<{ ok: boolean }>('/settings', { settings, auto })),
+  saveSettings: (settings: Settings, auto: Options['auto']) => inTurn('letter', () => post<{ ok: boolean }>('/settings', { settings, auto }, keptPost(JSON.stringify({ settings, auto })))),
 
   save: (session: string, tab: string) => post<{ path: string }>('/save', { session, tab }),
 

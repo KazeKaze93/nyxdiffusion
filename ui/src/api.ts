@@ -1,6 +1,7 @@
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
+import { keptPost } from '@/lib/keptSoon'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
@@ -201,9 +202,7 @@ const post = <T,>(path: string, body: unknown, more: RequestInit = {}) =>
   fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: writeJson(body), ...more }).then(
     (response) => unwrap<T>(response),
   )
-/** For a choice kept by the server: it arrives though the page is loaded anew or closed right
- * after. The browser takes only small ones so (64 KB in all). */
-const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keepalive: JSON.stringify(body).length < 16_000 })
+const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, keptPost(JSON.stringify(body)))
 
 /** What is asked before something of the library is deleted: how many pictures, their versions, the videos
  * and 3D models made from them, the picked, those in use, which stay; whether it is for good. */

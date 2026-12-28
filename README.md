@@ -177,7 +177,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 `Checkpoints`, `LoRAs` and `Embeddings` at the top of the list on `Generate` open the models of your folder as tiles.
 
 - Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
-- `Delete` in a model's details, or the Delete key, puts the file with its preview and its settings file into the Recycle Bin; `Undo` brings them back. Several are ticked with Ctrl or Shift and a click. A question comes first when the model is loaded or lies in a folder other programs read too, and a separate one where no bin takes it. `Show in folder` opens the file's place.
+- `Delete` in a model's details, or the Delete key, puts the file with its preview and its settings file into the Recycle Bin (on Linux into the trash of the desktop); `Undo` brings them back. Several are ticked with Ctrl or Shift and a click. A question comes first when the model is loaded or lies in a folder other programs read too, and a separate one where no bin takes it. `Show in folder` opens the file's place.
 - A model copied into the folder while the program is open is listed when you come back to the window. No restart is needed.
 - LoRAs that are not of the checkpoint's family stand folded at the end: `Of another family, the result is not guaranteed`, and `Do not fit this checkpoint` for another architecture. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
 - A checkpoint's card says its family, its size, whether it is loaded, and how many pictures it made. The sliders on it choose it with its recommended settings: its own if it has any, else those usual for its family; `Undo` puts the form back.
@@ -528,7 +528,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Sounds**: off at first; the volume, and each event by itself.
 - **Updates**, in the app: whether to look for a new version, and what is new in this one.
 - **Storage**: how much room each kind of file takes, where what you save goes, `Move to another folder…` for the whole library, `Use another library…`, and `Clear all of it…` for what the program makes again by itself: small copies of pictures, temporary files, samples of fonts.
-- **Connection**: the proxy for everything the program downloads: the system's, an address of your own, or none; `Check the connection` says whether it works.
+- **Connection**: the proxy for everything the program downloads: the system's, an address of your own, or none (the GGUF loader and add-ons follow the system's alone); `Check the connection` says whether it works.
 - **Diagnostics**: what the program runs on, `Report a problem…` and the logs.
 
 ### Themes

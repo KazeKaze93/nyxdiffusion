@@ -30,6 +30,7 @@ import type {
 } from './types'
 import { t } from '@/lib/i18n'
 import type { Seed } from '@/lib/seeds'
+import { keptSoon } from '@/lib/keptSoon'
 import { leftWork } from '@/lib/leftWork'
 import { isGone } from '@/lib/refused'
 
@@ -476,17 +477,13 @@ async function preview() {
 
 // ---------------------------------------------------------------- settings
 
-let persistTimer = 0
-
-function persist() {
-  window.clearTimeout(persistTimer)
-  persistTimer = window.setTimeout(() => {
-    const { look, levels, model, prompts } = get()
-    api.saveSettings({ look, levels, model: { ...model, background: prompts.background } }).catch(() => {
-      // keeping the settings is a convenience: the editor works without it
-    })
-  }, 400)
-}
+const persisting = keptSoon(() => {
+  const { look, levels, model, prompts } = get()
+  api.saveSettings({ look, levels, model: { ...model, background: prompts.background } }).catch(() => {
+    // keeping the settings is a convenience: the editor works without it
+  })
+}, 400)
+const persist = persisting.soon
 
 // ---------------------------------------------------------------- opening an image
 

@@ -247,8 +247,9 @@ function Gated({ kit }: { kit: Kit }) {
 
 /** The installer of one set. `bare`: without its heading, inside a section that has one. `starter`:
  * offered to one who has no model yet: the one button, without the folders and the files by hand.
- * `row`: one of a list, its button at the right and never the main one. */
-export function KitInstall({ id, bare = false, starter = false, row = false, className }: { id: KitId; bare?: boolean; starter?: boolean; row?: boolean; className?: string }) {
+ * `row`: one of a list, its button at the right and never the main one. `under`: below another set,
+ * which has the main button and the folder. */
+export function KitInstall({ id, bare = false, starter = false, row = false, under = false, className }: { id: KitId; bare?: boolean; starter?: boolean; row?: boolean; under?: boolean; className?: string }) {
   const kit = useKit(id)
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
@@ -391,10 +392,10 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
       ) : (
         <div className="flex flex-wrap gap-2">
           {/* While several are ticked the one button of them all is the main one. */}
-          <Button variant={starter && picked.length ? 'outline' : undefined} disabled={asking} onClick={() => void install()}>
+          <Button variant={under || (starter && picked.length) ? 'outline' : undefined} disabled={asking} onClick={() => void install()}>
             <Download aria-hidden /> {wrong ? t('Try again') : t('Download and install · {0}', kitMissing(kit))}
           </Button>
-          {!starter && (
+          {!starter && !under && (
             <Button variant="outline" onClick={openFolder}>
               <FolderOpen aria-hidden /> {t('Open folder')}
             </Button>
