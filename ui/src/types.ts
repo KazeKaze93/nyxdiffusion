@@ -1386,7 +1386,7 @@ export interface Job {
   height?: number
   /** It failed, and something else was asked for since. */
   passed?: boolean
-  /** It tries a merge of the Merge station. */
+  /** It is the Merge station's: a batch on a merge not saved, or a comparison (`matrix`). */
   tries?: boolean
 }
 

@@ -15,6 +15,16 @@ pub fn file(folder: &Path, id: &str) -> PathBuf {
     folder.join("images").join(format!("{id}.letter.json"))
 }
 
+/// Where a file that could not be read is set aside.
+pub fn damaged_file(folder: &Path, id: &str) -> PathBuf {
+    folder.join("images").join(format!("{id}.letter-damaged.json"))
+}
+
+/// Whether something is lettered on the picture, readable or not.
+pub fn there(folder: &Path, id: &str) -> bool {
+    file(folder, id).is_file() || damaged_file(folder, id).is_file()
+}
+
 /// The file is there and nothing could be had from it.
 #[derive(Debug, PartialEq)]
 pub enum Unread {
@@ -62,7 +72,7 @@ pub fn keep(folder: &Path, id: &str, at: f64, kept: Option<&Map<String, Value>>,
         Ok(Some(there)) if mine.is_some_and(|mine| !mine.contains(&age(&there))) => return Ok(false),
         Ok(Some(there)) if age(&there) > at => return Ok(true),
         Err(Unread::Held) => return Err(std::io::ErrorKind::ResourceBusy.into()),
-        Err(Unread::Damaged) => std::fs::rename(&place, folder.join("images").join(format!("{id}.letter-damaged.json")))?,
+        Err(Unread::Damaged) => std::fs::rename(&place, damaged_file(folder, id))?,
         _ => {}
     }
     match kept {

@@ -94,9 +94,12 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   addon_tool: t('Tool of an add-on'),
 }
 
+/** A comparison is made as a plot is, and is Merge's. */
+const wordOf = (job: Job) => (job.kind === 'matrix' && job.tries ? t('Compare') : (JOB_WORDS[job.kind] ?? t('Picture')))
+
 /** What a job is, in a few words. One that says in words of its own what it does is named by them. */
 export const jobName = (job: Job) =>
-  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && job.label) || (JOB_WORDS[job.kind] ?? t('Picture'))
+  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && job.label) || wordOf(job)
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
  * run of card pictures waits for it says so. */
@@ -114,9 +117,9 @@ export function jobLine(job: Job, jobs?: Job[]) {
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
   const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · the style previews wait') : ''
-  if (waits) return `${job.label || JOB_WORDS[job.kind] || t('Picture')}${job.label ? ':' : ''} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${waits}`
+  if (waits) return `${job.label || wordOf(job)}${job.label ? ':' : ''} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${waits}`
   if (job.label) return t('{0}: {1} of {2}', job.label, Math.min(job.done + 1, job.total), job.total)
-  return `${JOB_WORDS[job.kind] ?? t('Picture')} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${job.tiles ? t(' · in tiles') : ''}`
+  return `${wordOf(job)} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${job.tiles ? t(' · in tiles') : ''}`
 }
 
 /** The disabled look of a main button: never a dimmed orange one. */

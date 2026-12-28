@@ -356,6 +356,17 @@ impl Rec {
         self.kind == "draft"
     }
 
+    /// The pictures, films and sounds a film or a 3D model still there was made with.
+    fn takes(&self) -> impl Iterator<Item = &String> {
+        const TAKEN: [&str; 7] = ["after", "voice", "voice2", "motion_from", "first", "last", "image"];
+        let made = !self.gone && matches!(self.medium, "film" | "mesh") && self.is_draft();
+        let params = self.params().filter(|_| made);
+        TAKEN.into_iter().filter_map(move |key| match params?.get(key) {
+            Some(Value::String(one)) => Some(one),
+            _ => None,
+        })
+    }
+
     fn is_watched(&self) -> bool {
         self.source == "watched"
     }
@@ -406,7 +417,11 @@ pub struct Library {
     pub cards: Cards,
     /// Whether what came back from the Recycle Bin was looked for since the start.
     looked: std::sync::atomic::AtomicBool,
+    /// What the jobs that wait or run were asked for with (jobs::Line::in_use), set by the server.
+    in_use: std::sync::OnceLock<InUse>,
 }
+
+pub type InUse = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
 
 impl State {
     fn new() -> State {
@@ -512,11 +527,12 @@ impl State {
         self.get(id).filter(|rec| !rec.gone)
     }
 
+    /// What something was made from: a version, a film, a 3D model, a sound said in its voice.
     fn parents(&self) -> HashSet<String> {
         self.order
             .values()
             .map(|(_, rec)| rec)
-            .flat_map(|rec| [if rec.kind == "final" || rec.kind == "variant" { &rec.parent } else { "" }, &rec.voice])
+            .flat_map(|rec| [if rec.kind == "final" || rec.kind == "variant" { &rec.parent } else { "" }, &rec.voice].into_iter().chain(rec.takes().map(String::as_str)))
             .filter(|id| !id.is_empty())
             .map(str::to_string)
             .collect()
@@ -527,6 +543,12 @@ pub fn picture_file(folder: &Path, id: &str, thumb: bool) -> PathBuf {
     folder.join("images").join(format!("{id}{}", if thumb { "-thumb.jpg" } else { ".png" }))
 }
 
+/// Whether a draft stays when its batch is cleared by itself: it is picked, something was made from it
+/// (`State::parents`), or a person lettered it. The one rule the clearing and the page's count go by.
+fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>) -> bool {
+    rec.picked || parents.contains(id) || crate::lettered::there(folder, id)
+}
+
 fn whole(rec: &Rec) -> Map<String, Value> {
     rec.body.clone().unwrap_or_default()
 }
@@ -535,7 +557,15 @@ fn whole(rec: &Rec) -> Map<String, Value> {
 
 impl Library {
     pub fn new(folder: PathBuf) -> Library {
-        Library { folder, state: Mutex::new(None), cards: Cards::default(), looked: Default::default() }
+        Library { folder, state: Mutex::new(None), cards: Cards::default(), looked: Default::default(), in_use: Default::default() }
+    }
+
+    pub fn ask_in_use(&self, in_use: InUse) {
+        let _ = self.in_use.set(in_use);
+    }
+
+    fn needed(&self) -> HashSet<String> {
+        self.in_use.get().map(|ask| ask()).unwrap_or_default()
     }
 
     pub fn folder(&self) -> &Path {
@@ -560,7 +590,7 @@ impl Library {
     /// finds the older ones; films, sounds and 3D models have no other list, so all that are kept.
     pub fn sheets(&self, medium: &str) -> Result<Vec<Value>, Trouble> {
         let pinned = crate::storage::pinned(&self.folder);
-        self.with(|state| Ok(sheets(state, if medium == "picture" { KEEP_SHEETS } else { usize::MAX }, medium, &pinned)))
+        self.with(|state| Ok(sheets(state, &self.folder, if medium == "picture" { KEEP_SHEETS } else { usize::MAX }, medium, &pinned)))
     }
 
     pub fn tray(&self) -> Result<Vec<Value>, Trouble> {
@@ -701,7 +731,7 @@ impl Library {
         }
         let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
-            let sheets = sheets(state, KEEP_SHEETS, "picture", &pinned);
+            let sheets = sheets(state, &self.folder, KEEP_SHEETS, "picture", &pinned);
             // One deleted since is pinned no more, as far as the page goes; brought back, it is again.
             let there = sheets.iter().any(|sheet| sheet["id"].as_str() == Some(&pinned));
             Ok(json!({"sheets": sheets, "tray": tray(state), "keep": crate::storage::kept_number(&self.folder), "pinned": if there { pinned.as_str() } else { "" }}))
@@ -722,7 +752,7 @@ impl Library {
         if crate::storage::pin(&self.folder, sheet).is_err() {
             return Ok(crate::py::not_saved());
         }
-        self.with(|state| Ok((200, json!({"pinned": sheet, "sheets": sheets(state, KEEP_SHEETS, "picture", sheet)}))))
+        self.with(|state| Ok((200, json!({"pinned": sheet, "sheets": sheets(state, &self.folder, KEEP_SHEETS, "picture", sheet)}))))
     }
 
     /// GET /picture/versions: (status, answer).
@@ -743,7 +773,7 @@ impl Library {
         self.with(|state| {
             let Some(rec) = state.live(&id) else {
                 if state.get(&id).is_some_and(|rec| rec.gone) {
-                    return Ok((200, json!({"cleared": true, "sheets": sheets(state, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})));
+                    return Ok((200, json!({"cleared": true, "sheets": sheets(state, &self.folder, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})));
                 }
                 return Ok((404, json!({"error": "That picture is not in the library."})));
             };
@@ -790,7 +820,7 @@ impl Library {
                 state.rev = rev;
             }
             state.put(id.clone(), Rec::of(seq, record.clone()));
-            Ok((200, json!({"picture": record, "sheets": sheets(state, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})))
+            Ok((200, json!({"picture": record, "sheets": sheets(state, &self.folder, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})))
         })
     }
 
@@ -876,7 +906,7 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
 /// The newest `limit` sheets of Generate, as many plots and comparisons ("trial", with the places of
 /// their deleted pictures in "gone") and as many of pictures brought in ("taken"), each counted apart;
 /// those brought in are never deleted by themselves. The pinned one after them where it is older.
-fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
+fn sheets(state: &State, folder: &Path, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
     let mut finished: HashMap<&str, (&str, &str, &Rec)> = HashMap::new();
@@ -903,7 +933,7 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
         })
         .filter(|(near, held, ..)| *near || *held)
         .map(|(_, held, (taken, trial), sheet, pictures)| {
-            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || stays(folder, id, rec, &parents))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()
