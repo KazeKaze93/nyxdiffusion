@@ -16,6 +16,7 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 | `GET /static/...` *server* | | The built files of the page, from `ui/dist` |
 | `GET /themes` *server* | | `{themes: [{id, name, base, tokens, from, sounds}], folder}`: the themes made by others, of `<data>/themes` and then of the add-ons that are on (`from` the add-on's name, `""` for the folder); `tokens` only the page's own colour variables, each as `"H S% L%"`; `sounds` the page's sounds it brings its own of. `folder` is where a theme of one's own goes |
 | `GET /themes/sound` *server* | `id` (a theme's), `name` (`done`, `failed`, `pick`, `keep`) | A sound the theme brings in place of the page's own: a `wav`, `ogg`, `mp3` or `flac` file beside the theme's, 2 MB at most. 404 when it brings none |
+| `POST /themes/import?name=` *server* | a theme file | Put into `<data>/themes` as it is, once it reads as a theme, under a name not taken: `theme` |
 | `GET /locales` *server* | | `{languages: [{code, name, from, count}], folder}`: the languages the page can be in besides English: the built-in ones, `<data>/locales` and the add-ons that are on, one row for each code (`from` `""` built in, `"own"` the data folder, else the add-on's name; `count` how many texts all its files have together). `folder` is where a translation of one's own goes |
 | `GET /locale` *server* | `code` | `{code, strings, server}`: the texts of one language, keyed by the English, the data folder's and the add-ons' files over the built-in one; `server` the sentences of the server (`nyxdiffusion/locales/server.json`) it has, which the page translates in every answer, exactly or with their `{0}` values found. 404 when there is no file of that code |
 
@@ -33,6 +34,7 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 |---|---|---|
 | `GET /models` *server* | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxDiffusion's own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
 | `GET /models/{kind}/picture` *server* | `file` | A model's preview picture, only from inside the model folders |
+| `POST /models/{kind}/preview?file=` *server* | a picture file | Keep it as the model's preview |
 | `POST /models/note` *server* | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The model files are only read |
 | `GET /models/rev` *server* | | A word that changes when a model file comes, goes or changes; the page asks it when one comes back to the window |
 | `POST /models/delete` *server* | `kind`, `files`, `sure`, `forever` | Model files with their sidecar and preview into the bin: `deleted`, `left` (held by another program), `binned`, `undo`. Without `sure` a loaded model or a folder other programs read is asked about first: `ask` with `loaded`, `folders`; where no bin takes them `ask` has `forever` and `bytes`, and only `forever` deletes them |
@@ -130,8 +132,11 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /words/write-out` | `{words, width, height, seed, negative?, model?}` (seed -1: any; a tag of `negative` is not added) | `text` (the words with TIPO's after them), `added`, `model`, `seed`; 404 when no TIPO model is on disk (`options.tipo`) |
 | `GET /tags/list` *server* | | `tags`: `[name, category, count, aliases]` offered while the words are typed, the most used first, those of the list chosen to go first before all (the tagger's `selected_tags.csv` without its ratings, and the tagcomplete-format `.csv` lists of `<data>/tags`), `sources`, `folder` |
 | `POST /tags/sources/first` *server* | `name` (a list's file, or null: none), `tagger` | The list whose tags are offered before the others', kept in `<data>/tags/first.json`; `GET /tags/sources` marks it with `first` |
+| `POST /tags/sources/switch` *server* | `name`, `tagger`, `on` | Offer a list or not; its file stays |
+| `POST /tags/sources/add?name=` *server* | a list file | Put into `<data>/tags` under a name not taken |
 | `POST /describe` | a picture file, or `?id=` of one in the library; `?captioner=` a name of `options.captioners` | `text` (the picture in sentences), `captioner`, `device`; 404 when no captioner is on disk |
 | `POST /folder/open` *server* | | Open the data folder on the engine's machine, only from that machine |
+| `POST /folder/open/{which}` *server* |  | The same for one of its folders, `themes`, `tags`, `fonts` or `locales`, made first when there is none |
 
 ## Video
 
@@ -189,10 +194,21 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /cards/find` *server* | `source`, `category`, `q`, `offset`, `shut` | Cards of a pack and a category that match a search; each may be left out. `shut` (a JSON list) names categories whose cards are not sent, only counted. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
 | `POST /cards/compose` *server* | `prompt`, `negative`, `cards`, `words` | What a text and cards give together, to show before a sheet is asked for. A card with `written: true` has its words in the texts already: they are not put in again, here and in a request. With `words`, each of `used` has its own `prompt` and `negative` |
 | `POST /cards/favourite` *server* | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
+| `GET /cards/presets` *server* |  | `presets`: each `name`, `note`, `cards` as the packs know them now (`missing`: no pack holds it), `created`, `used`, `picture` (one made with all its styles) |
+| `POST /cards/presets/save` *server* | `name`, `note`, `cards` (each `source`, `name`), `replace` | Keep these cards as a preset; a name taken needs `replace` |
+| `POST /cards/presets/rename` *server* | `name`, `to` |  |
+| `POST /cards/presets/delete` *server* | `name` | Answers the preset as it was, to be saved again by Undo |
+| `POST /cards/presets/used` *server* | `name` | It was put into the request now, so it comes first |
+| `POST /cards/presets/import` *server* | `presets` (Style Grid's `presets.json`), `missingOnly` | `added`, `leftOut`: the styles no pack here holds. A name taken gets ` (2)`, or with `missingOnly` is left as it is here |
+| `POST /cards/own/save` *server* | `title`, `category`, `prompt`, `negative`, `description`; `name` to change one; `cells` and `at` to put a deleted one back | A style of the user's own, in `my_styles.csv` of the styles folder: `card` |
+| `POST /cards/own/delete` *server* | `name` | `cells` and `at`, which put it back |
+| `POST /cards/packs/add?name=` *server* | a CSV file | Copied as it is into the styles folder: `source`, `count`, `already` (a pack of the same content is there, nothing copied) |
+| `POST /cards/packs/remove` *server* | `source` | A pack of the styles folder moved into `removed` there, never deleted |
 | `GET /cards/picture` *server* | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
 | `POST /cards/pictures/about` *server* | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |
 | `GET /cards/made-with` *server* | `source`, `name` | Library pictures made with the card, picked first then newest, each `{id, picked, cards, at}` |
 | `POST /cards/picture/choose` *server* | `source`, `name`, `picture` | Keep a library picture as the card's chosen one; refused unless it was made with the card. Undoable |
+| `POST /cards/picture/file?source=&name=` *server* | a picture file | Keep it as the card's chosen picture |
 | `POST /cards/picture/use-style-grid` *server* | `source`, `name` | Drop the chosen and made pictures so Style Grid's shows. Undoable |
 | `POST /cards/picture/remove` *server* | `source`, `name` | Drop the chosen or made picture on show. Undoable |
 | `POST /cards/picture/hide` *server* | `source`, `name` | Hide Style Grid's picture of the card (its file is not touched); 400 when Style Grid has none. Undoable |
@@ -215,6 +231,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /pose/read` *server* | `ref`, `width`, `height` | The figures of a Pose reference card in a frame of that size, to set its pose by hand: `{figures, width, height}`, each figure `{body: 18 points, left, right: 21 each or none, face}`, a point `[x, y]` in shares of the frame or `null`. A card that is a pose set by hand gives its own figures fitted to the frame (the server); a picture goes on to the engine and is read by the host's pose estimator, and `note` says when it can read none |
 | `POST /pose/save` *server* | `figures`, `width`, `height`, `name` | Keep a pose set by hand as a reference card of its own, its picture the skeleton as an OpenPose preprocessor draws it; four figures at most. `{card, cards}`; the card has `pose` |
 | `GET /openverse/search` *server* | `q` (up to 200 characters), `page`, `licence` (`cc0`, `pdm`, `by`, `by-sa`, `by-nc`, `by-nc-sa`, `by-nd`, `by-nc-nd`, `sampling+`, `nc-sampling+`; `free` for those that allow changes and any use; none for all) | Openly licensed pictures on Openverse, twenty a page, none marked mature: `pictures` (each `id`, `title`, `creator`, `creatorUrl`, `license`, `licenseVersion`, `licenseUrl`, `landing`, `attribution`, `provider`, `url`, `thumbnail`, `width`, `height`), `page`, `pages`, `count` |
+| `GET /openverse/thumb` *server* | `id` | The small copy of a picture found, fetched by the server |
 | `POST /openverse/take` *server* | `id` | The picture fetched from its own site and kept as a reference card with its attribution under `source`: `card`, `cards`. 400 for a picture marked mature |
 
 ## Fix
@@ -257,6 +274,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /fix/extend` | `id`, `sides` {`left`, `right`, `top`, `bottom`}, `prompt`, `strength`, `count`, `seed`, `inpaint`, `loras` | Grow the canvas; the model draws the new margins. Variants larger than the picture. `loras` as for `/fix/repaint` |
 | `POST /fix/promote` *server* | `id`, `variant` | A variant becomes the newest version of the picked picture |
 | `POST /fix/keep` | `tool`, `session`, `id`, `from` | Keep what the anatomy tool, the text tool or the Letter station made of a picture. `from` is the version the tool was opened on; one that is not a live version of that picture is written as unknown |
+| `GET /portrait` | | `missing`: what LivePortrait still needs here, in words, or `""` |
+| `POST /portrait` | `id`, `source` (a picture), `film` (of a face), `strength`, `sound` | The face of the picture moved as the face of the film moves: `job`, `sheet` (a film on a sheet of its own) |
 
 Every new version records what it was made from: a finish its draft, a variant of Inpaint, img2img or Outpaint the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
 
@@ -313,6 +332,7 @@ Pictures of the library written out as PNG, JPEG or WebP (`app/server/src/export
 | `POST /export/marks?name=` *server* | a picture file | Kept as a watermark picture (a PNG with its alpha) under a name not taken: `name`, `marks` |
 | `POST /export/marks/delete` *server* | `name` | Let a watermark picture go: `marks` |
 | `POST /export/preview` *server* | `id`, `settings` | The picture as it would be exported, 768 px a side at most, a PNG (alpha on white); its exported size in the `x-nyxd-size` header |
+| `POST /export/names` *server* | as `/export/start` | What the files would be called, nothing written: `names`, `numbered` (how many get `-2`, `-3`, their name being another's already) |
 | `POST /export/start` *server* | `ids` (1 to 2000), `settings`, `to` (`download`, `folder`), `folder` (a full path, made when missing; `exports/<today>` of the library when left out) | Start an export: `run` {`id`, `total`, `done`, `state` (`running`, `done`, `failed`, `cancelled`), `why`, `file`, `file_name`, `folder`, `names`, `words_left_out`}. 404 for a picture not in the library |
 | `GET /export/run/{id}` *server* | | `run`: how it goes. 404 for an export not known |
 | `POST /export/run/{id}/cancel` *server* | | Stop it before its next picture. 404 when it is not running |
@@ -354,6 +374,9 @@ Asked only when the page asks; each needs no engine but `POST /hf/download` and 
 | `POST /kits/stop` *server* | `ids` | These sets stop coming: `stopped`, how many downloads. What came stays, the sets stay in `wanted`, and `/kits/install` goes on from it. A file another wanted set needs keeps coming |
 | `POST /kits/forget` *server* | `ids` | These sets are given up: they stop, leave `wanted`, and what came of a file that is not whole is deleted. Whole files stay |
 | `POST /kits/folder` *server* | `id` | Open the folder the set goes to, made first when there is none |
+| `POST /kits/check` *server* | `id` | The files of the set that are here compared with their sha256: `files`, each `name` and `state` (`whole`, `broken`, `own`: not the set's) |
+| `POST /kits/mend` *server* | `id` | Delete the broken ones, compared anew, for `/kits/install` to fetch again: `deleted`, `bytes` |
+| `POST /kits/remove` *server* | `id`, `paths` (as shown) | Delete those files of the set, only ones that bear its name and serve no other whole set: `deleted`, `bytes`. 409 when they have changed since |
 | `GET /fonts/catalog` *server* | `q`, `category`, `subset`, `licence` (as `license` of a font), `ids`, `fetched` | The fonts on Fontsource (kept a day): `fonts` (each `id`, `family`, `category`, `subsets`, `weights`, `styles`, `variable`, `license`, `fetched`, `licenceHere`: its licence's text lies beside its files), `total` and `licences`, all there are |
 | `GET /fonts/cuts` *server* | `id` | `cuts`: `[weight, "normal" or "italic"]`, the faces a family really has by the files of its Fontsource package (the catalogue names weights and styles apart). 404 for a font that is not there |
 | `GET /fonts/sample` *server* | `id`, `subset`, `weight` and `style` (both or neither) | A small woff2 of the font in one script, in its usual face or the one asked for; 404 when it has no such face |
@@ -372,6 +395,8 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 
 | Route | Body | What it does |
 |---|---|---|
+| `GET /page-settings` *server* |  | What the page keeps in its browser (theme, scale, session), kept as `page.json` of the data folder too; `rev` says which copy is newer |
+| `POST /page-settings` *server* | `changes` (its keys, 6 MB at most) | Write them |
 | `GET /setup` *server* | | `setup`: the one in use, or null |
 | `POST /setup` *server* | `setup` (null: the usual layout) | Use it; kept as `setup.json` of the data folder |
 | `GET /setups` *server* | | `setups`: those kept, newest first, then those of add-ons (with `addon`) |
@@ -381,6 +406,9 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 | `POST /setups/delete` *server* | `id` | Not one of an add-on |
 | `GET /setups/{id}/file` *server* | | The setup as a `.nyxd-setup.json` download |
 | `POST /setups/import` *server* | a setup file (64 KB at most) | Keep it; it is not used until asked |
+| `GET /transfer` *server* |  | The WebUIs on this machine, `found`, and those whose model folders are `connected` |
+| `POST /transfer/look` *server* | `folder` | What a WebUI has, nothing changed: `packs`, `previews`, `presets`, `oldPresets`, `favourites`, `models`, each with `all` and `new`, and its generation `settings` |
+| `POST /transfer/take` *server* | `folder`, `parts` | Bring these parts over, only what is new: how much of each, and `leftOut`, the styles no pack here holds. Nothing in the WebUI is changed |
 
 ## Recipes and statistics
 
@@ -411,6 +439,9 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 | `POST /library/reread/stop` *server* | | End the look, or the writing after the part it is at |
 | `POST /library/reread/back` *server* | `run`, or none for all | The former values back: `back`, the number of pictures |
 | `GET /storage` *server* | | What the data folder and the models take: `parts` (`id`, `files`, `bytes`, `folder`, `folders`, `shared`, `again`: the program makes it again by itself), `free`, `keep`, `choices` |
+| `POST /storage/keep` *server* | `batches` (0: all, otherwise 12 at least) | How many batches are kept: `keep` |
+| `POST /storage/open` *server* | `id` (a part) | Open its folder |
+| `POST /storage/delete` *server* | `id`, `files` (the number that was shown) | Delete everything of one part, into the bin where there is one: `freed`, `left`, `first`. 409 when the number is another by now |
 | `POST /storage/clear` *server* | `parts`: `{id: files}` | Clear parts that can be made again (`small`, `temporary`, `cache`; 400 for any other), each with the number of files that was shown: `freed`, `left`, `first`, `changed` (parts left alone, for they hold another number now). 409 while a job runs |
 | `GET /stats` *server* | | How often each card and each value of a setting was used, picked and rejected |
 
