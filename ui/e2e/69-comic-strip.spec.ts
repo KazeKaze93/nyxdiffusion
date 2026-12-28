@@ -974,3 +974,37 @@ test('[LETTER-041] the first comic with nothing on its page does not stay in the
   await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
   expect(await listed(page)).toContain('comic')
 })
+
+test('[LETTER-043] a page is zoomed with Ctrl over a panel and by the wheel beside it; the wheel over a panel zooms its image, and the page says so', async ({ page }) => {
+  await twoPages(page, 'Near')
+  await page.keyboard.press('g')
+  const canvas = page.locator('[data-letter-canvas]')
+  const sheet = canvas.locator('img[alt="The original image"], img[alt="The lettered image"]')
+  const size = async () => Math.round((await sheet.boundingBox())!.width)
+  const zoomOf = async () => {
+    const label = await filled(page).first().locator('span').last().innerText()
+    return Number(/×([\d.]+)/.exec(label)![1])
+  }
+  await expect(canvas.getByText('Over a panel the wheel zooms its image; with Ctrl it zooms the page.')).toBeVisible()
+  const [fit, image] = [await size(), await zoomOf()]
+  await filled(page).first().hover()
+  await page.mouse.wheel(0, -300)
+  await expect.poll(zoomOf).toBeGreaterThan(image)
+  expect(await size()).toBe(fit)
+  const kept = await zoomOf()
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -60)
+  await page.keyboard.up('Control')
+  await expect.poll(size).toBeGreaterThan(fit * 1.5)
+  expect(await zoomOf()).toBe(kept)
+  // Another page starts fitted; its tools say nothing of panels with the arrow.
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect.poll(size).toBe(fit)
+  await page.keyboard.press('v')
+  await expect(canvas.getByText(/^Over a panel the wheel/)).toHaveCount(0)
+  const box = (await sheet.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(size).toBeGreaterThan(fit * 1.2)
+})

@@ -8,6 +8,8 @@ import type { Pin, Region, SceneItem, Shape, Slot } from '../types'
 import { Button } from './controls'
 import { PagePanels } from './PagePanels'
 import { Typing } from './TextBox'
+import { ZoomBar } from '@/components/CanvasFrame'
+import { useCanvasView } from '@/lib/canvasView'
 import { t } from '@/lib/i18n'
 import { useStore as useWorks } from '@/store'
 
@@ -21,28 +23,6 @@ function capture(event: ReactPointerEvent) {
   } catch {
     // A pointer the browser does not know (a scripted one): the drag still works inside the element.
   }
-}
-
-/** The largest size with the image's proportions that fits the element. */
-function useFit(width: number, height: number) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  // The room the element itself has: the picture stands in its middle.
-  const [room, setRoom] = useState({ width: 0, height: 0 })
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const measure = () => {
-      const scale = Math.min(element.clientWidth / width, element.clientHeight / height)
-      setSize({ width: Math.floor(width * scale), height: Math.floor(height * scale) })
-      setRoom({ width: element.clientWidth, height: element.clientHeight })
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [width, height])
-  return { ref, size, room }
 }
 
 /** The part of the canvas that can be seen, in screen pixels counted from the picture's corner. */
@@ -1027,6 +1007,13 @@ function PrintLines({ slot }: { slot: Slot }) {
   )
 }
 
+/** Whose place on the canvas is kept: each page of a comic has one of its own, a picture the one Fix has. */
+function useWhose() {
+  const page = useStore((state) => (state.source === 'page' ? `page:${state.page.project}/${state.page.number}` : ''))
+  const fixing = useWorks((state) => state.fixing) ?? ''
+  return page || fixing
+}
+
 function Picture({ slot }: { slot: Slot }) {
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
@@ -1040,14 +1027,13 @@ function Picture({ slot }: { slot: Slot }) {
   // A stroke under way when the tool changes (a key pressed, C held) would never get its pointer-up.
   useEffect(() => setDrawing(null), [tool, showOriginal])
   const picked = slot.regions.find((region) => region.id === pickedId)
-  const { ref, size, room } = useFit(slot.width, slot.height)
+  // The zoom Fix has: the wheel, the middle button, Space and the bar under the canvas.
+  const canvas = useCanvasView(slot, { pad: 12, whose: useWhose() })
   const which = showOriginal || slot.empty ? 'original' : 'result'
-  const scale = size.width / slot.width
+  const { scale } = canvas
   // What can be seen of the canvas around the picture, and the frames standing on it: the
   // handles of a picked frame keep inside the one and off the others.
-  const sideways = (room.width - size.width) / 2
-  const upright = (room.height - size.height) / 2
-  const view: View = { left: -sideways, top: -upright, right: size.width + sideways, bottom: size.height + upright }
+  const view: View = { left: -canvas.x, top: -canvas.y, right: canvas.room.width - canvas.x, bottom: canvas.room.height - canvas.y }
   const onScreen = (box: Box): Box => [box[0] * scale, box[1] * scale, box[2] * scale, box[3] * scale]
   const handled = slot.items.filter((item) => item.id && item.kind !== 'region' && item.kind !== 'path' && item.region === undefined)
   const frames: Frame[] = slot.bubbles.map((box) => ({ id: null, box: onScreen(box) }))
@@ -1070,13 +1056,15 @@ function Picture({ slot }: { slot: Slot }) {
     if (box) areaFrames.push({ id: `area:${region.id}`, box: onScreen(box) })
   }
   return (
+    <div className={`flex min-h-0 flex-1 flex-col ${canvas.wide ? 'fixed inset-0 z-40 bg-cl-bg' : ''}`}>
     <div
-      ref={ref}
-      className="flex min-h-0 flex-1 items-center justify-center"
+      ref={canvas.area}
+      data-canvas
+      className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
       onPointerDown={() => (tool === 'off' ? useStore.getState().choose(null) : useStore.getState().select(null))}
     >
-      {size.width > 0 && (
-        <div className="relative" style={{ width: size.width, height: size.height }}>
+      {scale > 0 && (
+        <div className="relative shrink-0" style={canvas.style}>
           <img
             src={api.imageUrl(slot.session, which, which === 'original' ? (slot.revision ?? 0) : slot.version)}
             alt={which === 'original' ? t('The original image') : t('The lettered image')}
@@ -1101,6 +1089,12 @@ function Picture({ slot }: { slot: Slot }) {
           {picked?.template && tool === 'off' && !slot.flags[areaKey(picked.id)]?.hidden && !slot.flags[areaKey(picked.id)]?.locked && showFrames && !showOriginal && <TailGrip key={`tail-${picked.id}`} region={picked} scale={scale} />}
         </div>
       )}
+      {canvas.moving && <div aria-hidden className="absolute inset-0 z-40 cursor-grab" />}
+    </div>
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-cl-border bg-background px-2 py-1">
+      {panels && <span className="min-w-0 truncate text-xs text-cl-muted">{t('Over a panel the wheel zooms its image; with Ctrl it zooms the page.')}</span>}
+      <ZoomBar view={canvas} />
+    </div>
     </div>
   )
 }
@@ -1207,7 +1201,7 @@ export function Canvas() {
   return (
     <div
       data-letter-canvas=""
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-cl-bg p-3"
+      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-cl-bg ${slot ? '' : 'p-3'}`}
       onDragOver={(event) => {
         if (source === 'own') event.preventDefault()
       }}

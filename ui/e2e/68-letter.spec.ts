@@ -631,3 +631,67 @@ test('[LETTER-036] a picture has the look it was lettered with, and the next one
   await expect(named(page, 'In its own font')).toHaveCount(1)
   expect((await kept(page, id))?.settings.font).toBe('Gone Hand')
 })
+
+const zoom = (page: Page) => canvas(page).getByRole('group', { name: 'Zoom' })
+const wide = async (page: Page) => (await picture(page).first().boundingBox())!
+
+test('[LETTER-042] the picture is zoomed and moved as on Fix, and a bubble is drawn, dragged and typed in rightly there', async ({ page }) => {
+  await letter(page)
+  const fit = await wide(page)
+  const found = await rows(page).count() // the bubbles of the art itself
+  await expect(zoom(page).getByRole('button', { name: 'Fit' })).toHaveAttribute('aria-pressed', 'true')
+  // The wheel, about the pointer: what is under it stays there.
+  const spot = { x: fit.x + fit.width * 0.4, y: fit.y + fit.height * 0.4 }
+  await page.mouse.move(spot.x, spot.y)
+  await page.mouse.wheel(0, -700)
+  await expect.poll(async () => (await wide(page)).width).toBeGreaterThan(fit.width * 2)
+  const near = await wide(page)
+  expect((spot.x - near.x) / near.width).toBeCloseTo(0.4, 1)
+  expect((spot.y - near.y) / near.height).toBeCloseTo(0.4, 1)
+  // Space moves it and draws nothing, with a drawing tool too.
+  await page.keyboard.press('b')
+  await page.keyboard.down('Space')
+  await drag(page, spot, { x: spot.x + 60, y: spot.y + 40 })
+  await page.keyboard.up('Space')
+  const moved = await wide(page)
+  expect([Math.round(moved.x - near.x), Math.round(moved.y - near.y)]).toEqual([60, 40])
+  await expect(rows(page)).toHaveCount(found)
+
+  // A bubble drawn while zoomed stands under the drag, in pixels of the picture.
+  const to = { x: spot.x + 160, y: spot.y + 110 }
+  await drag(page, spot, to)
+  await expect(typing(page)).toBeFocused()
+  await page.keyboard.type('Near')
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toHaveCount(found + 1)
+  await page.keyboard.press('v')
+  await expect(frame(page)).toHaveCount(1)
+  const box = (await frame(page).boundingBox())!
+  for (const [is, should] of [[box.x, spot.x], [box.y, spot.y], [box.x + box.width, to.x], [box.y + box.height, to.y]]) expect(Math.abs(is - should)).toBeLessThan(3)
+  // Dragged by as much as the pointer went; the arrow of the tool moves the bubble and not the picture.
+  const centre = await middle(frame(page))
+  await drag(page, centre, { x: centre.x - 70, y: centre.y + 30 })
+  const after = (await frame(page).boundingBox())!
+  expect(Math.abs(after.x - box.x + 70)).toBeLessThan(2)
+  expect(Math.abs(after.y - box.y - 30)).toBeLessThan(2)
+  expect((await wide(page)).x).toBeCloseTo(moved.x, 0)
+  // Typed in where it stands.
+  await page.mouse.dblclick(centre.x - 70, centre.y + 30)
+  const field = (await typing(page).boundingBox())!
+  expect(Math.abs(field.x + field.width / 2 - (after.x + after.width / 2))).toBeLessThan(3)
+  await page.keyboard.press('Escape')
+
+  // The middle button moves it with any tool; Fit gives the whole picture back, over it the bubble at its place.
+  const share = async () => ((await frame(page).boundingBox())!.x - (await wide(page)).x) / (await wide(page)).width
+  const stood = await share()
+  await zoom(page).getByRole('button', { name: 'Fit' }).click()
+  await expect.poll(async () => Math.round((await wide(page)).width)).toBe(Math.round(fit.width))
+  expect(await share()).toBeCloseTo(stood, 2)
+  await zoom(page).getByRole('button', { name: '1:1' }).click()
+  await expect(zoom(page).getByRole('combobox', { name: 'Zoom level' })).toContainText('100%')
+  // Over the full window, and Esc leaves that alone.
+  await zoom(page).getByRole('button', { name: 'Canvas over the full window' }).click()
+  await page.keyboard.press('Escape')
+  await expect(zoom(page).getByRole('button', { name: 'Canvas over the full window' })).toBeVisible()
+  await expect(rows(page)).toHaveCount(found + 1)
+})
