@@ -406,6 +406,9 @@ fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)
         .collect()
 }
 
+/// The version that stands for a picture, and whether it was put on top just now.
+pub type Current = (Map<String, Value>, bool);
+
 impl Library {
     /// How many drafts, and how many bytes of them, each number of kept sheets leaves outside; 0
     /// keeps all.
@@ -633,7 +636,7 @@ impl Library {
     /// An older version put on top as the newest one, a copy of it: nothing is deleted, and what
     /// stood on top stays a version. `id` is the picture itself or any version of it. The newest
     /// version is answered as it is, with false. None when it is not there, or a variant.
-    pub fn make_current(&self, id: &str) -> Result<Option<(Map<String, Value>, bool)>, Trouble> {
+    pub fn make_current(&self, id: &str) -> Result<Option<Current>, Trouble> {
         let _held = Held::take(self.folder.join("library.db.lock"));
         let copied = token();
         let done = self.with(|state| {
