@@ -2336,6 +2336,22 @@ class ComfyHost(Host):
             self._clip_vision = seen
         return seen[1]
 
+    def _told_plainly(self, work):
+        # type: (Callable[[], Any]) -> Any
+        """work(), a film being made: memory that ran out is said in plain words."""
+        try:
+            return work()
+        except Exception as error:  # noqa: BLE001 - only running out of memory is taken
+            if "hostbuf" in str(error):
+                # The core's reader of model files: Windows had no memory left to give (its error 1450).
+                # What it holds may be half read: the next film loads it anew.
+                self._video = None
+                raise RuntimeError("The model could not be read into the computer's memory. Close other programs to free some, then try again.") from error
+            if not _out_of_memory(error):
+                raise
+            # Never made smaller by itself: another film than asked would come of it.
+            raise RuntimeError("The graphics card ran out of memory. Try a smaller resolution or a shorter video.") from error
+
     def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
         # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
         """One film of a request (nyxdiffusion.video.clean), written to `path` as an .mp4 with its
@@ -2361,21 +2377,7 @@ class ComfyHost(Host):
                     return self._ltx_video(request, first, last, path)
             return self._made_video(request, first, last, path)
 
-        def said():
-            try:
-                return work()
-            except Exception as error:  # noqa: BLE001 - only running out of memory is taken
-                if "hostbuf" in str(error):
-                    # The core's reader of model files: Windows had no memory left to give (its error 1450).
-                    # What it holds may be half read: the next film loads it anew.
-                    self._video = None
-                    raise RuntimeError("The model could not be read into the computer's memory. Close other programs to free some, then try again.") from error
-                if not _out_of_memory(error):
-                    raise
-                # Never made smaller by itself: another film than asked would come of it.
-                raise RuntimeError("The graphics card ran out of memory. Try a smaller resolution or a shorter video.") from error
-
-        return self._on_queue(said, stopped)
+        return self._on_queue(lambda: self._told_plainly(work), stopped)
 
     # Wan Animate makes its film in pieces of this many frames, each going on from the last frame
     # of the one before (ComfyUI's blueprint makes one piece of 81).
@@ -2399,11 +2401,15 @@ class ComfyHost(Host):
 
         family = request["family"]
         parts = video.FAMILIES[family]
+        width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
+        # Of the motion film only what is followed is read, a second over: a long one fills the memory.
+        source = InputImpl.VideoFromFile(motion, duration=total / float(request["fps"]) + 1)
+        followed = min(source.get_frame_count(), total + int(math.ceil(float(request["fps"]))))
+        commit.enough(commit.pictures(*source.get_dimensions(), followed) + 2 * commit.pictures(width, height, total))
         model, clip, vae, _audio = self._video_models(request["model"], family)
         vision = self._clip_vision_of(request["model"], parts)
-        source = InputImpl.VideoFromFile(motion).get_components()
+        source = source.get_components()
         poses, sound = source.images, source.audio
-        width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
         character = torch.from_numpy(np.asarray(first.convert("RGB"), dtype=np.float32) / 255.0)[None, ...] if first is not None else None
         if character is not None:
             character = comfy.utils.common_upscale(character.movedim(-1, 1), width, height, "area", "center").movedim(1, -1)
@@ -2930,7 +2936,7 @@ class ComfyHost(Host):
         def work():
             return self._upscaled_video(request, source, path)
 
-        return self._on_queue(work, stopped)
+        return self._on_queue(lambda: self._told_plainly(work), stopped)
 
     def _upscaled_video(self, request, source, path):
         import comfy.model_management
@@ -2943,6 +2949,11 @@ class ComfyHost(Host):
             return getattr(made, "result", made)
 
         name = request["model"]
+        width, height = int(request["width"]), int(request["height"])
+        film = InputImpl.VideoFromFile(source)
+        given, enlarged = (commit.pictures(*size, film.get_frame_count()) for size in (film.get_dimensions(), (width, height)))
+        # Resized beside the film itself; then the resized, the padded and what is being made of them.
+        commit.enough(max(given + 2 * enlarged, 3 * enlarged))
         with self._lock:
             loaded = self._video
         if loaded is None or loaded[0] != "upscale:" + name:
@@ -2960,12 +2971,14 @@ class ComfyHost(Host):
             with self._lock:
                 self._video = loaded
         model, vae = loaded[1], loaded[3]
-        film = InputImpl.VideoFromFile(source).get_components()
-        frames, sound, fps = film.images, film.audio, float(film.frame_rate)
-        width, height = int(request["width"]), int(request["height"])
-        resized = comfy.utils.common_upscale(frames.movedim(-1, 1), width, height, "lanczos", "disabled").movedim(1, -1).clamp(0, 1)
+        film = film.get_components()
+        count, sound, fps = int(film.images.shape[0]), film.audio, float(film.frame_rate)
+        resized = comfy.utils.common_upscale(film.images.movedim(-1, 1), width, height, "lanczos", "disabled").movedim(1, -1)
+        del film  # each copy of a long film is gigabytes: none is held longer than it is used
+        resized = resized.clamp_(0, 1)
         padded = out(nodes_seedvr.SeedVR2Preprocess.execute(resized))[0]
         latent = nodes.VAEEncodeTiled().encode(vae, padded, 512, 128, 64, 8)[0]
+        del padded
         chunks, overlap = out(nodes_seedvr.SeedVR2TemporalChunk.execute(latent, 0, {"chunking_mode": "auto"}))[:2]
         made = []
         self._part = 0.0
@@ -2983,7 +2996,7 @@ class ComfyHost(Host):
         images = out(nodes_seedvr.SeedVR2PostProcessing.execute(decoded, resized, "none"))[0]
         if images.dim() == 5:
             images = images.reshape(-1, *images.shape[-3:])
-        images = images[:frames.shape[0]]
+        images = images[:count]
         made_film = nodes_video.CreateVideo.execute(images, fps, audio=sound)
         out(made_film)[0].save_to(path)
         from PIL import Image
@@ -3126,7 +3139,7 @@ class ComfyHost(Host):
         def work():
             return self._smoothed_video(request, source, path)
 
-        return self._on_queue(work, stopped)
+        return self._on_queue(lambda: self._told_plainly(work), stopped)
 
     def _smoothed_video(self, request, source, path):
         from comfy_api.latest import InputImpl
@@ -3136,6 +3149,10 @@ class ComfyHost(Host):
             return getattr(made, "result", made)
 
         name = request["model"]
+        times, slow = int(request["times"]), bool(request.get("slow"))
+        film = InputImpl.VideoFromFile(source)
+        given = film.get_frame_count()
+        commit.enough(commit.pictures(*film.get_dimensions(), given + (given - 1) * times + 1))
         with self._lock:
             loaded = self._video
         if loaded is None or loaded[0] != "smooth:" + name:
@@ -3148,9 +3165,8 @@ class ComfyHost(Host):
             loaded = ("smooth:" + name, model, None, None, None)
             with self._lock:
                 self._video = loaded
-        film = InputImpl.VideoFromFile(source).get_components()
+        film = film.get_components()
         frames, sound, fps = film.images, film.audio, float(film.frame_rate)
-        times, slow = int(request["times"]), bool(request.get("slow"))
         images = out(nodes_frame_interpolation.FrameInterpolate.execute(loaded[1], frames, times))[0]
         rate = fps if slow else fps * times
         kept = None if slow else sound

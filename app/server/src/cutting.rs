@@ -327,30 +327,48 @@ pub fn font_size(size: (u32, u32), title: Size) -> u32 {
     ((short / share).round() as u32).max(8)
 }
 
-/// `text` broken into lines that fit `width` pixels in letters `font` pixels high (a letter
-/// taken as 0.55 of its height wide): at spaces where it can, inside a word too long for a line.
+/// How wide a letter is, in hundredths of its height: a Chinese, Japanese or Korean sign (and a
+/// picture sign) is as wide as it is high, any other letter is taken as 0.55 of it.
+fn breadth(letter: char) -> u32 {
+    match u32::from(letter) {
+        0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F300..=0x1FAFF | 0x20000..=0x3FFFD => 100,
+        _ => 55,
+    }
+}
+
+/// Signs that close what is before them: no line begins with one.
+const CLOSING: &str = "、。，．！？：；）」』】》〉…ー";
+
+/// `text` broken into lines that fit `width` pixels in letters `font` pixels high (breadth()):
+/// at spaces where it can, inside a word too long for a line, as text without spaces is.
 pub fn wrap(text: &str, width: u32, font: u32) -> String {
-    let most = ((f64::from(width) * 0.9 / (f64::from(font.max(1)) * 0.55)).floor() as usize).max(4);
+    let most = (width.saturating_mul(90) / font.max(1)).max(220);
+    let wide = |letters: &[char]| letters.iter().map(|letter| breadth(*letter)).sum::<u32>();
     let mut lines: Vec<String> = Vec::new();
     for paragraph in text.lines() {
-        let mut line = String::new();
+        let (mut line, mut used) = (String::new(), 0);
         for word in paragraph.split_whitespace() {
             let mut word: Vec<char> = word.chars().collect();
             loop {
-                let used = line.chars().count();
-                let room = if used == 0 { most } else { most.saturating_sub(used + 1) };
-                if word.len() <= room {
+                let gap = if used == 0 { 0 } else { breadth(' ') };
+                if used + gap + wide(&word) <= most {
                     if used > 0 {
                         line.push(' ');
                     }
                     line.extend(word.iter());
+                    used += gap + wide(&word);
                     break;
                 }
                 if used > 0 {
                     lines.push(std::mem::take(&mut line));
+                    used = 0;
                     continue;
                 }
-                lines.push(word.drain(..most).collect());
+                let mut cut = (1..word.len()).take_while(|cut| wide(&word[..*cut]) <= most).last().unwrap_or(1);
+                if cut > 1 && CLOSING.contains(word[cut]) {
+                    cut -= 1;
+                }
+                lines.push(word.drain(..cut).collect());
             }
         }
         lines.push(line);
@@ -854,6 +872,23 @@ mod tests {
         assert_eq!(wrap(&format!("{} {}", "x".repeat(15), "y".repeat(16)), 400, 20), format!("{} {}", "x".repeat(15), "y".repeat(16)));
         assert_eq!(wrap(&format!("{} {}", "x".repeat(15), "y".repeat(17)), 400, 20), format!("{}\n{}", "x".repeat(15), "y".repeat(17)));
         assert_eq!(wrap("x", 1, 100), "x");
+    }
+
+    /// [VIDEO-060] Chinese, Japanese and Korean titles went past both sides of the picture.
+    #[test]
+    fn titles_in_signs_as_wide_as_high_fit_the_picture() {
+        // 0.9 x 400 / 20 = 18 signs a line, text without spaces broken where the line ends.
+        for sign in ["漢", "あ", "ア", "한"] {
+            assert_eq!(wrap(sign.repeat(40).as_str(), 400, 20), format!("{}\n{}\n{}", sign.repeat(18), sign.repeat(18), sign.repeat(4)));
+            assert_eq!(wrap(sign.repeat(18).as_str(), 400, 20), sign.repeat(18));
+        }
+        // Words of both kinds on one line, each by its own width; Korean breaks at its spaces.
+        assert_eq!(wrap(&format!("{} abcdefghijkl", "漢".repeat(10)), 400, 20), format!("{} abcdefghijkl", "漢".repeat(10)));
+        assert_eq!(wrap(&format!("{} abcdefghijklmn", "漢".repeat(10)), 400, 20), format!("{}\nabcdefghijklmn", "漢".repeat(10)));
+        assert_eq!(wrap(&format!("{} {}", "한".repeat(10), "글".repeat(10)), 400, 20), format!("{}\n{}", "한".repeat(10), "글".repeat(10)));
+        // No line begins with a full stop.
+        assert_eq!(wrap(&format!("{}。{}", "漢".repeat(18), "字".repeat(3)), 400, 20), format!("{}\n漢。{}", "漢".repeat(17), "字".repeat(3)));
+        assert_eq!(wrap("漢字", 1, 100), "漢字");
     }
 
     #[test]

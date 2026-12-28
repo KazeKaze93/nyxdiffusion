@@ -1293,7 +1293,7 @@ class ComfySmoothTest(unittest.TestCase):
         extras.nodes_frame_interpolation, extras.nodes_video = interp, films
         latest = types.ModuleType("comfy_api.latest")
         latest.InputImpl = types.SimpleNamespace(VideoFromFile=lambda path: types.SimpleNamespace(
-            get_components=lambda: types.SimpleNamespace(images=torch.zeros(6, 8, 8, 3), audio="sound", frame_rate=24)))
+            get_dimensions=lambda: (8, 8), get_frame_count=lambda: 6, get_components=lambda: types.SimpleNamespace(images=torch.zeros(6, 8, 8, 3), audio="sound", frame_rate=24)))
         api = types.ModuleType("comfy_api")
         api.latest = latest
         stubs = {"comfy_extras": extras, "comfy_extras.nodes_frame_interpolation": interp, "comfy_extras.nodes_video": films,
