@@ -233,7 +233,7 @@ fn settings_of(webui: &Path) -> Value {
 }
 
 /// The files of models under a folder, by where they truly are; through links.
-fn models_under(folder: &Path) -> Vec<PathBuf> {
+pub fn models_under(folder: &Path) -> Vec<PathBuf> {
     let (mut left, mut found, mut seen) = (vec![(folder.to_path_buf(), 0)], Vec::new(), 0);
     while let Some((here, depth)) = left.pop() {
         for entry in std::fs::read_dir(&here).into_iter().flatten().flatten() {
@@ -255,7 +255,7 @@ fn models_under(folder: &Path) -> Vec<PathBuf> {
 }
 
 /// The folders the engine reads a kind from, as its facts say.
-fn read_now(facts: &Value, kind: &str) -> Vec<PathBuf> {
+pub fn read_now(facts: &Value, kind: &str) -> Vec<PathBuf> {
     ["modelFolders", "partFolders", "kitFolders"].iter().flat_map(|key| facts[*key][kind].as_array().into_iter().flatten())
         .filter_map(Value::as_str).filter_map(|folder| std::fs::canonicalize(folder).ok()).collect()
 }
@@ -288,8 +288,29 @@ fn models_of(webui: &Path, facts: &Value) -> (BTreeMap<String, Vec<String>>, usi
 }
 
 /// The connected folders as kept: {webui: {kind: [folder]}}.
-fn connected(data: &Path) -> Map<String, Value> {
+pub fn connected(data: &Path) -> Map<String, Value> {
     py::read_kept(&data.join(FOLDERS)).and_then(|kept| kept.as_object().cloned()).unwrap_or_default()
+}
+
+/// Folders of a program added to those connected of it already.
+pub fn connect(data: &Path, lock: &Mutex<()>, program: &str, folders: BTreeMap<String, Vec<String>>) -> Result<(), (u16, Value)> {
+    let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut kept = connected(data);
+    let mut own = kept.get(program).and_then(Value::as_object).cloned().unwrap_or_default();
+    for (kind, more) in folders {
+        let listed = own.entry(kind).or_insert_with(|| json!([]));
+        if !listed.is_array() {
+            *listed = json!([]);
+        }
+        let listed = listed.as_array_mut().expect("made an array above");
+        for folder in more {
+            if !listed.contains(&json!(folder)) {
+                listed.push(json!(folder));
+            }
+        }
+    }
+    kept.insert(program.to_string(), Value::Object(own));
+    py::write_whole(&data.join(FOLDERS), &py::dumps(&Value::Object(kept))).map_err(|_| (500, json!({"error": "The model folders could not be saved."})))
 }
 
 /// GET /transfer
@@ -417,26 +438,8 @@ pub fn answer_take(cards: &Cards, places: &Places, locks: &Locks, facts: &Value,
     if asked.contains(&"models") {
         let (folders, count, _) = models_of(&webui, facts);
         if count > 0 {
-            let _inside = locks.folders.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut kept = connected(&places.data);
-            let key = webui.to_string_lossy().into_owned();
-            // Beside what is connected of it already: the new ones are those not read yet.
-            let mut own = kept.get(&key).and_then(Value::as_object).cloned().unwrap_or_default();
-            for (kind, more) in folders {
-                let listed = own.entry(kind).or_insert_with(|| json!([]));
-                if !listed.is_array() {
-                    *listed = json!([]);
-                }
-                let listed = listed.as_array_mut().expect("made an array above");
-                for folder in more {
-                    if !listed.contains(&json!(folder)) {
-                        listed.push(json!(folder));
-                    }
-                }
-            }
-            kept.insert(key, Value::Object(own));
-            if py::write_whole(&places.data.join(FOLDERS), &py::dumps(&Value::Object(kept))).is_err() {
-                return (500, json!({"error": "The model folders could not be saved."}));
+            if let Err(refused) = connect(&places.data, locks.folders, &webui.to_string_lossy(), folders) {
+                return refused;
             }
         }
         answer.insert("models".into(), json!(count));

@@ -30,6 +30,7 @@ import {
 import { holding } from '@/lib/found'
 import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, madeFor, shortName } from '@/lib/loras'
+import { UNFIT_WORDS, familyOfBase, unfit, unfitWhy } from '@/lib/runs'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiItem, ModelEntry } from '@/types'
@@ -37,7 +38,7 @@ import type { CivitaiItem, ModelEntry } from '@/types'
 import type { Pick } from './CatalogStation'
 import { KeyButton } from './KeyButton'
 import { ModelPage } from './ModelPage'
-import { BADGE, BADGE_HERE, ModelTile, TILE_GRID, TilePlaces, columnsOf } from './ModelTile'
+import { BADGE, BADGE_HERE, BADGE_WARNING, ModelTile, TILE_GRID, TilePlaces, columnsOf } from './ModelTile'
 
 /* The Civitai tab of the Catalog: the filters and the key in rows on top, the
  * results under them, the model page on the right once a model is chosen. */
@@ -391,6 +392,8 @@ function Found({ item, tag, busy, favourite, other, hidden, selected, onSelect }
   selected: boolean
   onSelect: (id: string) => void
 }) {
+  const family = familyOfBase(item.baseModel)
+  const how = RUNS.includes(item.type) ? unfit(family, item.kind !== 'diffusion_models') : ''
   return (
     <ModelTile
       id={String(item.id)}
@@ -402,7 +405,8 @@ function Found({ item, tag, busy, favourite, other, hidden, selected, onSelect }
       onSelect={onSelect}
       badges={
         <>
-          {other && <span className={BADGE} title={other}>{t('for {0}', item.baseModel ?? '')}</span>}
+          {how && family && <span className={BADGE_WARNING} title={unfitWhy(family, how)}>{UNFIT_WORDS[how]}</span>}
+          {other && !how && <span className={BADGE} title={other}>{t('for {0}', item.baseModel ?? '')}</span>}
           {busy ? (
             <span className={cn(BADGE, 'flex items-center gap-1')}>
               <Download className="size-3" aria-hidden />

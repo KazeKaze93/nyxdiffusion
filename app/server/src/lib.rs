@@ -48,6 +48,7 @@ pub mod library;
 pub mod lineart;
 pub mod lockfile;
 pub mod making;
+pub mod model_folders;
 pub mod models;
 pub mod motion;
 pub mod moving;
@@ -94,6 +95,7 @@ pub mod recipes;
 pub mod recycle;
 pub mod references;
 pub mod setups;
+pub mod shelf;
 pub mod slices;
 pub mod sound_drive;
 pub mod sound_import;
@@ -249,6 +251,7 @@ struct Shared {
     /// One writer of the own styles and the packs taken in at a time.
     own_styles: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
+    shelf: Arc<shelf::Shelf>,
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
@@ -291,9 +294,14 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default() };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default() };
     library::clear_aside(&data_folder);
     comics::clear_aside(&data_folder);
+    let asker = shared.clone();
+    shared.downloads.told_by(Box::new(move |path, kind| {
+        let shared = asker.clone();
+        Box::pin(async move { tell_model(&shared, path, kind).await })
+    }));
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -444,6 +452,13 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/packs/add"), axum::routing::post(cards_pack_add).layer(axum::extract::DefaultBodyLimit::max(own_styles::PACK_LARGEST + 1024)))
         .route(&format!("{PREFIX}/cards/packs/remove"), axum::routing::post(|state, body| cards_own(state, body, "remove")))
         .route(&format!("{PREFIX}/models"), get(models_list))
+        .route(&format!("{PREFIX}/models/rev"), get(models_rev))
+        .route(&format!("{PREFIX}/models/folders"), get(folders_list))
+        .route(&format!("{PREFIX}/models/folders/look"), axum::routing::post(|state, body| folders_do(state, body, false)))
+        .route(&format!("{PREFIX}/models/folders/add"), axum::routing::post(|state, body| folders_do(state, body, true)))
+        .route(&format!("{PREFIX}/models/delete"), axum::routing::post(models_delete))
+        .route(&format!("{PREFIX}/models/restore"), axum::routing::post(models_restore))
+        .route(&format!("{PREFIX}/models/reveal"), axum::routing::post(models_reveal))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
         .route(
@@ -755,6 +770,23 @@ fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
     }
     let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     std::process::Command::new(program).arg(shown).spawn().map(|_| ())
+}
+
+/// Shows a file in its folder, chosen, as "Show in folder" of a browser does.
+fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+    if cfg!(all(unix, not(target_os = "macos"))) || std::env::var_os("NYXD_OPENED_LOG").is_some_and(|log| !log.is_empty()) {
+        return open_folder(if cfg!(windows) { path } else { path.parent().unwrap_or(path) });
+    }
+    let path = std::fs::canonicalize(path)?;
+    let shown = path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Explorer reads its line itself: the quotes stand inside, round the path alone.
+        std::process::Command::new("explorer").raw_arg(format!("/select,\"{shown}\"")).spawn().map(|_| ())
+    }
+    #[cfg(not(windows))]
+    std::process::Command::new("open").arg("-R").arg(shown).spawn().map(|_| ())
 }
 
 fn opened(done: std::io::Result<()>) -> Response {
@@ -1855,6 +1887,79 @@ async fn models_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     answered(status, answer)
 }
 
+/// Whether the files of the models are still those the page has read (shelf.rs).
+async fn models_rev(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let rev = on_files(move || shelf::revision(&shared.model_index, &facts)).await;
+    answered(200, json!({"rev": rev}))
+}
+
+/// The folders models are read from (model_folders.rs).
+async fn folders_list(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = on_files(move || model_folders::answer_list(&shared.config.data, &facts)).await;
+    answered(status, answer)
+}
+
+async fn folders_do(State(shared): State<Shared>, body: axum::body::Bytes, add: bool) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (status, answer) = on_files(move || {
+        if add {
+            model_folders::answer_add(&shared.config.data, &shared.folders, &facts, &given)
+        } else {
+            model_folders::answer_look(&facts, &given)
+        }
+    })
+    .await;
+    if add {
+        host.forget().await;
+    }
+    answered(status, answer)
+}
+
+async fn models_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (status, answer) = on_files(move || {
+        shared.shelf.answer_delete(&shared.model_index, &facts, &shared.config.root, &shared.config.data, &shared.line, &given)
+    })
+    .await;
+    host.forget().await;
+    answered(status, answer)
+}
+
+async fn models_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (status, answer) = on_files(move || shared.shelf.answer_restore(&given)).await;
+    host.forget().await;
+    answered(status, answer)
+}
+
+async fn models_reveal(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    let Some(path) = on_files(move || shelf::file_of(&shared.model_index, &facts, &given)).await else {
+        return answered(404, json!({"error": "There is no such model here."}));
+    };
+    opened(on_files(move || reveal(&path)).await)
+}
+
 /// The booru tags offered while the words are typed (tags.rs, Works.answer_tag_list): the
 /// tagger's own list, found from the host's model folders, and the data folder's lists.
 async fn tags_list(State(shared): State<Shared>) -> Response {
@@ -2508,6 +2613,23 @@ async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, bod
     }
     let bytes = tokio::time::timeout(wait, answer.into_body().collect()).await.ok()?.ok()?.to_bytes();
     serde_json::from_slice::<Value>(&bytes).ok()
+}
+
+/// What a model file that came is, for the downloads (downloads::Told): nothing where the engine does not say.
+async fn tell_model(shared: &Shared, path: std::path::PathBuf, kind: String) -> downloads::Told {
+    let asked = json!({"path": path.to_string_lossy(), "kind": kind});
+    let Some(told) = ask_engine(shared, axum::http::Method::POST, "/worker/models/what", Some(asked), std::time::Duration::from_secs(20)).await else {
+        return downloads::Told::default();
+    };
+    let unfit = if told["runs"] == json!(false) { told["called"].as_str().unwrap_or_default().to_string() } else { String::new() };
+    let belongs = match told["kind"].as_str() {
+        Some(other) if !other.is_empty() && other != kind => {
+            let facts = facts_of(shared).await;
+            facts.ok().and_then(|facts| models::download_folders_of(&facts, other).into_iter().next()).map(|folder| (other.to_string(), std::path::PathBuf::from(folder)))
+        }
+        _ => None,
+    };
+    downloads::Told { belongs, unfit }
 }
 
 /// GET /jobs (Works.answer_jobs): every remembered job, oldest first, those in the engine's

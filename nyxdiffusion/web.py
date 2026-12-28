@@ -3700,6 +3700,13 @@ class Works(object):
         """For the app's server: the jobs this engine runs now, as they are, and the loaded checkpoint."""
         return 200, {"jobs": self.queue.live(), "model": self.host.model()}
 
+    def answer_worker_model(self, body):
+        """For the app's server: what a model file that has just come is, by its header."""
+        from . import what_model
+
+        body = body if isinstance(body, dict) else {}
+        return 200, what_model.what(str(body.get("path") or ""), str(body.get("kind") or ""))
+
     def answer_worker_addons_changed(self, _body=None):
         """For the app's server: an add-on was switched, added or removed: load again what the
         add-ons give (their sampling options and code, LUTs, fonts)."""
@@ -5790,6 +5797,7 @@ def routes(works, tools):
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/fix/keep", "json", keep),
         ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
+        ("POST", "/worker/models/what", "json", works.answer_worker_model),
         ("POST", "/worker/addons/changed", "json", works.answer_worker_addons_changed),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
         ("POST", "/video", "json", works.answer_video),
