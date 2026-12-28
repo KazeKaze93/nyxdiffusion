@@ -437,9 +437,12 @@ impl Comic {
     }
 }
 
+/// Pictures of the library and which page of the comic each is; none: of none any more.
+pub type PagePictures = Vec<(String, Option<i64>)>;
+
 /// A comic deleted, back in its place, or under a free name when another has taken its own: its
 /// name, and the library's pictures of its pages.
-pub fn unbin(root: &Path, undo: &str) -> Result<(String, Vec<(String, Option<i64>)>), Refused> {
+pub fn unbin(root: &Path, undo: &str) -> Result<(String, PagePictures), Refused> {
     const NOTHING: Refused = (404, "It can no longer be brought back here. Look in the Recycle Bin.");
     if undo.len() != 32 || !undo.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(NOTHING);

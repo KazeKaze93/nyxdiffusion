@@ -15,14 +15,18 @@ pub fn file(folder: &Path, id: &str) -> PathBuf {
     folder.join("images").join(format!("{id}.letter.json"))
 }
 
+/// The file is there and cannot be read.
+#[derive(Debug, PartialEq)]
+pub struct Damaged;
+
 /// What is kept for the picture, None when nothing is. An error when there is a file that cannot be read.
-pub fn read(folder: &Path, id: &str) -> Result<Option<Map<String, Value>>, ()> {
+pub fn read(folder: &Path, id: &str) -> Result<Option<Map<String, Value>>, Damaged> {
     match std::fs::read(file(folder, id)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(()),
+        Err(_) => Err(Damaged),
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(kept)) => Ok(Some(kept)),
-            _ => Err(()),
+            _ => Err(Damaged),
         },
     }
 }
@@ -39,7 +43,7 @@ pub fn keep(folder: &Path, id: &str, at: f64, kept: Option<&Map<String, Value>>)
     let place = file(folder, id);
     match read(folder, id) {
         Ok(Some(there)) if age(&there) > at => return Ok(()),
-        Err(()) => std::fs::rename(&place, folder.join("images").join(format!("{id}.letter-damaged.json")))?,
+        Err(Damaged) => std::fs::rename(&place, folder.join("images").join(format!("{id}.letter-damaged.json")))?,
         _ => {}
     }
     match kept {
@@ -70,7 +74,7 @@ mod tests {
         keep(&root, "a", 5.0, Some(&one(5, "again"))).unwrap();
         assert_eq!(read(&root, "a").unwrap().unwrap()["text"], "again");
         std::fs::write(file(&root, "a"), "{\"at\": 9, \"te").unwrap();
-        assert_eq!(read(&root, "a"), Err(()));
+        assert_eq!(read(&root, "a"), Err(Damaged));
         keep(&root, "a", 6.0, Some(&one(6, "six"))).unwrap();
         assert_eq!(read(&root, "a").unwrap().unwrap()["text"], "six");
         assert!(root.join("images").join("a.letter-damaged.json").is_file());

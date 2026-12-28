@@ -2222,15 +2222,16 @@ export const useStore = create<State>((set, get) => {
       inTurn(async () => {
         const state = get()
         const left = folderName(state.page.project)
-        // A page not saved yet goes into the comic chosen; else the comic opens at its first page.
-        if (!state.savedAs && pageChanged(state)) {
+        const project = comicNamed(state.comics ?? [], name)
+        const first = (state.comics ?? []).find((entry) => entry.project === project)
+        // A page not saved yet goes into the comic chosen, an empty one into a new comic, at once:
+        // a picture put on it meanwhile stays on it. Else the comic opens at its first page.
+        if (!state.savedAs && (!first || pageChanged(state))) {
           const place = await nextPlace(name)
           set((now) => ({ page: { ...now.page, ...place } }))
           await tidied(left)
           return
         }
-        const project = comicNamed(state.comics ?? [], name)
-        const first = (state.comics ?? []).find((entry) => entry.project === project)
         if (first) await get().openSaved(project, first.number)
         else if (await get().keepOpen()) await blankPage(project, 1)
         await tidied(left)
