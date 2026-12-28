@@ -494,8 +494,7 @@ class Host(object):
         a finer shape (request["refine"]) looks at."""
         raise RuntimeError("3D models are made only on ComfyUI and in NyxDiffusion's own app.")
 
-    drawing = False
-    """Whether a job other than of sounds is being made: it needs the card for itself."""
+    drawing = False  # whether a job other than of sounds is being made: it needs the card for itself
 
     def rest(self, wait=True):
         # type: (bool) -> None
