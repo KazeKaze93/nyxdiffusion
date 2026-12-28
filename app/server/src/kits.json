@@ -167,6 +167,14 @@
   "license": "Apache-2.0",
   "memory": 12,
   "mirror": true,
+  "facts": {
+   "architecture": "FLUX.2 klein, 4B",
+   "sizes": [
+    "1024 × 1024"
+   ],
+   "loras": "FLUX.2 klein 4B",
+   "card": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"
+  },
   "files": [
    {
     "repo": "Comfy-Org/z_image_turbo",
@@ -2022,6 +2030,16 @@
   "license": "Apache-2.0",
   "memory": 16,
   "mirror": true,
+  "facts": {
+   "architecture": "Wan 2.2 T2V, MoE 2 × 14B",
+   "sizes": [
+    "640 × 640",
+    "480p",
+    "720p"
+   ],
+   "loras": "Wan 2.2 T2V 14B",
+   "card": "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B"
+  },
   "files": [
    {
     "repo": "Comfy-Org/Wan-2.2",
@@ -2079,6 +2097,16 @@
   "license": "Apache-2.0",
   "memory": 16,
   "mirror": true,
+  "facts": {
+   "architecture": "Wan 2.2 I2V, MoE 2 × 14B",
+   "sizes": [
+    "640 × 640",
+    "480p",
+    "720p"
+   ],
+   "loras": "Wan 2.2 I2V 14B",
+   "card": "https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B"
+  },
   "files": [
    {
     "repo": "Comfy-Org/Wan-2.2",
@@ -2135,6 +2163,18 @@
   "name": "Animagine XL 4.0",
   "license": "OpenRAIL++",
   "mirror": true,
+  "memory": 8,
+  "facts": {
+   "architecture": "SDXL",
+   "sizes": [
+    "832 × 1216",
+    "1024 × 1024",
+    "1216 × 832"
+   ],
+   "loras": "SDXL",
+   "example": "1girl, solo, red umbrella, yellow raincoat, city street, rain, night, safe, masterpiece, high score, great score, absurdres",
+   "card": "https://huggingface.co/cagliostrolab/animagine-xl-4.0"
+  },
   "files": [
    {
     "repo": "cagliostrolab/animagine-xl-4.0",
@@ -2151,6 +2191,15 @@
   "name": "Z-Image Turbo",
   "license": "Apache-2.0",
   "mirror": true,
+  "memory": 12,
+  "facts": {
+   "architecture": "Z-Image, S3-DiT, 6B",
+   "sizes": [
+    "1024 × 1024"
+   ],
+   "loras": "Z-Image",
+   "card": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"
+  },
   "files": [
    {
     "repo": "Comfy-Org/z_image_turbo",
@@ -2185,6 +2234,15 @@
   "id": "light",
   "name": "DreamShaper 8",
   "license": "other",
+  "memory": 4,
+  "facts": {
+   "architecture": "SD 1.5",
+   "sizes": [
+    "512 × 512"
+   ],
+   "loras": "SD 1.5",
+   "card": "https://huggingface.co/Lykon/dreamshaper-8"
+  },
   "files": [
    {
     "repo": "Lykon/DreamShaper",
@@ -2203,6 +2261,16 @@
   "license_url": "https://huggingface.co/Comfy-Org/Krea-2/blob/588feaf955b08b9ac4723eeb751752ab045dba71/LICENSE.pdf",
   "memory": 16,
   "mirror": true,
+  "facts": {
+   "architecture": "Krea 2, DiT, 12B",
+   "sizes": [
+    "1024 × 1024",
+    "896 × 1152",
+    "1216 × 832"
+   ],
+   "loras": "Krea 2",
+   "card": "https://huggingface.co/krea/Krea-2-Turbo"
+  },
   "files": [
    {
     "repo": "Comfy-Org/Krea-2",

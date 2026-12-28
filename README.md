@@ -324,7 +324,7 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Puppet warp** | Pins that bend a part of the picture, for a pose or a loop. |
 | **LivePortrait** | The face follows the face of a video. |
 
-With no model at all, `Generate` offers four to start with, for anime, for photos, for editing by words and for weaker video cards; one button downloads one and fills in its settings.
+With no model at all, `Generate` offers five to start with, for anime, for photos, for detail and lettering, for editing by words and for weaker video cards; one button downloads one and fills in its settings. Several can be ticked and downloaded together: a file they share comes once, the whole size and the free space are shown first, and a download that was stopped, or cut by closing the program, goes on from where it was. `About the model` tells the architecture, the size it works at, the video memory, the LoRAs that fit and how to write a prompt for it. The same list is in the Catalog, under `Where to start`.
 
 A tool whose model is missing offers to install it: the size, the licence, the files checked, no restart. Every such set is also in `Settings` › `Optional models`.
 

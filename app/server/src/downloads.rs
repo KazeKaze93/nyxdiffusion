@@ -22,6 +22,8 @@
 //!   file. So it is when the site does not answer, or says to ask later (429, 5xx): the same three
 //!   tries, and what came stays. A refusal (401, 403, 404) ends it at once and keeps it too; only a
 //!   site with nothing from there on (416) makes it start over. A cancel, a wrong sha256 and a file with no sha256 to check leave no .part.
+//! - A job of a set of models can also be stopped so that what came stays (`halt`, kits.rs): asked for
+//!   again, even while it is still ending, it goes on.
 //! - The jobs live as long as the server does. An engine restart leaves them alone.
 //! - The same line takes the other sources' files (`Source`): Hugging Face's (hf.rs) are checked
 //!   by the sha256 Hugging Face lists, or by their size where it lists none, and get no sidecar.
@@ -199,6 +201,15 @@ struct Job {
     source: Source,
     replaces: Option<Replaces>,
     stop: bool,
+    /// Stopped to be gone on with: what came of it stays.
+    keep: bool,
+}
+
+impl Job {
+    /// Whether it waits or runs.
+    fn live(&self) -> bool {
+        self.shown["state"] == json!("waiting") || self.shown["state"] == json!("running")
+    }
 }
 
 /// How many downloads run at once.
@@ -300,18 +311,58 @@ impl Downloads {
 
     /// Stop a job that is waiting or running (Downloads.cancel).
     pub fn cancel(&self, id: &str) -> bool {
-        let mut state = self.state();
-        for job in state.jobs.iter_mut() {
-            let running = job.shown["state"] == json!("running");
-            if job.shown["id"] == json!(id) && (running || job.shown["state"] == json!("waiting")) {
-                job.stop = true;
-                if !running {
-                    job.shown.insert("state".into(), json!("cancelled"));
-                }
-                return true;
+        self.halt(|job, _| job["id"] == json!(id), false) > 0
+    }
+
+    /// Stop the jobs told by `which` (what is shown of one, and its place), and say how many. With
+    /// `keep` what came of them stays, to go on from.
+    pub fn halt(&self, which: impl Fn(&Map<String, Value>, &str) -> bool, keep: bool) -> usize {
+        let mut halted = 0;
+        for job in self.state().jobs.iter_mut().filter(|job| job.live()) {
+            if !which(&job.shown, &job.target) {
+                continue;
             }
+            job.stop = true;
+            job.keep = keep;
+            job.shown.remove("kept");
+            if keep {
+                job.shown.insert("kept".into(), json!(true));
+            }
+            if job.shown["state"] == json!("waiting") {
+                job.shown.insert("state".into(), json!("cancelled"));
+            }
+            halted += 1;
         }
-        false
+        halted
+    }
+
+    /// Whether a job brings this file. One that was told to stop and has not ended yet goes on.
+    pub fn goes_on(&self, target: &str) -> bool {
+        let mut state = self.state();
+        let Some(job) = state.jobs.iter_mut().find(|job| job.live() && same_place(&job.target, target)) else { return false };
+        job.stop = false;
+        job.shown.remove("kept");
+        true
+    }
+
+    /// A file on its way becomes another set's: the one it was asked for no longer wants it.
+    pub fn hand_over(&self, target: &str, kit: &str, name: &str) {
+        for job in self.state().jobs.iter_mut().filter(|job| job.live() && same_place(&job.target, target)) {
+            job.shown.insert("kit".into(), json!(kit));
+            job.shown.insert("name".into(), json!(name));
+        }
+    }
+
+    /// The files on their way, each with the bytes still to come.
+    pub fn coming(&self) -> Vec<(String, u64)> {
+        let state = self.state();
+        let live = state.jobs.iter().filter(|job| job.live() && !job.stop);
+        live.map(|job| (job.target.clone(), job.shown["size"].as_u64().unwrap_or(0).saturating_sub(job.shown["done"].as_u64().unwrap_or(0)))).collect()
+    }
+
+    /// The data folder.
+    pub fn data(&self) -> &Path {
+        &self.data
     }
 
     /// A download asked for: the version's file, refused at once where it cannot be (add).
@@ -409,7 +460,7 @@ impl Downloads {
                 let name = shown.get("file").and_then(Value::as_str).unwrap_or("The file");
                 return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
             }
-            state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, replaces, stop: false });
+            state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, replaces, stop: false, keep: false });
             let free = state.working < SLOTS;
             if free {
                 state.working += 1;
@@ -442,6 +493,9 @@ impl Downloads {
             let Some((shown, url, sha, size, source, replaces)) = next else { return };
             let id = shown["id"].as_str().unwrap_or("").to_string();
             let ended = self.download(&id, &shown, url, &sha, size, &source, replaces).await;
+            if matches!(ended, Err(Ended::Stopped)) && self.waits_again(&id) {
+                continue;
+            }
             self.set(&id, |job| match ended {
                 Ok(()) => {
                     job.insert("state".into(), json!("done"));
@@ -457,8 +511,26 @@ impl Downloads {
         }
     }
 
+    /// A job asked for again while it was ending (`goes_on`) is back in the line.
+    fn waits_again(&self, id: &str) -> bool {
+        let mut state = self.state();
+        let Some(job) = state.jobs.iter_mut().find(|job| job.shown["id"] == json!(id) && !job.stop) else { return false };
+        job.shown.insert("state".into(), json!("waiting"));
+        true
+    }
+
+    fn keeps(&self, id: &str) -> bool {
+        self.state().jobs.iter().any(|job| job.shown["id"] == json!(id) && job.keep)
+    }
+
     fn stopped(&self, id: &str) -> bool {
         self.state().jobs.iter().any(|job| job.shown["id"] == json!(id) && job.stop)
+    }
+
+    async fn told_to_stop(&self, id: &str) {
+        while !self.stopped(id) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     /// Said of a job whose site gave no answer: the page may offer another source.
@@ -638,7 +710,12 @@ impl Downloads {
                     if self.stopped(id) {
                         return Err(Ended::Stopped);
                     }
-                    let frame = match tokio::time::timeout(WAIT, body.frame()).await {
+                    // A site that sends nothing for a while does not hold up a stop.
+                    let came = tokio::select! {
+                        came = tokio::time::timeout(WAIT, body.frame()) => came,
+                        () = self.told_to_stop(id) => return Err(Ended::Stopped),
+                    };
+                    let frame = match came {
                         Err(_) => break Some(unreachable_at(&said, "timed out").said()),
                         Ok(None) => break None,
                         Ok(Some(Err(error))) => break Some(unreachable_at(&said, error).said()),
@@ -690,6 +767,7 @@ impl Downloads {
                 return Err(Ended::Broke(format!("{why} What came is kept: asking for it again goes on from there.")));
             }
             Err(Ended::Kept(why)) if !sha.is_empty() => return Err(Ended::Kept(why)),
+            Err(Ended::Stopped) if !sha.is_empty() && self.keeps(id) => return Err(Ended::Stopped),
             Err(ended) => {
                 if part.exists() {
                     let _ = std::fs::remove_file(&part);
@@ -729,7 +807,7 @@ fn other_file(said: &str) -> String {
 }
 
 /// Whether two paths are one file: on Windows the case of the letters does not matter.
-fn same_place(one: &str, other: &str) -> bool {
+pub(crate) fn same_place(one: &str, other: &str) -> bool {
     one == other || (cfg!(windows) && one.to_lowercase() == other.to_lowercase())
 }
 

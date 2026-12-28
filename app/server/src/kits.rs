@@ -15,22 +15,32 @@
 //! the library of audio.cpp from its releases on GitHub, by their `url`, one built for a system with
 //! that system as `os`. NYXD_KITS names another list (tests).
 //!
+//! Several sets are asked for at once by {"ids"}: POST /kits/plan counts them first, a file two of
+//! them share once, what is here left out, against the room on each disk they go to. Which sets were
+//! asked for and are not whole yet is kept in kits-wanted.json of the data folder, so that after a
+//! stop, a failure or a new start the rest can be asked for again; nothing goes on by itself.
+//! POST /kits/stop {"ids"} stops them and keeps what came, POST /kits/forget {"ids"} gives them up
+//! with it. A file another wanted set needs too is left to that one.
+//!
+//! What a model is made of and works at (`facts`) is taken from its own page or from what was
+//! measured with this program, never guessed; a fact that is not known is left out.
+//!
 //! A set whose Hub files are all on ModelScope too, byte for byte, bears `mirror`: {"from":
 //! "modelscope"} fetches them there. Only when asked: the program never turns to it by itself. Its
 //! files are held to the sha256 of kits.json, so that site vouches for nothing. NYXD_MODELSCOPE
 //! changes its address (tests).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::Uri;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use serde_json::{json, Map, Value};
 
 use crate::civitai::{text_or, Site, Trouble};
-use crate::downloads::{Downloads, Source, Wanted};
-use crate::hf;
+use crate::downloads::{same_place, Downloads, Source, Wanted};
+use crate::{hf, py};
 
 const LIST: &str = include_str!("kits.json");
 pub const LIST_ENV: &str = "NYXD_KITS";
@@ -38,6 +48,8 @@ const MODELSCOPE: &str = "https://modelscope.cn";
 const MODELSCOPE_ENV: &str = "NYXD_MODELSCOPE";
 /// How a request names it.
 const FROM_MODELSCOPE: &str = "modelscope";
+/// Where the sets that were asked for are kept until they are whole.
+const WANTED: &str = "kits-wanted.json";
 /// A file at least this large is known by its size under any name.
 const TELLING: u64 = 1_000_000;
 /// Where the files of releases on GitHub are.
@@ -71,6 +83,24 @@ pub struct KitFile {
     name: Option<String>,
 }
 
+/// What is said of a generative model before it is fetched.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Facts {
+    architecture: String,
+    /// The sizes it works at, the usual one first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sizes: Vec<String>,
+    /// What the LoRAs that fit it are made for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    loras: String,
+    /// A prompt as its page writes one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    example: String,
+    /// The page of the model, by whoever made it.
+    card: String,
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct Kit {
     id: String,
@@ -85,6 +115,8 @@ pub struct Kit {
     /// Whether every file of it that is on the Hub is on ModelScope too.
     #[serde(default)]
     mirror: bool,
+    #[serde(default)]
+    facts: Option<Facts>,
     files: Vec<KitFile>,
 }
 
@@ -215,6 +247,13 @@ fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
     None
 }
 
+impl Kit {
+    /// Whether every file of it is here.
+    fn ready(&self, facts: &Value) -> bool {
+        self.files.iter().all(|file| file.found(facts).is_some())
+    }
+}
+
 pub fn kits() -> Vec<Kit> {
     let other = std::env::var(LIST_ENV).ok().filter(|path| !path.is_empty()).and_then(|path| std::fs::read_to_string(path).ok());
     let mut all: Vec<Kit> = other.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| serde_json::from_str(LIST).expect("kits.json is a list of kits"));
@@ -249,12 +288,40 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
     }).collect();
     let size: u64 = kit.files.iter().map(|file| file.size).sum();
     json!({"id": kit.id, "name": kit.name, "license": kit.license, "licenseUrl": kit.license_url, "size": size, "missing": missing, "memory": kit.memory, "mirror": kit.mirror,
-           "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
+           "facts": kit.facts, "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
 }
 
-/// GET /kits: every kit, with what of it is here.
-pub fn answer_list(facts: &Value) -> Value {
+// ------------------------------------------------------------------ the sets asked for
+
+static WANTING: Mutex<()> = Mutex::new(());
+
+/// The sets that were asked for and have not all come yet, in the order asked.
+pub fn wanted(data: &Path) -> Vec<String> {
+    std::fs::read_to_string(data.join(WANTED)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// The list changed and kept. A list that cannot be written stops no download.
+fn change_wanted(data: &Path, change: impl FnOnce(&mut Vec<String>)) {
+    let _one = WANTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let was = wanted(data);
+    let mut now = was.clone();
+    change(&mut now);
+    if now != was {
+        if let Err(why) = py::write_whole(&data.join(WANTED), &json!(now).to_string()) {
+            eprintln!("The list of the models asked for was not written: {why}");
+        }
+    }
+}
+
+/// GET /kits: every kit, with what of it is here. Once all that was asked for is here, nothing is
+/// wanted any more; until then those that came stay on the list, for the whole of it to be counted.
+pub fn answer_list(facts: &Value, data: &Path) -> Value {
     let kits = kits();
+    let whole = |id: &String| kits.iter().find(|kit| kit.id == *id).is_none_or(|kit| kit.ready(facts));
+    let asked = wanted(data);
+    if !asked.is_empty() && asked.iter().all(whole) {
+        change_wanted(data, |now| now.retain(|id| !asked.contains(id)));
+    }
     // The room left where the first of them goes: the same disk for all but a rare set-up.
     let folder = kits.iter().flat_map(|kit| &kit.files).find_map(|file| file.folders(facts).into_iter().next());
     let free = folder.as_deref().and_then(crate::storage::free_space);
@@ -275,27 +342,195 @@ fn kit_of(body: &Map<String, Value>) -> Result<Kit, (u16, Value)> {
     kits().into_iter().find(|kit| kit.id == id).ok_or_else(|| (404, json!({"error": "There is no such set of models."})))
 }
 
-/// POST /kits/install {"id", "from"}: the files of the kit that are not here into the download line,
-/// from the Hub, or from ModelScope when `from` says so. One that is being fetched already is left to it.
-pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
-    let kit = match kit_of(body) {
-        Ok(kit) => kit,
+/// The sets a request names, by "ids" or by the one "id", each once.
+fn kits_of(body: &Map<String, Value>) -> Result<Vec<Kit>, (u16, Value)> {
+    let Some(asked) = body.get("ids") else { return kit_of(body).map(|kit| vec![kit]) };
+    let mut left = kits();
+    let mut found: Vec<Kit> = Vec::new();
+    for id in asked.as_array().into_iter().flatten() {
+        let id = id.as_str().unwrap_or("");
+        if found.iter().any(|kit| kit.id == id) {
+            continue;
+        }
+        match left.iter().position(|kit| kit.id == id) {
+            Some(at) => found.push(left.swap_remove(at)),
+            None => return Err((404, json!({"error": "There is no such set of models."}))),
+        }
+    }
+    if found.is_empty() {
+        return Err((404, json!({"error": "There is no such set of models."})));
+    }
+    Ok(found)
+}
+
+/// The disk a folder is on, whether the folder is made yet or not, through links.
+fn disk_of(folder: &Path) -> String {
+    let there = folder.ancestors().find(|one| one.is_dir()).and_then(|one| std::fs::canonicalize(one).ok());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        there.and_then(|one| std::fs::metadata(one).ok()).map(|about| about.dev().to_string()).unwrap_or_default()
+    }
+    #[cfg(not(unix))]
+    {
+        there.and_then(|one| one.components().next().map(|disk| disk.as_os_str().to_string_lossy().to_lowercase())).unwrap_or_default()
+    }
+}
+
+/// What came of a file before and is gone on from.
+fn part_of(target: &str) -> PathBuf {
+    PathBuf::from(format!("{target}.part"))
+}
+
+/// A disk that files go to: a folder of them there, the bytes to come, and the room left where it is told.
+struct Room {
+    disk: String,
+    folder: PathBuf,
+    need: u64,
+    free: Option<u64>,
+}
+
+impl Room {
+    fn short(&self) -> bool {
+        self.free.is_some_and(|free| free < self.need)
+    }
+}
+
+/// Several sets counted as one: a file that two of them have is one file.
+#[derive(Default)]
+struct Plan {
+    size: u64,
+    here: u64,
+    /// What was not counted a second time.
+    shared: u64,
+    /// On its way already.
+    coming: u64,
+    missing: u64,
+    rooms: Vec<Room>,
+}
+
+fn plan(kits: &[&Kit], downloads: &Downloads, facts: &Value) -> Plan {
+    let mut plan = Plan::default();
+    let mut seen: Vec<String> = Vec::new();
+    let coming = downloads.coming();
+    let need = |rooms: &mut Vec<Room>, folder: &Path, bytes: u64, new: bool| {
+        let disk = disk_of(folder);
+        match rooms.iter_mut().find(|room| room.disk == disk) {
+            Some(room) => room.need += bytes,
+            None if new => rooms.push(Room { disk, folder: folder.to_path_buf(), need: bytes, free: crate::storage::free_space(folder) }),
+            None => (),
+        }
+    };
+    for file in kits.iter().flat_map(|kit| &kit.files) {
+        let folder = file.folders(facts).into_iter().next();
+        let target = folder.as_deref().unwrap_or(Path::new("")).join(file.name()).to_string_lossy().into_owned();
+        if seen.iter().any(|one| same_place(one, &target)) {
+            plan.shared += file.size;
+            continue;
+        }
+        plan.size += file.size;
+        if file.found(facts).is_some() {
+            plan.here += file.size;
+        } else if let Some((_, left)) = coming.iter().find(|(one, _)| same_place(one, &target)) {
+            plan.coming += left;
+        } else {
+            let came = if file.sha256.is_empty() { 0 } else { std::fs::metadata(part_of(&target)).map_or(0, |about| about.len().min(file.size)) };
+            plan.missing += file.size - came;
+            if let Some(folder) = folder {
+                need(&mut plan.rooms, &folder, file.size - came, true);
+            }
+        }
+        seen.push(target);
+    }
+    // What is on its way takes room on those disks too.
+    for (target, left) in &coming {
+        need(&mut plan.rooms, Path::new(target).parent().unwrap_or(Path::new("")), *left, false);
+    }
+    plan
+}
+
+/// POST /kits/plan {"ids"}: what fetching these sets together comes to.
+pub fn answer_plan(downloads: &Downloads, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+    let kits = match kits_of(body) {
+        Ok(kits) => kits,
         Err(refused) => return refused,
     };
-    let from = text_or(body.get("from"));
-    let mirror = from == FROM_MODELSCOPE;
-    if !(mirror || from.is_empty()) {
-        return (400, json!({"error": "There is no such source of models."}));
+    let plan = plan(&kits.iter().collect::<Vec<_>>(), downloads, facts);
+    let rooms: Vec<Value> = plan.rooms.iter().map(|room| json!({"folder": room.folder.to_string_lossy(), "need": room.need, "free": room.free, "short": room.short()})).collect();
+    (200, json!({"size": plan.size, "here": plan.here, "shared": plan.shared, "coming": plan.coming, "missing": plan.missing, "rooms": rooms}))
+}
+
+/// Gigabytes, as an error says them: what is needed rounded up, what is there rounded down.
+fn gigabytes(bytes: u64, up: bool) -> String {
+    let tenths = bytes as f64 / (1u64 << 30) as f64 * 10.0;
+    format!("{:.1}", if up { tenths.ceil() } else { tenths.floor() } / 10.0)
+}
+
+/// The files of these sets with nobody else to want them, each with its place. `others`: the sets
+/// that stay wanted; what one of them needs too is not among them, and is told to `kept`.
+fn own_files(kits: &[Kit], others: &[Kit], facts: &Value, mut kept: impl FnMut(&str, &Kit)) -> Vec<String> {
+    let place = |file: &KitFile| file.folders(facts).into_iter().next().map(|folder| folder.join(file.name()).to_string_lossy().into_owned());
+    let mut own: Vec<String> = Vec::new();
+    for target in kits.iter().flat_map(|kit| &kit.files).filter_map(place) {
+        match others.iter().find(|kit| kit.files.iter().filter_map(place).any(|one| same_place(&one, &target))) {
+            Some(other) => kept(&target, other),
+            None if own.iter().any(|one| same_place(one, &target)) => (),
+            None => own.push(target),
+        }
     }
-    if mirror && !kit.mirror {
-        return (400, json!({"error": "These models are not on ModelScope."}));
+    own
+}
+
+/// The sets that are wanted beside these.
+fn others_wanted(data: &Path, these: &[Kit]) -> Vec<Kit> {
+    let wanted = wanted(data);
+    kits().into_iter().filter(|kit| wanted.contains(&kit.id) && these.iter().all(|one| one.id != kit.id)).collect()
+}
+
+/// POST /kits/stop {"ids"}: these sets stop coming; what came stays, and they stay wanted.
+pub fn answer_stop(downloads: &Downloads, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+    let kits = match kits_of(body) {
+        Ok(kits) => kits,
+        Err(refused) => return refused,
+    };
+    let own = own_files(&kits, &others_wanted(downloads.data(), &kits), facts, |target, other| downloads.hand_over(target, &other.id, &other.name));
+    let stopped = downloads.halt(|job, target| job["kind"] == json!("kit") && own.iter().any(|one| same_place(one, target)), true);
+    (200, json!({"stopped": stopped}))
+}
+
+/// POST /kits/forget {"ids"}: these sets are not wanted any more; they stop, and what came of a file
+/// that is not whole goes. Whole files stay.
+pub fn answer_forget(downloads: &Downloads, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+    let kits = match kits_of(body) {
+        Ok(kits) => kits,
+        Err(refused) => return refused,
+    };
+    let data = downloads.data();
+    let was = wanted(data);
+    let own = own_files(&kits, &others_wanted(data, &kits), facts, |target, other| downloads.hand_over(target, &other.id, &other.name));
+    let stopped = downloads.halt(|job, target| job["kind"] == json!("kit") && own.iter().any(|one| same_place(one, target)), false);
+    // One still ending takes its own part away. Only what was asked for here is ours to delete.
+    let ours: Vec<&KitFile> = kits.iter().filter(|kit| was.contains(&kit.id)).flat_map(|kit| &kit.files).collect();
+    for file in ours {
+        let Some(folder) = file.folders(facts).into_iter().next() else { continue };
+        let target = folder.join(file.name()).to_string_lossy().into_owned();
+        let part = part_of(&target);
+        if own.iter().any(|one| same_place(one, &target)) && !downloads.fetching(&target) && part.is_file() {
+            if let Err(why) = std::fs::remove_file(&part) {
+                eprintln!("{} was not deleted: {why}", part.display());
+            }
+        }
     }
-    let wanted: Vec<&KitFile> = kit.files.iter().filter(|file| file.found(facts).is_none()).collect();
-    // All of them can be put somewhere, or none is fetched.
+    change_wanted(data, |now| now.retain(|id| kits.iter().all(|kit| kit.id != *id)));
+    (200, json!({"stopped": stopped}))
+}
+
+/// The files of a set that are not here, each with its folder and place; or why none can be fetched.
+fn lacking<'a>(kit: &'a Kit, facts: &Value) -> Result<Vec<(&'a KitFile, PathBuf, String)>, String> {
     let mut ready = Vec::new();
-    for file in wanted {
+    for file in kit.files.iter().filter(|file| file.found(facts).is_none()) {
         let Some(folder) = file.folders(facts).into_iter().next() else {
-            return (400, json!({"error": format!("The engine has no folder for {}.", file.name())}));
+            return Err(format!("The engine has no folder for {}.", file.name()));
         };
         let target = folder.join(file.name());
         if target.exists() {
@@ -303,13 +538,57 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
             if file.found(facts).is_some() {
                 continue;
             }
-            return (400, json!({"error": format!("{} is there, but it is another file or not whole: move it away first.", target.to_string_lossy())}));
+            return Err(format!("{} is there, but it is another file or not whole: move it away first.", target.to_string_lossy()));
         }
         ready.push((file, folder, target.to_string_lossy().into_owned()));
     }
+    Ok(ready)
+}
+
+/// POST /kits/install {"id" or "ids", "from"}: the files of the sets that are not here into the
+/// download line, from the Hub, or from ModelScope when `from` says so. One that is being fetched
+/// already is left to it. Of several sets one that cannot be fetched is told in `refused`, and the
+/// others come. With no room for them all nothing is fetched.
+pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+    let kits = match kits_of(body) {
+        Ok(kits) => kits,
+        Err(refused) => return refused,
+    };
+    let from = text_or(body.get("from"));
+    let mirror = from == FROM_MODELSCOPE;
+    if !(mirror || from.is_empty()) {
+        return (400, json!({"error": "There is no such source of models."}));
+    }
+    if mirror && kits.iter().any(|kit| !kit.mirror) {
+        return (400, json!({"error": "These models are not on ModelScope."}));
+    }
+    // All the files of a set can be put somewhere, or none of it is fetched.
+    let (mut taken, mut ready, mut refused) = (Vec::new(), Vec::new(), Vec::new());
+    for kit in &kits {
+        match lacking(kit, facts) {
+            Ok(files) => {
+                taken.push(kit);
+                ready.extend(files.into_iter().map(|(file, folder, target)| (kit, file, folder, target)));
+            }
+            Err(why) => refused.push(json!({"id": kit.id, "error": why})),
+        }
+    }
+    if taken.is_empty() {
+        return (400, json!({"error": refused[0]["error"]}));
+    }
+    if let Some(room) = plan(&taken, downloads, facts).rooms.iter().find(|room| room.short()) {
+        let (need, free) = (gigabytes(room.need, true), gigabytes(room.free.unwrap_or(0), false));
+        return (400, json!({"error": format!("Not enough room on the disk of {}: {need} GB needed, {free} GB free.", room.folder.to_string_lossy())}));
+    }
+    // Known before the first byte: a program closed in the middle finds them again.
+    change_wanted(downloads.data(), |now| {
+        let all = self::kits();
+        now.retain(|id| all.iter().any(|kit| kit.id == *id && !kit.ready(facts)));
+        now.extend(taken.iter().filter(|kit| !kit.ready(facts)).map(|kit| kit.id.clone()).filter(|id| !now.contains(id)).collect::<Vec<_>>());
+    });
     let mut jobs = Vec::new();
-    for (file, folder, target) in ready {
-        if downloads.fetching(&target) {
+    for (kit, file, folder, target) in ready {
+        if downloads.goes_on(&target) {
             continue;
         }
         let (site, source) = file.site(mirror);
@@ -327,6 +606,9 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
             Err(Trouble::Bad(_)) => continue, // fetched or asked for in this very moment
             Err(trouble) => return trouble.answer(),
         }
+    }
+    if body.contains_key("ids") {
+        return (200, json!({"jobs": jobs, "refused": refused}));
     }
     (200, json!({"jobs": jobs}))
 }
@@ -362,7 +644,7 @@ fn deleted(paths: &[PathBuf]) -> (u16, Value) {
 
 /// POST /kits/remove {"id", "paths"}: deletes the files of the set that were shown to the person.
 /// Only one that bears the set's own name and serves no other whole set goes, whatever was sent.
-pub fn answer_remove(facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+pub fn answer_remove(facts: &Value, body: &Map<String, Value>, data: &Path) -> (u16, Value) {
     let kit = match kit_of(body) {
         Ok(kit) => kit,
         Err(refused) => return refused,
@@ -374,7 +656,10 @@ pub fn answer_remove(facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
     if going.is_empty() || going.len() != asked.len() {
         return (409, json!({"error": "The files have changed since they were shown. Look at the list again."}));
     }
-    deleted(&going)
+    let done = deleted(&going);
+    // It came whole while others were still on their way: deleted, it is not wanted again.
+    change_wanted(data, |now| now.retain(|id| *id != kit.id));
+    done
 }
 
 /// POST /kits/mend {"id"}: deletes the files of the set that are broken, compared anew; the
@@ -410,6 +695,10 @@ mod tests {
         for kit in &all {
             assert!(!kit.name.is_empty() && !kit.license.is_empty() && !kit.files.is_empty(), "{}", kit.id);
             assert!(kit.license_url.is_empty() || kit.license_url.starts_with("https://"), "{}", kit.id);
+            if let Some(facts) = &kit.facts {
+                assert!(!facts.architecture.is_empty() && facts.card.starts_with("https://"), "{}", kit.id);
+                assert!(facts.sizes.iter().all(|size| !size.is_empty()), "{}", kit.id);
+            }
             for file in &kit.files {
                 if !file.url.is_empty() {
                     // A package from PyPI or the library of audio.cpp from its releases, and from nowhere else, by the

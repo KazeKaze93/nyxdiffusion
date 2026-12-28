@@ -475,8 +475,14 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/kits/install"), axum::routing::post(kits_install))
         .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
         .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
-        .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_remove)))
+        .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|State(shared): State<Shared>, body| {
+            let data = shared.config.data.clone();
+            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &data))
+        }))
         .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_mend)))
+        .route(&format!("{PREFIX}/kits/plan"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_plan)))
+        .route(&format!("{PREFIX}/kits/stop"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_stop)))
+        .route(&format!("{PREFIX}/kits/forget"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_forget)))
         .route(&format!("{PREFIX}/civitai/post/preview"), axum::routing::post(civitai_post_preview))
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
@@ -2110,7 +2116,7 @@ async fn kits_list(State(shared): State<Shared>) -> Response {
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    answered(200, on_files(move || kits::answer_list(&facts)).await)
+    answered(200, on_files(move || kits::answer_list(&facts, &shared.config.data)).await)
 }
 
 async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -2123,7 +2129,7 @@ async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 }
 
 /// What is done with the files of one set: compared, deleted (kits.rs).
-async fn kits_files(State(shared): State<Shared>, body: axum::body::Bytes, answer: fn(&Value, &serde_json::Map<String, Value>) -> (u16, Value)) -> Response {
+async fn kits_files(State(shared): State<Shared>, body: axum::body::Bytes, answer: impl FnOnce(&Value, &serde_json::Map<String, Value>) -> (u16, Value) + Send + 'static) -> Response {
     let facts = match facts_of(&shared).await {
         Ok(facts) => facts,
         Err(response) => return response,
@@ -2131,6 +2137,15 @@ async fn kits_files(State(shared): State<Shared>, body: axum::body::Bytes, answe
     let given = object_of(&body);
     let (status, answer) = on_files(move || answer(&facts, &given)).await;
     answered(status, answer)
+}
+
+/// What the sets asked for come to: the download line, the folders of the host, the request.
+type OnSets = fn(&downloads::Downloads, &Value, &serde_json::Map<String, Value>) -> (u16, Value);
+
+/// Several sets counted, stopped, given up, against what is on its way (kits.rs).
+async fn kits_line(state: State<Shared>, body: axum::body::Bytes, answer: OnSets) -> Response {
+    let line = state.0.downloads.clone();
+    kits_files(state, body, move |facts, given| answer(&line, facts, given)).await
 }
 
 async fn kits_folder(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -2232,7 +2247,7 @@ async fn civitai_post(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 }
 
 async fn civitai_downloads(State(shared): State<Shared>) -> Response {
-    answered(200, json!({"jobs": shared.downloads.list()}))
+    answered(200, json!({"jobs": shared.downloads.list(), "wanted": kits::wanted(&shared.config.data)}))
 }
 
 async fn civitai_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

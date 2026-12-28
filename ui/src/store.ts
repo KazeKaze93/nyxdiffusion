@@ -26,6 +26,7 @@ import { partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
 import type { Held } from '@/lib/sizes'
 import type {
   Kit,
+  KitId,
   AxisForm,
   CardMarkInfo,
   CardRef,
@@ -134,6 +135,11 @@ interface State {
   kitsFree: number | null
   kitsError: string
   readKits: () => Promise<void>
+  /** The sets asked for that are not all here yet, as the server keeps them over a restart. */
+  kitsWanted: KitId[]
+  /** The sets ticked to be fetched together: one choice for Generate and the Catalog. */
+  kitsPicked: KitId[]
+  pickKits: (ids: KitId[]) => void
   /** Bytes of the video card's memory, said with the sets; 0: not known. */
   cardMemory: number
   /** Whether the dialog of a draft post on Civitai is open. */
@@ -1222,6 +1228,9 @@ ${one.name}`, one])) } }))
     kits: null,
     kitsFree: null,
     kitsError: '',
+    kitsWanted: [],
+    kitsPicked: [],
+    pickKits: (kitsPicked) => set({ kitsPicked }),
     cardMemory: 0,
     readKits: async () => {
       try {
@@ -1240,7 +1249,7 @@ ${one.name}`, one])) } }))
       downloadTimer = null
       try {
         const before = get().downloads
-        const { jobs } = await api.civitaiDownloads()
+        const { jobs, wanted = [] } = await api.civitaiDownloads()
         const now = Date.now()
         const speeds: Record<string, number> = {}
         for (const job of jobs) {
@@ -1249,7 +1258,10 @@ ${one.name}`, one])) } }))
           if (job.state === 'running' && was?.state === 'running' && past > 0.2) speeds[job.id] = Math.max(0, (job.done - was.done) / past)
         }
         downloadsRead = now
-        set({ downloads: jobs, downloadSpeeds: speeds })
+        const same = wanted.join() === get().kitsWanted.join()
+        set({ downloads: jobs, downloadSpeeds: speeds, ...(!same && { kitsWanted: wanted }) })
+        // Something was left unfinished by an earlier run: what of it is here has to be known.
+        if (wanted.length && !get().kits) void get().readKits()
         // A model that arrived: the shelf, its counts and the host's lists of names follow.
         const arrived = jobs.filter((job) => job.state === 'done' && !before.some((was) => was.id === job.id && was.state === 'done'))
         // A file of an optional tool: what is here is read anew, and what the tools can do with it.

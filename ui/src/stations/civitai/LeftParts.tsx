@@ -2,7 +2,9 @@ import { Popover } from 'radix-ui'
 import { Check, Download } from 'lucide-react'
 
 import { api } from '@/api'
+import { KitsLeft } from '@/components/KitsTogether'
 import { FOLDER_WORDS, shortSize } from '@/lib/civitai'
+import { unfinished } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiDownload, HubKind, ModelEntry, ModelKind } from '@/types'
@@ -65,6 +67,7 @@ export function DownloadsPart() {
             {t('Clear finished')}</button>
         )}
       </div>
+      <KitsLeft className="rounded-md border p-2.5" />
       {jobs.length === 0 ? (
         <span className="text-xs text-muted-foreground">{t('Nothing downloading.')}</span>
       ) : (
@@ -83,7 +86,7 @@ export function DownloadsPart() {
                 )}
                 {job.state === 'done' && <Check aria-label={t('done')} className="size-3.5 shrink-0" />}
                 {job.state === 'failed' && <span className="shrink-0 text-2xs text-destructive">{t('failed')}</span>}
-                {job.state === 'cancelled' && <span className="shrink-0 text-2xs text-muted-foreground">{t('cancelled')}</span>}
+                {job.state === 'cancelled' && <span className="shrink-0 text-2xs text-muted-foreground">{job.kept ? t('stopped') : t('cancelled')}</span>}
               </div>
               {job.state === 'waiting' && <span className="text-2xs text-muted-foreground">{t('after the one running ·')}{' '}{shortSize(job.size ?? 0)}</span>}
               {job.state === 'running' && (
@@ -152,7 +155,8 @@ export function DownloadsPill() {
   const all = useStore((state) => state.downloads)
   const cleared = useStore((state) => state.downloadsCleared)
   const jobs = all.filter((job) => !cleared.includes(job.id))
-  if (!jobs.length) return null
+  const left = useStore((state) => unfinished(state.kits, state.downloads, state.kitsWanted).length)
+  if (!jobs.length && !left) return null
   const share = arrived(jobs)
   const failed = jobs.some((job) => job.state === 'failed')
   return (
@@ -168,7 +172,7 @@ export function DownloadsPill() {
           )}
         >
           <Download className="size-3.5" aria-hidden />
-          {share === null ? jobs.length : `${share}%`}
+          {share === null ? jobs.length || left : `${share}%`}
         </button>
       </Popover.Trigger>
       <Popover.Portal>

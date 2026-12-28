@@ -67,6 +67,17 @@ export const STARTER_WORDS: Partial<Record<KitId, { title: string; about: string
   edit: { title: t('Fast, and edits pictures'), about: t('Makes a picture in a few steps from plain words, and changes finished ones the same way.') },
 }
 
+/** How to write a prompt for a generative model, as its own page says it. */
+export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
+  anime: t('Booru tags in this order: who (1girl, 1boy), the character, the series, the rating, then the rest. At the end masterpiece, high score, great score, absurdres.'),
+  photo: t('Describe the picture in plain words, in detail. Writes English and Chinese lettering in it. A negative prompt does nothing.'),
+  krea: t('Describe the picture in plain words, in detail: who or what, the surroundings, the light, the style last. A negative prompt does nothing.'),
+  edit: t('Say in plain words what to draw, or what to change in a picture. Lettering may come out wrong. A negative prompt does nothing.'),
+  light: t('Short descriptions separated by commas: who or what, the surroundings, the light, the style.'),
+  'video-words': t('Describe the scene and the movement in plain words. The more detail there is, the richer the video.'),
+  'video-picture': t('Describe in plain words how the picture comes to life: who moves and how. The more detail there is, the richer the video.'),
+}
+
 export interface KitState {
   state: 'missing' | 'waiting' | 'running' | 'failed' | 'ready'
   /** Bytes here or come so far, of kit.size. */
@@ -107,6 +118,18 @@ export function kitState(kit: Kit, downloads: CivitaiDownload[]): KitState {
   const mirrored = state === 'failed' && jobs.some((job) => job.state === 'failed' && job.from === 'modelscope')
   return { state, done, error: state === 'failed' ? (failed?.error ?? '') : '', unreached, mirrored, jobs: running }
 }
+
+/** Several sets counted as one, a file that two of them share once: how much of them there is. */
+export function together(kits: Kit[], downloads: CivitaiDownload[]): { size: number; done: number } {
+  const files = new Map(kits.flatMap((kit) => kit.files).map((file) => [`${file.folder}\n${file.name}`.toLowerCase(), file]))
+  const all = { ...kits[0], files: [...files.values()] }
+  return { size: all.files.reduce((sum, file) => sum + file.size, 0), done: kits.length ? kitState(all, downloads).done : 0 }
+}
+
+/** The sets that were asked for and neither came whole nor are on their way: stopped, failed, or
+ * left by a program that was closed. */
+export const unfinished = (kits: Kit[] | null, downloads: CivitaiDownload[], wanted: KitId[]) =>
+  (kits ?? []).filter((kit) => wanted.includes(kit.id) && ['missing', 'failed'].includes(kitState(kit, downloads).state))
 
 /** What a set asks of the video card, and whether the one here has less; '' when that is not known. */
 export function kitMemory(kit: Kit, card: number): { line: string; short: boolean } {

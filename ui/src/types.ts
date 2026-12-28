@@ -1470,6 +1470,8 @@ export interface CivitaiDownload {
   from?: 'modelscope'
   /** Its site gave no answer: another source may help. */
   unreached?: boolean
+  /** Stopped to be gone on with: what came of it is on the disk. */
+  kept?: boolean
   /** The file's path in its Hugging Face repository, or a font family's file name. */
   remote?: string
 }
@@ -1513,6 +1515,30 @@ export interface KitFile {
   users?: KitId[]
 }
 
+/** What is said of a generative model before it is fetched, from its own page or from what was measured here. */
+export interface KitFacts {
+  architecture: string
+  /** The sizes it works at, the usual one first. */
+  sizes?: string[]
+  /** What the LoRAs that fit it are made for. */
+  loras?: string
+  /** A prompt written the way its page asks. */
+  example?: string
+  /** The page of the model, by whoever made it. */
+  card: string
+}
+
+/** Several sets counted as one (POST /kits/plan): `shared` was not counted a second time, `coming` is
+ * on its way already, `missing` is what a press fetches; `rooms` the disks it goes to. */
+export interface KitPlan {
+  size: number
+  here: number
+  shared: number
+  coming: number
+  missing: number
+  rooms: { folder: string; need: number; free: number | null; short: boolean }[]
+}
+
 export interface Kit {
   id: KitId
   name: string
@@ -1528,6 +1554,7 @@ export interface Kit {
   memory?: number
   /** Its files are on ModelScope too. */
   mirror?: boolean
+  facts?: KitFacts | null
 }
 
 /** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */

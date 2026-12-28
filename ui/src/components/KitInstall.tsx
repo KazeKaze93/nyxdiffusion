@@ -2,7 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Copy, Download, ExternalLink, FolderOpen, RotateCw, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { api } from '@/api'
+import { KitFacts } from '@/components/KitFacts'
 import { Button, FOCUS } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/controls'
 import { shortSize } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
 import { KIT_WORDS, STARTER_WORDS, kitMemory, kitMissing, kitSizes, kitState } from '@/lib/kits'
@@ -239,6 +241,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   const [problem, setProblem] = useState('')
   const [asking, setAsking] = useState(false)
   const [byHand, setByHand] = useState(false)
+  const picked = useStore((state) => state.kitsPicked)
   if (!kit) {
     return failed ? (
       <div role="alert" className={cn('flex flex-col items-start gap-2 text-xs', className)}>
@@ -263,7 +266,8 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
     setAsking(false)
   }
   const stop = async () => {
-    await Promise.all(now.jobs.map((job) => api.civitaiCancel(job.id).catch(() => undefined)))
+    // The server lets go of the files of this set alone: one that another set waits for goes on.
+    await api.forgetKits([id]).catch((error: Error) => setProblem(error.message))
     await useStore.getState().readDownloads()
   }
   const wrong = problem || now.error
@@ -293,6 +297,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         <h4 className="text-sm font-medium text-foreground">{words.title}</h4>
         <p>{words.about}</p>
         {needs}
+        <KitFacts kit={kit} />
         <span className="flex-1" aria-hidden />
         <div className="flex flex-col gap-0.5">
           <p className="tabular-nums text-foreground">{kit.name} · {kitSizes(kit)}</p>
@@ -337,7 +342,12 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
     <section aria-label={words.title} data-kit={id} className={cn('flex flex-col gap-2.5', className)}>
       {!bare && (
         <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-semibold">{words.title}</h3>
+          {starter && now.state !== 'ready' && !busy ? (
+            <label className="flex cursor-pointer items-center gap-2">
+              <Checkbox checked={picked.includes(id)} onCheckedChange={(on) => useStore.getState().pickKits(on === true ? [...picked, id] : picked.filter((one) => one !== id))} />
+              <h3 className="text-sm font-semibold">{words.title}</h3>
+            </label>
+          ) : <h3 className="text-sm font-semibold">{words.title}</h3>}
           <p className="text-xs leading-relaxed text-muted-foreground">{words.about}</p>
         </div>
       )}
@@ -345,6 +355,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
       </p>
       {needs && <div className="text-xs text-muted-foreground">{needs}</div>}
+      <KitFacts kit={kit} />
       {/* Of cards in a row the buttons stand on one line. */}
       {starter && <span className="flex-1" aria-hidden />}
       {now.state === 'ready' ? (
@@ -359,7 +370,8 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button disabled={asking} onClick={() => void install()}>
+          {/* While several are ticked the one button of them all is the main one. */}
+          <Button variant={starter && picked.length ? 'outline' : undefined} disabled={asking} onClick={() => void install()}>
             <Download aria-hidden /> {wrong ? t('Try again') : t('Download and install · {0}', kitMissing(kit))}
           </Button>
           {!starter && (
