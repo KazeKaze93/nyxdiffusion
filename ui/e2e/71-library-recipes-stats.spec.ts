@@ -508,7 +508,8 @@ test('[LIB-044] pictures made while the library is open come into it; further do
 test('[LIB-045] with more batches than the page lists, a batch of one picture comes into the open library too', async ({ page, request }) => {
   for (let at = 0; at < 14; at++) await makeSheet(request, `one lantern ${at}`, 1)
   const kept = await sheets(request)
-  expect(kept.reduce((sum, sheet) => sum + sheet.pictures.length, 0)).toBe(kept.length) // of one each, so the number of pictures stays
+  // Of one each, so the number of pictures stays; a pinned batch of another test may stand after them.
+  expect(kept.slice(0, 12).map((sheet) => sheet.pictures.length)).toEqual(Array(12).fill(1))
   let newest = kept[0].id
   await open(page)
   for (const words of ['a lantern lit', 'a second lantern lit']) {

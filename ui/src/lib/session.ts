@@ -32,21 +32,22 @@ export const firstOfWindow = () => {
 }
 
 /** Off: what was kept is forgotten at once. */
-export const chooseRestore = (on: boolean, request: SheetRequest | null) => {
+export const chooseRestore = (on: boolean, request: SheetRequest | null, loaded = '') => {
   try {
     window.localStorage.setItem(ON_KEY, on ? '1' : '0')
-    if (on && request) keepSession(request)
+    if (on && request) keepSession(request, loaded)
     else window.localStorage.removeItem(KEY)
   } catch {
     // A browser that keeps nothing: every start is a fresh one.
   }
 }
 
-export const keepSession = (request: SheetRequest) => {
+/** `loaded`: the checkpoint an unnamed one stands for now. After the next start another one stands for it. */
+export const keepSession = (request: SheetRequest, loaded = '') => {
   // A trial of the Merge station and the recipe a form was set from are not the person's own form.
   const { merge: _merge, recipe: _recipe, ...kept } = request
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(kept))
+    window.localStorage.setItem(KEY, JSON.stringify(kept.model || !loaded ? kept : { ...kept, loaded }))
   } catch {
     // No room, or no storage: the last form kept stays.
   }
@@ -64,7 +65,7 @@ export const readSession = (): Record<string, unknown> | null => {
 
 /** What there is on the disk now, for what the form names. */
 export interface Here {
-  options: Pick<Options, 'models' | 'loras' | 'samplers' | 'schedulers' | 'controls' | 'limits'> & { vaes?: string[] }
+  options: Pick<Options, 'model' | 'models' | 'loras' | 'samplers' | 'schedulers' | 'controls' | 'limits'> & { vaes?: string[] }
   /** The ids of the reference pictures. */
   references: Set<string>
   /** Whether a style is in the packs. */
@@ -110,12 +111,14 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   if (typeof kept.sampler === 'string' && here.options.samplers.includes(kept.sampler)) request.sampler = kept.sampler
   if (typeof kept.scheduler === 'string' && here.options.schedulers.includes(kept.scheduler)) request.scheduler = kept.scheduler
   const model = (name: unknown) => typeof name === 'string' && here.options.models.includes(name)
-  let sameModel = kept.model === ''
-  if (typeof kept.model === 'string') {
-    if (sameModel || model(kept.model)) {
-      request.model = kept.model
+  // The one that was loaded is named where another is loaded now.
+  const named = kept.model === '' && typeof kept.loaded === 'string' && kept.loaded !== here.options.model ? kept.loaded : kept.model
+  let sameModel = named === ''
+  if (typeof named === 'string') {
+    if (sameModel || model(named)) {
+      request.model = named
       sameModel = true
-    } else gone(kept.model)
+    } else gone(named)
   }
   for (const key of ['batch', 'clipSkip'] as const) if (Number.isInteger(kept[key]) && (kept[key] as number) >= 0) request[key] = kept[key] as number
   if (typeof kept.transparent === 'boolean') request.transparent = kept.transparent
