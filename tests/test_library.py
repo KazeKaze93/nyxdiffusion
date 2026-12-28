@@ -1,4 +1,5 @@
 """The versions of a picture (nyxdiffusion/library.py): what each was made from."""
+import json
 import os
 import shutil
 import sys
@@ -11,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image  # noqa: E402
 
 from nyxdiffusion.host import FakeHost  # noqa: E402
-from nyxdiffusion.library import Library  # noqa: E402
+from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
 
@@ -61,7 +62,7 @@ class VersionsTest(unittest.TestCase):
         self.assertIsNone(self.library.versions("nope"))
 
     def test_another_tool_after_inpaint_is_named_as_itself(self):
-        """[FIX-044] A version carries the marks of what it was made from: cropped, adjusted or lettered after Inpaint
+        """[FIX-052] A version carries the marks of what it was made from: cropped, adjusted or lettered after Inpaint
         it was named Inpaint, and the tray lost the lettering."""
         add = self.library.add
         draft = add(picture(), {"seed": 3}, "sheet")["id"]
@@ -170,6 +171,41 @@ class VersionsRouteTest(unittest.TestCase):
                           (lettered, "lettered", "", "", graded)])
         self.assertEqual(works.answer_versions({"id": "nope"}), (404, {"error": "That picture is not in the library."}))
         self.assertEqual(works.answer_versions({}), (404, {"error": "That picture is not in the library."}))
+
+
+class TrialsTest(unittest.TestCase):
+    def test_plots_and_comparisons_push_no_batch_of_generate_out(self):
+        """[PLOT-009] They are kept apart, as many of them: neither kind deletes drafts of the other, and the
+        places of those deleted are told."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        library = Library(folder)
+        self.addCleanup(library.close)
+
+        def add(sheet, **params):
+            return library.add(Image.new("RGB", (8, 8)), dict(params, prompt="p"), sheet)["id"]
+
+        batches = [add("b%d" % number) for number in range(KEEP_SHEETS)]
+        for number in range(KEEP_SHEETS + 3):
+            for place in range(2):
+                add("t%d" % number, **({"compare": {"at": place, "labels": ["A", "B"]}} if number % 2 else {"matrix": {"x": place, "y": 0, "xs": ["1", "2"], "ys": []}}))
+            if number == 1:
+                library.mark(next(sheet for sheet in library.sheets() if sheet.get("trial"))["pictures"][0]["id"], {"picked": True})
+        self.assertTrue(all(library.get(one) for one in batches), "no draft of Generate is gone")
+        told = dict((sheet["id"], sheet) for sheet in library.sheets())
+        self.assertEqual(set(told), set("b%d" % one for one in range(KEEP_SHEETS)) | set("t%d" % one for one in range(3, KEEP_SHEETS + 3)))
+        self.assertEqual([told[one].get("trial") for one in ("b0", "t3", "t4")], [None, True, True])
+        self.assertFalse(any("gone" in sheet for sheet in told.values()))
+        # One of the row picked before is still there, out of the list; the other one is gone.
+        self.assertEqual([(record["params"]["compare"]["at"], bool(record.get("gone"))) for record in library._records.values() if record["sheet"] == "t1"], [(0, False), (1, True)])
+        add("more")
+        self.assertIsNone(library.get(batches[0]))
+        self.assertIsNotNone(library.get(batches[1]))
+        self.assertEqual(sum(1 for sheet in library.sheets() if sheet.get("trial")), KEEP_SHEETS)
+        # A pinned one stands with its deleted place told.
+        with open(os.path.join(folder, "storage.json"), "w") as file:
+            json.dump({"batches": KEEP_SHEETS, "pinned": "t1"}, file)
+        self.assertEqual([(sheet["gone"], sheet["deletable"]) for sheet in library.sheets() if sheet["id"] == "t1"], [([[1, 0, 0]], 0)])
 
 
 if __name__ == "__main__":

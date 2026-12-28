@@ -954,6 +954,31 @@ class FixTest(Temp):
         for size, body in (((3000, 4000), {}), ((3000, 4000), {"size": "full"}), ((3000, 4000), {"size": "huge"}), ((512, 640), {"size": "model"})):
             self.assertEqual(redrawn(size, **body), (1.0, None))
 
+    def test_a_row_of_merge_is_one_batch_on_one_seed(self):
+        """[MODEL-070] Compare in Merge asks for one batch, a picture of each model on one seed, and is no part
+        of the form; what cannot be made is refused whole."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        a, b = host.models()[:2]
+        works.answer_sheet({"request": {"prompt": "the form", "model": a, "count": 1, "width": 256, "height": 256}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        form = works._saved()
+        row = [{"label": "A alone", "model": a}, {"label": "B alone", "model": b}]
+        asked = {"prompt": "a cat", "count": 4, "batch": 2, "seed": -1, "width": 256, "height": 256}
+        status, answer = works.answer_beside({"request": asked, "of": row})
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        made = [record for record in works.library.records() if record["sheet"] == answer["sheet"]]
+        self.assertEqual([(one["params"]["model"], one["params"]["compare"]) for one in made],
+                         [(a, {"at": 0, "labels": ["A alone", "B alone"]}), (b, {"at": 1, "labels": ["A alone", "B alone"]})])
+        self.assertEqual(set(one["params"]["seed"] for one in made), set([answer["seed"]]))
+        self.assertGreaterEqual(answer["seed"], 0)
+        self.assertEqual(works._saved(), form)
+        for body in (None, {}, {"request": asked, "of": row[:1]}, {"request": asked, "of": row * 5}, {"request": asked, "of": ["a", "b"]},
+                     {"request": dict(asked, prompt=" "), "of": row}, {"request": asked, "of": [row[0], dict(row[1], merge={"a": a, "b": b})]}):
+            status, answer = works.answer_beside(body)
+            self.assertEqual((status, bool(answer["error"])), (400, True), body)
+
     def test_the_loras_of_the_picture_go_on_in_inpaint_and_outpaint(self):
         """[FIX-045] What is drawn anew in a picture is drawn with its LoRAs, as they were written; one that is
         gone is left out and named; taking a thing away, and asked for without, nothing is added."""

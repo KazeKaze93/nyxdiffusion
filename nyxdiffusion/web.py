@@ -60,6 +60,8 @@ DEFAULTS = {
 }
 # The size of a picture for the checkpoints made for a smaller one than DEFAULTS', by the base
 # their file says: at SDXL's they draw a second body.
+# How many pictures a row of the Merge station has at most.
+BESIDE = 8
 SMALL_SIZES = {"SD 1.5": {"width": 512, "height": 768}, "SD 2": {"width": 768, "height": 768}}
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, seeds.MOST),
@@ -2369,30 +2371,9 @@ class Works(object):
             if here is None and self.host.models():
                 request["gone"] = recipes.model_file(wanted)  # made with the one in use, which the job's notes say
         else:
-            # Regions that cannot be used are refused with the reason, not left out unsaid.
-            why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+            request, why = self._request_of(body.get("request"))
             if why:
                 return 400, {"error": why}
-            why = self.merge_problem((body.get("request") or {}).get("merge") if isinstance(body.get("request"), dict) else None)
-            if why:
-                return 400, {"error": why}
-            why = self.model_problem(body.get("request"))
-            if why:
-                return 400, {"error": why}
-            request = self.clean(body.get("request"))
-            composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
-            if not composed["prompt"].strip():
-                return 400, {"error": "Write a prompt or choose styles."}
-            # What is remembered for the form is the text as written and the cards beside it;
-            # what the pictures are made with, and what they say of themselves, is the two put
-            # together. The cards stay named on each picture.
-            if "merge" not in request:  # a trial of the Merge station never becomes the form
-                self._remember(request=request)
-            request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
-            request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
-            self._composed_regions(request)
-            if request["seed"] < 0:
-                request["seed"] = random.randrange(0, 2 ** 31)
         why = lora_steps_problem(request) or self.blocks_problem(request.get("prompt", "")) or switch_conflict(request)
         if why:
             return 400, {"error": why}
@@ -2409,6 +2390,56 @@ class Works(object):
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
+
+    def _request_of(self, given, remember=True):
+        # type: (Any, bool) -> Tuple[Dict[str, Any], str]
+        """The form of a plain sheet as its pictures are made with it, its words and cards put together and
+        its seed settled; or why it cannot be used."""
+        # Regions that cannot be used are refused with the reason, not left out unsaid.
+        why = regions.problem((given or {}).get("regions") if isinstance(given, dict) else None)
+        why = why or self.merge_problem((given or {}).get("merge") if isinstance(given, dict) else None) or self.model_problem(given)
+        if why:
+            return {}, why
+        request = self.clean(given)
+        composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+        if not composed["prompt"].strip():
+            return {}, "Write a prompt or choose styles."
+        # What is remembered for the form is the text as written and the cards beside it;
+        # what the pictures are made with, and what they say of themselves, is the two put
+        # together. The cards stay named on each picture.
+        if remember and "merge" not in request:  # a trial of the Merge station never becomes the form
+            self._remember(request=request)
+        request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
+        request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
+        self._composed_regions(request)
+        if request["seed"] < 0:
+            request["seed"] = random.randrange(0, 2 ** 31)
+        return request, ""
+
+    def answer_beside(self, body):
+        """A row of the Merge station: body["request"] made once with each of body["of"], a list of
+        {"label", "model", "merge"}, on one seed. One batch, each picture with its place in the row
+        in "compare" ({"at", "labels"})."""
+        body = body or {}
+        of = body.get("of")
+        if not isinstance(of, list) or not 1 < len(of) <= BESIDE or not all(isinstance(one, dict) for one in of):
+            return 400, {"error": "A comparison is of 2 to %d models." % BESIDE}
+        given = body.get("request") if isinstance(body.get("request"), dict) else {}
+        labels = [str(one.get("label") or "")[:200] for one in of]
+        sheet, cells, seed = uuid.uuid4().hex, [], given.get("seed")
+        for at, one in enumerate(of):
+            asked = dict((key, value) for key, value in given.items() if key != "merge")
+            asked.update(model=one.get("model"), seed=seed, count=1, batch=1)
+            if one.get("merge") is not None:
+                asked["merge"] = one["merge"]
+            cell, why = self._request_of(asked, remember=False)
+            why = why or lora_steps_problem(cell) or self.blocks_problem(cell.get("prompt", "")) or switch_conflict(cell)
+            if why:
+                return 400, {"error": why}
+            seed = cell["seed"]
+            cell.pop("count")
+            cells.append(dict(cell, sheet=sheet, compare={"at": at, "labels": labels}))
+        return 200, {"job": self.queue.submit("matrix", {"sheet": sheet, "cells": cells}, len(cells)), "sheet": sheet, "seed": seed}
 
     def blocks_problem(self, prompt):
         # type: (str) -> str
@@ -5897,7 +5928,7 @@ def routes(works, tools):
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
-                           ("/matrix", works.answer_matrix),
+                           ("/matrix", works.answer_matrix), ("/matrix/beside", works.answer_beside),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read)):

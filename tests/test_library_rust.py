@@ -209,6 +209,13 @@ def build_rich(folder):
     library.keep_early(early, b"state")
     # Taken in from outside: not counted by Statistics.
     imported = library.add(picture(), {"prompt": "", "imported": True, "width": 40, "height": 48}, "sheet-import")["id"]
+    # Plots and comparisons, counted apart: the oldest go past the limit, one of a plot is kept.
+    for number in range(KEEP_SHEETS + 2):
+        for place in range(2):
+            where = {"compare": {"at": place, "labels": ["A", "B"]}} if number % 2 else {"matrix": {"x": place, "y": 1, "z": 2, "xs": ["1", "2"], "ys": ["3", "4"]}}
+            record = library.add(picture(), dict(base, prompt="trial", **where), "trial-%02d" % number)
+            if number == 0 and place == 0:
+                library.mark(record["id"], {"picked": True})
     # Films, sounds, meshes, each with a finished version for one.
     media = {}
     for key, add, ending in (("video", library.add_video, ".mp4"), ("audio", library.add_sound, ".flac"), ("mesh", library.add_mesh, ".glb")):

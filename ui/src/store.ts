@@ -63,7 +63,7 @@ import type {
 } from './types'
 import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
-import { isSet, type Seed } from '@/lib/seeds'
+import { type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
@@ -363,7 +363,8 @@ name`. */
   repeatSheet: (id: string) => Promise<void>
   /** A new batch of this one's settings that leans to its picked pictures (pickedBlock says when not). */
   batchFromPicked: (id: string, most: number) => Promise<void>
-  showCleared: () => void
+  /** Those taken off the screen back on it; of `ids` alone when they are given. */
+  showCleared: (ids?: string[]) => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
   /** Put a style in or take it out; `add`: put in, and left alone when it is there. */
@@ -383,8 +384,8 @@ name`. */
   /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown in the results. */
   trySheet: (merge: MergeRecipe) => Promise<void>
   /** One picture of each on one seed, without leaving the page: a merge, or a checkpoint as it
-   * is. The batches made, in the order asked for; empty when nothing could be asked. */
-  tryBeside: (asked: (MergeRecipe | string)[]) => Promise<string[]>
+   * is. The one batch they are made into; '' when nothing could be asked. */
+  tryBeside: (asked: { label: string; of: MergeRecipe | string }[]) => Promise<string>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
   /** One picture, whatever was made of it: from the version before its first Hires fix, never on top of an enlarged one. */
@@ -1656,9 +1657,10 @@ ${one.name}`, one])) } }))
         fail(error)
       }
     },
-    showCleared: () => {
-      keepCleared([])
-      set({ clearedSheets: [] })
+    showCleared: (ids) => {
+      const left = ids ? get().clearedSheets.filter((id) => !ids.includes(id)) : []
+      keepCleared(left)
+      set({ clearedSheets: left })
     },
     openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons), viewing: null, error: '', notice: '' }),
 
@@ -2327,26 +2329,21 @@ ${one.name}`, one])) } }))
 
     tryBeside: async (asked) => {
       const request = get().request
-      if (!request) return []
+      if (!request) return ''
       const blocked = requestBlock(get())
       if (blocked) {
         set({ error: blocked, notice: '' })
-        return []
+        return ''
       }
-      const seed = isSet(request.seed) ? request.seed : Math.floor(Math.random() * 2 ** 31)
-      const made: string[] = []
       try {
-        for (const one of asked) {
-          const own = typeof one === 'string' ? { model: one, merge: undefined } : { model: one.a, merge: one }
-          const sent: SheetRequest = { ...sendable(get(), request), ...own, seed, count: 1, batch: 1, mix: undefined, switch: undefined }
-          const { job } = await api.sheet(sent, false, false)
-          made.push(job.sheet)
-          started(job)
-        }
+        const sent: SheetRequest = { ...sendable(get(), request), count: 1, batch: 1, mix: undefined, switch: undefined }
+        const { job, sheet } = await api.beside(sent, asked.map(({ label, of }) => (typeof of === 'string' ? { label, model: of } : { label, model: of.a, merge: of })))
+        started(job)
+        return sheet
       } catch (error) {
         fail(error)
+        return ''
       }
-      return made
     },
 
     moreLike: async (id) => {

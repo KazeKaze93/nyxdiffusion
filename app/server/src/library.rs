@@ -224,6 +224,9 @@ struct Rec {
     model: Option<Value>,
     settings: [Option<Value>; 4],
     size: String,
+    /// Where on an X/Y/Z plot, or in a row of a comparison of Merge ([at, 0, 0]), it stands; None for
+    /// any other. Known of a deleted one too.
+    place: Option<[i64; 3]>,
     cards: Vec<(String, String)>,
     loras: Vec<String>,
     /// The checkpoints and LoRAs it was made with, as `recipes.model_use` counts them.
@@ -283,6 +286,19 @@ fn cards_of(params: &Map<String, Value>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// library.trial and library.place_of.
+fn place_of(params: &Map<String, Value>) -> Option<[i64; 3]> {
+    let (matrix, compare) = (params.get("matrix"), params.get("compare"));
+    let at = |given: Option<&Value>, key: &str| given.and_then(|given| given.get(key)).and_then(Value::as_i64).unwrap_or(0);
+    if truthy(matrix) {
+        Some([at(matrix, "x"), at(matrix, "y"), at(matrix, "z")])
+    } else if truthy(compare) {
+        Some([at(compare, "at"), 0, 0])
+    } else {
+        None
+    }
+}
+
 impl Rec {
     fn of(seq: i64, record: Map<String, Value>) -> Rec {
         let empty = Map::new();
@@ -321,6 +337,7 @@ impl Rec {
             model: params.get("model").cloned(),
             settings: ["sampler", "scheduler", "steps", "cfg"].map(|key| params.get(key).cloned()),
             size,
+            place: place_of(params),
             cards: cards_of(params),
             loras: loras_of(params.get("prompt")),
             uses: models_used(params),
@@ -343,6 +360,11 @@ impl Rec {
     /// Brought in from outside: it takes no place among the batches made here and is not deleted by itself.
     fn is_taken(&self) -> bool {
         self.imported
+    }
+
+    /// Of an X/Y/Z plot or a comparison of Merge: kept apart from the batches of Generate, as many of them.
+    fn is_trial(&self) -> bool {
+        self.place.is_some()
     }
 
     /// What an older version was made by, when this is that version put on top again.
@@ -848,8 +870,9 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
     ranked.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// The newest `limit` sheets made here and as many of pictures brought in ("taken"), which are counted
-/// apart and never deleted by themselves; the pinned one after them where it is older.
+/// The newest `limit` sheets of Generate, as many plots and comparisons ("trial", with the places of
+/// their deleted pictures in "gone") and as many of pictures brought in ("taken"), each counted apart;
+/// those brought in are never deleted by themselves. The pinned one after them where it is older.
 fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
@@ -859,17 +882,24 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
             finished.insert(rec.parent.as_str(), (id.as_str(), made_by(state, rec)));
         }
     }
-    let mut ranks = [0usize; 2];
+    let mut lost: HashMap<&str, Vec<[i64; 3]>> = HashMap::new();
+    for (_, rec) in state.in_order().filter(|(_, rec)| rec.is_draft() && rec.gone) {
+        if let (Some(place), Some(sheet)) = (rec.place, rec.sheet.as_str()) {
+            lost.entry(sheet).or_default().push(place);
+        }
+    }
+    let mut ranks = [0usize; 3];
     newest_first(drafts)
         .into_iter()
         .map(|(sheet, pictures)| {
             let taken = pictures.iter().all(|(_, rec)| rec.is_taken());
-            let rank = &mut ranks[usize::from(taken)];
+            let trial = !taken && pictures[0].1.is_trial();
+            let rank = &mut ranks[if taken { 1 } else if trial { 2 } else { 0 }];
             *rank += 1;
-            (*rank <= limit.max(1), !pinned.is_empty() && sheet.as_str() == Some(pinned), taken, sheet, pictures)
+            (*rank <= limit.max(1), !pinned.is_empty() && sheet.as_str() == Some(pinned), (taken, trial), sheet, pictures)
         })
         .filter(|(near, held, ..)| *near || *held)
-        .map(|(_, held, taken, sheet, pictures)| {
+        .map(|(_, held, (taken, trial), sheet, pictures)| {
             let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
@@ -890,6 +920,12 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
             let mut shown = json!({"id": sheet, "created": created, "pictures": listed, "deletable": deletes.len(), "deletes": deletes});
             if taken {
                 shown["taken"] = json!(true);
+            }
+            if trial {
+                shown["trial"] = json!(true);
+                if let Some(places) = sheet.as_str().and_then(|sheet| lost.get(sheet)) {
+                    shown["gone"] = json!(places);
+                }
             }
             shown
         })

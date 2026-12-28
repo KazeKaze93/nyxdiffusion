@@ -463,7 +463,10 @@ class Library(object):
         drafts = [record for record in self._records.values()
                   if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and not taken(record) and medium_of(record) == "picture"]
         pinned = pinned_sheet(self.folder)
-        older = [pictures for sheet, pictures in newest_first(drafts)[kept:] if not pinned or sheet != pinned]
+        # Plots and comparisons are counted apart: as many of them, and none pushes a batch of Generate out.
+        ranked = newest_first(drafts)
+        older = [pictures for apart in (False, True) for sheet, pictures in [one for one in ranked if trial(one[1][0]) == apart][kept:]
+                 if not pinned or sheet != pinned]
         if not older:
             return 0
         parents = self._parents()
@@ -878,7 +881,8 @@ class Library(object):
         KEEP_SHEETS, as the Library finds the older ones; of the others, which have no other list, all), each with
         its pictures in the order they were made, in "deletes" which and in "deletable" how many of them the pruning
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
-        (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
+        (survives_pruning(), as the pruning itself). Plots and comparisons ("trial") are ranked apart, as
+        the pruning does; "gone" has the places of theirs that were deleted. A film or a sound has "finished": the id of
         its newest finished version ("" for none); a picture has it in "final", and in "last"
         what made it, as in tray(). Sheets of pictures brought in from outside ("taken") are counted
         apart, as many of them at most, and nothing of them is thrown away."""
@@ -886,6 +890,10 @@ class Library(object):
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and medium_of(record) == medium]
             parents = self._parents()
+            lost = {}  # type: Dict[str, List[List[int]]]
+            for record in self._records.values():
+                if record.get("kind", "draft") == "draft" and record.get("gone") and trial(record):
+                    lost.setdefault(record["sheet"], []).append(place_of(record))
             finished = {}  # type: Dict[str, Dict[str, Any]]
             for record in self._records.values():
                 if record.get("kind") == "final" and medium_of(record) == medium and record.get("parent") and not record.get("gone"):
@@ -901,9 +909,9 @@ class Library(object):
         pinned = pinned_sheet(self.folder)
         ranked = newest_first(records)
         # The pinned one stands after them where it is older than they are.
-        latest, ranks = [], {True: 0, False: 0}
+        latest, ranks = [], {"": 0, "taken": 0, "trial": 0}
         for sheet, pictures in ranked:
-            of = all(taken(picture) for picture in pictures)
+            of = "taken" if all(taken(picture) for picture in pictures) else "trial" if trial(pictures[0]) else ""
             ranks[of] += 1
             if ranks[of] <= max(1, int(limit)) or (pinned and sheet == pinned):
                 latest.append((sheet, pictures, of))
@@ -913,7 +921,9 @@ class Library(object):
             deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or survives_pruning(picture, parents))]
             found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
             if of:
-                found[-1]["taken"] = True
+                found[-1][of] = True
+            if of == "trial" and lost.get(sheet):
+                found[-1]["gone"] = lost[sheet]
         return found
 
     def cleared(self, picture_id):
@@ -1132,6 +1142,23 @@ def taken(record):
     """Whether this picture was brought in from outside: it takes no place among the sheets made here
     and is never thrown away by itself."""
     return "imported" in (record.get("params") or {})
+
+
+def trial(record):
+    # type: (Dict[str, Any]) -> bool
+    """Whether this picture is of an X/Y/Z plot or a comparison of Merge: they are kept apart from the
+    batches of Generate, as many of them."""
+    params = record.get("params") or {}
+    return bool(params.get("matrix") or params.get("compare"))
+
+
+def place_of(record):
+    # type: (Dict[str, Any]) -> List[int]
+    """Where on its plot, or in its row of a comparison, a picture stands: [x, y, z]."""
+    params = record.get("params") or {}
+    matrix, compare = params.get("matrix"), params.get("compare")
+    given = [matrix.get(key) for key in ("x", "y", "z")] if isinstance(matrix, dict) and matrix else [compare.get("at"), 0, 0] if isinstance(compare, dict) else []
+    return [at if isinstance(at, int) and not isinstance(at, bool) else 0 for at in (given + [0, 0, 0])[:3]]
 
 
 def watched(record):

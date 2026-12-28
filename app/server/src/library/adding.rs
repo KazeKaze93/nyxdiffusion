@@ -378,9 +378,12 @@ fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'
     let parents = state.parents();
     let drafts: Vec<(&String, &Rec)> =
         state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == "picture").collect();
-    newest_first(drafts)
+    // Plots and comparisons are counted apart: as many of them, and none pushes a batch of Generate out.
+    let (trials, batches): (Vec<_>, Vec<_>) = newest_first(drafts).into_iter().partition(|(_, pictures)| pictures[0].1.is_trial());
+    batches
         .into_iter()
         .skip(kept)
+        .chain(trials.into_iter().skip(kept))
         .filter(|(sheet, _)| pinned.is_empty() || sheet.as_str() != Some(pinned))
         .flat_map(|(_, pictures)| pictures)
         .filter(|(id, rec)| !rec.picked && !parents.contains(*id))

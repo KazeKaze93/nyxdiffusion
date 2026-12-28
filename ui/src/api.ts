@@ -225,6 +225,8 @@ export const api = {
    * `places` ([x, y, z] each), only those pictures, into that sheet. */
   matrix: (asked: { request: SheetRequest; x: unknown; y: unknown; z: unknown; sheet?: string; places?: number[][] }) =>
     post<{ job: Job; sheet: string; seed: Seed }>('/matrix', asked),
+  /** One picture of each model or merge on one seed, as one batch. */
+  beside: (request: SheetRequest, of: { label: string; model: string; merge?: MergeRecipe }[]) => post<{ job: Job; sheet: string; seed: Seed }>('/matrix/beside', { request, of }),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
     post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),

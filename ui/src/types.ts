@@ -1019,6 +1019,8 @@ export interface Picture {
     unended?: number
     imported?: string
     matrix?: Matrix
+    /** A picture of a row of Merge: its place in it, and what each of the row was made with. */
+    compare?: { at: number; labels: string[] }
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
     own?: { prompt: string; negative: string }
     /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
@@ -1284,6 +1286,10 @@ export interface Sheet {
   deletes?: string[]
   /** All of it was brought in from outside: it takes no place among the kept ones. */
   taken?: boolean
+  /** An X/Y/Z plot or a comparison of Merge: kept apart from the batches of Generate, as many of them. */
+  trial?: boolean
+  /** The places ([x, y, z]) of its pictures that were deleted. */
+  gone?: number[][]
 }
 
 /** What the data folder holds, counted when Statistics is opened. */
