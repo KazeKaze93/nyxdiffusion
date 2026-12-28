@@ -601,7 +601,7 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 | A reference kind is not offered | The model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
 | A sampling option is not offered | The model or the request cannot take it: FreeU, SAG and PAG need a UNet model, SAG and PAG go without regions |
 | `Split` is grey in the large view | The two versions have different shapes, as after Outpaint: they show side by side |
-| Downloads fail behind a proxy | The proxy of Windows and the variables `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` are followed. Another one is set in Settings › `Connection`, where `Check the connection` says what is wrong. A setup script (PAC) is not read: write the address by hand. The GGUF loader and add-ons follow only the system's proxy |
+| Downloads fail behind a proxy | The proxy of Windows and the variables `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` are followed. Another one is set in Settings › `Connection`, where `Check the connection` says what is wrong. A setup script (PAC) is not read: write the address by hand. When the first install cannot reach the web, the start page asks for the proxy itself: set it there and press `Start again`. The GGUF loader and add-ons follow only the system's proxy |
 | Something else is wrong | `Report a problem…` in Settings › `Diagnostics`, in Ctrl+K, beside a failed job and in the tray: it shows what would be sent, without keys, and opens GitHub |
 | Civitai: a download or a draft post is refused | It needs an API key: paste one in the Catalog |
 | A job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [Models](#models) |

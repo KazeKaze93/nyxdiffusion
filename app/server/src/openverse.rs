@@ -56,9 +56,10 @@ pub fn id_ok(id: &str) -> bool {
     id.len() == 36 && id.chars().enumerate().all(|(at, c)| if [8, 13, 18, 23].contains(&at) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
-async fn fetch(url: String, site: &Site, most: usize) -> Done<Vec<u8>> {
-    let answer = civitai::open_at(url, None, site, civitai::TIMEOUT, 0).await?;
-    let data = tokio::time::timeout(civitai::TIMEOUT, Limited::new(answer.into_body(), most).collect())
+/// The picture (or the answer) at an address, up to `most` bytes, `wait` for its start and as long for the rest.
+pub(crate) async fn fetch(url: String, site: &Site, most: usize, wait: std::time::Duration) -> Done<Vec<u8>> {
+    let answer = civitai::open_at(url, None, site, wait, 0).await?;
+    let data = tokio::time::timeout(wait, Limited::new(answer.into_body(), most).collect())
         .await
         .map_err(|_| unreachable_at(&site.name, "timed out"))?
         .map_err(|error| match error.downcast_ref::<http_body_util::LengthLimitError>() {
@@ -69,7 +70,7 @@ async fn fetch(url: String, site: &Site, most: usize) -> Done<Vec<u8>> {
 }
 
 async fn fetch_json(url: String) -> Done<Value> {
-    let data = fetch(url, &site(true), 8 * 1024 * 1024).await?;
+    let data = fetch(url, &site(true), 8 * 1024 * 1024, civitai::TIMEOUT).await?;
     serde_json::from_slice(&data).map_err(|_| Trouble::Remote(UNREADABLE.into()))
 }
 
@@ -124,7 +125,7 @@ pub async fn answer_search(query: &std::collections::HashMap<String, String>) ->
 const THUMB_BYTES: usize = 4 * 1024 * 1024;
 
 /// What a picture's first bytes say it is: only what a page shows is passed on.
-fn kind_of(data: &[u8]) -> Option<&'static str> {
+pub(crate) fn kind_of(data: &[u8]) -> Option<&'static str> {
     match data {
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
@@ -140,7 +141,7 @@ pub async fn answer_thumb(query: &std::collections::HashMap<String, String>) -> 
     if !id_ok(&id) {
         return Err((400, json!({"error": WHICH})));
     }
-    match fetch(format!("{}/v1/images/{id}/thumb/", base()), &site(false), THUMB_BYTES).await {
+    match fetch(format!("{}/v1/images/{id}/thumb/", base()), &site(false), THUMB_BYTES, civitai::TIMEOUT).await {
         Ok(data) => {
             if let Some(kind) = kind_of(&data) {
                 return Ok((data, kind));
@@ -198,7 +199,7 @@ async fn from_its_site(id: &str) -> Done<Vec<u8>> {
         }
     };
     let _turn = AT_ONCE.acquire().await.map_err(|_| Trouble::Remote(UNREADABLE.into()))?;
-    let bytes = fetch(small_of(&url, width), &Site { json: false, ..Site::web("The picture's site") }, references::MAX_BYTES).await?;
+    let bytes = fetch(small_of(&url, width), &Site { json: false, ..Site::web("The picture's site") }, references::MAX_BYTES, civitai::TIMEOUT).await?;
     tokio::task::spawn_blocking(move || pictures::open(&bytes).map(|opened| pictures::jpeg(&pictures::thumbnail(&opened.rgb, SMALL), 85)))
         .await
         .ok()
@@ -231,7 +232,7 @@ async fn take(data: &Path, body: &Map<String, Value>) -> Done<Value> {
     };
     let url = source["url"].as_str().unwrap_or("").to_string();
     let provider = { let named = text_or(source.get("provider")); if named.is_empty() { "The picture's site".to_string() } else { named } };
-    let bytes = fetch(url, &Site { json: false, ..Site::web(&provider) }, references::MAX_BYTES).await?;
+    let bytes = fetch(url, &Site { json: false, ..Site::web(&provider) }, references::MAX_BYTES, civitai::TIMEOUT).await?;
     let data_folder = data.to_path_buf();
     let title = text_or(source.get("title"));
     source.remove("thumbnail");
