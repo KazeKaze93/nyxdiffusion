@@ -446,7 +446,7 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
 mod tests {
     use super::*;
 
-    /// [RECIPE-026] A LoRA left out leaves no empty place between the commas; one that stays
+    /// [RECIPE-027] A LoRA left out leaves no empty place between the commas; one that stays
     /// keeps what is written round it.
     #[test]
     fn a_tag_taken_out_goes_with_its_comma() {
