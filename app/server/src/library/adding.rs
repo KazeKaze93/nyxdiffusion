@@ -337,13 +337,16 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
 }
 
 /// The drafts of the sheets older than the newest `kept` of each medium, not picked and not a
-/// parent of anything.
-fn older(state: &State, kept: usize) -> Vec<(&String, &Rec)> {
+/// parent of anything. The batch pinned in Results is never among them.
+fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
     let parents = state.parents();
     let mut found = Vec::new();
     for medium in MEDIA {
         let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
-        for (_, pictures) in newest_first(drafts).into_iter().skip(kept) {
+        for (sheet, pictures) in newest_first(drafts).into_iter().skip(kept) {
+            if !pinned.is_empty() && sheet.as_str() == Some(pinned) {
+                continue;
+            }
             found.extend(pictures.into_iter().filter(|(id, rec)| !rec.picked && !parents.contains(*id)));
         }
     }
@@ -354,7 +357,7 @@ fn older(state: &State, kept: usize) -> Vec<(&String, &Rec)> {
 /// marked gone.
 fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)> {
     let Some(kept) = crate::storage::kept_sheets(folder) else { return Vec::new() };
-    older(state, kept)
+    older(state, kept, &crate::storage::pinned(folder))
         .into_iter()
         .map(|(id, rec)| {
             remove_files(folder, id);
@@ -370,11 +373,12 @@ impl Library {
     /// How many drafts, and how many bytes of them, each number of kept sheets leaves outside; 0
     /// keeps all.
     pub fn outside(&self, choices: &[usize]) -> Result<Vec<(usize, u64)>, Trouble> {
+        let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
             Ok(choices
                 .iter()
                 .map(|kept| {
-                    let drafts = if *kept == 0 { Vec::new() } else { older(state, *kept) };
+                    let drafts = if *kept == 0 { Vec::new() } else { older(state, *kept, &pinned) };
                     let bytes = drafts.iter().flat_map(|(id, _)| files_of(&self.folder, id)).filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
                     (drafts.len(), bytes)
                 })

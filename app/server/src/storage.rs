@@ -6,6 +6,9 @@
 //! {"batches": 12}; 0 keeps every draft. No file: the usual number. One that cannot be read keeps
 //! everything, so that no draft is lost to a broken file. The newest KEEP_SHEETS are always whole:
 //! Results show them.
+//!
+//! "pinned" beside it is the batch the user pinned in Results (POST /library/pin): its drafts are
+//! never thrown away, however old it is.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -36,6 +39,33 @@ pub fn kept_sheets(data: &Path) -> Option<usize> {
     }
 }
 
+/// The batch pinned in Results, "" for none.
+pub fn pinned(data: &Path) -> String {
+    let rule = std::fs::read(data.join(FILE)).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+    rule.and_then(|rule| rule.get("pinned").and_then(Value::as_str).map(str::to_string)).unwrap_or_default()
+}
+
+/// Change the rule: one at a time, and the other part of it stays as it was.
+fn write_rule(data: &Path, batches: Option<usize>, pin: Option<&str>) -> std::io::Result<()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match std::fs::read(data.join(FILE)) {
+        Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(why),
+        _ => {}
+    }
+    let mut rule = json!({"batches": batches.unwrap_or_else(|| kept_number(data))});
+    let pin = pin.map_or_else(|| pinned(data), str::to_string);
+    if !pin.is_empty() {
+        rule["pinned"] = Value::String(pin);
+    }
+    py::write_whole(&data.join(FILE), &py::dumps(&rule))
+}
+
+/// Pin a batch, or none ("").
+pub fn pin(data: &Path, sheet: &str) -> std::io::Result<()> {
+    write_rule(data, None, Some(sheet))
+}
+
 /// The rule as the page is told it: 0 for all.
 pub fn kept_number(data: &Path) -> usize {
     kept_sheets(data).unwrap_or(0)
@@ -46,7 +76,7 @@ pub fn answer_keep(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     let Some(number) = body.get("batches").and_then(Value::as_u64).map(|number| number as usize).filter(|number| *number == 0 || (KEEP_SHEETS..=MOST).contains(number)) else {
         return (400, json!({"error": format!("Keep all the batches, or at least {KEEP_SHEETS}.")}));
     };
-    match py::write_whole(&data.join(FILE), &py::dumps(&json!({"batches": number}))) {
+    match write_rule(data, Some(number), None) {
         Ok(()) => (200, json!({"keep": number})),
         Err(_) => py::not_saved(),
     }
@@ -277,6 +307,24 @@ mod tests {
             assert_eq!(ask(wrong.clone()).0, 400, "{wrong}");
         }
         assert_eq!(kept_number(&data), 200, "a refused number changes nothing");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn the_pin_and_the_number_stand_in_one_file_and_do_not_undo_each_other() {
+        let data = folder("pin");
+        assert_eq!(pinned(&data), "", "no file");
+        pin(&data, "a1").unwrap();
+        assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("a1", Some(KEEP_SHEETS)));
+        assert_eq!(answer_keep(&data, json!({"batches": 50}).as_object().unwrap()).0, 200);
+        assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("a1", Some(50)));
+        pin(&data, "").unwrap();
+        assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("", Some(50)));
+        // A broken file keeps every draft; a pin does not turn that into the usual number.
+        std::fs::write(data.join(FILE), "{").unwrap();
+        assert_eq!(pinned(&data), "");
+        pin(&data, "b2").unwrap();
+        assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("b2", None));
         std::fs::remove_dir_all(&data).unwrap();
     }
 

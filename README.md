@@ -120,12 +120,13 @@ Point at a setting, and the foot of its panel explains it.
 
 ![Generate: the list of models and styles, the styles as tiles, the prompt and settings at the right](docs/images/compose.jpg)
 
-The middle shows the `Styles` to choose from or the `Results`; the prompt and settings stay at the right.
+The middle shows the `Styles` to choose from or the `Results`; the prompt and settings stay at the right. The list and the panel at the right each fold away by the button in their heading; `Styles` and `Results` remember this apart, and nothing typed is lost. With the panel folded, a small `Generate` stays at the edge.
 
 ### Styles
 
 - A style is one row of a styles CSV of the A1111 family. **Style pack** at the left chooses one pack or `All packs`; the choice is remembered (a start opens no category of it), the categories under it and the search work inside it. Drag the edge of the list to make it wider.
 - A click adds a style, one more removes it. The number on a chosen tile is its place in the prompt. The star makes it a favourite.
+- `Size` over the tiles: S is the name alone, M the preview or what the style is, L also its tags with their weights and its negative prompt.
 - `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported, and those it has deleted are found in its backups.
 - A preview is one you chose, one made for the style, or the thumbnail Style Grid already has. `Make previews…` on a pack, a category, the favourites or a search makes the missing ones in the background; a generation asked for meanwhile goes first.
 - A style is known by its pack and its name together: the same name in two packs is two styles.
@@ -166,6 +167,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
 - `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, three at most, and each new picture follows one of them in turn. The frame is laid out before they are followed, so the batch stays varied. Where the model or the batch cannot take them, the menu says why.
 - The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted.
+- The pin on the line of a batch keeps that batch large and in sight while new ones come beside it, for example to compare ten weights of a LoRA with the first. One batch is pinned at a time. It stays over a restart and past the 12 kept batches, and its drafts are not deleted until it is unpinned.
 - One job runs at a time, the rest wait. Every picture is a PNG with its parameters as the A1111 family writes them.
 
 ## Models
@@ -174,6 +176,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 - Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
 - A LoRA made for another base than the checkpoint goes under `For other bases (`…`)`. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
+- A checkpoint's card says its family, its size, whether it is loaded, and how many pictures it made. The sliders on it choose it with its recommended settings: its own if it has any, else those usual for its family; `Undo` puts the form back.
 - A checkpoint can keep settings of its own, used whenever it is chosen.
 - `<lora:name:0@0,1@0.5>` changes a LoRA's weight over the steps. `Where it works` puts it on some blocks only, on SD 1.5 and SDXL: its style without its content or the other way round. The tag is that of sd-webui-lora-block-weight, `<lora:name:1:lbw=STYLE>`.
 

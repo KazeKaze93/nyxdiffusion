@@ -11,6 +11,7 @@ import {
   newChip,
   overSteps,
   ownFormValues,
+  recommendedOf,
   plainWhy,
   shortName,
   triggersOf,
@@ -87,6 +88,10 @@ interface State {
   sheets: Sheet[]
   /** How many sheets the library keeps; the drafts of older ones are deleted (library.KEEP_SHEETS). */
   keep: number
+  /** The batch pinned beside the others in Results, '' for none. The server keeps it: it is shown and its
+   * drafts stay however old it is. */
+  pinned: string
+  pinSheet: (id: string) => Promise<void>
   tray: Picture[]
   jobs: Job[]
   viewing: Viewing | null
@@ -435,7 +440,8 @@ name`. */
   undoWords: () => boolean
   redoWords: () => boolean
   /** Choose the checkpoint of the next sheet: its own settings, or its family's, are taken over the form's, with `Undo`. */
-  pickModel: (model: string) => void
+  /** `recommended`: with the settings recommended for it, even where the kind of model stays the same. */
+  pickModel: (model: string, recommended?: boolean) => void
   /** Keep the form's settings as a checkpoint's own (null forgets them), then read the options again. */
   keepOwnSettings: (model: string, defaults: ModelNote['defaults'] | null, notice: string) => Promise<boolean>
 }
@@ -928,10 +934,21 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   const readLibrary = async () => {
-    const { sheets, tray, keep } = await api.library()
-    return keep ? { sheets, tray, keep } : { sheets, tray }
+    const { sheets, tray, keep, pinned = '' } = await api.library()
+    return keep ? { sheets, tray, keep, pinned } : { sheets, tray, pinned }
   }
   const loadLibrary = async () => set(await readLibrary())
+  /** Pin a batch, or none; false when it could not be. */
+  const pinTo = async (id: string) => {
+    try {
+      const { pinned, sheets } = await api.pinSheet(id)
+      set({ pinned, sheets })
+      return true
+    } catch (error) {
+      fail(error)
+      return false
+    }
+  }
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
   const showNewest = async (newest: string) => {
@@ -1168,6 +1185,7 @@ export const useStore = create<State>((write, get, store) => {
       set({ early })
     },
     sheets: [],
+    pinned: '',
     keep: 0, // the server's number arrives with the library before the page is shown
     tray: [],
     jobs: [],
@@ -1510,11 +1528,26 @@ ${one.name}`, one])) } }))
       if (open) set({ openPanel: panel })
       else if (get().openPanel === panel) set({ openPanel: '' })
     },
+    pinSheet: async (id) => {
+      const before = get().pinned
+      if (id === before || !(await pinTo(id))) return
+      // One taken off that only its pin held in Results leaves them, and its drafts are no longer safe: said, with a way back.
+      if (!before || get().sheets.some((sheet) => sheet.id === before)) return
+      const notice = get().keep
+        ? t('The batch is unpinned and leaves Results, it is in Library. Its unpicked drafts can be deleted at the next generation.')
+        : t('The batch is unpinned and leaves Results, it is in Library.')
+      const run = () => {
+        set({ notice: '', noticeUndo: null })
+        void pinTo(before)
+      }
+      set({ error: '', notice, noticeUndo: { notice, run } })
+    },
     clearedSheets: storedCleared(),
     clearResults: () => {
-      const { sheets, jobs, clearedSheets: before } = get()
+      const { sheets, jobs, clearedSheets: before, pinned } = get()
       const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
-      const gone = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id))
+      // The pinned batch stays: it is there to be seen until it is unpinned.
+      const gone = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id) && id !== pinned)
       // Those of batches deleted since are let go.
       keepCleared(gone)
       const notice = t('Results cleared. The files are kept, and picked pictures stay in the tray.')
@@ -1537,7 +1570,8 @@ ${one.name}`, one])) } }))
       set({ error: '', notice, noticeUndo: { notice, run } })
     },
     hideSheet: (id) => {
-      const before = get().clearedSheets
+      const { clearedSheets: before, pinned } = get()
+      if (pinned === id) void pinTo('')
       const gone = [...before.filter((one) => one !== id), id]
       keepCleared(gone)
       const notice = t('The batch is off this screen. Its files are kept.')
@@ -1545,6 +1579,7 @@ ${one.name}`, one])) } }))
         const now = get().clearedSheets.filter((one) => one !== id)
         keepCleared(now)
         set({ clearedSheets: now, notice: '', noticeUndo: null })
+        if (pinned === id) void pinTo(id)
       }
       set({ clearedSheets: gone, error: '', notice, noticeUndo: { notice, run } })
     },
@@ -2122,14 +2157,15 @@ ${one.name}`, one])) } }))
       try {
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.
-        const { sheets, tray, keep } = await api.library()
+        const { sheets, tray, keep, pinned = '' } = await api.library()
         if (keep) set({ keep })
+        set({ pinned })
         const { jobs } = await api.jobs()
         // Without the last session the results begin empty too, as after `Clear results`; a batch still being made stays.
         const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
         const empty = firstOfWindow() && !storedRestore()
         if (empty) {
-          const clearedSheets = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id))
+          const clearedSheets = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id) && id !== pinned)
           keepCleared(clearedSheets)
           set({ clearedSheets })
         }
@@ -2625,11 +2661,13 @@ ${one.name}`, one])) } }))
     undoWords: words.undo,
     redoWords: words.redo,
 
-    pickModel: (model) => {
+    pickModel: (picked, recommended = false) => {
       const { request, options } = get()
-      if (!request || !options || model === request.model) return
-      const next = model || options.model
+      if (!request || !options || (picked === request.model && !recommended)) return
+      const next = picked || options.model
       const was = request.model || options.model
+      // The model in use, asked for its settings: the form goes on naming it as it did.
+      const model = recommended && next === was ? request.model : picked
       const family = options.modelDefaults?.[next]
       const before = options.modelDefaults?.[was]
       let values: Partial<SheetRequest> = {}
@@ -2658,6 +2696,11 @@ ${one.name}`, one])) } }))
         values = { ...values, ...mine }
         source = t('{0}’s own settings', shortName(next))
       }
+      // Asked for by name, they are taken whole, though the kind of model is the same.
+      if (recommended) {
+        values = ownFormValues(recommendedOf(options, next).values, options)
+        source ||= t('The usual settings')
+      }
       let after: SheetRequest = { ...request, ...values, model }
       // A shift or a prediction the model picked does not take is left behind with the model before.
       if (options.sampledAs?.shifts[family?.family ?? ''] === undefined) delete after.shift
@@ -2678,7 +2721,7 @@ ${one.name}`, one])) } }))
         notices.push(droppedNotice(dropped, options, next))
       }
       if (!notices.length) {
-        set({ request: after })
+        set({ request: after, ...(recommended ? { notice: t('These settings are in the form already.'), noticeUndo: null } : {}) })
         if (model !== request.model) void get().loadReferences()
         return
       }

@@ -330,6 +330,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
+        .route(&format!("{PREFIX}/library/pin"), axum::routing::post(library_pin))
         .route(&format!("{PREFIX}/storage/delete"), axum::routing::post(storage_delete))
         .route(&format!("{PREFIX}/storage/open"), axum::routing::post(storage_open))
         .route(&format!("{PREFIX}/image/{{id}}/{{size}}"), get(library_image))
@@ -2053,6 +2054,15 @@ async fn storage_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     let given = object_of(&body);
     let (status, answer) = on_files(move || storage::answer_keep(&shared.config.data, &given)).await;
     answered(status, answer)
+}
+
+/// The batch pinned in Results (Library::answer_pin).
+async fn library_pin(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    match ask_library(&shared, move |library, _| library.answer_pin(&given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
 }
 
 /// One part of the storage deleted; the page asked the user first.

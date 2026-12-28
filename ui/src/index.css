@@ -522,6 +522,31 @@
   }
 }
 
+/* The pinned batch of Results: beside the others, or over them where the middle is too narrow for both. */
+.nx-pins {
+  container-type: inline-size;
+}
+.nx-pinned {
+  width: var(--nx-pinned);
+  max-width: 65%;
+  border-right-width: 1px;
+}
+@container (max-width: 639px) {
+  .nx-pins-row {
+    flex-direction: column;
+  }
+  .nx-pinned {
+    width: 100%;
+    max-width: none;
+    height: 45%;
+    border-right-width: 0;
+    border-bottom-width: 1px;
+  }
+  .nx-pinned-edge {
+    display: none;
+  }
+}
+
 /* The bar over the middle of Generate goes by its own room, not by the window's: the words of its
  * buttons where there is room for them, their signs alone where there is not. */
 .nx-middle {
