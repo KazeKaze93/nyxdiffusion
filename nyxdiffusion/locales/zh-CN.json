@@ -6464,7 +6464,6 @@
   "Recipe from a file": "文件中的配方",
   "Reference: {0}": "参考图：{0}",
   "Save to recipes": "保存到配方",
-  "Saved the file {0}.": "已保存文件 {0}。",
   "Sends Civitai the hashes of these files and nothing else": "只向 Civitai 发送这些文件的哈希",
   "Show the example": "显示示例",
   "That file is not a picture that can be read.": "无法将该文件读取为图片。",

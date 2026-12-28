@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Labeled } from '@/components/Sheet'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
+import { saveFile } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Handout, HandoutExample, Recipe, RecipePart } from '@/types'
@@ -50,14 +51,8 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
             setError('')
             if (made.token) {
               setSaving(false)
-              const link = document.createElement('a')
-              link.href = api.handoutUrl(made.token)
-              link.download = made.name
-              document.body.append(link)
-              link.click()
-              link.remove()
+              saveFile(api.handoutUrl(made.token), made.name)
               void useStore.getState().loadRecipes()
-              useStore.setState({ notice: t('Saved the file {0}.', made.name), noticeUndo: null })
             } else if (made.reading) setTurn((one) => one + 1)
           },
           (failed: Error) => {

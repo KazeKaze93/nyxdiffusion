@@ -6464,7 +6464,6 @@
   "Recipe from a file": "Рецепт из файла",
   "Reference: {0}": "Референс: {0}",
   "Save to recipes": "Сохранить в рецепты",
-  "Saved the file {0}.": "Файл {0} сохранён.",
   "Sends Civitai the hashes of these files and nothing else": "На Civitai уйдут только хеши этих файлов",
   "Show the example": "Показать пример",
   "That file is not a picture that can be read.": "Этот файл не удалось прочитать как картинку.",
