@@ -238,8 +238,8 @@ export function MeshStation() {
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <p>{t('There is no model for 3D here. One is made of a checkpoint or of a diffusion model with its parts.')}</p>
             <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')}</p>
-            {MESH_KITS.map((id) => <KitInstall key={id} id={id} />)}
-            <NoModel second purpose="image-to-3d" folder="checkpoints" className="py-1" />
+            {MESH_KITS.map((id, index) => <KitInstall key={id} id={id} under={index > 0} />)}
+            <NoModel purpose="image-to-3d" className="py-1" />
           </div>
         )}
       </aside>

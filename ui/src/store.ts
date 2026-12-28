@@ -68,6 +68,7 @@ import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
 import { play } from '@/lib/sounds'
+import { keptSoon } from '@/lib/keptSoon'
 import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 import { everyStation, movedPin, withPin, type KnownStation, type StationRow } from '@/lib/addonStations'
 
@@ -631,7 +632,10 @@ let modelsLooked = 0
 let modelsAgain = 0
 /** How soon the page asks again when it was opened before the engine was ready. */
 const START_AGAIN_MS = 2000
-let finishSaving: number | undefined
+const finishSaving = keptSoon(() => {
+  const { finish } = useStore.getState()
+  if (finish) api.finishSettings(finish).catch(fail)
+}, FINISH_SAVE_MS)
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxdiffusion.station'
@@ -2301,11 +2305,7 @@ ${one.name}`, one])) } }))
       const own = [...new Set([...(finish.own ?? []), ...touched])]
       set({ finish: { ...finish, ...changes, own: 'own' in changes ? (changes.own ?? []) : own } })
       // Kept on the server half a second after the last change, so a reload keeps it too.
-      window.clearTimeout(finishSaving)
-      finishSaving = window.setTimeout(() => {
-        const now = get().finish
-        if (now) api.finishSettings(now).catch(fail)
-      }, FINISH_SAVE_MS)
+      finishSaving.soon()
     },
 
     setLikeness: (value) => {

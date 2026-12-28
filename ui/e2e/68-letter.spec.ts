@@ -551,7 +551,7 @@ test('[LETTER-033] a picture that cannot be opened leaves none of the former one
   await expect(keep).toBeDisabled()
   await page.waitForTimeout(700)
   expect(await kept(page, id)).toBeNull()
-  expect(await inBrowser(page)).toEqual([])
+  await expect.poll(() => inBrowser(page)).toEqual([]) // that of the first goes when the server has it
 
   // Coming back tries again, with nothing of the first on it.
   await page.unroute('**/letter/session?*')

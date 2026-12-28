@@ -167,8 +167,8 @@ test('[FIRST-002] Results without a model lead to a model, not to a prompt', asy
   await expect(page.getByRole('tab', { name: 'Hugging Face' })).toHaveAttribute('aria-selected', 'true')
 })
 
-for (const [name, part, purpose, folder] of [
-  ['Video', 'video', 'Text to video', 'diffusion_models'],
+for (const [name, part, purpose, kit] of [
+  ['Video', 'video', 'Text to video', 'video-words'],
 ] as const) {
   test(`[FIRST-003] ${name} without a model: the Catalog on its purpose, its folder, a new look`, async ({ page }) => {
     let here = false
@@ -179,15 +179,15 @@ for (const [name, part, purpose, folder] of [
     })
     await page.route('**/nyxdiffusion/hf/search?*', (route) => route.fulfill({ json: { models: [], next: null } }))
     const opened: string[] = []
-    await page.route('**/nyxdiffusion/storage/open', (route) => {
+    await page.route('**/nyxdiffusion/kits/folder', (route) => {
       opened.push((route.request().postDataJSON() as { id: string }).id)
       return route.fulfill({ json: {} })
     })
     await open(page)
     await goTo(page, name)
-    // The station's own; the sets to download have theirs below.
-    await page.getByRole('button', { name: 'Open folder' }).first().click()
-    await expect.poll(() => opened).toEqual([folder])
+    // The folder stands once, beside the main button.
+    await page.getByRole('button', { name: 'Open folder' }).click()
+    await expect.poll(() => opened).toEqual([kit])
     const search = page.waitForRequest((asked) => asked.url().includes('/hf/search?') && !asked.url().includes('purpose=&'))
     await page.getByRole('button', { name: 'Find it in Catalog' }).click()
     await search
